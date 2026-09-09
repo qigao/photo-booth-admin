@@ -18,7 +18,7 @@ The detail modal emphasizes due and pending amounts, with collapsed fee and calc
 
 - Separate cashier/preparer/verifier permission templates; current controls enforce account separation within the existing finance capability.
 - Partial bank receipts, allocated bank-statement reconciliation and automated payment-provider evidence ingestion.
-- Persistent discrepancy cases, assignment, independently approved resolution and evidence-bound waivers.
+- Persistent discrepancy cases, assignment and independently approved resolution are implemented in [reconciliation cases](reconciliation-cases.md). Evidence-bound waivers remain separate work.
 - Period locks, completeness checks for unsynchronized or late evidence, and controlled reopening. The live difference gate does not establish a closed accounting period.
 - A7–A9 overview financial definitions, notification action links/read state, and audit search/export.
 

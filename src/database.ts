@@ -371,6 +371,10 @@ const migrations = [
    CREATE TABLE print_attempts(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES print_jobs(id),payload TEXT NOT NULL) STRICT;
    CREATE INDEX print_attempt_job ON print_attempts(job_id);
    ALTER TABLE devices ADD COLUMN print_protocol INTEGER NOT NULL DEFAULT 0;`,
+  `CREATE TABLE reconciliation_cases(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,order_id TEXT NOT NULL,source TEXT NOT NULL CHECK(source IN ('channel','simulation')),currency TEXT NOT NULL,type TEXT NOT NULL,updated_at INTEGER NOT NULL,payload TEXT NOT NULL,UNIQUE(workspace_id,location_id,order_id,source,currency,type),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;
+   CREATE INDEX reconciliation_case_scope ON reconciliation_cases(workspace_id,location_id,source,currency);
+   CREATE TRIGGER reconciliation_case_identity BEFORE UPDATE ON reconciliation_cases WHEN NEW.id<>OLD.id OR NEW.workspace_id<>OLD.workspace_id OR NEW.location_id<>OLD.location_id OR NEW.order_id<>OLD.order_id OR NEW.source<>OLD.source OR NEW.currency<>OLD.currency OR NEW.type<>OLD.type BEGIN SELECT RAISE(ABORT,'Case identity is immutable'); END;
+   CREATE TRIGGER reconciliation_case_no_delete BEFORE DELETE ON reconciliation_cases BEGIN SELECT RAISE(ABORT,'Case history is retained'); END;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { ReconciliationCaseStore, type CaseIdentity, type CaseEvidence } from './reconciliation-cases.js';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { Permission } from './permissions.js';
 import type { User } from './types.js';
@@ -112,7 +113,21 @@ const period = (input: Record<string, unknown>) => {
 const parse = <T>(row: Record<string, unknown>): T => JSON.parse(String(row.payload)) as T;
 const empty = (): SettlementTotals => ({ grossMinor: 0, refundMinor: 0, netMinor: 0, feesMinor: 0, platformMinor: 0, adjustmentMinor: 0, dueMinor: 0, pendingMinor: 0, paidMinor: 0, simulatedPaidMinor: 0 });
 export class SettlementStore {
-    constructor(private readonly db: DatabaseSync, private readonly authorize: (actor: User, permission: Permission, locationId?: string) => void, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void) { }
+    readonly cases: ReconciliationCaseStore;
+    constructor(private readonly db: DatabaseSync, private readonly authorize: (actor: User, permission: Permission, locationId?: string) => void, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void) {
+        this.cases = new ReconciliationCaseStore(db, authorize, audit, identity => this.caseEvidence(identity));
+    }
+    private caseEvidence(identity: CaseIdentity): CaseEvidence {
+        const { workspaceId: ws, locationId, orderId } = identity;
+        source(identity.source); currency(identity.currency);
+        const order = this.db.prepare('SELECT p.* FROM device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id WHERE o.workspace_id=? AND o.order_id=? AND o.location_id=?').get(ws, orderId, locationId);
+        if (!order) fail('Order not found', 404);
+        const payments = this.db.prepare('SELECT id,amount_minor,currency,status,source,updated_at FROM channel_payments WHERE workspace_id=? AND order_id=? AND source=? ORDER BY id').all(ws, orderId, identity.source);
+        const refunds = this.db.prepare('SELECT id,amount_minor,currency,status,processor_source,updated_at FROM refund_requests WHERE workspace_id=? AND order_id=? AND processor_source=? ORDER BY id').all(ws, orderId, identity.source);
+        const rules = this.rules(ws, [locationId]).filter(r => r.currency === identity.currency && payments.some(p => p.status === 'confirmed' && r.effectiveAt <= Number(p.updated_at)));
+        const differences = this.reconciliation(ws, { locationId, orderId, source: identity.source, currency: identity.currency, from: 0, to: Number.MAX_SAFE_INTEGER }, [locationId]);
+        return { fingerprint: createHash('sha256').update(JSON.stringify({ order, payments, refunds, rules })).digest('hex'), types: differences.rows.map(r => r.type), eventTimes: [Number(order!.occurred_at), ...payments.map(p => Number(p.updated_at)), ...refunds.map(r => Number(r.updated_at))] };
+    }
     private transaction<T>(fn: () => T): T {
         this.db.exec('BEGIN IMMEDIATE');
         try {
@@ -330,6 +345,10 @@ export class SettlementStore {
     private assertReconciled(b: SettlementBill): void {
         const differences = this.reconciliation(b.workspaceId, { locationId: b.locationId, source: b.source, currency: b.currency, from: b.from, to: b.to }, [b.locationId]);
         if (differences.total) fail(`Resolve ${differences.total} reconciliation differences before progressing this bill`, 409);
+        if (this.billCases(b).length) fail('Resolve and independently review related reconciliation cases before progressing this bill', 409);
+    }
+    billCases(b: SettlementBill) {
+        return this.cases.list(b.workspaceId, [b.locationId], b).filter(c => c.status !== 'resolved' && (b.entries.some(e => e.orderId === c.orderId) || c.eventTimes.some(at => at >= b.from && at < b.to)));
     }
     verifyPayment(actor: User, id: string, input: Record<string, unknown>, now = Date.now()): SettlementBill {
         return this.decidePayment(actor, id, input, true, now);
@@ -461,7 +480,7 @@ export class SettlementStore {
         // Select historical order location before inspecting evidence or counting exceptions.
         const orders = this.db.prepare(`SELECT o.order_id,o.location_id,p.amount_minor,p.currency,p.source,p.occurred_at FROM device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id
           WHERE o.workspace_id=? AND (? IS NULL OR o.location_id IN (SELECT value FROM json_each(?))) AND (? IS NULL OR o.location_id=?) AND (
-          (p.occurred_at>=? AND p.occurred_at<?) OR EXISTS (SELECT 1 FROM channel_payments cp WHERE cp.workspace_id=o.workspace_id AND cp.order_id=o.order_id AND cp.updated_at>=? AND cp.updated_at<?) OR EXISTS (SELECT 1 FROM refund_requests r WHERE r.workspace_id=o.workspace_id AND r.order_id=o.order_id AND r.updated_at>=? AND r.updated_at<?))`).all(ws, s, s, locationId, locationId, from, to, from, to, from, to);
+          (p.occurred_at>=? AND p.occurred_at<?) OR EXISTS (SELECT 1 FROM channel_payments cp WHERE cp.workspace_id=o.workspace_id AND cp.order_id=o.order_id AND cp.updated_at>=? AND cp.updated_at<?) OR EXISTS (SELECT 1 FROM refund_requests r WHERE r.workspace_id=o.workspace_id AND r.order_id=o.order_id AND r.updated_at>=? AND r.updated_at<?)) AND (? IS NULL OR o.order_id=?)`).all(ws, s, s, locationId, locationId, from, to, from, to, from, to,input.orderId?text(input.orderId,'order'):null,input.orderId?text(input.orderId,'order'):null);
         const rows: {
             type: string;
             orderId: string;
