@@ -48,6 +48,12 @@ Location mutations previously refreshed map cards but left the server-rendered t
 
 Continue browser coverage for the other role matrices and scope combinations, device delivery/transfers, order/refund and settlement actions, operations/supplies/configuration, photo delivery/collection management and service-center workflows. The entire58-requirement ledger is not accepted by this initial suite. Physical hardware, actual payment providers, public HTTPS/WSS deployment, external alert delivery and agreed production capacity/recovery/retention targets remain separate gates under #38/#49.
 
+## Service Center browser evidence (2026-09-10)
+
+`test/browser/service-center.test.ts` uses real installed Chrome and an isolated in-memory store with an owner, one location-scoped operations user and a hidden location. It creates and revises warranty/contact data through the modal, checks Tab confinement and Escape focus restoration, and associates an existing repair ticket with warranty revision 2. It creates a replenishment request, confirms it, records shipment and confirms receipt through the UI; backend stock is exactly 100 paper sheets and 30 ribbon cycles. Submitting a second pre-opened receipt form returns 409 and leaves stock unchanged. A separate request is cancelled without changing stock, and both histories remain recorded.
+
+The test opens a replenishment modal at 390px, checks page overflow, navigates to instructions, verifies hidden-location names are absent, and verifies a revoked operator receives 403. This proves these specific interactions and assertions, not every visual detail, all roles, manufacturer warranty validity or physical supplier delivery. The test uses synthetic records in a disposable store; existing local stock is untouched. Procurement-to-ticket linking, additional permission combinations and physical acceptance remain open.
+
 ## Unified Overview update
 
 Issue #65 replaces the duplicate Dealer home landing with Overview. The browser suite now has ten behavior scenarios plus its parent (eleven reported tests). Date-filter and day/week/month checks run on Analytics. It additionally verifies icon-only Alpine AJAX windows, message-detail dialogs, hide/reopen controls and cancellation of delayed responses after closing. Existing location CRUD checks use the new list dialog. See `docs/overview-events.md` for the current architecture and backend daemon configuration.
