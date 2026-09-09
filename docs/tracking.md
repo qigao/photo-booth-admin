@@ -36,3 +36,5 @@ Uplink analytics: [#24](https://github.com/qigao/photo-booth-admin/issues/24), s
 Payment/refund comparison: [#26](https://github.com/qigao/photo-booth-admin/issues/26), stacked on #25. Grouped payment/refund bars, net income, immediate 日/周/月 buttons, validated refund uplinks and idempotent simulated refunds.
 
 Device data pages: [#28](https://github.com/qigao/photo-booth-admin/issues/28), stacked on #27. Device history moves out of Analytics into a dedicated page with scoped transaction pagination, period summaries and navigation from device management.
+
+MQTT orders and S3 photos: [#30](https://github.com/qigao/photo-booth-admin/issues/30), stacked on #29. Replaces Bookings/Booth models UI with reported machine orders and per-order photo modals. Private RustFS signing with restricted backend credentials. [Protocol and configuration](orders.md).

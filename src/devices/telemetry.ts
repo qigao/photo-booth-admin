@@ -1,3 +1,4 @@
+import type { OrderStore, OrderReport } from '../orders.js';
 import type { AnalyticsStore, DataSource, PaymentReport, RefundReport } from './analytics.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
@@ -20,6 +21,7 @@ const columns = `id,device_id AS deviceId,workspace_id AS workspaceId,actor_id A
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 type Event = { v: 1; id: string } & (
   { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string }
+  | ({ type: 'order' } & OrderReport)
   | ({ type: 'payment' } & PaymentReport)
   | ({ type: 'refund' } & RefundReport)
   | { type: 'offline' }
@@ -41,6 +43,12 @@ export function parseEvent(value: unknown): Event {
     keys = keys.concat(['transactionId', 'amountMinor', 'currency', 'occurredAt']);
     valid &&= uuid(e.transactionId) && typeof e.amountMinor === 'number' && Number.isSafeInteger(e.amountMinor) && e.amountMinor > 0 && e.amountMinor <= 100000000
       && typeof e.currency === 'string' && ['CNY','USD','EUR'].includes(e.currency) && typeof e.occurredAt === 'number' && Number.isSafeInteger(e.occurredAt) && e.occurredAt >= 0;
+  } else if (e.type === 'order') {
+    keys = keys.concat(['orderId','transactionId','amountMinor','currency','paidAt','photoCount','photos']);
+    valid &&= uuid(e.orderId) && uuid(e.transactionId) && Number.isSafeInteger(e.amountMinor) && Number(e.amountMinor)>0 && Number(e.amountMinor)<=100000000
+      && typeof e.currency==='string' && ['CNY','USD','EUR'].includes(e.currency) && Number.isSafeInteger(e.paidAt) && Number(e.paidAt)>=0
+      && Number.isInteger(e.photoCount) && Number(e.photoCount)>=0 && Number(e.photoCount)<=20 && Array.isArray(e.photos) && e.photos.length<=Number(e.photoCount)
+      && e.photos.every(key=>typeof key==='string' && key.length<=512 && /^[a-zA-Z0-9/_ .-]+$/.test(key) && !key.split('/').some(part=>!part || part==='.' || part==='..')) && new Set(e.photos).size===e.photos.length;
   } else if (e.type === 'ack' || e.type === 'result') {
     keys.push('commandId'); valid &&= uuid(e.commandId);
     if (e.type === 'result') {
@@ -55,7 +63,7 @@ export function parseEvent(value: unknown): Event {
 export class TelemetryStore extends EventEmitter {
   private readonly trafficEntries: TrafficEntry[] = [];
   private trafficSequence = 0;
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore) { super(); }
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore) { super(); }
   traffic(workspaceId: string): TrafficEntry[] {
     return this.trafficEntries.filter(entry => entry.workspaceId === workspaceId).slice(-100).reverse().map(entry => ({ ...entry }));
   }
@@ -67,7 +75,7 @@ export class TelemetryStore extends EventEmitter {
   received(device: Device, value: unknown, applied: boolean): void {
     const event = parseEvent(value);
     // Only controlled protocol fields. Never retain CONNECT, raw payloads, firmware or free-text results.
-    const summary = (event.type === 'payment' || event.type === 'refund') ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · reported ${event.type}` : event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
+    const summary = event.type === 'order' ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · ${event.photoCount} photos · order received` : (event.type === 'payment' || event.type === 'refund') ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · reported ${event.type}` : event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
       : event.type === 'offline' ? 'Offline message accepted'
       : `${event.commandId} · ${event.type === 'ack' ? 'acknowledged' : event.outcome}`;
     this.appendTraffic(device, 'RX', event.type, `${summary}${applied ? '' : ' · duplicate ignored'}`);
@@ -105,12 +113,14 @@ export class TelemetryStore extends EventEmitter {
   ingest(device: Pick<Device, 'id' | 'workspaceId'>, value: unknown, now = Date.now(), source: DataSource = 'device'): boolean {
     const event = parseEvent(value);
     if ((event.type === 'payment' || event.type === 'refund') && event.occurredAt > now + 300000) throw new Error('Payment time is in the future');
+    if (event.type === 'order' && event.paidAt > now + 300000) throw new Error('Payment time is in the future');
     const changed = this.transaction(() => {
       const registered = this.db.prepare('SELECT deleted_at FROM devices WHERE id=? AND workspace_id=?').get(device.id, device.workspaceId);
       if (!registered) throw new Error('Invalid device');
       if (registered.deleted_at !== null) return false;
       const inserted = this.db.prepare('INSERT OR IGNORE INTO device_events(device_id,event_id,received_at) VALUES (?,?,?)').run(device.id, event.id, now);
       if (!inserted.changes) return false;
+      if (event.type === 'order') return this.orders.ingest(device, event, source, now);
       if (event.type === 'refund') return this.analytics.refund(device, event, source, now);
       if (event.type === 'payment') return this.analytics.payment(device, event, source, now);
       if (event.type === 'heartbeat') {

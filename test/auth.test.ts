@@ -53,22 +53,14 @@ test('HTTP authentication enforces sessions, CSRF, roles and workspace isolation
     assert.equal((await request('/bookings', cookie, { ...booking, _csrf: guestCsrf })).status, 403);
     assert.equal((await request('/bookings', cookie, { ...booking, _csrf: 'é'.repeat(64) })).status, 403);
     assert.equal((await request('/bookings', cookie, { ...booking, _csrf: csrf }, { Origin: 'https://evil.example' })).status, 403);
-    assert.equal((await request('/bookings', cookie, { ...booking, _csrf: csrf, date: '2026-02-31' })).status, 422);
-    assert.equal((await request('/bookings', cookie, { ...booking, _csrf: csrf, amount: '-1' })).status, 422);
-    assert.equal((await request('/bookings', cookie, { ...booking, _csrf: csrf, name: '' })).status, 422);
-    assert.equal((await request('/bookings', cookie, { ...booking, _csrf: csrf }, { 'HX-Request': 'true' })).headers.get('hx-redirect'), '/bookings');
-    assert.equal(store.bookings(workspace.id).length, 1);
+    assert.equal((await request('/bookings', cookie, { ...booking, _csrf: csrf })).status, 405);
+    assert.equal(store.bookings(workspace.id).length, 0);
     assert.equal(store.bookings(other.id).length, 1);
-    assert.equal(store.bookings(workspace.id)[0].amount, 250.5);
     const filtered = await (await request('/bookings?fragment=1&q=Olivia', cookie)).text();
-    assert.match(filtered, /&lt;script&gt;/);
-    assert.doesNotMatch(filtered, /DOCTYPE|Other workspace/);
-    assert.match(await (await request('/bookings?fragment=1&status=Completed', cookie)).text(), /No bookings found/);
+    assert.match(filtered, /No MQTT orders/);assert.doesNotMatch(filtered, /DOCTYPE|Other workspace/);
     const csv = await (await request('/export.csv?workspaceId=' + other.id, cookie)).text();
-    assert.match(csv, /"'=Olivia/);
-    assert.doesNotMatch(csv, /secret@example/);
+    assert.match(csv, /Order ID,Machine ID/);assert.doesNotMatch(csv, /secret@example/);
     const audit = await (await request('/audit', cookie)).text();
-    assert.match(audit, /booking.created/);
     assert.doesNotMatch(audit, new RegExp(otherAdmin.id));
 
     const readSession = store.createSession(viewer.id);

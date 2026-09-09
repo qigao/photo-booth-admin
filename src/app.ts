@@ -1,18 +1,19 @@
+import { installOrderRoutes } from './order-routes.js';
+import { configuredPhotoSigner, type PhotoSigner } from './order-photos.js';
 import { RegistryError } from './devices/types.js';
 import type { SimulationService } from './devices/simulation.js';
 import express from 'express';
-import type { ErrorRequestHandler, Request, Response, RequestHandler } from 'express';
+import type { ErrorRequestHandler } from 'express';
 import { join } from 'node:path';
 import { PlatformStore } from './store.js';
 import { booths } from './booths.js';
-import { parseBooking } from './booking-validation.js';
 import { installAuth, currentUser, requireAdmin } from './auth.js';
 import { root } from './paths.js';
 import { installDeviceRoutes } from './devices/routes.js';
 
-export interface AppOptions { store: PlatformStore; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; }
+export interface AppOptions { store: PlatformStore; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; }
 
-export function createApp({ store, secureCookies = false, publicOrigin, simulation }: AppOptions) {
+export function createApp({ store, secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner() }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
   app.set('view engine', 'ejs'); app.set('views', join(root, 'views'));
@@ -70,23 +71,10 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     }
   });
   app.get('/mqtt/activity', (_req, res) => res.json({ entries: store.telemetry.traffic(currentUser(res).workspaceId) }));
-  const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
-  const date = (value: string) => new Date(value + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const selected = (req: Request, res: Response) => { const q = String(req.query.q || '').slice(0, 100); const status = String(req.query.status || 'All'); return { q, status, bookings: store.bookings(currentUser(res).workspaceId).filter(b => `${b.name} ${b.email} ${b.booth}`.toLowerCase().includes(q.toLowerCase()) && (status === 'All' || b.status === status)) }; };
-  const locals = (req: Request, res: Response) => ({ ...selected(req, res), all: store.bookings(currentUser(res).workspaceId), deviceCount: store.devices.list(currentUser(res).workspaceId).length, locationCount: store.devices.locations(currentUser(res).workspaceId).length, booths, money, date, page: req.path === '/booths' ? 'booths' : req.path === '/bookings' ? 'bookings' : 'overview' });
-  app.get(['/', '/bookings', '/booths'], (req, res) => res.render(req.query.fragment === '1' ? 'partials/bookings' : 'index', locals(req, res)));
-  const createBooking: RequestHandler<Record<string, never>, string, Record<string, unknown>> = (req, res) => {
-    const booking = parseBooking(req.body ?? {});
-    if (!booking) return res.status(422).send('<p class="alert alert-error form-error" role="alert">Please enter an event name, valid email and date, a booth, and an amount between $0 and $100,000 (up to two decimal places).</p>');
-    store.addBooking(currentUser(res), booking);
-    if (req.get('HX-Request')) return res.set('HX-Redirect', '/bookings').send('Booking created');
-    res.redirect(303, '/bookings');
-  };
-  app.post('/bookings', requireAdmin, createBooking);
-  app.get('/export.csv', (req, res) => {
-    const cell = (value: string | number) => '"' + String(value).replace(/^[=+@\-\t\r]/, "'$&").replaceAll('"', '""') + '"';
-    const rows = selected(req, res).bookings.map(b => [b.name, b.email, b.date, b.booth, b.status, b.amount].map(cell).join(','));
-    res.attachment('frame-bookings.csv').type('text/csv').send(['Event,Email,Date,Booth,Status,Amount', ...rows].join('\r\n'));
+  installOrderRoutes(app, store, photoSigner);
+  app.get('/', (_req,res)=> {
+    const workspaceId=currentUser(res).workspaceId;
+    res.render('index',{deviceCount:store.devices.list(workspaceId).length,locationCount:store.devices.locations(workspaceId).length});
   });
   app.get('/audit', requireAdmin, (_req, res) => res.render('audit', { entries: store.audit(currentUser(res).workspaceId) }));
   app.use((_, res) => res.status(404).send('Page not found. <a href="/">Return to dashboard</a>'));

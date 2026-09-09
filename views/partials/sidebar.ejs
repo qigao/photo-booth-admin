@@ -3,9 +3,9 @@
   <div class="workspace"><span class="workspace-icon">F</span><div><strong><%= user.workspaceName %></strong><small>Workspace</small></div><span class="workspace-tag">PRO</span></div>
   <span class="nav-label">WORKSPACE</span>
   <nav aria-label="Main navigation">
-  <% [['overview','/','grid','Overview'],['analytics','/analytics','grid','Analytics'],['bookings','/bookings','calendar','Bookings'],['devices','/devices','device','Devices'],['locations','/locations','location','Locations'],['booths','/booths','camera','Booth models'],...(user.role === 'admin' ? [['audit','/audit','audit','Audit history']] : [])].forEach(([key,url,icon,label]) => { %>
+  <% [['overview','/','grid','Overview'],['analytics','/analytics','grid','Analytics'],['bookings','/bookings','calendar','Orders'],['devices','/devices','device','Devices'],['locations','/locations','location','Locations'],['photos','/photos','camera','Order photos'],...(user.role === 'admin' ? [['audit','/audit','audit','Audit history']] : [])].forEach(([key,url,icon,label]) => { %>
     <a class="nav-link <%= activePage === key ? 'active' : '' %>" href="<%= url %>" <%- activePage === key ? 'aria-current="page"' : '' %>><svg aria-hidden="true"><use href="#<%= icon %>"/></svg><%= label %></a>
   <% }); %>
   </nav>
-  <div class="sidebar-bottom"><div class="studio-note"><span class="note-star">✳</span><h3>Good times, captured.</h3><p>Your next great event<br>starts right here.</p><a class="text-button" href="/bookings">View bookings <span>↗</span></a></div><div class="profile"><span class="studio-avatar profile-avatar">FS</span><div><strong><%= user.email %></strong><small><%= user.role === 'admin' ? 'Administrator' : 'Viewer' %></small></div></div></div>
+  <div class="sidebar-bottom"><div class="studio-note"><span class="note-star">✳</span><h3>Good times, captured.</h3><p>Your next great event<br>starts right here.</p><a class="text-button" href="/bookings">View orders <span>↗</span></a></div><div class="profile"><span class="studio-avatar profile-avatar">FS</span><div><strong><%= user.email %></strong><small><%= user.role === 'admin' ? 'Administrator' : 'Viewer' %></small></div></div></div>
 </aside>

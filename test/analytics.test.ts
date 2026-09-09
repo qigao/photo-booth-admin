@@ -60,7 +60,7 @@ test('analytics migration preserves registrations and persists reports across re
     const workspace=store.createWorkspace('Persist');const actor=store.createUser({email:'a@example.com',passwordHash:'test',role:'admin',workspaceId:workspace.id});
     const site=store.devices.addLocation(actor,{name:'Site'});const device=store.devices.register(actor,{name:'Device',serial:'PERSIST',model:'Mini',locationId:site.id});
     const credential=store.devices.issueCredential(actor,device.id);store.close();
-    const previous=new DatabaseSync(file);previous.exec('DROP TABLE reported_refunds; DROP TABLE reported_payments; DROP TABLE device_online_spans; DROP TABLE analytics_coverage; DROP TABLE analytics_demo_devices; DELETE FROM schema_migrations WHERE version>=6;');previous.close();
+    const previous=new DatabaseSync(file);previous.exec('DROP TABLE device_orders; DROP TABLE reported_refunds; DROP TABLE reported_payments; DROP TABLE device_online_spans; DROP TABLE analytics_coverage; DROP TABLE analytics_demo_devices; DELETE FROM schema_migrations WHERE version>=6;');previous.close();
     store=new PlatformStore(file);assert.ok(store.devices.authenticate(device.id,credential));
     store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:999,currency:'CNY',occurredAt:Date.now()-1000});
     store.close();store=new PlatformStore(file);

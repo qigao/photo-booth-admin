@@ -13,7 +13,7 @@ test('all admin pages share navigation icons, active link, mobile toggle and sig
   await new Promise<void>(resolve => server.once('listening', resolve));
   try {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    for (const path of ['/', '/bookings', '/booths', '/devices', '/locations', '/audit']) {
+    for (const path of ['/', '/bookings', '/photos', '/devices', '/locations', '/audit']) {
       const response = await fetch(base + path, { headers: { Cookie: `frame_session=${session.token}` } });
       assert.equal(response.status, 200);
       const html = await response.text();

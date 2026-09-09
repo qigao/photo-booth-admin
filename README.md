@@ -62,9 +62,9 @@ To deliberately import legacy bookings into an existing administrator's workspac
 npm run bookings:import -- --file data/bookings.json --actor admin@example.com --confirm-legacy
 ```
 
-Review the source first: it may contain sample bookings. Import validates every row and commits the batch atomically. Repeating an identical batch is a no-op; conflicting IDs reject the whole batch. The source file is never modified. Legacy amounts become integer cents in SQLite; the current booking UI is USD-only.
+Review the source first: it may contain sample bookings. Import validates every row and commits the batch atomically. Repeating an identical batch is a no-op; conflicting IDs reject the whole batch. The source file is never modified. Legacy amounts remain integer cents in SQLite; the order UI reads MQTT order reports and keeps currencies separate.
 
-Each user belongs to exactly one workspace. Admins create bookings, manage locations/devices/credentials, export and view audit history; viewers read their workspace's bookings, locations/devices and export. User-supplied workspace IDs are never used for access control. Locations belong to workspaces, and a database foreign key prevents assigning a device to another workspace's location. There are no per-location user grants yet: workspace membership is the access boundary. Session tokens are hashed in SQLite, expire after eight hours, rotate on login and are revoked on logout. Anonymous login-form sessions expire after 20 minutes. Sign-in attempts are limited per directly connected IP to 10 per 15 minutes. Behind a reverse proxy this intentionally shares the proxy's bucket; forwarded client IPs are not trusted.
+Each user belongs to exactly one workspace. Admins manage locations/devices/credentials, export and view audit history; viewers read their workspace's MQTT orders, order photos, locations/devices and export. User-supplied workspace IDs are never used for access control. Locations belong to workspaces, and a database foreign key prevents assigning a device to another workspace's location. There are no per-location user grants yet: workspace membership is the access boundary. Session tokens are hashed in SQLite, expire after eight hours, rotate on login and are revoked on logout. Anonymous login-form sessions expire after 20 minutes. Sign-in attempts are limited per directly connected IP to 10 per 15 minutes. Behind a reverse proxy this intentionally shares the proxy's bucket; forwarded client IPs are not trusted.
 
 ## Device management
 
@@ -76,7 +76,7 @@ Administrators can issue a random device credential displayed only in that POST 
 
 The server now runs an authenticated MQTT-over-WebSocket broker at `/mqtt`, with device topic ACLs, 30-second heartbeat expiry and read-only diagnostic commands. Device detail pages receive authenticated live updates at `/live`; the registry refreshes every 10 seconds. See [MQTT protocol and simulator](docs/mqtt.md) for provisioning and deployment. Map actions support device deletion and empty-location deletion with retained history; cross-workspace transfer and restoration are not implemented.
 
-Booth availability/session counts remain illustrative. The chart covers September 2026; the top revenue card covers all confirmed/completed bookings. New bookings start Pending. CSV export includes only the signed-in workspace's bookings.
+Orders come from MQTT reports and include authenticated machine IDs and photo references. Analytics uses reported payments/refunds. CSV exports the current filtered order page within the signed-in workspace.
 
 Payment processing, real hardware integration, booking status editing, account recovery/MFA and PicImpact integration are not implemented. This is a single-host foundation, not a horizontally scaled deployment. For HTTPS deployment set `NODE_ENV=production` and `FRAME_PUBLIC_ORIGIN=https://your-host` (origin only) behind an HTTPS reverse proxy; cookies are then Secure. Back up SQLite consistently using SQLite backup tooling or stop the process before copying the database; WAL files may contain recent writes. Restrict access to the database and backups because they contain account and booking data. Fonts use Google Fonts with local sans-serif fallbacks; scripts are served locally.
 
@@ -91,3 +91,7 @@ Locations and Overview now share Leaflet maps and fleet status cards. Admins can
 Left-click the location map for contextual address/device actions. The editor opens on demand; save/delete updates the map in place. Empty locations can be deleted after their devices are moved or deleted. Deleting a device revokes its credential and preserves diagnostic/audit history.
 
 Analytics: open `/analytics` for ECharts revenue/device/reliability comparisons. Generate the explicitly simulated 45-day dataset with `npm run analytics:demo -- <admin-email>`. [Data contract and calculation boundaries](docs/analytics.md).
+
+## Machine orders and photos
+
+Bookings now displays MQTT machine orders; Order photos replaces the illustrative Booth models page. See [order protocol, RustFS configuration and simulation](docs/orders.md). Legacy bookings remain stored but are not shown as orders.

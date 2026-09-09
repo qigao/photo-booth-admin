@@ -99,6 +99,15 @@ const migrations = [
    ) STRICT;
    CREATE INDEX IF NOT EXISTS refunds_period ON reported_refunds(workspace_id,source,currency,occurred_at);
    CREATE INDEX IF NOT EXISTS refunds_payment ON reported_refunds(workspace_id,payment_transaction_id);`,
+  `CREATE TABLE IF NOT EXISTS device_orders (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id), order_id TEXT NOT NULL,
+    device_id TEXT NOT NULL REFERENCES devices(id), transaction_id TEXT NOT NULL,
+    photo_count INTEGER NOT NULL CHECK(photo_count BETWEEN 0 AND 20), photos_json TEXT NOT NULL,
+    received_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    PRIMARY KEY(workspace_id,order_id), UNIQUE(workspace_id,transaction_id),
+    FOREIGN KEY(workspace_id,transaction_id) REFERENCES reported_payments(workspace_id,transaction_id)
+   ) STRICT;
+   CREATE INDEX IF NOT EXISTS orders_device ON device_orders(workspace_id,device_id,received_at);`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

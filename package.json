@@ -19,12 +19,15 @@
     "user:create": "tsx src/manage.ts create-user",
     "bookings:import": "tsx src/manage.ts import-bookings",
     "device:simulate": "tsx src/simulator.ts",
-    "analytics:demo": "tsx src/analytics-demo.ts"
+    "analytics:demo": "tsx src/analytics-demo.ts",
+    "orders:simulate": "tsx src/order-demo.ts"
   },
   "engines": {
     "node": ">=22.13"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1128.0",
+    "@aws-sdk/s3-request-presigner": "3.1128.0",
     "aedes": "1.1.2",
     "alpinejs": "3.14.9",
     "echarts": "6.1.0",

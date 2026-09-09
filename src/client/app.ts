@@ -13,12 +13,7 @@ interface DocumentEventMap {
 document.addEventListener('alpine:init', () => {
   Alpine.data('dashboard', () => ({
     mobileOpen: false,
-    openBooking() {
-      this.mobileOpen = false;
-      document.getElementById('form-message')?.replaceChildren();
-      const dialog = this.$refs.bookingDialog;
-      if (dialog instanceof HTMLDialogElement) dialog.showModal();
-    },
+
   }));
 });
 
