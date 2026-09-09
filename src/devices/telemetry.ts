@@ -4,30 +4,33 @@ import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Permission } from '../permissions.js';
+import type { OrderWorkflowStore } from '../order-workflows.js';
 import type { User } from '../types.js';
-import type { Device } from './types.js';
+import type { Device, DeviceCapability } from './types.js';
 import { RegistryError } from './types.js';
 
 export interface Command {
   id: string; deviceId: string; workspaceId: string; actorId: string;
   createdAt: number; expiresAt: number; status: 'pending' | 'acknowledged' | 'succeeded' | 'failed' | 'timed-out';
   acknowledgedAt: number | null; completedAt: number | null; message: string | null;
+  type: 'diagnostic' | DeviceCapability; orderId: string | null; reason: string | null;
 }
 export interface TrafficEntry {
   sequence: number; at: number; workspaceId: string; deviceId: string; deviceName: string;
   direction: 'RX' | 'TX'; type: string; summary: string;
 }
 const columns = `id,device_id AS deviceId,workspace_id AS workspaceId,actor_id AS actorId,
- created_at AS createdAt,expires_at AS expiresAt,status,acknowledged_at AS acknowledgedAt,completed_at AS completedAt,message`;
+ created_at AS createdAt,expires_at AS expiresAt,status,acknowledged_at AS acknowledgedAt,completed_at AS completedAt,message,type,order_id AS orderId,reason`;
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 type Event = { v: 1; id: string } & (
-  { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string }
+  { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string; capabilities?: DeviceCapability[] }
   | ({ type: 'order' } & OrderReport)
   | ({ type: 'payment' } & PaymentReport)
   | ({ type: 'refund' } & RefundReport)
   | { type: 'offline' }
   | { type: 'ack'; commandId: string }
   | { type: 'result'; commandId: string; outcome: 'succeeded' | 'failed'; message: string }
+  | { type: 'fulfillment'; orderId: string; operationId: string; stage: 'capture' | 'upload' | 'print'; status: 'queued' | 'running' | 'succeeded' | 'failed'; sequence: number; occurredAt: number; message: string }
 );
 export function parseEvent(value: unknown): Event {
   if (!value || typeof value !== 'object') throw new Error('Invalid event');
@@ -39,6 +42,10 @@ export function parseEvent(value: unknown): Event {
     valid &&= typeof e.availability === 'string' && ['available', 'busy', 'maintenance'].includes(e.availability)
       && typeof e.health === 'string' && ['healthy', 'warning', 'fault'].includes(e.health)
       && [e.firmware, e.config].every(v => typeof v === 'string' && v.length > 0 && v.length <= 64);
+    if (e.capabilities !== undefined) {
+      keys.push('capabilities');
+      valid &&= Array.isArray(e.capabilities) && e.capabilities.length <= 2 && e.capabilities.every(capability => capability === 'retry-upload' || capability === 'reprint') && new Set(e.capabilities).size === e.capabilities.length;
+    }
   } else if (e.type === 'payment' || e.type === 'refund') {
     if (e.type === 'refund') { keys.push('paymentTransactionId'); valid &&= uuid(e.paymentTransactionId); }
     keys = keys.concat(['transactionId', 'amountMinor', 'currency', 'occurredAt']);
@@ -50,6 +57,11 @@ export function parseEvent(value: unknown): Event {
       && typeof e.currency==='string' && ['CNY','USD','EUR'].includes(e.currency) && Number.isSafeInteger(e.paidAt) && Number(e.paidAt)>=0
       && Number.isInteger(e.photoCount) && Number(e.photoCount)>=0 && Number(e.photoCount)<=20 && Array.isArray(e.photos) && e.photos.length<=Number(e.photoCount)
       && e.photos.every(key=>typeof key==='string' && key.length<=512 && /^[a-zA-Z0-9/_ .-]+$/.test(key) && !key.split('/').some(part=>!part || part==='.' || part==='..')) && new Set(e.photos).size===e.photos.length;
+  } else if (e.type === 'fulfillment') {
+    keys = keys.concat(['orderId', 'operationId', 'stage', 'status', 'sequence', 'occurredAt', 'message']);
+    valid &&= uuid(e.orderId) && uuid(e.operationId) && typeof e.stage === 'string' && ['capture', 'upload', 'print'].includes(e.stage)
+      && typeof e.status === 'string' && ['queued', 'running', 'succeeded', 'failed'].includes(e.status) && Number.isSafeInteger(e.sequence) && Number(e.sequence) >= 0
+      && Number.isSafeInteger(e.occurredAt) && Number(e.occurredAt) >= 0 && typeof e.message === 'string' && !!e.message.trim() && e.message.length <= 500;
   } else if (e.type === 'ack' || e.type === 'result') {
     keys.push('commandId'); valid &&= uuid(e.commandId);
     if (e.type === 'result') {
@@ -64,7 +76,7 @@ export function parseEvent(value: unknown): Event {
 export class TelemetryStore extends EventEmitter {
   private readonly trafficEntries: TrafficEntry[] = [];
   private trafficSequence = 0;
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }) { super(); }
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly workflow?: OrderWorkflowStore) { super(); }
   traffic(workspaceId: string): TrafficEntry[] {
     return this.trafficEntries.filter(entry => entry.workspaceId === workspaceId).slice(-100).reverse().map(entry => ({ ...entry }));
   }
@@ -77,12 +89,14 @@ export class TelemetryStore extends EventEmitter {
     const event = parseEvent(value);
     // Only controlled protocol fields. Never retain CONNECT, raw payloads, firmware or free-text results.
     const summary = event.type === 'order' ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · ${event.photoCount} photos · order received` : (event.type === 'payment' || event.type === 'refund') ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · reported ${event.type}` : event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
-      : event.type === 'offline' ? 'Offline message accepted'
+      : event.type === 'offline' ? 'Offline message accepted' : event.type === 'fulfillment' ? `${event.stage} · ${event.status}`
       : `${event.commandId} · ${event.type === 'ack' ? 'acknowledged' : event.outcome}`;
     this.appendTraffic(device, 'RX', event.type, `${summary}${applied ? '' : ' · duplicate ignored'}`);
   }
-  forwarded(device: Device, commandId: string): void {
-    if (uuid(commandId)) this.appendTraffic(device, 'TX', 'diagnostic', `${commandId} · forwarded, awaiting device result`);
+  forwarded(device: Device, command: Pick<Command, 'id' | 'type'> | string): void {
+    const id = typeof command === 'string' ? command : command.id;
+    const type = typeof command === 'string' ? 'diagnostic' : command.type;
+    if (uuid(id)) this.appendTraffic(device, 'TX', type, `${id} · forwarded, awaiting device result`);
   }
   private transaction<T>(operation: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
@@ -99,13 +113,47 @@ export class TelemetryStore extends EventEmitter {
       this.authorize(actor,'device.diagnose',device ? String(device.location_id) : undefined);
       if (!device) throw new RegistryError(404, 'Device not found');
       const existing = this.db.prepare(`SELECT ${columns} FROM device_commands WHERE workspace_id=? AND device_id=? AND request_key=?`).get(actor.workspaceId, deviceId, requestKey) as unknown as Command | undefined;
-      if (existing) return existing;
+      if (existing) {
+        if (existing.type !== 'diagnostic' || existing.orderId !== null || existing.reason !== null) throw new RegistryError(409, 'Conflicting diagnostic command request');
+        return existing;
+      }
       if (device.credential_status !== 'active' && !simulation) throw new RegistryError(409, 'Issue a device credential first');
       if (this.db.prepare("SELECT 1 FROM device_commands WHERE device_id=? AND status IN ('pending','acknowledged') AND expires_at>?").get(deviceId, now)) throw new RegistryError(409, 'A diagnostic is already in progress');
       const id = randomUUID();
       this.db.prepare("INSERT INTO device_commands(id,device_id,workspace_id,actor_id,request_key,created_at,expires_at,status) VALUES (?,?,?,?,?,?,?,'pending')").run(id, deviceId, actor.workspaceId, actor.id, requestKey, now, now + 30_000);
       this.audit(actor, 'device.command.created', id, 'pending');
       return this.commands(actor.workspaceId, deviceId).find(command => command.id === id)!;
+    });
+    this.emit('change', actor.workspaceId);
+    this.emit('command', result);
+    return result;
+  }
+  fulfillmentCommand(actor: User, orderId: string, type: DeviceCapability, requestKey: unknown, reason: unknown, now = Date.now(), simulation = false): Command {
+    if (!uuid(requestKey) || !uuid(orderId) || (type !== 'retry-upload' && type !== 'reprint')) throw new RegistryError(422, 'Invalid fulfillment command');
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 500) throw new RegistryError(422, 'Reason must contain 1–500 characters');
+    const normalizedReason = reason.trim();
+    const result = this.transaction(() => {
+      const order = this.orders.get(actor.workspaceId, orderId);
+      this.authorize(actor, 'order.manage', order.locationId);
+      const device = this.db.prepare('SELECT credential_status,location_id,capabilities_json FROM devices WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(actor.workspaceId, order.deviceId);
+      if (!device) throw new RegistryError(409, 'Order device is no longer available');
+      if (String(device.location_id) !== order.locationId) throw new RegistryError(409, 'Device has moved since this order');
+      const existing = this.db.prepare(`SELECT ${columns} FROM device_commands WHERE workspace_id=? AND device_id=? AND request_key=?`).get(actor.workspaceId, order.deviceId, requestKey) as unknown as Command | undefined;
+      if (existing) {
+        if (existing.type !== type || existing.orderId !== orderId || existing.reason !== normalizedReason) throw new RegistryError(409, 'Conflicting fulfillment command request');
+        return existing;
+      }
+      if (order.source === 'simulation' && !simulation) throw new RegistryError(409, 'Simulation orders require an active simulation');
+      let capabilities: unknown = [];
+      try { capabilities = JSON.parse(String(device.capabilities_json)); } catch { /* reject below */ }
+      if (!Array.isArray(capabilities) || !capabilities.includes(type)) throw new RegistryError(409, 'Device does not advertise this capability');
+      if (device.credential_status !== 'active' && !simulation) throw new RegistryError(409, 'Issue a device credential first');
+      if (this.db.prepare("SELECT 1 FROM device_commands WHERE device_id=? AND status IN ('pending','acknowledged') AND expires_at>?").get(order.deviceId, now)) throw new RegistryError(409, 'A device command is already in progress');
+      const id = randomUUID();
+      this.db.prepare("INSERT INTO device_commands(id,device_id,workspace_id,actor_id,request_key,created_at,expires_at,status,type,order_id,reason) VALUES (?,?,?,?,?,?,?,'pending',?,?,?)")
+        .run(id, order.deviceId, actor.workspaceId, actor.id, requestKey, now, now + 30_000, type, orderId, normalizedReason);
+      this.audit(actor, 'device.command.created', id, 'pending');
+      return this.commands(actor.workspaceId, order.deviceId).find(command => command.id === id)!;
     });
     this.emit('change', actor.workspaceId);
     this.emit('command', result);
@@ -124,15 +172,22 @@ export class TelemetryStore extends EventEmitter {
       if (event.type === 'order') return this.orders.ingest(device, event, source, now);
       if (event.type === 'refund') return this.analytics.refund(device, event, source, now);
       if (event.type === 'payment') return this.analytics.payment(device, event, source, now);
+      if (event.type === 'fulfillment') {
+        if (!this.workflow) throw new Error('Fulfillment workflow unavailable');
+        if (this.orders.get(device.workspaceId, event.orderId).source !== source) throw new Error('Fulfillment source does not match order');
+        return this.workflow.ingestFulfillment(device, event, now);
+      }
       if (event.type === 'heartbeat') {
         this.analytics.heartbeat(device, event.health, source, now);
-        this.db.prepare("UPDATE devices SET last_seen_at=?,connection_state='online',availability=?,health=?,firmware_version=?,config_version=? WHERE id=?").run(now, event.availability, event.health, event.firmware, event.config, device.id);
+        if (event.capabilities === undefined) this.db.prepare("UPDATE devices SET last_seen_at=?,connection_state='online',availability=?,health=?,firmware_version=?,config_version=? WHERE id=?").run(now, event.availability, event.health, event.firmware, event.config, device.id);
+        else this.db.prepare("UPDATE devices SET last_seen_at=?,connection_state='online',availability=?,health=?,firmware_version=?,config_version=?,capabilities_json=? WHERE id=?").run(now, event.availability, event.health, event.firmware, event.config, JSON.stringify(event.capabilities), device.id);
       } else if (event.type === 'offline') {
         this.analytics.offline(device.id, now);
         this.db.prepare("UPDATE devices SET connection_state='offline',availability='unknown',health='unknown' WHERE id=?").run(device.id);
       } else {
         const command = this.db.prepare(`SELECT ${columns} FROM device_commands WHERE id=? AND device_id=? AND workspace_id=?`).get(event.commandId, device.id, device.workspaceId) as unknown as Command | undefined;
         if (!command) throw new Error('Invalid command');
+        if (command.orderId && this.orders.get(device.workspaceId, command.orderId).source !== source) throw new Error('Command receipt source does not match order');
         if (['pending', 'acknowledged'].includes(command.status) && command.expiresAt > now) {
           if (event.type === 'ack' && command.status === 'pending') this.db.prepare("UPDATE device_commands SET status='acknowledged',acknowledged_at=? WHERE id=?").run(now, command.id);
           if (event.type === 'result') this.db.prepare('UPDATE device_commands SET status=?,completed_at=?,message=? WHERE id=?').run(event.outcome, now, event.message, command.id);

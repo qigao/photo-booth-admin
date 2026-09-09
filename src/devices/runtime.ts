@@ -92,13 +92,19 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const device = current(client);
     if (!device || packet.topic !== `${prefix(device)}/commands` || packet.retain) return null;
     try {
-      const value = JSON.parse(packet.payload.toString()) as { expiresAt?: number; id?: string };
+      const value = JSON.parse(packet.payload.toString()) as { expiresAt?: number; id?: string; type?: unknown; orderId?: unknown; reason?: unknown };
       if (typeof value.expiresAt !== 'number' || value.expiresAt <= Date.now()) return null;
       const command=store.telemetry.commands(device.workspaceId,device.id).find(c=>c.id===value.id);
-      if(!command || command.expiresAt!==value.expiresAt || !['pending','acknowledged'].includes(command.status))return null;
+      if(!command || command.expiresAt!==value.expiresAt || value.type!==command.type || value.orderId!==(command.orderId ?? undefined) || value.reason!==(command.reason ?? undefined) || !['pending','acknowledged'].includes(command.status))return null;
       const author=store.user(command.actorId);
-      if(!author || !store.can({...author,workspaceId:command.workspaceId},'device.diagnose',device.locationId))return null;
-      store.telemetry.forwarded(device, command.id);
+      if(!author)return null;
+      if(command.type==='diagnostic') { if(!store.can({...author,workspaceId:command.workspaceId},'device.diagnose',device.locationId))return null; }
+      else {
+        if(!command.orderId || !device.capabilities.includes(command.type))return null;
+        const order=store.orders.get(command.workspaceId,command.orderId);
+        if(order.deviceId!==device.id || order.locationId!==device.locationId || (order.source==='simulation')!==simulationIds.has(client) || !store.can({...author,workspaceId:command.workspaceId},'order.manage',order.locationId))return null;
+      }
+      store.telemetry.forwarded(device, command);
       return packet;
     } catch { return null; }
   };
@@ -120,9 +126,18 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     if (!client || !current(client) || command.expiresAt <= Date.now() || !['pending', 'acknowledged'].includes(command.status)) return;
     const device = current(client)!;
     const author=store.user(command.actorId);
-    if(!author || !store.can({...author,workspaceId:command.workspaceId},'device.diagnose',device.locationId))return;
+    if(!author)return;
+    if(command.type==='diagnostic') { if(!store.can({...author,workspaceId:command.workspaceId},'device.diagnose',device.locationId))return; }
+    else {
+      if(!command.orderId || !device.capabilities.includes(command.type))return;
+      let order;
+      try { order=store.orders.get(command.workspaceId,command.orderId); } catch { return; }
+      if(order.deviceId!==device.id || order.locationId!==device.locationId || (order.source==='simulation')!==simulationIds.has(client) || !store.can({...author,workspaceId:command.workspaceId},'order.manage',order.locationId))return;
+    }
+    const body: Record<string, unknown> = { v: 1, type: command.type, id: command.id, expiresAt: command.expiresAt };
+    if(command.orderId) { body.orderId=command.orderId; body.reason=command.reason; }
     broker.publish({ cmd: 'publish', dup: false, topic: `${prefix(device)}/commands`, qos: 1, retain: false,
-      payload: Buffer.from(JSON.stringify({ v: 1, type: 'diagnostic', id: command.id, expiresAt: command.expiresAt })) }, () => {});
+      payload: Buffer.from(JSON.stringify(body)) }, () => {});
   };
   const sendPending = (client: Client) => {
     const device = current(client);
@@ -137,7 +152,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const user = store.session(identity.token)?.user;
     const device = user?.workspaceId === identity.workspaceId ? store.devices.get(user.workspaceId, identity.deviceId, store.scope(user,'device.read')) : null;
     if (!user || !device) { socket.close(1008, 'Session expired'); return; }
-    const payload = JSON.stringify({ type: 'snapshot', device, commands: store.telemetry.commands(user.workspaceId, device.id) });
+    const payload = JSON.stringify({ type: 'snapshot', device, commands: store.telemetry.commands(user.workspaceId, device.id).filter(command => command.type === 'diagnostic') });
     if (socket.bufferedAmount > 65536) { socket.terminate(); return; }
     socket.send(payload);
   };

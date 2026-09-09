@@ -16,7 +16,8 @@ export async function startSimulator(options: SimulatorOptions) {
   if (!/^[a-f0-9]{64}$/.test(options.credential)) throw new Error('Provide a valid device credential');
   if (options.stateFile !== ':memory:') mkdirSync(dirname(options.stateFile), { recursive: true });
   const cache = new DatabaseSync(options.stateFile);
-  cache.exec('CREATE TABLE IF NOT EXISTS receipts (device_id TEXT NOT NULL, command_id TEXT NOT NULL, ack TEXT NOT NULL, result TEXT, expires_at INTEGER NOT NULL, PRIMARY KEY(device_id,command_id)) STRICT;');
+  cache.exec('CREATE TABLE IF NOT EXISTS receipts (device_id TEXT NOT NULL, command_id TEXT NOT NULL, ack TEXT NOT NULL, result TEXT, expires_at INTEGER NOT NULL, fulfillment_json TEXT NOT NULL DEFAULT \'[]\', PRIMARY KEY(device_id,command_id)) STRICT;');
+  if (!cache.prepare("SELECT 1 FROM pragma_table_info('receipts') WHERE name='fulfillment_json'").get()) cache.exec("ALTER TABLE receipts ADD COLUMN fulfillment_json TEXT NOT NULL DEFAULT '[]'");
   cache.prepare('DELETE FROM receipts WHERE expires_at<?').run(Date.now() - 86_400_000);
   const topic = `v1/${options.workspaceId}/devices/${options.deviceId}`;
   const client = connect(options.url, {
@@ -39,26 +40,33 @@ export async function startSimulator(options: SimulatorOptions) {
   const publish = (payload: string) => client.publish(`${topic}/events`, payload, { qos: 1, retain: false }, () => {});
   const heartbeat = () => {
     if (!client.connected) return;
-    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: options.mode === 'failure' ? 'fault' : 'healthy', firmware: 'sim-1', config: '1' });
+    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: options.mode === 'failure' ? 'fault' : 'healthy', firmware: 'sim-1', config: '1', capabilities: ['retry-upload', 'reprint'] });
     publish(payload);
     if (options.mode === 'duplicate') publish(payload);
   };
   client.on('message', (receivedTopic, payload) => {
     if (receivedTopic !== `${topic}/commands` || payload.length > 4096) return;
-    let command: { v?: unknown; type?: unknown; id?: unknown; expiresAt?: unknown };
+    let command: { v?: unknown; type?: unknown; id?: unknown; expiresAt?: unknown; orderId?: unknown; reason?: unknown };
     try { command = JSON.parse(payload.toString()); } catch { return; }
-    if (!command || command.v !== 1 || command.type !== 'diagnostic' || typeof command.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(command.id)
-      || typeof command.expiresAt !== 'number' || !Number.isSafeInteger(command.expiresAt) || command.expiresAt <= Date.now() || command.expiresAt > Date.now() + 30_000) return;
-    let receipt = cache.prepare('SELECT ack,result FROM receipts WHERE device_id=? AND command_id=?').get(options.deviceId, command.id);
+    const retry = command.type === 'retry-upload' || command.type === 'reprint';
+    const expected = retry ? ['v', 'type', 'id', 'expiresAt', 'orderId', 'reason'] : ['v', 'type', 'id', 'expiresAt'];
+    if (!command || command.v !== 1 || (command.type !== 'diagnostic' && !retry) || typeof command.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(command.id)
+      || typeof command.expiresAt !== 'number' || !Number.isSafeInteger(command.expiresAt) || command.expiresAt <= Date.now() || command.expiresAt > Date.now() + 30_000
+      || (retry && (typeof command.orderId !== 'string' || !/^[a-f0-9-]{36}$/i.test(command.orderId) || typeof command.reason !== 'string' || command.reason.length > 500))
+      || Object.keys(command).some(key => !expected.includes(key))) return;
+    let receipt = cache.prepare('SELECT ack,result,fulfillment_json AS fulfillmentJson FROM receipts WHERE device_id=? AND command_id=?').get(options.deviceId, command.id);
     if (!receipt) {
       const ack = JSON.stringify({ v: 1, id: randomUUID(), type: 'ack', commandId: command.id });
       const result = options.mode === 'timeout' ? null : JSON.stringify({ v: 1, id: randomUUID(), type: 'result', commandId: command.id,
-        outcome: options.mode === 'failure' ? 'failed' : 'succeeded', message: options.mode === 'failure' ? 'Simulated camera unavailable' : 'Simulator diagnostic passed (no hardware checked)' });
+        outcome: options.mode === 'failure' ? 'failed' : 'succeeded', message: retry ? `Simulated ${command.type} ${options.mode === 'failure' ? 'failed' : 'succeeded'}; no physical device operation was performed.` : (options.mode === 'failure' ? 'Simulated camera unavailable' : 'Simulator diagnostic passed (no hardware checked)') });
+      const stage = command.type === 'retry-upload' ? 'upload' : 'print';
+      const fulfillment = retry ? ['queued', 'running', ...(options.mode === 'timeout' ? [] : [options.mode === 'failure' ? 'failed' : 'succeeded'])].map((status, sequence) => JSON.stringify({ v: 1, id: randomUUID(), type: 'fulfillment', orderId: command.orderId, operationId: command.id, stage, status, sequence, occurredAt: Date.now(), message: `Simulated ${stage} ${status}; no photos were uploaded and no physical printer was operated.` })) : [];
       // Persist before responding; redelivery after a process restart reuses the same receipts.
-      cache.prepare('INSERT INTO receipts(device_id,command_id,ack,result,expires_at) VALUES (?,?,?,?,?)').run(options.deviceId, command.id, ack, result, command.expiresAt);
-      receipt = { ack, result };
+      cache.prepare('INSERT INTO receipts(device_id,command_id,ack,result,expires_at,fulfillment_json) VALUES (?,?,?,?,?,?)').run(options.deviceId, command.id, ack, result, command.expiresAt, JSON.stringify(fulfillment));
+      receipt = { ack, result, fulfillmentJson: JSON.stringify(fulfillment) };
     }
     publish(String(receipt.ack));
+    for (const fulfillment of JSON.parse(String(receipt.fulfillmentJson)) as string[]) publish(fulfillment);
     if (typeof receipt.result === 'string') {
       publish(receipt.result);
       if (options.mode === 'duplicate') publish(receipt.result);

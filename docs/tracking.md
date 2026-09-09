@@ -48,3 +48,6 @@ Photo gallery management: [#32](https://github.com/qigao/photo-booth-admin/issue
 Demo photo collections: [#34](https://github.com/qigao/photo-booth-admin/issues/34), stacked on #33. Three generated photographic demo collections in S3 and administrator-confirmed whole-collection deletion with resumable tombstones.
 
 Collection viewer: [#36](https://github.com/qigao/photo-booth-admin/issues/36), stacked on #35. Independent authenticated WebP thumbnails, single-current-photo modal with previous/next/thumbnail selection/zoom, and a three-photo MQTT demo collection.
+
+
+Order operations: [#41](https://github.com/qigao/photo-booth-admin/issues/41), stacked on permission PR #51. Scoped exception queue and modal order review, fulfillment receipts and capability-gated retries, separate simulated payment evidence, refund request/approval with reservation limits. [Design and protocol](order-workflows.md). Real payment, physical hardware and browser acceptance remain open.

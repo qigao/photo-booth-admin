@@ -1,3 +1,4 @@
+import { OrderWorkflowStore } from './order-workflows.js';
 import { OrderStore } from './orders.js';
 import { MembershipStore } from './memberships.js';
 import { InvitationStore } from './invitations.js';
@@ -21,6 +22,7 @@ export class PlatformStore {
   readonly telemetry: TelemetryStore;
   readonly analytics: AnalyticsStore;
   readonly orders: OrderStore;
+  readonly workflows: OrderWorkflowStore;
   readonly memberships: MembershipStore;
   readonly invitations: InvitationStore;
   readonly platform: PlatformAdminStore;
@@ -31,7 +33,8 @@ export class PlatformStore {
     this.platform = new PlatformAdminStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.analytics = new AnalyticsStore(this.db);
     this.orders = new OrderStore(this.db, this.analytics, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));
-    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders, (actor, permission, locationId) => this.authorize(actor, permission, locationId));
+    this.workflows = new OrderWorkflowStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
+    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders, (actor, permission, locationId) => this.authorize(actor, permission, locationId), this.workflows);
     this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));
   }
   close(): void { this.db.close(); }

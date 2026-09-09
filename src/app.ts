@@ -1,3 +1,4 @@
+import { installWorkflowRoutes } from './workflow-routes.js';
 import { installOrderRoutes } from './order-routes.js';
 import { installMemberRoutes } from './member-routes.js';
 import { installPlatformRoutes } from './platform-routes.js';
@@ -76,6 +77,7 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     }
   });
   app.get('/mqtt/activity', requirePermission(store,'mqtt.read'), (_req, res) => res.json({ entries: store.telemetry.traffic(currentUser(res).workspaceId).filter(entry => { const d=store.devices.get(currentUser(res).workspaceId,entry.deviceId); return d && store.can(currentUser(res),'mqtt.read',d.locationId) && (!['order','payment','refund'].includes(entry.type) || store.can(currentUser(res),'analytics.read',d.locationId)); }) }));
+  installWorkflowRoutes(app, store, simulation);
   installOrderRoutes(app, store, photoSigner, photoReader, photoDeleter);
   app.get('/', (_req,res)=> {
     const workspaceId=currentUser(res).workspaceId;

@@ -32,7 +32,7 @@ test('allowedLocations unions only matching grants and full scope wins', () => {
 
 const permissions = [
     'device.read', 'device.create', 'device.update', 'device.delete', 'device.configure', 'device.credentials', 'device.diagnose', 'device.simulate', 'device.transfer',
-    'location.read', 'location.create', 'location.update', 'location.delete', 'order.read', 'order.export', 'analytics.read', 'mqtt.read',
+    'location.read', 'location.create', 'location.update', 'location.delete', 'order.read', 'order.manage', 'order.export', 'analytics.read', 'mqtt.read',
     'photo.view', 'photo.download', 'photo.share', 'photo.delete', 'refund.request', 'refund.approve', 'settlement.read', 'settlement.review', 'settlement.export',
     'member.manage', 'audit.read', 'ticket.read', 'ticket.create', 'ticket.assign', 'ticket.update', 'supplies.read', 'supplies.manage',
     'service.read', 'service.manage', 'configuration.publish',
@@ -43,7 +43,7 @@ test('the complete fixed role matrix grants exactly its handwritten permissions'
     owner: permissions,
     manager: [
       'device.read', 'device.create', 'device.update', 'device.delete', 'device.configure', 'device.credentials', 'device.diagnose', 'device.simulate', 'device.transfer',
-      'location.read', 'location.create', 'location.update', 'location.delete', 'order.read', 'order.export', 'analytics.read', 'mqtt.read',
+      'location.read', 'location.create', 'location.update', 'location.delete', 'order.read', 'order.manage', 'order.export', 'analytics.read', 'mqtt.read',
       'photo.view', 'photo.download', 'photo.share', 'refund.request', 'settlement.read', 'settlement.export', 'audit.read',
       'ticket.read', 'ticket.create', 'ticket.assign', 'ticket.update', 'supplies.read', 'supplies.manage', 'service.read', 'service.manage', 'configuration.publish',
     ],

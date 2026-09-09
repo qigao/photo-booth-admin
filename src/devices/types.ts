@@ -18,7 +18,10 @@ export interface Device {
   health: 'unknown' | 'healthy' | 'warning' | 'fault';
   credentialStatus: 'not-issued' | 'active' | 'revoked';
   credentialVersion: number;
+  capabilities: DeviceCapability[];
 }
+
+export type DeviceCapability = 'retry-upload' | 'reprint';
 
 export class RegistryError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }

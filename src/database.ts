@@ -190,6 +190,57 @@ const migrations = [
    CREATE INDEX refunds_location_period ON reported_refunds(workspace_id,location_id,source,currency,occurred_at);
    CREATE INDEX online_location_period ON device_online_spans(workspace_id,location_id,source,start_at);
    CREATE INDEX orders_location ON device_orders(workspace_id,location_id,received_at);`,
+  `ALTER TABLE devices ADD COLUMN capabilities_json TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE device_commands ADD COLUMN type TEXT NOT NULL DEFAULT 'diagnostic';
+   ALTER TABLE device_commands ADD COLUMN order_id TEXT;
+   ALTER TABLE device_commands ADD COLUMN reason TEXT;
+   CREATE TABLE payment_attempts (
+     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     order_id TEXT NOT NULL, request_key TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+     currency TEXT NOT NULL, actor_id TEXT, source TEXT NOT NULL CHECK(source IN ('simulation','channel','device_report')),
+     status TEXT NOT NULL CHECK(status IN ('pending','confirmed','failed')),
+     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+     UNIQUE(workspace_id,order_id,request_key),
+     FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)
+   ) STRICT;
+   CREATE TABLE channel_payments (
+     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     order_id TEXT NOT NULL, request_key TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+     currency TEXT NOT NULL, actor_id TEXT, source TEXT NOT NULL CHECK(source IN ('simulation','channel','device_report')),
+     status TEXT NOT NULL CHECK(status IN ('pending','confirmed','failed')),
+     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+     UNIQUE(workspace_id,order_id,request_key),
+     FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)
+   ) STRICT;
+   CREATE INDEX channel_payments_order ON channel_payments(workspace_id,order_id,created_at);
+   CREATE TABLE order_fulfillment_events (
+     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, order_id TEXT NOT NULL,
+     device_id TEXT NOT NULL REFERENCES devices(id), operation_id TEXT NOT NULL,
+     stage TEXT NOT NULL CHECK(stage IN ('capture','upload','print')),
+     status TEXT NOT NULL CHECK(status IN ('queued','running','succeeded','failed')),
+     sequence INTEGER NOT NULL CHECK(sequence>=0), occurred_at INTEGER NOT NULL,
+     received_at INTEGER NOT NULL, message TEXT NOT NULL, accepted INTEGER NOT NULL DEFAULT 1 CHECK(accepted IN (0,1)),
+     UNIQUE(workspace_id,order_id,operation_id,sequence),
+     FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)
+   ) STRICT;
+   CREATE INDEX fulfillment_order ON order_fulfillment_events(workspace_id,order_id,operation_id,sequence DESC);
+   CREATE TABLE refund_requests (
+     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, order_id TEXT NOT NULL,
+     request_key TEXT NOT NULL, requester_id TEXT NOT NULL, amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+     currency TEXT NOT NULL, reason TEXT NOT NULL,
+     status TEXT NOT NULL CHECK(status IN ('requested','approved','rejected','processing','succeeded','failed')),
+     approver_id TEXT, approval_reason TEXT, processor_source TEXT,
+     attempt_count INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+     UNIQUE(workspace_id,order_id,request_key),
+     FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)
+   ) STRICT;
+   CREATE INDEX refunds_order ON refund_requests(workspace_id,order_id,created_at);
+   CREATE TABLE refund_events (
+     id INTEGER PRIMARY KEY, refund_id TEXT NOT NULL REFERENCES refund_requests(id),
+     status TEXT NOT NULL CHECK(status IN ('requested','approved','rejected','processing','succeeded','failed')),
+     actor_id TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX refund_events_refund ON refund_events(refund_id,id);`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

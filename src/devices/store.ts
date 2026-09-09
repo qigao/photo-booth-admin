@@ -4,13 +4,24 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import type { Permission } from '../permissions.js';
 import type { User } from '../types.js';
 import { isBoothName } from '../booking-validation.js';
-import type { Device, Location, LocationSummary } from './types.js';
+import type { Device, DeviceCapability, Location, LocationSummary } from './types.js';
 import { RegistryError } from './types.js';
 
 const columns = `d.id,d.workspace_id AS workspaceId,d.name,d.serial,d.model,
   d.location_id AS locationId,l.name AS locationName,d.firmware_version AS firmwareVersion,
   d.config_version AS configVersion,d.last_seen_at AS lastSeenAt,d.connection_state AS connectionState,
-  d.availability,d.health,d.credential_status AS credentialStatus,d.credential_version AS credentialVersion`;
+  d.availability,d.health,d.credential_status AS credentialStatus,d.credential_version AS credentialVersion,d.capabilities_json AS capabilitiesJson`;
+type DeviceRow = Omit<Device, 'capabilities'> & { capabilitiesJson: string };
+function decodeDevice(row: unknown): Device {
+  const value = row as DeviceRow;
+  let capabilities: DeviceCapability[] = [];
+  try {
+    const parsed = JSON.parse(value.capabilitiesJson);
+    if (Array.isArray(parsed) && parsed.length <= 2 && parsed.every((entry): entry is DeviceCapability => entry === 'retry-upload' || entry === 'reprint') && new Set(parsed).size === parsed.length) capabilities = parsed;
+  } catch { /* Legacy or corrupt data advertises no commands. */ }
+  const { capabilitiesJson: _, ...device } = value;
+  return { ...device, capabilities };
+}
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const adminOnly = (actor: User) => { if (actor.role !== 'admin') throw new RegistryError(403, 'Administrator role required'); };
 function textField(value: unknown, name: string, max: number): string {
@@ -117,7 +128,7 @@ export class DeviceRegistry extends EventEmitter {
 
   list(workspaceId: string, filters: { q?: string; locationId?: string; credentialStatus?: string } = {}, locationIds: readonly string[] | null = null): Device[] {
     const rows = this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.deleted_at IS NULL AND (? IS NULL OR d.location_id IN (SELECT value FROM json_each(?))) ORDER BY d.created_at DESC,d.rowid DESC`)
-      .all(workspaceId, locationIds === null ? null : JSON.stringify(locationIds), JSON.stringify(locationIds)) as unknown as Device[];
+      .all(workspaceId, locationIds === null ? null : JSON.stringify(locationIds), JSON.stringify(locationIds)).map(decodeDevice);
     const q = (filters.q ?? '').toLowerCase();
     return rows.filter(device => `${device.name} ${device.serial} ${device.model} ${device.locationName}`.toLowerCase().includes(q)
       && (!filters.locationId || device.locationId === filters.locationId)
@@ -125,8 +136,9 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   get(workspaceId: string, id: string, locationIds: readonly string[] | null = null): Device | null {
-    return this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.id=? AND d.deleted_at IS NULL AND (? IS NULL OR d.location_id IN (SELECT value FROM json_each(?)))`)
-      .get(workspaceId, id, locationIds === null ? null : JSON.stringify(locationIds), JSON.stringify(locationIds)) as unknown as Device ?? null;
+    const row = this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.id=? AND d.deleted_at IS NULL AND (? IS NULL OR d.location_id IN (SELECT value FROM json_each(?)))`)
+      .get(workspaceId, id, locationIds === null ? null : JSON.stringify(locationIds), JSON.stringify(locationIds));
+    return row ? decodeDevice(row) : null;
   }
 
   register(actor: User, input: Record<string, unknown>): Device {

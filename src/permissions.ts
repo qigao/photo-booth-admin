@@ -1,7 +1,7 @@
 export const PERMISSIONS = [
   'device.read', 'device.create', 'device.update', 'device.delete', 'device.configure', 'device.credentials', 'device.diagnose', 'device.simulate', 'device.transfer',
   'location.read', 'location.create', 'location.update', 'location.delete',
-  'order.read', 'order.export',
+  'order.read', 'order.manage', 'order.export',
   'analytics.read', 'mqtt.read',
   'photo.view', 'photo.download', 'photo.share', 'photo.delete',
   'refund.request', 'refund.approve',
@@ -36,7 +36,7 @@ const templates = {
   manager: [
     'device.read', 'device.create', 'device.update', 'device.delete', 'device.configure', 'device.credentials', 'device.diagnose', 'device.simulate', 'device.transfer',
     'location.read', 'location.create', 'location.update', 'location.delete',
-    'order.read', 'order.export', 'analytics.read', 'mqtt.read',
+    'order.read', 'order.manage', 'order.export', 'analytics.read', 'mqtt.read',
     'photo.view', 'photo.download', 'photo.share', 'refund.request',
     'settlement.read', 'settlement.export', 'audit.read',
     'ticket.read', 'ticket.create', 'ticket.assign', 'ticket.update',
