@@ -14,7 +14,7 @@ test('telemetry deduplicates events and diagnostic commands enforce scope, audit
     assert.ok(store.telemetry, 'persisted telemetry and commands must exist');
     const ws = store.createWorkspace('Studio');
     const actor = store.createUser({ email: 'a@example.com', passwordHash: 'test', workspaceId: ws.id, role: 'admin' });
-    const viewer = { ...actor, role: 'viewer' as const };
+    const viewer = store.createUser({email:'denied@test.com',passwordHash:'test',workspaceId:ws.id,role:'viewer'});
     const location = store.devices.addLocation(actor, { name: 'Lobby' });
     const device = store.devices.register(actor, { name: 'Booth', serial: 'MQ-1', model: 'Mini', locationId: location.id });
     store.devices.issueCredential(actor, device.id);
@@ -23,8 +23,8 @@ test('telemetry deduplicates events and diagnostic commands enforce scope, audit
     assert.equal(store.telemetry.ingest(device, event, 2000), false);
     assert.equal(store.devices.get(ws.id, device.id)?.lastSeenAt, 1000);
     assert.throws(() => store.telemetry.ingest(device, { ...event, id: randomUUID(), health: 'invented' }), /Invalid/);
-    assert.throws(() => store.telemetry.command(viewer, device.id, randomUUID(), 1000), /Administrator/);
-    assert.throws(() => store.telemetry.command({ ...actor, workspaceId: 'other' }, device.id, randomUUID(), 1000), /not found/);
+    assert.throws(() => store.telemetry.command(viewer, device.id, randomUUID(), 1000), /Permission/);
+    assert.throws(() => store.telemetry.command({ ...actor, workspaceId: 'other' }, device.id, randomUUID(), 1000), /Permission/);
     const key = randomUUID();
     const command = store.telemetry.command(actor, device.id, key, 1000);
     assert.equal(store.telemetry.command(actor, device.id, key, 1100).id, command.id);

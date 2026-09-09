@@ -30,7 +30,7 @@ async function main(): Promise<void> {
     options: { email: { type: 'string' }, workspace: { type: 'string' }, role: { type: 'string' }, file: { type: 'string' }, actor: { type: 'string' }, 'confirm-legacy': { type: 'boolean' } },
   });
   const command = positionals[0];
-  if (command !== 'create-user' && command !== 'import-bookings') throw new Error('Use create-user or import-bookings');
+  if (command !== 'create-user' && command !== 'import-bookings' && command !== 'platform-role') throw new Error('Use create-user, import-bookings, or platform-role');
   const store = new PlatformStore(databaseFile());
   try {
     if (command === 'create-user') {
@@ -42,7 +42,7 @@ async function main(): Promise<void> {
       const workspace = store.createWorkspace(values.workspace);
       store.createUser({ email: values.email, passwordHash, workspaceId: workspace.id, role: values.role as 'admin' | 'viewer' });
       console.log('User created. Sign in with the supplied email and password.');
-    } else {
+    } else if (command === 'import-bookings') {
       if (!values.file || !values.actor || !values['confirm-legacy']) {
         throw new Error('Required: --file bookings.json --actor admin@example.com --confirm-legacy (may import demo data)');
       }
@@ -51,6 +51,14 @@ async function main(): Promise<void> {
       const contents = readFileSync(values.file, 'utf8');
       const imported = store.importBookings(actor, JSON.parse(contents) as unknown);
       console.log(`Imported ${imported} booking(s) into the selected administrator's workspace. Source file unchanged.`);
+    } else {
+      if (!values.email || !['platform_admin', 'none'].includes(values.role ?? '')) {
+        throw new Error('Required: --email user@example.com --role platform_admin|none');
+      }
+      const account = store.credential(values.email);
+      if (!account) throw new Error('Existing account required; no platform role was changed');
+      store.platform.provision(account.id, values.role === 'platform_admin' ? 'platform_admin' : null);
+      console.log(values.role === 'platform_admin' ? 'Platform administrator role granted.' : 'Platform administrator role removed.');
     }
   } finally { store.close(); }
 }

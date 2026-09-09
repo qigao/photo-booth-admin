@@ -1,3 +1,4 @@
+import { removeDealerMigrations } from './schema-fixtures.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,10 +25,11 @@ test('deleting map locations/devices retains history, revokes credentials and en
     const token = store.devices.issueCredential(actor, device.id);
     const command = store.telemetry.command(actor, device.id, randomUUID());
     assert.throws(() => store.devices.deleteLocation(actor, site.id), /devices/i);
-    assert.throws(() => store.devices.deleteLocation({ ...actor, role: 'viewer' }, site.id), /Administrator/);
-    assert.throws(() => store.devices.deleteLocation({ ...actor, workspaceId: 'foreign' }, site.id), /not found/);
-    assert.throws(() => store.devices.deleteDevice({ ...actor, role: 'viewer' }, device.id), /Administrator/);
-    assert.throws(() => store.devices.deleteDevice({ ...actor, workspaceId: 'foreign' }, device.id), /not found/);
+    const restricted=store.createUser({email:'denied@test.com',passwordHash:'test',workspaceId:actor.workspaceId,role:'viewer'});
+    assert.throws(() => store.devices.deleteLocation(restricted, site.id), /Permission/);
+    assert.throws(() => store.devices.deleteLocation({ ...actor, workspaceId: 'foreign' }, site.id), /Permission/);
+    assert.throws(() => store.devices.deleteDevice(restricted, device.id), /Permission/);
+    assert.throws(() => store.devices.deleteDevice({ ...actor, workspaceId: 'foreign' }, device.id), /Permission/);
     store.devices.deleteDevice(actor, device.id);
     assert.equal(store.devices.get(ws.id, device.id), null);
     assert.equal(store.devices.authenticate(device.id, token), null);
@@ -127,7 +129,7 @@ test('archive migration preserves existing registrations and deletion rolls back
     const credential = store.devices.issueCredential(actor, device.id);
     store.close();
     const previous = new DatabaseSync(file);
-    previous.exec('ALTER TABLE locations DROP COLUMN deleted_at; ALTER TABLE devices DROP COLUMN deleted_at; DELETE FROM schema_migrations WHERE version>=5;'); previous.close();
+    removeDealerMigrations(previous); previous.exec('ALTER TABLE locations DROP COLUMN deleted_at; ALTER TABLE devices DROP COLUMN deleted_at; DELETE FROM schema_migrations WHERE version>=5;'); previous.close();
     store = new PlatformStore(file);
     assert.equal(store.devices.locations(ws.id)[0].latitude, 31);
     assert.equal(store.devices.authenticate(device.id, credential)?.id, device.id);

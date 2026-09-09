@@ -5,7 +5,7 @@ import type { PlatformStore } from '../store.js';
 import type { User } from '../types.js';
 import { RegistryError } from './types.js';
 
-type Lease = { controller: AbortController; id: string; workspaceId: string; hash: Buffer; expiresAt: number; timer: NodeJS.Timeout; client?: Awaited<ReturnType<typeof startSimulator>> };
+type Lease = { actorId: string; controller: AbortController; id: string; workspaceId: string; hash: Buffer; expiresAt: number; timer: NodeJS.Timeout; client?: Awaited<ReturnType<typeof startSimulator>> };
 export class SimulationService extends EventEmitter {
   private readonly leases = new Map<string, Lease>();
   private stopping = false;
@@ -17,7 +17,7 @@ export class SimulationService extends EventEmitter {
   authorized(deviceId: string, leaseId: string) {
     const lease = this.leases.get(deviceId);
     const device = lease && this.store.devices.get(lease.workspaceId, deviceId);
-    return !!lease && lease.id === leaseId && lease.expiresAt > Date.now() && !!device && device.credentialStatus !== 'active';
+    return !!lease && lease.id === leaseId && lease.expiresAt > Date.now() && !!device && device.credentialStatus !== 'active' && this.store.can({id:lease.actorId,workspaceId:lease.workspaceId} as User,'device.simulate',device.locationId);
   }
   authenticate(deviceId: string, password: string) {
     const lease = this.leases.get(deviceId);
@@ -26,9 +26,10 @@ export class SimulationService extends EventEmitter {
     return timingSafeEqual(hash, lease.hash) ? { device: this.store.devices.get(lease.workspaceId, deviceId)!, leaseId: lease.id } : null;
   }
   private check(actor: User, deviceId: string) {
-    if (actor.role !== 'admin') throw new RegistryError(403, 'Administrator role required');
+
     const device = this.store.devices.get(actor.workspaceId, deviceId);
     if (!device) throw new RegistryError(404, 'Device not found');
+    this.store.authorize(actor,'device.simulate',device.locationId);
     return device;
   }
   async start(actor: User, deviceId: string, mode: unknown) {
@@ -40,7 +41,7 @@ export class SimulationService extends EventEmitter {
     if (this.leases.size >= 20) throw new RegistryError(429, 'Simulation capacity reached');
     this.store.recordAudit(actor, 'device.simulation.start', deviceId, mode);
     const credential = randomBytes(32).toString('hex');
-    const lease: Lease = { controller: new AbortController(), id: randomUUID(), workspaceId: device.workspaceId, hash: createHash('sha256').update(credential).digest(), expiresAt: Date.now() + this.ttlMs,
+    const lease: Lease = { actorId: actor.id, controller: new AbortController(), id: randomUUID(), workspaceId: device.workspaceId, hash: createHash('sha256').update(credential).digest(), expiresAt: Date.now() + this.ttlMs,
       timer: setTimeout(() => { void this.stopInternal(deviceId); }, this.ttlMs) };
     lease.timer.unref(); this.leases.set(deviceId, lease);
     try {
@@ -58,6 +59,7 @@ export class SimulationService extends EventEmitter {
     this.store.recordAudit(actor, 'device.simulation.stop', deviceId, 'requested');
     await this.stopInternal(deviceId);
   }
+  reauthorize() { for(const id of this.leases.keys())this.invalidate(id); }
   invalidate(deviceId: string) {
     const lease = this.leases.get(deviceId);
     if (lease && !this.authorized(deviceId, lease.id)) void this.stopInternal(deviceId);

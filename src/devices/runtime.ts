@@ -94,7 +94,11 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     try {
       const value = JSON.parse(packet.payload.toString()) as { expiresAt?: number; id?: string };
       if (typeof value.expiresAt !== 'number' || value.expiresAt <= Date.now()) return null;
-      if (typeof value.id === 'string') store.telemetry.forwarded(device, value.id);
+      const command=store.telemetry.commands(device.workspaceId,device.id).find(c=>c.id===value.id);
+      if(!command || command.expiresAt!==value.expiresAt || !['pending','acknowledged'].includes(command.status))return null;
+      const author=store.user(command.actorId);
+      if(!author || !store.can({...author,workspaceId:command.workspaceId},'device.diagnose',device.locationId))return null;
+      store.telemetry.forwarded(device, command.id);
       return packet;
     } catch { return null; }
   };
@@ -115,6 +119,8 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const client = active.get(command.deviceId);
     if (!client || !current(client) || command.expiresAt <= Date.now() || !['pending', 'acknowledged'].includes(command.status)) return;
     const device = current(client)!;
+    const author=store.user(command.actorId);
+    if(!author || !store.can({...author,workspaceId:command.workspaceId},'device.diagnose',device.locationId))return;
     broker.publish({ cmd: 'publish', dup: false, topic: `${prefix(device)}/commands`, qos: 1, retain: false,
       payload: Buffer.from(JSON.stringify({ v: 1, type: 'diagnostic', id: command.id, expiresAt: command.expiresAt })) }, () => {});
   };
@@ -129,17 +135,20 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const identity = browsers.get(socket);
     if (!identity || socket.readyState !== WebSocket.OPEN) return;
     const user = store.session(identity.token)?.user;
-    const device = user?.workspaceId === identity.workspaceId ? store.devices.get(user.workspaceId, identity.deviceId) : null;
+    const device = user?.workspaceId === identity.workspaceId ? store.devices.get(user.workspaceId, identity.deviceId, store.scope(user,'device.read')) : null;
     if (!user || !device) { socket.close(1008, 'Session expired'); return; }
     const payload = JSON.stringify({ type: 'snapshot', device, commands: store.telemetry.commands(user.workspaceId, device.id) });
     if (socket.bufferedAmount > 65536) { socket.terminate(); return; }
     socket.send(payload);
   };
   const changed = (workspaceId: string) => {
+    options.simulation?.reauthorize();
     for (const [socket, identity] of browsers) if (identity.workspaceId === workspaceId) snapshot(socket);
   };
   store.telemetry.on('change', changed);
   store.devices.on('change', changed);
+  const membershipChanged=({workspaceId}:{workspaceId:string})=>{options.simulation?.reauthorize();changed(workspaceId);};
+  store.memberships.on('change',membershipChanged);
   const credentialChanged = (deviceId: string) => {
     options.simulation?.invalidate(deviceId);
     const client = active.get(deviceId);
@@ -173,7 +182,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
       const deviceId = url.searchParams.get('device') ?? '';
       if (req.headers.origin !== (options.publicOrigin ?? `http://${req.headers.host}`)) { reject(403); return; }
       if (!user) { reject(401); return; }
-      if (!store.devices.get(user.workspaceId, deviceId)) { reject(404); return; }
+      if (!store.devices.get(user.workspaceId, deviceId, store.scope(user,'device.read'))) { reject(404); return; }
       if (live.clients.size >= 1000 || [...browsers.values()].filter(b => b.token === token).length >= 10) { reject(429); return; }
       live.handleUpgrade(req, socket, head, ws => {
         browsers.set(ws, { token, deviceId, workspaceId: user.workspaceId });
@@ -193,13 +202,17 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     store.telemetry.sweep();
     ticks++;
     for (const [id, client] of active) { credentialChanged(id); if (ticks % 5 === 0) sendPending(client); }
-    for (const [socket, identity] of browsers) if (!store.session(identity.token)?.user) socket.close(1008, 'Session expired');
+    for (const [socket, identity] of browsers) {
+      const user=store.session(identity.token)?.user;
+      if(!user || user.workspaceId!==identity.workspaceId || !store.devices.get(user.workspaceId,identity.deviceId,store.scope(user,'device.read')))socket.close(1008,'Session expired');
+    }
   }, options.tickMs ?? 1000);
   timer.unref();
   return { async close() {
     await options.simulation?.close();
     options.simulation?.off('credential', credentialChanged);
     stopping = true; clearInterval(timer); server.off('upgrade', upgrade);
+    store.memberships.off('change',membershipChanged);
     store.telemetry.off('change', changed); store.devices.off('change', changed); store.telemetry.off('command', dispatch); store.devices.off('credential', credentialChanged);
     for (const socket of live.clients) socket.terminate();
     for (const socket of mqtt.clients) socket.terminate();

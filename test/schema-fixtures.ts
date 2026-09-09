@@ -1,0 +1,12 @@
+import type { DatabaseSync } from 'node:sqlite';
+
+/** Reconstruct the pre-dealer schema used by legacy upgrade fixtures. Test databases only. */
+export function removeDealerMigrations(db: DatabaseSync): void {
+  db.exec('DROP INDEX IF EXISTS payments_location_period; DROP INDEX IF EXISTS refunds_location_period; DROP INDEX IF EXISTS online_location_period; DROP INDEX IF EXISTS orders_location;');
+  db.exec('DROP TABLE IF EXISTS invitation_locations; DROP TABLE IF EXISTS invitations; DROP TABLE IF EXISTS platform_roles; DROP TABLE IF EXISTS grant_locations; DROP TABLE IF EXISTS member_grants; DROP TABLE IF EXISTS memberships;');
+  for(const table of ['device_orders','reported_payments','reported_refunds','device_online_spans']) {
+    if(db.prepare(`PRAGMA table_info(${table})`).all().some(column=>column.name==='location_id'))db.exec(`ALTER TABLE ${table} DROP COLUMN location_id`);
+  }
+  if(db.prepare('PRAGMA table_info(sessions)').all().some(column=>column.name==='active_workspace_id'))db.exec('ALTER TABLE sessions DROP COLUMN active_workspace_id');
+  db.exec('DELETE FROM schema_migrations WHERE version>=11');
+}

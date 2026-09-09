@@ -1,4 +1,9 @@
 import { OrderStore } from './orders.js';
+import { MembershipStore } from './memberships.js';
+import { InvitationStore } from './invitations.js';
+import { PlatformAdminStore } from './platform-admin.js';
+import { can, allowedLocations, type Permission } from './permissions.js';
+import { RegistryError } from './devices/types.js';
 import { AnalyticsStore } from './devices/analytics.js';
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import type { Booking, BookingInput, AuditEntry, Role, Session, User, UserCredential, Workspace } from './types.js';
@@ -16,12 +21,18 @@ export class PlatformStore {
   readonly telemetry: TelemetryStore;
   readonly analytics: AnalyticsStore;
   readonly orders: OrderStore;
+  readonly memberships: MembershipStore;
+  readonly invitations: InvitationStore;
+  readonly platform: PlatformAdminStore;
   constructor(file: string) {
     this.db = openDatabase(file);
+    this.memberships = new MembershipStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
+    this.invitations = new InvitationStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
+    this.platform = new PlatformAdminStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.analytics = new AnalyticsStore(this.db);
-    this.orders = new OrderStore(this.db, this.analytics, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
-    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders);
-    this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
+    this.orders = new OrderStore(this.db, this.analytics, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));
+    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders, (actor, permission, locationId) => this.authorize(actor, permission, locationId));
+    this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));
   }
   close(): void { this.db.close(); }
 
@@ -46,6 +57,7 @@ export class PlatformStore {
       const id = randomUUID();
       this.db.prepare('INSERT INTO users(id,email,password_hash,workspace_id,role) VALUES (?,?,?,?,?)')
         .run(id, input.email.toLowerCase(), input.passwordHash, input.workspaceId, input.role);
+      this.memberships.ensureLegacyUser(id);
       const user = this.user(id)!;
       this.recordAudit({ ...user, id: 'system:cli' }, 'user.created', user.id, 'succeeded');
       return user;
@@ -54,6 +66,30 @@ export class PlatformStore {
 
   user(id: string): User | null {
     return this.db.prepare(`SELECT ${userColumns} FROM users u JOIN workspaces w ON w.id=u.workspace_id WHERE u.id=?`).get(id) as unknown as User ?? null;
+  }
+
+  can(actor: User, permission: Permission, locationId?: string): boolean {
+    return can(this.memberships.grants(actor.id, actor.workspaceId), permission, { workspaceId: actor.workspaceId, locationId });
+  }
+
+  scope(actor: User, permission: Permission): readonly string[] | null {
+    return allowedLocations(this.memberships.grants(actor.id, actor.workspaceId), permission, actor.workspaceId);
+  }
+
+  authorize(actor: User, permission: Permission, locationId?: string): void {
+    if (!this.can(actor, permission, locationId)) throw new RegistryError(403, 'Permission required');
+  }
+
+  switchWorkspace(token: string, workspaceId: string): void {
+    const session = this.session(token);
+    if (!session?.user || !this.memberships.grants(session.user.id, workspaceId).length) throw new RegistryError(403, 'Workspace unavailable');
+    this.db.prepare('UPDATE sessions SET active_workspace_id=? WHERE token_hash=?').run(workspaceId, digest(token));
+  }
+
+  memberDirectory(actor: User) {
+    this.authorize(actor, 'member.manage');
+    const rows=this.db.prepare('SELECT u.id,u.email,m.status FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=? ORDER BY u.email').all(actor.workspaceId) as unknown as {id:string;email:string;status:string}[];
+    return rows.map(row=>({...row,grants:this.memberships.grants(row.id,actor.workspaceId)}));
   }
 
   credential(email: string): UserCredential | null {
@@ -114,17 +150,28 @@ export class PlatformStore {
     const token = randomBytes(32).toString('hex');
     const csrf = randomBytes(32).toString('hex');
     const expiresAt = now + (userId ? 8 * 60 * 60 * 1000 : 20 * 60 * 1000);
-    this.db.prepare('INSERT INTO sessions(token_hash,user_id,csrf,expires_at) VALUES (?,?,?,?)').run(digest(token), userId, csrf, expiresAt);
+    const home=userId?this.user(userId)?.workspaceId:undefined;
+    const memberships=userId?this.memberships.memberships(userId).filter(m=>m.status==='active' && m.grants.length):[];
+    const workspaceId=memberships.find(m=>m.workspaceId===home)?.workspaceId ?? memberships[0]?.workspaceId ?? null;
+    this.db.prepare('INSERT INTO sessions(token_hash,user_id,csrf,expires_at,active_workspace_id) VALUES (?,?,?,?,?)').run(digest(token), userId, csrf, expiresAt, workspaceId);
     return { token, csrf, expiresAt };
   }
 
   session(token: string, now = Date.now()): Session | null {
     if (!/^[a-f0-9]{64}$/.test(token)) return null;
-    const row = this.db.prepare('SELECT token_hash AS tokenHash,user_id AS userId,csrf,expires_at AS expiresAt FROM sessions WHERE token_hash=? AND expires_at>?')
-      .get(digest(token), now) as unknown as { tokenHash: string; userId: string | null; csrf: string; expiresAt: number } | undefined;
+    const row = this.db.prepare('SELECT token_hash AS tokenHash,user_id AS userId,csrf,expires_at AS expiresAt,active_workspace_id AS workspaceId FROM sessions WHERE token_hash=? AND expires_at>?')
+      .get(digest(token), now) as unknown as { tokenHash: string; userId: string | null; csrf: string; expiresAt: number; workspaceId: string | null } | undefined;
     if (!row) return null;
-    const user = row.userId ? this.user(row.userId) : null;
+    let user = row.userId ? this.user(row.userId) : null;
     if (row.userId && !user) return null;
+    if (user) {
+      const workspaceId = row.workspaceId ?? user.workspaceId;
+      const grants = this.memberships.grants(user.id, workspaceId);
+      if (!grants.length && !this.platform.isAdmin(user.id)) return null;
+      const workspace = this.db.prepare('SELECT name FROM workspaces WHERE id=?').get(workspaceId);
+      if (!workspace) return null;
+      user = { ...user, workspaceId, workspaceName: String(workspace.name), role: grants.some(g => g.role === 'owner' && g.scope.locationIds === null) ? 'admin' : 'viewer' };
+    }
     return { tokenHash: row.tokenHash, csrf: row.csrf, expiresAt: row.expiresAt, user };
   }
 

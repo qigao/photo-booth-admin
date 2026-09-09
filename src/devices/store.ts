@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { Permission } from '../permissions.js';
 import type { User } from '../types.js';
 import { isBoothName } from '../booking-validation.js';
 import type { Device, Location, LocationSummary } from './types.js';
@@ -34,7 +35,7 @@ function locationInput(input: Record<string, unknown>): Pick<Location, 'name' | 
 }
 
 export class DeviceRegistry extends EventEmitter {
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void) { super(); }
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly authorize: (actor: User, permission: Permission, locationId?: string) => void = actor => adminOnly(actor)) { super(); }
 
   private transaction<T>(operation: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
@@ -42,15 +43,15 @@ export class DeviceRegistry extends EventEmitter {
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
 
-  locations(workspaceId: string): Location[] {
-    return this.db.prepare('SELECT id,workspace_id AS workspaceId,name,address,latitude,longitude,operating_status AS operatingStatus FROM locations WHERE workspace_id=? AND deleted_at IS NULL ORDER BY name,id')
-      .all(workspaceId) as unknown as Location[];
+  locations(workspaceId: string, locationIds: readonly string[] | null = null): Location[] {
+    return this.db.prepare('SELECT id,workspace_id AS workspaceId,name,address,latitude,longitude,operating_status AS operatingStatus FROM locations WHERE workspace_id=? AND deleted_at IS NULL AND (? IS NULL OR id IN (SELECT value FROM json_each(?))) ORDER BY name,id')
+      .all(workspaceId, locationIds === null ? null : JSON.stringify(locationIds), JSON.stringify(locationIds)) as unknown as Location[];
   }
 
   addLocation(actor: User, input: Record<string, unknown>): Location {
-    adminOnly(actor);
     const { name, address, latitude, longitude, operatingStatus } = locationInput(input);
     return this.transaction(() => {
+      this.authorize(actor, 'location.create');
       if (this.db.prepare('SELECT 1 FROM locations WHERE workspace_id=? AND name=?').get(actor.workspaceId, name)) throw new RegistryError(409, 'Location name already exists in this workspace');
       const location = { id: randomUUID(), workspaceId: actor.workspaceId, name, address, latitude, longitude, operatingStatus };
       this.db.prepare('INSERT INTO locations(id,workspace_id,name,address,latitude,longitude,operating_status) VALUES (?,?,?,?,?,?,?)').run(location.id, location.workspaceId, location.name, location.address, latitude, longitude, operatingStatus);
@@ -60,8 +61,8 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   updateLocation(actor: User, id: string, input: Record<string, unknown>): Location {
-    adminOnly(actor);
     return this.transaction(() => {
+      this.authorize(actor, 'location.update', id);
       if (!this.locations(actor.workspaceId).some(location => location.id === id)) throw new RegistryError(404, 'Location not found');
       const { name, address, latitude, longitude, operatingStatus } = locationInput(input);
       if (this.db.prepare('SELECT 1 FROM locations WHERE workspace_id=? AND name=? AND id<>?').get(actor.workspaceId, name, id)) throw new RegistryError(409, 'Location name already exists in this workspace');
@@ -71,11 +72,12 @@ export class DeviceRegistry extends EventEmitter {
     });
   }
 
-  locationSummaries(workspaceId: string, now = Date.now()): LocationSummary[] {
-    const summaries = this.locations(workspaceId).map(location => ({ ...location, total: 0, online: 0, offline: 0, attention: 0, unknown: 0 }));
+  locationSummaries(workspaceId: string, now = Date.now(), locationIds: readonly string[] | null = null, deviceLocationIds: readonly string[] | null = locationIds): LocationSummary[] {
+    const summaries = this.locations(workspaceId, locationIds).map(location => ({ ...location, total: 0, online: 0, offline: 0, attention: 0, unknown: 0 }));
     const byId = new Map(summaries.map(location => [location.id, location]));
-    for (const device of this.list(workspaceId)) {
-      const location = byId.get(device.locationId)!;
+    for (const device of this.list(workspaceId, {}, deviceLocationIds)) {
+      const location = byId.get(device.locationId);
+      if (!location) continue;
       location.total++;
       const online = device.connectionState === 'online' && device.lastSeenAt !== null && device.lastSeenAt > now - 30_000;
       if (online) location.online++;
@@ -87,8 +89,8 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   deleteLocation(actor: User, id: string): void {
-    adminOnly(actor);
     this.transaction(() => {
+      this.authorize(actor, 'location.delete', id);
       if (!this.locations(actor.workspaceId).some(location => location.id === id)) throw new RegistryError(404, 'Location not found');
       if (this.db.prepare('SELECT 1 FROM devices WHERE location_id=? AND deleted_at IS NULL').get(id)) throw new RegistryError(409, 'Move or delete the devices at this location first');
       this.db.prepare('UPDATE locations SET deleted_at=? WHERE workspace_id=? AND id=?').run(Date.now(), actor.workspaceId, id);
@@ -97,9 +99,10 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   deleteDevice(actor: User, id: string): void {
-    adminOnly(actor);
     this.transaction(() => {
-      if (!this.get(actor.workspaceId, id)) throw new RegistryError(404, 'Device not found');
+      const device = this.get(actor.workspaceId, id);
+      this.authorize(actor, 'device.delete', device?.locationId);
+      if (!device) throw new RegistryError(404, 'Device not found');
       this.db.prepare("UPDATE devices SET deleted_at=?,credential_hash=NULL,credential_status='revoked',connection_state='offline',availability='unknown',health='unknown' WHERE workspace_id=? AND id=?").run(Date.now(), actor.workspaceId, id);
       this.audit(actor, 'device.deleted', id, 'succeeded');
     });
@@ -112,28 +115,28 @@ export class DeviceRegistry extends EventEmitter {
     return value;
   }
 
-  list(workspaceId: string, filters: { q?: string; locationId?: string; credentialStatus?: string } = {}): Device[] {
-    const rows = this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.deleted_at IS NULL ORDER BY d.created_at DESC,d.rowid DESC`)
-      .all(workspaceId) as unknown as Device[];
+  list(workspaceId: string, filters: { q?: string; locationId?: string; credentialStatus?: string } = {}, locationIds: readonly string[] | null = null): Device[] {
+    const rows = this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.deleted_at IS NULL AND (? IS NULL OR d.location_id IN (SELECT value FROM json_each(?))) ORDER BY d.created_at DESC,d.rowid DESC`)
+      .all(workspaceId, locationIds === null ? null : JSON.stringify(locationIds), JSON.stringify(locationIds)) as unknown as Device[];
     const q = (filters.q ?? '').toLowerCase();
     return rows.filter(device => `${device.name} ${device.serial} ${device.model} ${device.locationName}`.toLowerCase().includes(q)
       && (!filters.locationId || device.locationId === filters.locationId)
       && (!filters.credentialStatus || device.credentialStatus === filters.credentialStatus));
   }
 
-  get(workspaceId: string, id: string): Device | null {
-    return this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.id=? AND d.deleted_at IS NULL`)
-      .get(workspaceId, id) as unknown as Device ?? null;
+  get(workspaceId: string, id: string, locationIds: readonly string[] | null = null): Device | null {
+    return this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.id=? AND d.deleted_at IS NULL AND (? IS NULL OR d.location_id IN (SELECT value FROM json_each(?)))`)
+      .get(workspaceId, id, locationIds === null ? null : JSON.stringify(locationIds), JSON.stringify(locationIds)) as unknown as Device ?? null;
   }
 
   register(actor: User, input: Record<string, unknown>): Device {
-    adminOnly(actor);
     const name = textField(input.name, 'Device name', 100);
     const serial = textField(input.serial, 'Serial number', 64).toUpperCase();
     if (!/^[A-Z0-9][A-Z0-9._-]*$/.test(serial)) throw new RegistryError(422, 'Serial number may contain letters, digits, periods, hyphens and underscores');
     const model = input.model;
     if (!isBoothName(model)) throw new RegistryError(422, 'Select a valid booth model');
     return this.transaction(() => {
+      this.authorize(actor, 'device.create', typeof input.locationId === 'string' ? input.locationId : undefined);
       const locationId = this.location(actor.workspaceId, input.locationId);
       if (this.db.prepare('SELECT 1 FROM devices WHERE serial=?').get(serial)) throw new RegistryError(409, 'This serial number is unavailable');
       const id = randomUUID();
@@ -145,11 +148,15 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   update(actor: User, id: string, input: Record<string, unknown>): Device {
-    adminOnly(actor);
     return this.transaction(() => {
-      if (!this.get(actor.workspaceId, id)) throw new RegistryError(404, 'Device not found');
+      const existing = this.get(actor.workspaceId, id);
+      this.authorize(actor, 'device.update', existing?.locationId);
+      if (!existing) throw new RegistryError(404, 'Device not found');
       const name = textField(input.name, 'Device name', 100);
       const locationId = this.location(actor.workspaceId, input.locationId);
+      this.authorize(actor, 'device.update', locationId);
+      const current=this.get(actor.workspaceId,id)!;
+      if(current.locationId!==locationId){this.authorize(actor,'device.transfer',current.locationId);this.authorize(actor,'device.transfer',locationId);}
       this.db.prepare('UPDATE devices SET name=?,location_id=? WHERE workspace_id=? AND id=?').run(name, locationId, actor.workspaceId, id);
       this.audit(actor, 'device.updated', id, 'succeeded');
       return this.get(actor.workspaceId, id)!;
@@ -157,9 +164,9 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   issueCredential(actor: User, id: string): string {
-    adminOnly(actor);
     const token = this.transaction(() => {
       const device = this.get(actor.workspaceId, id);
+      this.authorize(actor, 'device.credentials', device?.locationId);
       if (!device) throw new RegistryError(404, 'Device not found');
       const token = randomBytes(32).toString('hex');
       this.db.prepare("UPDATE devices SET credential_hash=?,credential_status='active',credential_version=credential_version+1 WHERE workspace_id=? AND id=?")
@@ -172,9 +179,10 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   revokeCredential(actor: User, id: string): void {
-    adminOnly(actor);
     this.transaction(() => {
-      if (!this.get(actor.workspaceId, id)) throw new RegistryError(404, 'Device not found');
+      const device = this.get(actor.workspaceId, id);
+      this.authorize(actor, 'device.credentials', device?.locationId);
+      if (!device) throw new RegistryError(404, 'Device not found');
       this.db.prepare("UPDATE devices SET credential_hash=NULL,credential_status='revoked' WHERE workspace_id=? AND id=?").run(actor.workspaceId, id);
       this.audit(actor, 'device.credential.revoked', id, 'succeeded');
     });

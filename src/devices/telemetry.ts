@@ -3,6 +3,7 @@ import type { AnalyticsStore, DataSource, PaymentReport, RefundReport } from './
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import type { Permission } from '../permissions.js';
 import type { User } from '../types.js';
 import type { Device } from './types.js';
 import { RegistryError } from './types.js';
@@ -63,7 +64,7 @@ export function parseEvent(value: unknown): Event {
 export class TelemetryStore extends EventEmitter {
   private readonly trafficEntries: TrafficEntry[] = [];
   private trafficSequence = 0;
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore) { super(); }
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }) { super(); }
   traffic(workspaceId: string): TrafficEntry[] {
     return this.trafficEntries.filter(entry => entry.workspaceId === workspaceId).slice(-100).reverse().map(entry => ({ ...entry }));
   }
@@ -92,10 +93,10 @@ export class TelemetryStore extends EventEmitter {
     return this.db.prepare(`SELECT ${columns} FROM device_commands WHERE workspace_id=? AND device_id=? ORDER BY created_at DESC,rowid DESC LIMIT 30`).all(workspaceId, deviceId) as unknown as Command[];
   }
   command(actor: User, deviceId: string, requestKey: unknown, now = Date.now(), simulation = false): Command {
-    if (actor.role !== 'admin') throw new RegistryError(403, 'Administrator role required');
     if (!uuid(requestKey)) throw new RegistryError(422, 'Invalid command request key');
     const result = this.transaction(() => {
-      const device = this.db.prepare('SELECT credential_status FROM devices WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(actor.workspaceId, deviceId);
+      const device = this.db.prepare('SELECT credential_status,location_id FROM devices WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(actor.workspaceId, deviceId);
+      this.authorize(actor,'device.diagnose',device ? String(device.location_id) : undefined);
       if (!device) throw new RegistryError(404, 'Device not found');
       const existing = this.db.prepare(`SELECT ${columns} FROM device_commands WHERE workspace_id=? AND device_id=? AND request_key=?`).get(actor.workspaceId, deviceId, requestKey) as unknown as Command | undefined;
       if (existing) return existing;

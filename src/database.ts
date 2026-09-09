@@ -120,6 +120,76 @@ const migrations = [
     actor_id TEXT NOT NULL,requested_at INTEGER NOT NULL,deleted_at INTEGER,
     PRIMARY KEY(workspace_id,order_id),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)
    ) STRICT;`,
+  `CREATE TABLE memberships (
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+     status TEXT NOT NULL CHECK(status IN ('active','disabled')),
+     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+     PRIMARY KEY(user_id,workspace_id)
+   ) STRICT;
+   CREATE INDEX memberships_workspace ON memberships(workspace_id,status,user_id);
+   CREATE TABLE member_grants (
+     id TEXT PRIMARY KEY, user_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
+     role TEXT NOT NULL CHECK(role IN ('owner','manager','operations','finance','clerk','viewer','legacy_viewer','refund_approver')),
+     scope_kind TEXT NOT NULL CHECK(scope_kind IN ('workspace','locations')),
+     created_at INTEGER NOT NULL,
+     UNIQUE(workspace_id,id),
+     FOREIGN KEY(user_id,workspace_id) REFERENCES memberships(user_id,workspace_id) ON DELETE CASCADE
+   ) STRICT;
+   CREATE INDEX member_grants_member ON member_grants(user_id,workspace_id,id);
+   CREATE TABLE grant_locations (
+     grant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, location_id TEXT NOT NULL,
+     PRIMARY KEY(grant_id,location_id),
+     FOREIGN KEY(workspace_id,grant_id) REFERENCES member_grants(workspace_id,id) ON DELETE CASCADE,
+     FOREIGN KEY(workspace_id,location_id) REFERENCES locations(workspace_id,id)
+   ) STRICT;
+   CREATE TABLE platform_roles (
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     role TEXT NOT NULL CHECK(role='platform_admin'),
+     PRIMARY KEY(user_id,role)
+   ) STRICT;
+   ALTER TABLE sessions ADD COLUMN active_workspace_id TEXT REFERENCES workspaces(id);
+   INSERT INTO memberships(user_id,workspace_id,status,created_at,updated_at)
+     SELECT id,workspace_id,'active',CAST(unixepoch('subsec') * 1000 AS INTEGER),CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM users;
+   INSERT INTO member_grants(id,user_id,workspace_id,role,scope_kind,created_at)
+     SELECT 'legacy:' || id,id,workspace_id,CASE role WHEN 'admin' THEN 'owner' ELSE 'legacy_viewer' END,'workspace',CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM users;
+   UPDATE sessions SET active_workspace_id=(SELECT workspace_id FROM users WHERE users.id=sessions.user_id) WHERE user_id IS NOT NULL;`,
+  `CREATE TABLE invitations (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+     issuer_id TEXT NOT NULL REFERENCES users(id),
+     email TEXT NOT NULL,
+     role TEXT NOT NULL CHECK(role IN ('owner','manager','operations','finance','clerk','viewer','refund_approver')),
+     scope_kind TEXT NOT NULL CHECK(scope_kind IN ('workspace','locations')),
+     token_hash TEXT NOT NULL UNIQUE,
+     created_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL,
+     revoked_at INTEGER,
+     consumed_at INTEGER,
+     accepted_user_id TEXT REFERENCES users(id),
+     CHECK(expires_at > created_at)
+   ) STRICT;
+   CREATE INDEX invitations_workspace ON invitations(workspace_id,created_at DESC);
+   CREATE INDEX invitations_expiry ON invitations(token_hash,expires_at);
+   CREATE TABLE invitation_locations (
+     invitation_id TEXT NOT NULL REFERENCES invitations(id) ON DELETE CASCADE,
+     workspace_id TEXT NOT NULL,
+     location_id TEXT NOT NULL,
+     PRIMARY KEY(invitation_id,location_id),
+   FOREIGN KEY(workspace_id,location_id) REFERENCES locations(workspace_id,id)
+   ) STRICT;`,
+  `ALTER TABLE reported_payments ADD COLUMN location_id TEXT;
+   ALTER TABLE reported_refunds ADD COLUMN location_id TEXT;
+   ALTER TABLE device_online_spans ADD COLUMN location_id TEXT;
+   ALTER TABLE device_orders ADD COLUMN location_id TEXT;
+   UPDATE reported_payments SET location_id=(SELECT location_id FROM devices WHERE devices.id=reported_payments.device_id);
+   UPDATE reported_refunds SET location_id=(SELECT location_id FROM reported_payments WHERE reported_payments.workspace_id=reported_refunds.workspace_id AND reported_payments.transaction_id=reported_refunds.payment_transaction_id);
+   UPDATE device_online_spans SET location_id=(SELECT location_id FROM devices WHERE devices.id=device_online_spans.device_id);
+   UPDATE device_orders SET location_id=(SELECT location_id FROM reported_payments WHERE reported_payments.workspace_id=device_orders.workspace_id AND reported_payments.transaction_id=device_orders.transaction_id);
+   CREATE INDEX payments_location_period ON reported_payments(workspace_id,location_id,source,currency,occurred_at);
+   CREATE INDEX refunds_location_period ON reported_refunds(workspace_id,location_id,source,currency,occurred_at);
+   CREATE INDEX online_location_period ON device_online_spans(workspace_id,location_id,source,start_at);
+   CREATE INDEX orders_location ON device_orders(workspace_id,location_id,received_at);`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

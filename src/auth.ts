@@ -2,6 +2,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { Express, Request, Response, RequestHandler } from 'express';
 import type { PlatformStore } from './store.js';
 import type { Session, User } from './types.js';
+import type { Permission } from './permissions.js';
 
 const cookieName = 'frame_session';
 const derive = (password: string, salt: string) => new Promise<Buffer>((resolve, reject) => {
@@ -80,6 +81,43 @@ export function installAuth(app: Express, store: PlatformStore, options: { secur
     res.redirect(303, '/');
   });
 
+  app.get('/join/:invitation', (req,res)=>{
+    res.set('Referrer-Policy','no-referrer');
+    if(!store.consumeLimit(`invite-preview:${req.ip}`,60,60_000)){res.status(429).send('Try again later');return;}
+    const invitation=store.invitations.preview(String(req.params.invitation));
+    if(!invitation){res.status(410).send('Invitation expired or unavailable');return;}
+    let session=sessionFor(req);
+    if(!session){const created=store.createSession(null);setCookie(res,created);session=store.session(created.token)!;}
+    res.render('invitation',{invitation,csrf:session.csrf,signedIn:session.user?.email??null,existingAccount:!!store.credential(invitation.email),error:null});
+  });
+  app.post('/join/:invitation',async(req,res)=>{
+    res.set('Referrer-Policy','no-referrer');
+    const session=sessionFor(req);
+    if(!validCsrf(req,session)){res.status(403).send('Form expired or invalid. Reload the invitation.');return;}
+    if(!store.consumeLimit(`invite-accept:${req.ip}`,10,60_000)){res.status(429).send('Try again later');return;}
+    const invitationToken=String(req.params.invitation),invitation=store.invitations.preview(invitationToken);
+    if(!invitation){res.status(410).send('Invitation expired or unavailable');return;}
+    try{
+      let accepted;
+      if(session!.user)accepted=store.invitations.accept(invitationToken,session!.user.id);
+      else{
+        const password=req.body?.password,confirmation=req.body?.confirmation;
+        const existing=store.credential(invitation.email);
+        if(existing){
+          if(typeof password!=='string'||!await verifyPassword(password,existing.passwordHash))throw new Error('Password is incorrect');
+          accepted=store.invitations.accept(invitationToken,existing.id);
+        }else{
+          if(typeof password!=='string'||password!==confirmation)throw new Error('Passwords do not match');
+          accepted=store.invitations.acceptNew(invitationToken,{passwordHash:await hashPassword(password)});
+        }
+      }
+      const created=store.createSession(accepted.userId);
+      store.switchWorkspace(created.token,accepted.workspaceId);
+      store.revokeSession(token(req));setCookie(res,created);
+      res.redirect(303,'/');
+    }catch(error){res.status(422).render('invitation',{invitation,csrf:session!.csrf,signedIn:session!.user?.email??null,existingAccount:!!store.credential(invitation.email),error:error instanceof Error?error.message:'Unable to accept invitation'});}
+  });
+
   app.use((req, res, next) => {
     const session = sessionFor(req);
     if (!session?.user) {
@@ -89,6 +127,11 @@ export function installAuth(app: Express, store: PlatformStore, options: { secur
     }
     res.locals.user = session.user;
     res.locals.csrf = session.csrf;
+    res.locals.isPlatformAdmin = store.platform.isAdmin(session.user.id);
+    res.locals.memberRoleLabel = [...new Set(store.memberships.grants(session.user.id,session.user.workspaceId).map(g=>g.role==='legacy_viewer'?'Legacy read access':g.role.replaceAll('_',' ')))].join(', ');
+    res.locals.can = (permission: Permission, locationId?: string) => store.can(session.user!, permission, locationId);
+    res.locals.canAny = (permission: Permission) => { const scope = store.scope(session.user!, permission); return scope === null || scope.length > 0; };
+    res.locals.memberships = store.memberships.memberships(session.user.id).filter(m => m.status === 'active');
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !validCsrf(req, session)) {
       res.status(403).send('Form expired or invalid. Reload the page and try again.'); return;
     }
@@ -100,5 +143,11 @@ export function installAuth(app: Express, store: PlatformStore, options: { secur
     store.revokeSession(token(req));
     res.clearCookie(cookieName, cookieOptions);
     res.redirect(303, '/login');
+  });
+  app.post('/workspace', (req, res, next) => {
+    try {
+      store.switchWorkspace(token(req), String(req.body?.workspaceId ?? ''));
+      res.redirect(303, '/');
+    } catch (error) { res.status(403).send('Workspace unavailable'); }
   });
 }

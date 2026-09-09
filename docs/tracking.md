@@ -4,6 +4,8 @@ Repository: https://github.com/qigao/photo-booth-admin (private).
 
 Dealer operating model: [design and acceptance criteria](dealer-roadmap.md), tracked by [#38](https://github.com/qigao/photo-booth-admin/issues/38). Eleven planned work items (#39–#49) cover scoped roles, device ownership, order exceptions, reconciliation/settlement, alerts/work orders, consumables, configuration, customer photo delivery, dealer overview, service and pilot readiness. These extend the existing foundation; the design does not close implementation issues.
 
+Dealer access increment [#39](https://github.com/qigao/photo-booth-admin/issues/39): fixed role/action scopes, memberships and invitations, platform-role separation, permission-aware modals and navigation, scoped data/exports/photos, live/MQTT revocation and historical location snapshots. [Implementation and migration/recovery guide](dealer-access.md). Remaining #38 business increments are still pending; browser interaction verification remains outstanding.
+
 - [Roadmap: photo booth administration platform](https://github.com/qigao/photo-booth-admin/issues/1)
 - [P0: Deliver TypeScript admin dashboard baseline](https://github.com/qigao/photo-booth-admin/issues/2)
 - [P0: Database, authentication, authorization and audit foundation](https://github.com/qigao/photo-booth-admin/issues/3)

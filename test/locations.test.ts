@@ -1,3 +1,4 @@
+import { removeDealerMigrations } from './schema-fixtures.js';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,8 +22,8 @@ test('locations validate coordinates and operational state; fleet summaries stay
     assert.throws(() => store.devices.updateLocation(admin, site.id, { name: 'Lobby', latitude: '91', longitude: '0', operatingStatus: 'active' }), /coordinates/i);
     assert.throws(() => store.devices.updateLocation(admin, site.id, { name: 'Lobby', latitude: '', longitude: '2', operatingStatus: 'active' }), /coordinates/i);
     assert.throws(() => store.devices.updateLocation(admin, site.id, { name: 'Lobby', latitude: '1', longitude: '2', operatingStatus: 'broken' }), /status/i);
-    assert.throws(() => store.devices.updateLocation({ ...admin, role: 'viewer' }, site.id, {}), /Administrator/);
-    assert.throws(() => store.devices.updateLocation({ ...admin, workspaceId: 'other' }, site.id, {}), /not found/);
+    assert.throws(() => store.devices.updateLocation(store.createUser({email:'denied@test.com',passwordHash:'test',workspaceId:admin.workspaceId,role:'viewer'}), site.id, {}), /Permission/);
+    assert.throws(() => store.devices.updateLocation({ ...admin, workspaceId: 'other' }, site.id, {}), /Permission/);
     store.devices.updateLocation(admin, site.id, { name: 'Entrance', address: 'Updated', latitude: '0', longitude: '0', operatingStatus: 'maintenance' });
     assert.equal(store.devices.locations(ws.id)[0].latitude, 0);
     assert.equal(store.devices.locations(ws.id)[0].operatingStatus, 'maintenance');
@@ -113,7 +114,7 @@ test('map migration preserves existing locations, devices and credentials; audit
     const token = store.devices.issueCredential(actor, device.id);
     store.close();
     const old = new DatabaseSync(file);
-    old.exec('ALTER TABLE locations DROP COLUMN deleted_at; ALTER TABLE devices DROP COLUMN deleted_at; ALTER TABLE locations DROP COLUMN longitude; ALTER TABLE locations DROP COLUMN latitude; ALTER TABLE locations DROP COLUMN operating_status; DELETE FROM schema_migrations WHERE version>=4;'); old.close();
+    removeDealerMigrations(old); old.exec('ALTER TABLE locations DROP COLUMN deleted_at; ALTER TABLE devices DROP COLUMN deleted_at; ALTER TABLE locations DROP COLUMN longitude; ALTER TABLE locations DROP COLUMN latitude; ALTER TABLE locations DROP COLUMN operating_status; DELETE FROM schema_migrations WHERE version>=4;'); old.close();
     store = new PlatformStore(file);
     assert.equal(store.devices.locations(ws.id)[0].address, 'Main street');
     assert.equal(store.devices.locations(ws.id)[0].latitude, null);
