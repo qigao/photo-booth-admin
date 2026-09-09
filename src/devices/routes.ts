@@ -79,7 +79,7 @@ export function installDeviceRoutes(app: Express, store: PlatformStore, simulati
     registry.addLocation(currentUser(res), req.body ?? {});
     redirect(req, res, '/locations');
   }));
-  const detailValues = (req: Request, res: Response) => ({ device: deviceFor(req, res), commands: store.telemetry.commands(currentUser(res).workspaceId, String(req.params.id)).filter(command=>command.type==='diagnostic'), requestKey: randomUUID(), simulation: simulation?.status(String(req.params.id)) ?? { running: false, expiresAt: null }, simulationEnabled: !!simulation });
+  const detailValues = (req: Request, res: Response) => ({ device: deviceFor(req, res), operational:store.operations.deviceStatus(currentUser(res).workspaceId,String(req.params.id),store.scope(currentUser(res),'device.read')), commands: store.telemetry.commands(currentUser(res).workspaceId, String(req.params.id)).filter(command=>command.type==='diagnostic'), requestKey: randomUUID(), simulation: simulation?.status(String(req.params.id)) ?? { running: false, expiresAt: null }, simulationEnabled: !!simulation });
   const modalPage = (res: Response, initialView: string, values: Record<string, unknown>) => render(res, 'detail', { initialView, ...values });
   app.get('/devices/:id', action((req, res) => {
     const values = detailValues(req, res);

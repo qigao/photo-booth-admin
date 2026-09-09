@@ -1,5 +1,5 @@
 import type { Express, Response } from 'express';
-import { currentUser } from './auth.js';
+import { currentUser, hashPassword } from './auth.js';
 import { RegistryError } from './devices/types.js';
 import type { PlatformStore } from './store.js';
 
@@ -20,9 +20,15 @@ export function installPlatformRoutes(app: Express, store: PlatformStore): void 
   };
 
   app.get('/platform', requirePlatform, (_req, res) => render(res));
-  app.post('/platform/workspaces', requirePlatform, (req, res) => {
+  app.post('/platform/workspaces', requirePlatform, async (req, res) => {
+    if (!store.consumeLimit(`platform-create:${currentUser(res).id}`, 10, 60_000)) {
+      res.set('Retry-After', '60').status(429).send('Too many account creation attempts. Try again in a minute.'); return;
+    }
     try {
-      store.platform.createWorkspace(currentUser(res), String(req.body?.name ?? ''), String(req.body?.ownerEmail ?? ''));
+      const { password, confirmation } = req.body ?? {};
+      if (typeof password !== 'string' || password !== confirmation) throw new Error('Passwords do not match');
+      const passwordHash = await hashPassword(password);
+      store.platform.createWorkspace(currentUser(res), String(req.body?.name ?? ''), String(req.body?.ownerEmail ?? ''), passwordHash);
       res.redirect(303, '/platform');
     } catch (error) { formError(res, error); }
   });

@@ -9,7 +9,7 @@ import type {User} from '../src/types.js';
 test('photo deletion admission and finalization authorize under the write transaction',()=>{
   const db=openDatabase(':memory:');
   try{
-    db.exec("INSERT INTO workspaces VALUES ('w','Dealer'); INSERT INTO users VALUES ('u','photo@test.com','unused','w','admin');");
+    db.exec("INSERT INTO workspaces VALUES ('w','Dealer'); INSERT INTO users(id,email,password_hash,workspace_id,role) VALUES ('u','photo@test.com','unused','w','admin');");
     const actor:User={id:'u',email:'photo@test.com',workspaceId:'w',workspaceName:'Dealer',role:'admin'};
     const registry=new DeviceRegistry(db,()=>{}),site=registry.addLocation(actor,{name:'Shop'});
     const device=registry.register(actor,{name:'Booth',serial:'TX-PHOTO',model:'Mini',locationId:site.id});

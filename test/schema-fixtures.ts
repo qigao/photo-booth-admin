@@ -2,9 +2,10 @@ import type { DatabaseSync } from 'node:sqlite';
 
 /** Reconstruct the pre-dealer schema used by legacy upgrade fixtures. Test databases only. */
 export function removeDealerMigrations(db: DatabaseSync): void {
+  db.exec('DROP TABLE IF EXISTS operations_notification_reads; DROP TABLE IF EXISTS operations_notifications; DROP TABLE IF EXISTS operations_attachments; DROP TABLE IF EXISTS operations_tickets; DROP TABLE IF EXISTS operations_alerts; DROP TABLE IF EXISTS operations_conditions; DROP TABLE IF EXISTS operations_settings; DROP TABLE IF EXISTS operations_runtime;');
   db.exec('DROP TABLE IF EXISTS settlement_bill_entries; DROP TABLE IF EXISTS settlement_bills; DROP TABLE IF EXISTS settlement_ledger; DROP TABLE IF EXISTS settlement_rules;');
   db.exec('DROP TABLE IF EXISTS refund_events; DROP TABLE IF EXISTS refund_requests; DROP TABLE IF EXISTS order_fulfillment_events; DROP TABLE IF EXISTS channel_payments; DROP TABLE IF EXISTS payment_attempts;');
-  for (const [table, columns] of Object.entries({devices:['capabilities_json'],device_commands:['type','order_id','reason']})) for (const column of columns) {
+  for (const [table, columns] of Object.entries({users:['must_change_password'],devices:['capabilities_json','components_json','components_seen_at','observation_source'],device_commands:['type','order_id','reason']})) for (const column of columns) {
     if(db.prepare(`PRAGMA table_info(${table})`).all().some(item=>item.name===column))db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
   }
   db.exec('DROP INDEX IF EXISTS payments_location_period; DROP INDEX IF EXISTS refunds_location_period; DROP INDEX IF EXISTS online_location_period; DROP INDEX IF EXISTS orders_location;');

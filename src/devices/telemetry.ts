@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import type { Permission } from '../permissions.js';
 import type { OrderWorkflowStore } from '../order-workflows.js';
 import type { User } from '../types.js';
-import type { Device, DeviceCapability } from './types.js';
+import type { Device, DeviceCapability, DeviceComponents } from './types.js';
 import { RegistryError } from './types.js';
 
 export interface Command {
@@ -23,7 +23,7 @@ const columns = `id,device_id AS deviceId,workspace_id AS workspaceId,actor_id A
  created_at AS createdAt,expires_at AS expiresAt,status,acknowledged_at AS acknowledgedAt,completed_at AS completedAt,message,type,order_id AS orderId,reason`;
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 type Event = { v: 1; id: string } & (
-  { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string; capabilities?: DeviceCapability[] }
+  { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string; capabilities?: DeviceCapability[]; components?: DeviceComponents }
   | ({ type: 'order' } & OrderReport)
   | ({ type: 'payment' } & PaymentReport)
   | ({ type: 'refund' } & RefundReport)
@@ -42,6 +42,11 @@ export function parseEvent(value: unknown): Event {
     valid &&= typeof e.availability === 'string' && ['available', 'busy', 'maintenance'].includes(e.availability)
       && typeof e.health === 'string' && ['healthy', 'warning', 'fault'].includes(e.health)
       && [e.firmware, e.config].every(v => typeof v === 'string' && v.length > 0 && v.length <= 64);
+    if (e.components !== undefined) {
+      keys.push('components');
+      valid &&= !!e.components && typeof e.components==='object' && !Array.isArray(e.components)
+        && Object.entries(e.components).every(([key,value])=>['printer','camera','paper','upload'].includes(key) && (key==='paper'?['ready','empty','unknown']:['healthy','fault','unknown']).includes(String(value)) && typeof value==='string');
+    }
     if (e.capabilities !== undefined) {
       keys.push('capabilities');
       valid &&= Array.isArray(e.capabilities) && e.capabilities.length <= 2 && e.capabilities.every(capability => capability === 'retry-upload' || capability === 'reprint') && new Set(e.capabilities).size === e.capabilities.length;
@@ -179,6 +184,7 @@ export class TelemetryStore extends EventEmitter {
       }
       if (event.type === 'heartbeat') {
         this.analytics.heartbeat(device, event.health, source, now);
+        this.db.prepare('UPDATE devices SET components_json=?,components_seen_at=?,observation_source=? WHERE id=?').run(JSON.stringify(event.components??{}),now,source,device.id);
         if (event.capabilities === undefined) this.db.prepare("UPDATE devices SET last_seen_at=?,connection_state='online',availability=?,health=?,firmware_version=?,config_version=? WHERE id=?").run(now, event.availability, event.health, event.firmware, event.config, device.id);
         else this.db.prepare("UPDATE devices SET last_seen_at=?,connection_state='online',availability=?,health=?,firmware_version=?,config_version=?,capabilities_json=? WHERE id=?").run(now, event.availability, event.health, event.firmware, event.config, JSON.stringify(event.capabilities), device.id);
       } else if (event.type === 'offline') {

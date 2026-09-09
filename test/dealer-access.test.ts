@@ -7,7 +7,6 @@ import { once } from 'node:events';
 import WebSocket from 'ws';
 import { attachRuntime } from '../src/devices/runtime.js';
 import { SimulationService } from '../src/devices/simulation.js';
-import { hashPassword } from '../src/auth.js';
 
 test('HTTP location grants restrict fleet, direct access, mutations and immediate revocation', async () => {
   const store = new PlatformStore(':memory:');
@@ -77,7 +76,9 @@ test('session workspace switching requires an active membership and does not reu
     const a=store.createWorkspace('A'),b=store.createWorkspace('B'),c=store.createWorkspace('C');
     const user=store.createUser({email:'a@test.com',passwordHash:'unused',workspaceId:a.id,role:'admin'});
     const owner=store.createUser({email:'b@test.com',passwordHash:'unused',workspaceId:b.id,role:'admin'});
-    store.memberships.setMember(owner,user.id,'viewer',null);
+    // Reconstruct a historical multi-workspace account through the inert legacy store.
+    const legacy=store.invitations.create(owner,{email:user.email,role:'viewer',locationIds:null});
+    store.invitations.accept(legacy.token,user.id);
     const session=store.createSession(user.id);
     store.switchWorkspace(session.token,b.id);
     const active=store.session(session.token)!.user!;
@@ -128,45 +129,18 @@ test('member administration requires owner permission and CSRF, and edits roles 
   }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
 });
 
-test('invited signup validates matching passwords and grants only the selected role', async()=>{
-  const store=new PlatformStore(':memory:');const w=store.createWorkspace('Signup dealer');
-  const owner=store.createUser({email:'signup-owner@test.com',passwordHash:'unused',workspaceId:w.id,role:'admin'});
-  const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');
-  const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  try{
-    assert.ok(store.invitations,'invitation persistence must be connected');
-    const invite=store.invitations.create(owner,{email:'new@test.com',role:'viewer',locationIds:null});
-    const url=`${base}/join/${invite.token}`;
-    const page=await fetch(url,{redirect:'manual'});assert.equal(page.status,200);
-    const cookie=page.headers.get('set-cookie')!.split(';')[0];
-    const csrf=(await page.text()).match(/name="_csrf" value="([a-f0-9]+)"/)![1];
-    const submit=(password:string,confirmation:string,withCsrf=true)=>fetch(url,{redirect:'manual',method:'POST',headers:{Cookie:cookie,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({password,confirmation,...(withCsrf?{_csrf:csrf}:{})})});
-    assert.equal((await submit('Example-password-123','Example-password-123',false)).status,403);
-    assert.equal((await submit('Example-password-123','wrong-confirmation')).status,422);
-    assert.equal(store.credential('new@test.com'),null);
-    const accepted=await submit('Example-password-123','Example-password-123');assert.equal(accepted.status,303);
-    const token=accepted.headers.get('set-cookie')!.split(';')[0].split('=')[1];
-    const user=store.session(token)!.user!;assert.equal(user.email,'new@test.com');
-    assert.equal(store.can(user,'device.read'),true);assert.equal(store.can(user,'photo.view'),false);
-    assert.equal((await fetch(url,{redirect:'manual'})).status,410);
-  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
-});
-
-test('disabled existing account can accept a new invitation with its password', async()=>{
-  const store=new PlatformStore(':memory:');const w=store.createWorkspace('Reactivation');
-  const owner=store.createUser({email:'restore-owner@test.com',passwordHash:'unused',workspaceId:w.id,role:'admin'});
-  const member=store.createUser({email:'restore-member@test.com',passwordHash:await hashPassword('Existing-password-123'),workspaceId:w.id,role:'viewer'});
+test('public invitation endpoints cannot create or reactivate accounts',async()=>{
+  const store=new PlatformStore(':memory:');const w=store.createWorkspace('Closed invitations');
+  const owner=store.createUser({email:'owner-inactive@test.com',passwordHash:'unused',workspaceId:w.id,role:'admin'});
+  const member=store.createUser({email:'disabled@test.com',passwordHash:'unused',workspaceId:w.id,role:'viewer'});
   store.memberships.disable(owner,member.id);
   const invite=store.invitations.create(owner,{email:member.email,role:'viewer',locationIds:null});
   const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');
   const url=`http://127.0.0.1:${(server.address() as AddressInfo).port}/join/${invite.token}`;
   try{
-    const page=await fetch(url);const cookie=page.headers.get('set-cookie')!.split(';')[0];
-    const csrf=(await page.text()).match(/name="_csrf" value="([a-f0-9]+)"/)![1];
-    const submit=(password:string)=>fetch(url,{redirect:'manual',method:'POST',headers:{Cookie:cookie,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({_csrf:csrf,password})});
-    assert.equal((await submit('Incorrect-password-123')).status,422);
-    assert.equal((await submit('Existing-password-123')).status,303);
-    assert.equal(store.memberships.grants(member.id,w.id)[0].role,'viewer');
+    assert.equal((await fetch(url,{redirect:'manual'})).status,404);
+    assert.equal((await fetch(url,{redirect:'manual',method:'POST'})).status,404);
+    assert.deepEqual(store.memberships.grants(member.id,w.id),[]);
   }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
 });
 

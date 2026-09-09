@@ -40,7 +40,7 @@ export async function startSimulator(options: SimulatorOptions) {
   const publish = (payload: string) => client.publish(`${topic}/events`, payload, { qos: 1, retain: false }, () => {});
   const heartbeat = () => {
     if (!client.connected) return;
-    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: options.mode === 'failure' ? 'fault' : 'healthy', firmware: 'sim-1', config: '1', capabilities: ['retry-upload', 'reprint'] });
+    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: options.mode === 'failure' ? 'fault' : 'healthy', firmware: 'sim-1', config: '1', capabilities: ['retry-upload', 'reprint'], components: {printer:'healthy',camera:options.mode==='failure'?'fault':'healthy',paper:'ready',upload:'healthy'} });
     publish(payload);
     if (options.mode === 'duplicate') publish(payload);
   };

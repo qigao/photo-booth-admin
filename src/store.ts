@@ -1,10 +1,11 @@
+import { OperationsStore } from './operations.js';
 import { SettlementStore } from './settlements.js';
 import { OrderWorkflowStore } from './order-workflows.js';
 import { OrderStore } from './orders.js';
 import { MembershipStore } from './memberships.js';
 import { InvitationStore } from './invitations.js';
 import { PlatformAdminStore } from './platform-admin.js';
-import { can, allowedLocations, type Permission } from './permissions.js';
+import { can, allowedLocations, type Permission, type Role as MemberRole } from './permissions.js';
 import { RegistryError } from './devices/types.js';
 import { AnalyticsStore } from './devices/analytics.js';
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
@@ -14,7 +15,7 @@ import { parseBooking, parseLegacyBookings } from './booking-validation.js';
 import { TelemetryStore } from './devices/telemetry.js';
 import { DeviceRegistry } from './devices/store.js';
 
-const userColumns = `u.id, u.email, u.workspace_id AS workspaceId, w.name AS workspaceName, u.role`;
+const userColumns = `u.id, u.email, u.workspace_id AS workspaceId, w.name AS workspaceName, u.role, u.must_change_password AS mustChangePassword`;
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export class PlatformStore {
@@ -25,6 +26,7 @@ export class PlatformStore {
   readonly orders: OrderStore;
   readonly workflows: OrderWorkflowStore;
   readonly settlements: SettlementStore;
+  readonly operations: OperationsStore;
   readonly memberships: MembershipStore;
   readonly invitations: InvitationStore;
   readonly platform: PlatformAdminStore;
@@ -34,6 +36,7 @@ export class PlatformStore {
     this.invitations = new InvitationStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.platform = new PlatformAdminStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.analytics = new AnalyticsStore(this.db);
+    this.operations = new OperationsStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.settlements = new SettlementStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.orders = new OrderStore(this.db, this.analytics, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));
     this.workflows = new OrderWorkflowStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
@@ -67,6 +70,37 @@ export class PlatformStore {
       const user = this.user(id)!;
       this.recordAudit({ ...user, id: 'system:cli' }, 'user.created', user.id, 'succeeded');
       return user;
+    });
+  }
+
+  createMember(actor: User, input: { email: string; passwordHash: string; role: Exclude<MemberRole, 'legacy_viewer'>; locationIds: string[] | null }): User {
+    if(!/^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/.test(input.passwordHash))throw new Error('A valid initial password is required');
+    const email=input.email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>200) throw new Error('Invalid email');
+    return this.transaction(()=>{
+      this.authorize(actor,'member.manage');
+      if(this.db.prepare('SELECT 1 FROM users WHERE lower(email)=?').get(email))throw new Error('Email already belongs to an account');
+      if(!['owner','manager','operations','finance','clerk','viewer','refund_approver'].includes(input.role))throw new Error('Role is not assignable');
+      if(input.role==='owner'&&input.locationIds!==null)throw new Error('Owner requires all locations');
+      const locations=input.locationIds===null?null:[...new Set(input.locationIds)];
+      if(locations&&(!locations.length||locations.length>1000||locations.some(id=>typeof id!=='string'||!this.db.prepare('SELECT 1 FROM locations WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(actor.workspaceId,id))))throw new Error('Choose active locations in this workspace');
+      const id=randomUUID(),grantId=randomUUID(),now=Date.now();
+      this.db.prepare("INSERT INTO users(id,email,password_hash,workspace_id,role,must_change_password) VALUES (?,?,?,?,'viewer',1)").run(id,email,input.passwordHash,actor.workspaceId);
+      this.db.prepare("INSERT INTO memberships(user_id,workspace_id,status,created_at,updated_at) VALUES (?,?,'active',?,?)").run(id,actor.workspaceId,now,now);
+      this.db.prepare('INSERT INTO member_grants(id,user_id,workspace_id,role,scope_kind,created_at) VALUES (?,?,?,?,?,?)').run(grantId,id,actor.workspaceId,input.role,locations===null?'workspace':'locations',now);
+      for(const location of locations??[])this.db.prepare('INSERT INTO grant_locations(grant_id,workspace_id,location_id) VALUES (?,?,?)').run(grantId,actor.workspaceId,location);
+      this.recordAudit(actor,'member.created',id,'succeeded');return this.user(id)!;
+    });
+  }
+
+  changePassword(sessionToken: string, expectedHash: string, passwordHash: string): void {
+    if(!/^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/.test(passwordHash))throw new Error('A valid password hash is required');
+    this.transaction(()=>{
+      const session=this.session(sessionToken);if(!session?.user)throw new Error('Session expired');
+      const result=this.db.prepare('UPDATE users SET password_hash=?,must_change_password=0 WHERE id=? AND password_hash=?').run(passwordHash,session.user.id,expectedHash);
+      if(!result.changes)throw new Error('Password changed. Reload and try again');
+      this.db.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash<>?').run(session.user.id,digest(sessionToken));
+      this.recordAudit(session.user,'auth.password_changed',session.user.id,'succeeded');
     });
   }
 
@@ -147,6 +181,14 @@ export class PlatformStore {
   audit(workspaceId: string): AuditEntry[] {
     return this.db.prepare('SELECT id,actor_id AS actorId,action,target,outcome,created_at AS createdAt FROM audit WHERE workspace_id=? ORDER BY id DESC LIMIT 200')
       .all(workspaceId) as unknown as AuditEntry[];
+  }
+
+  createVerifiedSession(userId: string, verifiedHash: string): { token: string; csrf: string; expiresAt: number } | null {
+    return this.transaction(()=>{
+      const credential=this.db.prepare('SELECT password_hash FROM users WHERE id=?').get(userId);
+      if(credential?.password_hash!==verifiedHash)return null;
+      return this.createSession(userId);
+    });
   }
 
   createSession(userId: string | null, now = Date.now()): { token: string; csrf: string; expiresAt: number } {

@@ -294,6 +294,22 @@ const migrations = [
   CREATE TRIGGER settlement_ledger_no_delete BEFORE DELETE ON settlement_ledger BEGIN SELECT RAISE(ABORT,'Settlement ledger is immutable'); END;
   CREATE TRIGGER settlement_rules_no_update BEFORE UPDATE ON settlement_rules BEGIN SELECT RAISE(ABORT,'Settlement rules are immutable'); END;
   CREATE TRIGGER settlement_rules_no_delete BEFORE DELETE ON settlement_rules BEGIN SELECT RAISE(ABORT,'Settlement rules are immutable'); END;`,
+  `ALTER TABLE devices ADD COLUMN components_json TEXT NOT NULL DEFAULT '{}';
+   ALTER TABLE devices ADD COLUMN components_seen_at INTEGER;
+   ALTER TABLE devices ADD COLUMN observation_source TEXT NOT NULL DEFAULT 'device';
+   CREATE TABLE operations_runtime (id INTEGER PRIMARY KEY CHECK(id=1),healthy INTEGER NOT NULL,seen_at INTEGER NOT NULL,since_at INTEGER NOT NULL) STRICT;
+   CREATE TABLE operations_settings (workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(workspace_id,location_id),FOREIGN KEY(workspace_id,location_id) REFERENCES locations(workspace_id,id)) STRICT;
+   CREATE TABLE operations_conditions (identity TEXT PRIMARY KEY,payload TEXT NOT NULL) STRICT;
+   CREATE TABLE operations_alerts (id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,identity TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('open','acknowledged','resolved')),payload TEXT NOT NULL) STRICT;
+   CREATE UNIQUE INDEX operations_active_alert ON operations_alerts(identity) WHERE status<>'resolved';
+   CREATE INDEX operations_alert_scope ON operations_alerts(workspace_id,location_id);
+   CREATE TABLE operations_tickets (id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,payload TEXT NOT NULL) STRICT;
+   CREATE INDEX operations_ticket_scope ON operations_tickets(workspace_id,location_id);
+   CREATE TABLE operations_attachments (id TEXT PRIMARY KEY,ticket_id TEXT NOT NULL REFERENCES operations_tickets(id),name TEXT NOT NULL,mime TEXT NOT NULL,digest TEXT NOT NULL,body BLOB NOT NULL CHECK(length(body)<=2097152),created_at INTEGER NOT NULL,UNIQUE(ticket_id,digest)) STRICT;
+   CREATE TABLE operations_notifications (id TEXT PRIMARY KEY,alert_id TEXT NOT NULL REFERENCES operations_alerts(id),workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,dedupe_key TEXT NOT NULL UNIQUE,payload TEXT NOT NULL) STRICT;
+   CREATE TABLE operations_notification_reads (notification_id TEXT NOT NULL REFERENCES operations_notifications(id),user_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(notification_id,user_id)) STRICT;`,
+  `ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK(must_change_password IN (0,1));
+   UPDATE invitations SET revoked_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE revoked_at IS NULL AND consumed_at IS NULL;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

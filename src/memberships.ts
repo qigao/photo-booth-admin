@@ -110,6 +110,7 @@ export class MembershipStore extends EventEmitter {
       WHERE m.user_id=? AND m.workspace_id=? AND m.status='active'
         AND g.role='owner' AND g.scope_kind='workspace' LIMIT 1`).get(actor.id, actor.workspaceId);
     if (!owner) throw new Error('Workspace owner role required');
+    if (!this.db.prepare('SELECT 1 FROM memberships WHERE user_id=? AND workspace_id=?').get(userId,actor.workspaceId)) throw new Error('Membership not found in this workspace');
   }
 
   private assertOwnerRetained(userId: string, workspaceId: string, remainsOwner: boolean): void {

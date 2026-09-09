@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import type { SimulationService } from './simulation.js';
 import type { Server, IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -40,6 +41,12 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   const active = new Map<string, Client>();
   const browsers = new Map<WebSocket, { token: string; deviceId: string; workspaceId: string }>();
   let stopping = false;
+  let brokerHealthy = true;
+  store.operations.observeRuntime(true);
+  const brokerFailed=()=>{brokerHealthy=false;store.operations.observeRuntime(false);};
+  // Aedes implements EventEmitter; its overloads omit the generic error event.
+  EventEmitter.prototype.on.call(broker, 'error', brokerFailed);
+  mqtt.on('error',brokerFailed);
   const current = (client: Client): Device | null => {
     const identity = identities.get(client);
     if (!identity) return null;
@@ -79,6 +86,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
       // The legacy CLI identifies itself with reserved sim-* firmware. Keep its
       // data out of device-reported analytics even when it uses a provisioned credential.
       const simulated = simulationIds.has(client) || store.analytics.isDemo(device.id) || (value.type === 'heartbeat' ? value.firmware.startsWith('sim-') : device.firmwareVersion?.startsWith('sim-'));
+      if(!brokerHealthy){brokerHealthy=true;store.operations.observeRuntime(true);}
       const applied = store.telemetry.ingest(device, value, Date.now(), simulated ? 'simulation' : 'device');
       store.telemetry.received(device, value, applied);
       done();
@@ -151,12 +159,17 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     if (!identity || socket.readyState !== WebSocket.OPEN) return;
     const user = store.session(identity.token)?.user;
     const device = user?.workspaceId === identity.workspaceId ? store.devices.get(user.workspaceId, identity.deviceId, store.scope(user,'device.read')) : null;
-    if (!user || !device) { socket.close(1008, 'Session expired'); return; }
+    if (!user || user.mustChangePassword || !device) { socket.close(1008, 'Session expired'); return; }
     const payload = JSON.stringify({ type: 'snapshot', device, commands: store.telemetry.commands(user.workspaceId, device.id).filter(command => command.type === 'diagnostic') });
     if (socket.bufferedAmount > 65536) { socket.terminate(); return; }
     socket.send(payload);
   };
+  const evaluateOperations = () => {
+    try { store.operations.evaluate(); }
+    catch { console.error('Operations evaluation failed; retrying on the next tick.'); }
+  };
   const changed = (workspaceId: string) => {
+    evaluateOperations();
     options.simulation?.reauthorize();
     for (const [socket, identity] of browsers) if (identity.workspaceId === workspaceId) snapshot(socket);
   };
@@ -196,7 +209,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
       const user = store.session(token)?.user;
       const deviceId = url.searchParams.get('device') ?? '';
       if (req.headers.origin !== (options.publicOrigin ?? `http://${req.headers.host}`)) { reject(403); return; }
-      if (!user) { reject(401); return; }
+      if (!user || user.mustChangePassword) { reject(401); return; }
       if (!store.devices.get(user.workspaceId, deviceId, store.scope(user,'device.read'))) { reject(404); return; }
       if (live.clients.size >= 1000 || [...browsers.values()].filter(b => b.token === token).length >= 10) { reject(429); return; }
       live.handleUpgrade(req, socket, head, ws => {
@@ -213,17 +226,21 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   store.analytics.beginObservation(Date.now());
   let ticks = 0;
   const timer = setInterval(() => {
+    try { store.operations.observeRuntime(brokerHealthy); }
+    catch { console.error('Operations observation failed; freshness will expire until recovery.'); }
+    evaluateOperations();
     store.analytics.observe(Date.now());
     store.telemetry.sweep();
     ticks++;
     for (const [id, client] of active) { credentialChanged(id); if (ticks % 5 === 0) sendPending(client); }
     for (const [socket, identity] of browsers) {
       const user=store.session(identity.token)?.user;
-      if(!user || user.workspaceId!==identity.workspaceId || !store.devices.get(user.workspaceId,identity.deviceId,store.scope(user,'device.read')))socket.close(1008,'Session expired');
+      if(!user || user.mustChangePassword || user.workspaceId!==identity.workspaceId || !store.devices.get(user.workspaceId,identity.deviceId,store.scope(user,'device.read')))socket.close(1008,'Session expired');
     }
   }, options.tickMs ?? 1000);
   timer.unref();
   return { async close() {
+    brokerHealthy=false;store.operations.observeRuntime(false);
     await options.simulation?.close();
     options.simulation?.off('credential', credentialChanged);
     stopping = true; clearInterval(timer); server.off('upgrade', upgrade);

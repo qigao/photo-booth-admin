@@ -42,7 +42,7 @@ test('migration 11 backfills legacy memberships and active sessions and survives
   } finally { db.close(); await rm(dir, { recursive: true, force: true }); }
 });
 
-test('members can belong to multiple workspaces with paired roles and validated location scopes', () => {
+test('historical multi-workspace memberships retain paired roles and validated location scopes', () => {
   const db = openDatabase(':memory:');
   try {
     const ownerA = seed(db, 'a', 'owner-a');
@@ -54,6 +54,8 @@ test('members can belong to multiple workspaces with paired roles and validated 
     db.prepare('INSERT INTO locations(id,workspace_id,name,address) VALUES (?,?,?,?)').run('x', 'a', 'X', '');
     db.prepare('INSERT INTO locations(id,workspace_id,name,address) VALUES (?,?,?,?)').run('y', 'a', 'Y', '');
     db.prepare('INSERT INTO locations(id,workspace_id,name,address) VALUES (?,?,?,?)').run('b1', 'b', 'B1', '');
+    // Historical memberships predate direct account provisioning.
+    for(const workspace of ['a','b']) db.prepare("INSERT INTO memberships(user_id,workspace_id,status,created_at,updated_at) VALUES (?,?,'active',0,0)").run(target.id,workspace);
     store.setMember(ownerA, target.id, 'manager', ['a1', 'a1']);
     store.addGrant(ownerA, target.id, 'finance', ['a1']);
     store.setMember(ownerB, target.id, 'viewer', null);
@@ -76,6 +78,7 @@ test('membership changes re-query owners, revoke grants, protect self and last o
     const target = seed(db, 'home', 'target', 'viewer');
     const store = new MembershipStore(db, auditFor(db));
     store.ensureLegacyUser(owner.id); store.ensureLegacyUser(target.id);
+    db.prepare("INSERT INTO memberships(user_id,workspace_id,status,created_at,updated_at) VALUES (?,'a','active',0,0)").run(target.id);
     assert.throws(() => store.setMember(owner, owner.id, 'viewer', null), /own/i);
     assert.throws(() => store.disable(owner, owner.id), /own|last owner/i);
     store.setMember(owner, target.id, 'owner', null);
@@ -99,6 +102,7 @@ test('adding a grant cannot reactivate a disabled member or restore retained own
     const target = seed(db, 'home', 'target', 'viewer');
     const store = new MembershipStore(db, auditFor(db));
     store.ensureLegacyUser(owner.id); store.ensureLegacyUser(target.id);
+    db.prepare("INSERT INTO memberships(user_id,workspace_id,status,created_at,updated_at) VALUES (?,'a','active',0,0)").run(target.id);
     store.setMember(owner, target.id, 'owner', null);
     store.disable(owner, target.id);
     assert.throws(() => store.addGrant(owner, target.id, 'viewer', null), /disabled/i);

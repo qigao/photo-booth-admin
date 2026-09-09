@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from 'express';
-import { currentUser } from './auth.js';
+import { currentUser, hashPassword } from './auth.js';
 import { requirePermission } from './access.js';
 import type { Role } from './permissions.js';
 import type { PlatformStore } from './store.js';
@@ -20,22 +20,25 @@ export function memberInput(body: Record<string,unknown>) {
 }
 export function installMemberRoutes(app:Express,store:PlatformStore) {
   const permit=requirePermission(store,'member.manage','workspace');
-  const render=(res:Response,error:string|null=null,invitationLink:string|null=null)=>res.render('members',{members:store.memberDirectory(currentUser(res)),locations:store.devices.locations(currentUser(res).workspaceId),roles:memberRoles,error,invitationLink,invitations:store.invitations.list(currentUser(res))});
+  const render=(res:Response,error:string|null=null)=>res.render('members',{members:store.memberDirectory(currentUser(res)),locations:store.devices.locations(currentUser(res).workspaceId),roles:memberRoles,error});
   app.get('/members',permit,(_req,res)=>render(res));
-  app.post('/members/invitations',permit,(req,res)=>{
+  app.post('/members',permit,async(req,res)=>{
     try{
       const actor=currentUser(res);
-      if(!store.consumeLimit(`invite-create:${actor.id}`,30,60_000)){res.status(429);render(res,'Too many invitations. Try again later.');return;}
-      const invitation=store.invitations.create(actor,{email:String(req.body?.email??''),...memberInput(req.body??{})});
-      res.set('Referrer-Policy','no-referrer');
-      render(res,null,`/join/${invitation.token}`);
-    }catch(error){res.status(422);render(res,error instanceof Error?error.message:'Unable to invite member');}
+      if(!store.consumeLimit(`member-create:${actor.id}`,30,60_000)){res.status(429);render(res,'Too many accounts. Try again later.');return;}
+      const password=req.body?.password;
+      if(typeof password!=='string'||password!==req.body?.confirmation)throw new Error('Passwords do not match');
+      const input=memberInput(req.body??{});
+      store.createMember(actor,{email:String(req.body?.email??''),passwordHash:await hashPassword(password),...input});
+      res.redirect(303,'/members');
+    }catch(error){res.status(422);render(res,error instanceof Error?error.message:'Unable to create member');}
   });
   const mutate=(operation:(req:Request,res:Response)=>void)=>(req:Request,res:Response)=>{
-    try{operation(req,res);res.redirect(303,'/members');}
+    try{operation(req,res);if(!res.headersSent)res.redirect(303,'/members');}
     catch(error){res.status(422);render(res,error instanceof Error?error.message:'Unable to update member');}
   };
   app.post('/members/:id',permit,mutate((req,res)=>{
+    if(req.params.id==='invitations'){res.status(404).send('Not found');return;}
     const input=memberInput(req.body??{});
     const method=req.body?.operation==='add-grant'?'addGrant':'setMember';
     store.memberships[method](currentUser(res),String(req.params.id),input.role,input.locationIds);
@@ -43,9 +46,5 @@ export function installMemberRoutes(app:Express,store:PlatformStore) {
   app.post('/members/:id/disable',permit,mutate((req,res)=>{
     if(req.body?.confirm!=='disable')throw new Error('Confirm member deactivation');
     store.memberships.disable(currentUser(res),String(req.params.id));
-  }));
-  app.post('/members/invitations/:id/revoke',permit,mutate((req,res)=>{
-    if(req.body?.confirm!=='revoke')throw new Error('Confirm invitation revocation');
-    store.invitations.revoke(currentUser(res),String(req.params.id));
   }));
 }

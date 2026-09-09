@@ -1,3 +1,4 @@
+import { installOperationsRoutes } from './operations-routes.js';
 import { installSettlementRoutes } from './settlement-routes.js';
 import { installWorkflowRoutes } from './workflow-routes.js';
 import { installOrderRoutes } from './order-routes.js';
@@ -22,6 +23,23 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
   const app = express();
   app.disable('x-powered-by');
   app.set('view engine', 'ejs'); app.set('views', join(root, 'views'));
+  // Authenticate and scope-check before accepting a larger private ticket attachment.
+  app.post('/operations/tickets/:id/attachments', (req, res, next) => {
+    res.set('Cache-Control', 'no-store').set('X-Content-Type-Options', 'nosniff');
+    const token = (req.headers.cookie ?? '').split(';').map(value => value.trim()).find(value => value.startsWith('frame_session='))?.slice(14) ?? '';
+    const actor = store.session(token)?.user;
+    if (!actor || actor.mustChangePassword) { res.status(401).send('Sign in required'); return; }
+    try {
+      const ticket = store.operations.ticket(actor.workspaceId, String(req.params.id), store.scope(actor, 'ticket.update'));
+      if (!ticket) throw new RegistryError(404, 'Ticket not found');
+      store.authorize(actor, 'ticket.update', ticket.locationId);
+      if (!store.consumeLimit(`ticket-attachment:${actor.id}`, 20, 60_000)) { res.status(429).send('Try again in a minute'); return; }
+      next();
+    } catch (error) {
+      if (error instanceof RegistryError) res.status(error.status).send(error.message);
+      else next(error);
+    }
+  }, express.urlencoded({ extended: false, limit: '9mb' }));
   app.use(express.urlencoded({ extended: false, limit: '12kb' }));
   app.use((req, res, next) => {
     res.set('X-Content-Type-Options', 'nosniff');
@@ -78,6 +96,7 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     }
   });
   app.get('/mqtt/activity', requirePermission(store,'mqtt.read'), (_req, res) => res.json({ entries: store.telemetry.traffic(currentUser(res).workspaceId).filter(entry => { const d=store.devices.get(currentUser(res).workspaceId,entry.deviceId); return d && store.can(currentUser(res),'mqtt.read',d.locationId) && (!['order','payment','refund'].includes(entry.type) || store.can(currentUser(res),'analytics.read',d.locationId)); }) }));
+  installOperationsRoutes(app, store);
   installSettlementRoutes(app, store);
   installWorkflowRoutes(app, store, simulation);
   installOrderRoutes(app, store, photoSigner, photoReader, photoDeleter);

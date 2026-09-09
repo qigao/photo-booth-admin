@@ -6,6 +6,8 @@ import { PlatformAdminStore } from '../src/platform-admin.js';
 import { MembershipStore } from '../src/memberships.js';
 import type { User } from '../src/types.js';
 
+const passwordHash = `scrypt:${'a'.repeat(32)}:${'b'.repeat(128)}`;
+
 const auditFor = (db: DatabaseSync) => (actor: User, action: string, target: string, outcome: string) => {
   db.prepare('INSERT INTO audit(workspace_id,actor_id,action,target,outcome,created_at) VALUES (?,?,?,?,?,?)')
     .run(actor.workspaceId, actor.id, action, target, outcome, Date.now());
@@ -76,7 +78,7 @@ test('mutations reject an actor whose platform role was revoked after authentica
     store.setRole(remaining, actor.id, false);
 
     assert.throws(() => store.setRole(actor, target.id, true), /platform administrator/i);
-    assert.throws(() => store.createWorkspace(actor, 'Forbidden Dealer', target.email), /platform administrator/i);
+    assert.throws(() => store.createWorkspace(actor, 'Forbidden Dealer', target.email, passwordHash), /platform administrator/i);
     assert.equal(store.isAdmin(target.id), false);
     assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE name=?').get('Forbidden Dealer'), undefined);
   } finally { db.close(); }
@@ -100,24 +102,36 @@ test('mutating authorization is evaluated inside the write transaction', () => {
   } finally { db.close(); }
 });
 
-test('creates a dealer for an existing owner atomically and audits in the new workspace', () => {
+test('creates a dealer and independent owner atomically and rolls back every record on audit failure', () => {
   const db = openDatabase(':memory:');
   try {
     const actor = seed(db, 'platform-home', 'platform');
-    const owner = seed(db, 'owner-home', 'owner', 'owner@example.com', 'viewer');
     const store = new PlatformAdminStore(db, auditFor(db));
     store.provision(actor.id, 'platform_admin');
-    const workspace = store.createWorkspace(actor, ' New Dealer ', 'OWNER@example.com');
+    const workspace = store.createWorkspace(actor, ' New Dealer ', 'OWNER@example.com', passwordHash);
+    const owner = db.prepare('SELECT id,email,password_hash,workspace_id,role,must_change_password FROM users WHERE email=?').get('owner@example.com')!;
+    assert.equal(owner.password_hash, passwordHash);
+    assert.equal(owner.workspace_id, workspace.id);
+    assert.equal(owner.role, 'admin');
+    assert.equal(owner.must_change_password, 1);
 
     assert.equal(workspace.name, 'New Dealer');
-    assert.deepEqual(new MembershipStore(db, auditFor(db)).grants(owner.id, workspace.id), [{ role: 'owner', scope: { workspaceId: workspace.id, locationIds: null } }]);
+    assert.deepEqual(new MembershipStore(db, auditFor(db)).grants(String(owner.id), workspace.id), [{ role: 'owner', scope: { workspaceId: workspace.id, locationIds: null } }]);
     assert.deepEqual(new MembershipStore(db, auditFor(db)).grants(actor.id, workspace.id), []);
     assert.ok(db.prepare("SELECT 1 FROM audit WHERE workspace_id=? AND actor_id=? AND action='platform.workspace.created' AND target=?").get(workspace.id, actor.id, workspace.id));
     assert.ok(store.workspaces(actor).some(row => row.id === workspace.id && row.ownerEmails.includes('owner@example.com')));
 
+    assert.throws(() => store.createWorkspace(actor, 'Duplicate', 'OWNER@example.com', passwordHash), /already exists/i);
+    assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE name=?').get('Duplicate'), undefined);
+    for (const email of ['', 'bad', 'a@b', 'a'.repeat(201)]) {
+      assert.throws(() => store.createWorkspace(actor, 'Invalid', email, passwordHash), /email/i);
+    }
+    assert.throws(() => store.createWorkspace(actor, 'Invalid', 'valid@example.com', 'plaintext'), /password/i);
     db.exec("CREATE TRIGGER reject_platform_workspace_audit BEFORE INSERT ON audit WHEN NEW.action='platform.workspace.created' BEGIN SELECT RAISE(ABORT,'audit failure'); END;");
-    assert.throws(() => store.createWorkspace(actor, 'Rollback Dealer', owner.email), /audit failure/);
+    assert.throws(() => store.createWorkspace(actor, 'Rollback Dealer', 'rollback@example.com', passwordHash), /audit failure/);
     assert.equal(db.prepare('SELECT 1 FROM workspaces WHERE name=?').get('Rollback Dealer'), undefined);
-    assert.throws(() => store.createWorkspace(actor, 'Unknown Owner', 'missing@example.com'), /existing account/i);
+    assert.equal(db.prepare('SELECT 1 FROM users WHERE email=?').get('rollback@example.com'), undefined);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM memberships').get()?.count, 2);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM member_grants').get()?.count, 2);
   } finally { db.close(); }
 });

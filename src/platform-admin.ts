@@ -73,16 +73,21 @@ export class PlatformAdminStore {
     return workspaces.map(workspace => ({ ...workspace, ownerEmails: owners.filter(row => row.workspaceId === workspace.id).map(row => row.email) }));
   }
 
-  createWorkspace(actor: User, name: string, ownerEmail: string): Workspace {
+  createWorkspace(actor: User, name: string, ownerEmail: string, passwordHash: string): Workspace {
     const normalizedName = name.trim();
     if (!normalizedName || normalizedName.length > 100) throw new Error('Dealer name must contain 1–100 characters');
+    const email = ownerEmail.trim().toLowerCase();
+    if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid owner email address');
+    if (!/^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/.test(passwordHash)) throw new Error('A valid initial password is required');
     return this.transaction(() => {
       this.requireAdmin(actor);
-      const owner = this.db.prepare('SELECT id FROM users WHERE email=?').get(ownerEmail.trim().toLowerCase()) as { id: string } | undefined;
-      if (!owner) throw new Error('Choose an existing account as dealer owner');
+      if (this.db.prepare('SELECT 1 FROM users WHERE email=? COLLATE NOCASE').get(email)) throw new Error('An account with this email already exists. Use a new owner email address');
+      const owner = { id: randomUUID() };
       const workspace = { id: randomUUID(), name: normalizedName };
       const now = Date.now();
       this.db.prepare('INSERT INTO workspaces(id,name) VALUES (?,?)').run(workspace.id, workspace.name);
+      this.db.prepare('INSERT INTO users(id,email,password_hash,workspace_id,role,must_change_password) VALUES (?,?,?,?,?,1)')
+        .run(owner.id, email, passwordHash, workspace.id, 'admin');
       this.db.prepare('INSERT INTO memberships(user_id,workspace_id,status,created_at,updated_at) VALUES (?,?,?,?,?)')
         .run(owner.id, workspace.id, 'active', now, now);
       this.db.prepare("INSERT INTO member_grants(id,user_id,workspace_id,role,scope_kind,created_at) VALUES (?,?,?,?,?,?)")
