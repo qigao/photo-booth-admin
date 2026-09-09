@@ -1,6 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+export function removeSuppliesMigration(db: DatabaseSync): void {
+  db.exec('DROP TABLE IF EXISTS supplies_prints; DROP TABLE IF EXISTS supplies_evidence; DROP TABLE IF EXISTS supplies_alerts; DROP TABLE IF EXISTS supplies_history; DROP TABLE IF EXISTS supplies_loads; DROP TABLE IF EXISTS supplies_inventory; DROP TABLE IF EXISTS supplies_profiles;');
+  db.exec('DELETE FROM schema_migrations WHERE version>=19');
+}
+
 export function removeDeliveryMigration(db: DatabaseSync): void {
+  removeSuppliesMigration(db);
   db.exec('DROP TABLE IF EXISTS device_event_quarantine; DROP TABLE IF EXISTS device_transfers; DROP TABLE IF EXISTS device_lifecycle_events; DROP TABLE IF EXISTS device_ownership_history;');
   for(const [table,columns] of Object.entries({devices:['lifecycle_state','ownership_started_at'],device_orders:['device_name','device_serial']}))for(const column of columns) {
     if(db.prepare(`PRAGMA table_info(${table})`).all().some(item=>item.name===column))db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);

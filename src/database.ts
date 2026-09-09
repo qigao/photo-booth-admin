@@ -327,6 +327,15 @@ const migrations = [
    ALTER TABLE device_orders ADD COLUMN device_name TEXT NOT NULL DEFAULT '';
    ALTER TABLE device_orders ADD COLUMN device_serial TEXT NOT NULL DEFAULT '';
    UPDATE device_orders SET device_name=COALESCE((SELECT name FROM devices WHERE id=device_orders.device_id),''),device_serial=COALESCE((SELECT serial FROM devices WHERE id=device_orders.device_id),'');`,
+  `CREATE TABLE supplies_profiles(workspace_id TEXT NOT NULL,model TEXT NOT NULL,source TEXT NOT NULL CHECK(source IN ('device','simulation')),payload TEXT NOT NULL,PRIMARY KEY(workspace_id,model,source)) STRICT;
+   CREATE TABLE supplies_inventory(workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,model TEXT NOT NULL,source TEXT NOT NULL CHECK(source IN ('device','simulation')),paper INTEGER NOT NULL CHECK(paper>=0),ribbon INTEGER NOT NULL CHECK(ribbon>=0),PRIMARY KEY(workspace_id,location_id,model,source),FOREIGN KEY(workspace_id,location_id) REFERENCES locations(workspace_id,id)) STRICT;
+   CREATE TABLE supplies_loads(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,device_id TEXT NOT NULL REFERENCES devices(id),source TEXT NOT NULL CHECK(source IN ('device','simulation')),payload TEXT NOT NULL) STRICT;
+   CREATE INDEX supplies_load_scope ON supplies_loads(workspace_id,location_id,device_id,source);
+   CREATE TABLE supplies_history(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,device_id TEXT,source TEXT NOT NULL,payload TEXT NOT NULL) STRICT;
+   CREATE INDEX supplies_history_scope ON supplies_history(workspace_id,location_id);
+   CREATE TABLE supplies_alerts(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,load_id TEXT NOT NULL UNIQUE REFERENCES supplies_loads(id),payload TEXT NOT NULL) STRICT;
+   CREATE TABLE supplies_evidence(device_id TEXT NOT NULL,source TEXT NOT NULL,event_id TEXT NOT NULL,PRIMARY KEY(device_id,source,event_id)) STRICT;
+   CREATE TABLE supplies_prints(device_id TEXT NOT NULL,source TEXT NOT NULL,operation_id TEXT NOT NULL,order_id TEXT NOT NULL,load_id TEXT REFERENCES supplies_loads(id),occurred_at INTEGER NOT NULL,explicit_load INTEGER NOT NULL CHECK(explicit_load IN (0,1)),counted INTEGER NOT NULL DEFAULT 0 CHECK(counted IN (0,1)),PRIMARY KEY(device_id,source,operation_id)) STRICT;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

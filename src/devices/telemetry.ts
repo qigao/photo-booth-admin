@@ -1,3 +1,4 @@
+import type { SuppliesStore } from '../supplies.js';
 import type { OrderStore, OrderReport } from '../orders.js';
 import type { AnalyticsStore, DataSource, PaymentReport, RefundReport } from './analytics.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -27,10 +28,11 @@ type Event = { v: 1; id: string } & (
   | ({ type: 'order' } & OrderReport)
   | ({ type: 'payment' } & PaymentReport)
   | ({ type: 'refund' } & RefundReport)
+  | { type:'supplies';loadId:string;sequence:number;paperRemaining:number;ribbonRemaining:number;printCounter:number;occurredAt:number }
   | { type: 'offline' }
   | { type: 'ack'; commandId: string }
   | { type: 'result'; commandId: string; outcome: 'succeeded' | 'failed'; message: string }
-  | { type: 'fulfillment'; orderId: string; operationId: string; stage: 'capture' | 'upload' | 'print'; status: 'queued' | 'running' | 'succeeded' | 'failed'; sequence: number; occurredAt: number; message: string }
+  | { type: 'fulfillment'; orderId: string; operationId: string; stage: 'capture' | 'upload' | 'print'; status: 'queued' | 'running' | 'succeeded' | 'failed'; sequence: number; occurredAt: number; message: string; supplyLoadId?:string;printedCopies?:number;wastedCopies?:number }
 );
 export function parseEvent(value: unknown): Event {
   if (!value || typeof value !== 'object') throw new Error('Invalid event');
@@ -62,11 +64,20 @@ export function parseEvent(value: unknown): Event {
       && typeof e.currency==='string' && ['CNY','USD','EUR'].includes(e.currency) && Number.isSafeInteger(e.paidAt) && Number(e.paidAt)>=0
       && Number.isInteger(e.photoCount) && Number(e.photoCount)>=0 && Number(e.photoCount)<=20 && Array.isArray(e.photos) && e.photos.length<=Number(e.photoCount)
       && e.photos.every(key=>typeof key==='string' && key.length<=512 && /^[a-zA-Z0-9/_ .-]+$/.test(key) && !key.split('/').some(part=>!part || part==='.' || part==='..')) && new Set(e.photos).size===e.photos.length;
+  } else if (e.type === 'supplies') {
+    keys=keys.concat(['loadId','sequence','paperRemaining','ribbonRemaining','printCounter','occurredAt']);
+    valid &&= uuid(e.loadId) && ['sequence','paperRemaining','ribbonRemaining','printCounter','occurredAt'].every(key=>typeof e[key]==='number'&&Number.isSafeInteger(e[key])&&Number(e[key])>=0)
+      && Number(e.sequence)<=1000000000 && Number(e.printCounter)<=1000000000 && Number(e.paperRemaining)<=1000000 && Number(e.ribbonRemaining)<=1000000;
   } else if (e.type === 'fulfillment') {
     keys = keys.concat(['orderId', 'operationId', 'stage', 'status', 'sequence', 'occurredAt', 'message']);
     valid &&= uuid(e.orderId) && uuid(e.operationId) && typeof e.stage === 'string' && ['capture', 'upload', 'print'].includes(e.stage)
       && typeof e.status === 'string' && ['queued', 'running', 'succeeded', 'failed'].includes(e.status) && Number.isSafeInteger(e.sequence) && Number(e.sequence) >= 0
       && Number.isSafeInteger(e.occurredAt) && Number(e.occurredAt) >= 0 && typeof e.message === 'string' && !!e.message.trim() && e.message.length <= 500;
+    for(const field of ['supplyLoadId','printedCopies','wastedCopies'])if(e[field]!==undefined) {
+      keys.push(field);valid &&= e.stage==='print' && (e.status==='succeeded'||e.status==='failed');
+      valid &&= field==='supplyLoadId'?uuid(e[field]):typeof e[field]==='number'&&Number.isSafeInteger(e[field])&&Number(e[field])>=0&&Number(e[field])<=1000;
+    }
+    if(e.status==='succeeded'&&e.printedCopies!==undefined)valid &&= Number(e.printedCopies)>0;
   } else if (e.type === 'ack' || e.type === 'result') {
     keys.push('commandId'); valid &&= uuid(e.commandId);
     if (e.type === 'result') {
@@ -81,7 +92,7 @@ export function parseEvent(value: unknown): Event {
 export class TelemetryStore extends EventEmitter {
   private readonly trafficEntries: TrafficEntry[] = [];
   private trafficSequence = 0;
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly workflow?: OrderWorkflowStore) { super(); }
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly workflow?: OrderWorkflowStore, private readonly supplies?: SuppliesStore) { super(); }
   traffic(workspaceId: string): TrafficEntry[] {
     return this.trafficEntries.filter(entry => entry.workspaceId === workspaceId).slice(-100).reverse().map(entry => ({ ...entry }));
   }
@@ -98,7 +109,7 @@ export class TelemetryStore extends EventEmitter {
     if(!applied){this.appendTraffic(device,'RX',event.type,'Event ignored: duplicate or unavailable');return;}
     // Only controlled protocol fields. Never retain CONNECT, raw payloads, firmware or free-text results.
     const summary = event.type === 'order' ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · ${event.photoCount} photos · order received` : (event.type === 'payment' || event.type === 'refund') ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · reported ${event.type}` : event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
-      : event.type === 'offline' ? 'Offline message accepted' : event.type === 'fulfillment' ? `${event.stage} · ${event.status}`
+      : event.type==='supplies' ? 'Consumables observation received' : event.type === 'offline' ? 'Offline message accepted' : event.type === 'fulfillment' ? `${event.stage} · ${event.status}`
       : `${event.commandId} · ${event.type === 'ack' ? 'acknowledged' : event.outcome}`;
     this.appendTraffic(device, 'RX', event.type, `${summary}${applied ? '' : ' · duplicate ignored'}`);
   }
@@ -171,6 +182,7 @@ export class TelemetryStore extends EventEmitter {
   ingest(device: Pick<Device, 'id' | 'workspaceId'>, value: unknown, now = Date.now(), source: DataSource = 'device'): boolean {
     const event = parseEvent(value);
     if ((event.type === 'payment' || event.type === 'refund') && event.occurredAt > now + 300000) throw new Error('Payment time is in the future');
+    if(event.type==='supplies' && event.occurredAt>now+300000)throw new Error('Supply observation time is in the future');
     if (event.type === 'order' && event.paidAt > now + 300000) throw new Error('Payment time is in the future');
     const changed = this.transaction(() => {
       const registered = this.db.prepare('SELECT deleted_at,location_id,ownership_started_at,lifecycle_state FROM devices WHERE id=? AND workspace_id=?').get(device.id, device.workspaceId);
@@ -212,13 +224,21 @@ export class TelemetryStore extends EventEmitter {
         this.audit({id:'system:mqtt',workspaceId:device.workspaceId} as User,'device.event.quarantined',event.id,quarantineReason);
         return false;
       }
+      if(event.type==='supplies') {if(!this.supplies)throw new Error('Supplies tracking unavailable');return this.supplies.ingestReport(device,event,source,now);}
       if (event.type === 'order') return this.orders.ingest(device, event, source, now);
       if (event.type === 'refund') return this.analytics.refund(device, event, source, now);
       if (event.type === 'payment') return this.analytics.payment(device, event, source, now);
       if (event.type === 'fulfillment') {
         if (!this.workflow) throw new Error('Fulfillment workflow unavailable');
         if (this.orders.get(device.workspaceId, event.orderId).source !== source) throw new Error('Fulfillment source does not match order');
-        return this.workflow.ingestFulfillment(device, event, now);
+        const accepted=this.workflow.ingestFulfillment(device, event, now);
+        if(event.stage==='print' && this.supplies) {
+          // Rejected older states still prove when the operation began.
+          const started=Number(this.db.prepare('SELECT MIN(occurred_at) AS started FROM order_fulfillment_events WHERE workspace_id=? AND device_id=? AND order_id=? AND operation_id=?').get(device.workspaceId,device.id,event.orderId,event.operationId)!.started);
+          if(accepted && (event.status==='succeeded'||event.status==='failed'))this.supplies.ingestPrint(device,event,source,started,now);
+          this.supplies.reconcileOperationStart(device,event.operationId,source,started,now);
+        }
+        return accepted;
       }
       if (event.type === 'heartbeat') {
         this.analytics.heartbeat(device, event.health, source, now);
