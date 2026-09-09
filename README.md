@@ -103,3 +103,5 @@ See [deployment acceptance](docs/deployment.md) for canonical HTTPS origin confi
 Use the [isolated MQTT load rehearsal](docs/pilot-load.md) to generate parameterized simulation and recovery evidence (`npm run pilot:load -- ...`).
 
 Run the [integrated dealer pilot suite](docs/pilot-acceptance.md) with `npm run pilot:acceptance` for isolated role, refund, reconciliation and recovery evidence.
+
+See the [58-item dealer acceptance ledger](docs/dealer-acceptance-ledger.md) for implementation evidence and the outstanding browser, deployment, hardware and provider gates under #38.
