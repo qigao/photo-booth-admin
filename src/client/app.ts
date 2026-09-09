@@ -81,7 +81,10 @@ function startDeviceLive(root: ParentNode): () => void {
   return () => { stopped = true; clearTimeout(retryTimer); clearTimeout(refreshTimer); socket?.close(); };
 }
 
-// One device dialog shared by table links, map links and direct URLs.
+// The detail page stays readable; each action opens its own focused modal.
+let stopPageLive = startDeviceLive(document);
+window.addEventListener('pagehide', () => stopPageLive());
+window.addEventListener('pageshow', event => { if (event.persisted) { stopPageLive(); stopPageLive = startDeviceLive(document); } });
 const deviceModal = document.querySelector<HTMLDialogElement>('[data-device-modal]');
 if (deviceModal) {
   const dialog = deviceModal;
@@ -108,7 +111,7 @@ if (deviceModal) {
   const mount = () => {
     stopLive();
     htmx.process(content);
-    stopLive = startDeviceLive(content);
+    document.getElementById('device-modal-title')!.textContent = content.querySelector('[data-action-title]')?.textContent ?? 'Device action';
     closeButton.focus();
   };
   const readFragment = async (response: Response) => {
@@ -132,8 +135,9 @@ if (deviceModal) {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
     if (!link || link.target === '_blank') return;
+    if (link.hasAttribute('data-device-return')) { if (!canLeave()) event.preventDefault(); return; }
     const url = new URL(link.href);
-    if (url.origin !== location.origin || !/^\/devices\/[^/]+$/.test(url.pathname)) return;
+    if (url.origin !== location.origin || !/^\/devices\/[^/]+\/actions\/(edit|diagnostic|connection|simulation|delete)$/.test(url.pathname)) return;
     event.preventDefault(); void open(url.pathname, link);
   });
   const close = () => { if (canLeave()) dialog.close(); };
@@ -146,8 +150,6 @@ if (deviceModal) {
     if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-device-action')) return;
     event.preventDefault();
     if (busy || (form.dataset.confirm && !window.confirm(form.dataset.confirm))) return;
-    // A different operation must not silently discard an edited registration.
-    if (dirty && !form.querySelector('[name="name"]') && !window.confirm('Discard unsaved registration changes and continue?')) return;
     const body = new URLSearchParams();
     new FormData(form).forEach((value, key) => { if (typeof value === 'string') body.append(key, value); });
     error.hidden = true; setBusy(true);
@@ -159,10 +161,12 @@ if (deviceModal) {
         throw new Error(result?.error ?? 'Unable to save. Check your access and try again.');
       }
       changed = true; dirty = false;
-      if (new URL(form.action).pathname.endsWith('/delete')) { setBusy(false); dialog.close(); return; }
-      const id = content.querySelector<HTMLElement>('[data-device-id]')!.dataset.deviceId!;
+      if (!response.headers.get('content-type')?.includes('text/html')) {
+        const result = await response.json() as { redirect: string };
+        setBusy(false); dialog.close(); location.assign(result.redirect); return;
+      }
       // Credential secrets remain only in this response and are cleared on close.
-      const html = response.headers.get('content-type')?.includes('text/html') ? await readFragment(response) : await load(`/devices/${id}`);
+      const html = await readFragment(response);
       clearContent(); content.innerHTML = html; mount();
     } catch (cause) { showError(cause instanceof Error ? cause.message : 'Request failed. Check the device before retrying.'); }
     finally { setBusy(false); closeButton.focus(); }
@@ -183,3 +187,24 @@ if (deviceModal) {
   window.addEventListener('pageshow', event => { if (event.persisted && dialog.open) { stopLive(); stopLive = startDeviceLive(content); } });
   if (content.querySelector('[data-device-content]')) { dialog.showModal(); mount(); }
 }
+
+let statusView: { open: boolean; focusHref?: string; focusSummary: boolean } | undefined;
+document.addEventListener('htmx:beforeSwap', event => {
+  const target = (event.detail as BeforeSwapDetail & { target?: HTMLElement }).target;
+  if (target?.id !== 'device-live-status') return;
+  const history = target.querySelector<HTMLDetailsElement>('[data-check-history]');
+  const focused = document.activeElement;
+  statusView = { open: history?.open ?? false, focusSummary: focused === history?.querySelector('summary'),
+    focusHref: focused instanceof HTMLAnchorElement && target.contains(focused) ? focused.href : undefined };
+});
+document.addEventListener('htmx:afterSwap', event => {
+  const target = (event as CustomEvent<{ target?: HTMLElement }>).detail.target;
+  if (target?.id !== 'device-live-status' || !statusView) return;
+  const history = target.querySelector<HTMLDetailsElement>('[data-check-history]');
+  if (history) history.open = statusView.open;
+  if (!document.querySelector('dialog[open]')) {
+    if (statusView.focusSummary) history?.querySelector('summary')?.focus({ preventScroll: true });
+    if (statusView.focusHref) Array.from(target.querySelectorAll('a')).find(link => link.href === statusView!.focusHref)?.focus({ preventScroll: true });
+  }
+  statusView = undefined;
+});

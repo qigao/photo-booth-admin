@@ -1,4 +1,4 @@
-import { connectAsync } from 'mqtt';
+import { connect } from 'mqtt';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 type Mode = 'success' | 'failure' | 'timeout' | 'duplicate';
 interface SimulatorOptions {
   url: string; deviceId: string; workspaceId: string; credential: string;
-  mode?: Mode; stateFile: string;
+  mode?: Mode; stateFile: string; signal?: AbortSignal;
 }
 export async function startSimulator(options: SimulatorOptions) {
   const url = new URL(options.url);
@@ -19,18 +19,27 @@ export async function startSimulator(options: SimulatorOptions) {
   cache.exec('CREATE TABLE IF NOT EXISTS receipts (device_id TEXT NOT NULL, command_id TEXT NOT NULL, ack TEXT NOT NULL, result TEXT, expires_at INTEGER NOT NULL, PRIMARY KEY(device_id,command_id)) STRICT;');
   cache.prepare('DELETE FROM receipts WHERE expires_at<?').run(Date.now() - 86_400_000);
   const topic = `v1/${options.workspaceId}/devices/${options.deviceId}`;
-  let client;
-  try {
-    client = await connectAsync(options.url, {
+  const client = connect(options.url, {
       username: options.deviceId, clientId: options.deviceId, password: options.credential,
       protocolVersion: 4, clean: true, keepalive: 10, reconnectPeriod: 1000, connectTimeout: 5000,
       will: { topic: `${topic}/events`, payload: Buffer.from(JSON.stringify({ v: 1, id: randomUUID(), type: 'offline' })), qos: 1, retain: false },
     });
-  } catch (error) { cache.close(); throw error; }
+  client.on('error', () => {});
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => failed(), 5000);
+      const cleanup = () => { clearTimeout(timer); client.off('connect', ready); client.off('error', failed); client.off('close', failed); options.signal?.removeEventListener('abort', failed); };
+      const ready = () => { cleanup(); resolve(); };
+      const failed = () => { cleanup(); reject(new Error('Simulator connection failed or cancelled')); };
+      client.once('connect', ready); client.once('error', failed); client.once('close', failed);
+      options.signal?.addEventListener('abort', failed, { once: true });
+      if (options.signal?.aborted) failed();
+    });
+  } catch (error) { await client.endAsync(true); cache.close(); throw error; }
   const publish = (payload: string) => client.publish(`${topic}/events`, payload, { qos: 1, retain: false }, () => {});
   const heartbeat = () => {
     if (!client.connected) return;
-    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: 'healthy', firmware: 'sim-1', config: '1' });
+    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: options.mode === 'failure' ? 'fault' : 'healthy', firmware: 'sim-1', config: '1' });
     publish(payload);
     if (options.mode === 'duplicate') publish(payload);
   };

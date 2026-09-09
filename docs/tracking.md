@@ -26,3 +26,5 @@ Location maps increment: [#14](https://github.com/qigao/photo-booth-admin/issues
 Map actions and modal editors: [#16](https://github.com/qigao/photo-booth-admin/issues/16), stacked on #15. Left-click CRUD for locations/devices, Register Device/Add Location modal windows, in-dialog position picker, guarded save/delete and history-preserving archive deletion.
 
 Modal management: [#18](https://github.com/qigao/photo-booth-admin/issues/18), stacked on #17. Device detail and all device actions use a shared dialog from fleet and map links; direct URLs open the dialog above the fleet list.
+
+Device workspace redesign and backend simulation: [#20](https://github.com/qigao/photo-booth-admin/issues/20), stacked on #19. Detail subpage with individual action modals; real MQTT simulation uses temporary backend-only credentials and is visible in device/map status. Supersedes the all-detail-in-one-modal design of #18.

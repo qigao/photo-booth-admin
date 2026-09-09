@@ -124,27 +124,32 @@ test('device HTTP routes enforce role, CSRF, validation and workspace boundaries
     assert.match(await (await req(url)).text(), /&lt;script&gt;Lobby/);
     assert.equal((await req(url, otherSession)).status, 404);
     const directHtml = await (await req(url)).text();
+    assert.match(directHtml, /data-device-page/);
+    assert.match(directHtml, /data-live-device/);
     const modalHtml = directHtml.match(/<dialog[^>]*data-device-modal[\s\S]*?<\/dialog>/)![0];
-    assert.match(modalHtml, /data-device-content/);
-    assert.match(modalHtml, /Edit registration/);
-    assert.match(modalHtml, /Run a diagnostic/);
-    assert.match(modalHtml, /Revoke|Issue credential/);
+    assert.doesNotMatch(modalHtml, /data-device-content/);
     const background = directHtml.replace(/<dialog[\s\S]*?<\/dialog>/g, '');
-    assert.doesNotMatch(background, /data-device-action|data-live-device|Edit registration|Device credential/);
-    for (const page of ['/', '/devices', '/locations', '/bookings', '/booths']) {
+    assert.doesNotMatch(background, /data-device-action/);
+    for (const page of ['/', '/devices', '/locations', '/bookings', '/booths', url]) {
       const html = await (await req(page)).text();
       const visiblePage = html.replace(/<dialog[\s\S]*?<\/dialog>/g, '');
       for (const form of visiblePage.matchAll(/<form\b[^>]*>/g)) {
         if (/method="post"/.test(form[0])) assert.match(form[0], /action="\/logout"/, `${page}: management form outside modal`);
       }
     }
-    const detailFragment = await (await req(url + '?fragment=1')).text();
-    assert.match(detailFragment, /data-device-content/);
-    assert.doesNotMatch(detailFragment, /DOCTYPE|data-device-modal/);
-    assert.equal((await req(url + '?fragment=1', otherSession)).status, 404);
-    const viewerDetail = await (await req(url + '?fragment=1', viewerSession)).text();
+    for (const operation of ['edit', 'diagnostic', 'connection', 'simulation', 'delete']) {
+      const path = url + '/actions/' + operation;
+      const actionHtml = await (await req(path)).text();
+      assert.match(actionHtml.match(/<dialog[^>]*data-device-modal[\s\S]*?<\/dialog>/)![0], /data-device-content/);
+      const detailFragment = await (await req(path + '?fragment=1')).text();
+      assert.match(detailFragment, /data-device-content/);
+      assert.doesNotMatch(detailFragment, /DOCTYPE|data-device-modal/);
+      assert.equal((await req(path + '?fragment=1', otherSession)).status, 404);
+      assert.equal((await req(path + '?fragment=1', viewerSession)).status, 403);
+    }
+    const viewerDetail = await (await req(url, viewerSession)).text();
     assert.match(viewerDetail, /data-live-device/);
-    assert.doesNotMatch(viewerDetail, /data-device-action|Edit registration|Delete device/);
+    assert.doesNotMatch(viewerDetail, /data-device-action|Edit device|Delete device/);
     const modalHeaders = { Accept: 'application/json', 'X-Device-Modal': '1' };
     assert.equal((await req(url + '/credential', session, { _csrf: '' }, modalHeaders)).status, 403);
     assert.equal((await req(url + '/credential', viewerSession, { _csrf: viewerSession.csrf }, modalHeaders)).status, 403);

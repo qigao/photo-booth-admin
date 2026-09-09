@@ -2,7 +2,15 @@
 
 This milestone provides an embedded Aedes broker and a simulator. No physical camera, printer or payment hardware has been integrated. Confirm hardware capabilities before adding operations. Only a read-only `diagnostic` command is accepted.
 
-## Start a simulator
+## Start simulation from the UI
+
+Open an unprovisioned device, choose **Start simulation** (or **More options → Test with simulator**), select Healthy device or Hardware fault, and confirm. The backend starts a real MQTT.js client against the embedded broker. Device and map state comes from accepted MQTT heartbeats, including simulated fault health. Stop from the same modal; it expires after fifteen minutes or a server restart. At most twenty managed simulators run concurrently.
+
+Simulation credentials are generated per run, never returned to the browser, never persisted, and scoped to one device's existing topic ACL. The backend holds the simulator password in memory; the authorization lease stores its hash. A physical-device credential blocks simulation. Issuing a physical credential or deleting the device invalidates any running or connecting simulation, independent of its connection state. Start/stop actions require admin, workspace ownership and CSRF protection, and are audited. Initial connections are cancellable and bounded to five seconds. No automatic simulation resume occurs after restart.
+
+The browser must not retrieve MQTT passwords for status. It reads the backend's HTTP and authenticated live WebSocket views. Existing physical credentials are hashed and cannot be recovered; only explicit provisioning/rotation shows a one-time secret. Never put it in localStorage or URLs. Production browser access requires HTTPS and physical devices use WSS. This follows [OWASP secrets management](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html) and [browser storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html).
+
+## Start a CLI simulator
 
 1. Start the app with `npm start` and sign in as an administrator.
 2. Create a location and register a device. Issue its credential and copy the device ID, workspace ID and one-time secret.
@@ -10,7 +18,7 @@ This milestone provides an embedded Aedes broker and a simulator. No physical ca
 
 The simulator receives credentials through environment variables. Its diagnostic receipt cache is `data/simulator.sqlite` (override `FRAME_SIM_STATE`); it stores command IDs/results, never credentials. Do not put credentials in source or URLs.
 
-Set `FRAME_SIM_MODE` to `success` (default), `failure`, `timeout` (acknowledges but never completes), `duplicate` (repeats heartbeat/result IDs), `offline` (disconnects after two seconds), or `reconnect` (drops transport after two seconds and automatically reconnects). Ctrl+C stops the simulator. After reconnect or process restart, handled command IDs return the same persisted receipts until expiry. Open the device detail page and click Run diagnostic.
+Set `FRAME_SIM_MODE` to `success` (default), `failure`, `timeout` (acknowledges but never completes), `duplicate` (repeats heartbeat/result IDs), `offline` (disconnects after two seconds), or `reconnect` (drops transport after two seconds and automatically reconnects). Ctrl+C stops the simulator. After reconnect or process restart, handled command IDs return the same persisted receipts until expiry. Open the device detail page and choose Run check. The failure scenario also reports fault health in its heartbeats.
 
 ## Transport and authorization
 

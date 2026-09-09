@@ -1,3 +1,4 @@
+import type { SimulationService } from './simulation.js';
 import type { Server, IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { Transform, Duplex } from 'node:stream';
@@ -30,11 +31,12 @@ class PacketLimit extends Transform {
   }
 }
 
-export async function attachRuntime(server: Server, store: PlatformStore, options: { publicOrigin?: string; tickMs?: number } = {}) {
+export async function attachRuntime(server: Server, store: PlatformStore, options: { publicOrigin?: string; tickMs?: number; simulation?: SimulationService } = {}) {
   const broker = await Aedes.createBroker({ connectTimeout: 5000, drainTimeout: 1000, queueLimit: 10, maxClientsIdLength: 64 });
   const mqtt = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: false });
   const live = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const identities = new WeakMap<Client, Device>();
+  const simulationIds = new WeakMap<Client, string>();
   const active = new Map<string, Client>();
   const browsers = new Map<WebSocket, { token: string; deviceId: string; workspaceId: string }>();
   let stopping = false;
@@ -42,6 +44,8 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const identity = identities.get(client);
     if (!identity) return null;
     const device = store.devices.get(identity.workspaceId, identity.id);
+    const leaseId = simulationIds.get(client);
+    if (leaseId) return device && options.simulation?.authorized(device.id, leaseId) ? device : null;
     return device?.credentialStatus === 'active' && device.credentialVersion === identity.credentialVersion ? device : null;
   };
   broker.preConnect = (client, packet, done) => {
@@ -49,7 +53,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     if (packet.will) {
       try {
         const event = parseEvent(JSON.parse(packet.will.payload.toString()));
-        const device = store.devices.authenticate(packet.username ?? '', packet.password?.toString() ?? '');
+        const device = (store.devices.authenticate(packet.username ?? '', packet.password?.toString() ?? '') ?? options.simulation?.authenticate(packet.username ?? '', packet.password?.toString() ?? '')?.device);
         valid &&= !!device && packet.will.topic === `${prefix(device)}/events` && !packet.will.retain && event.type === 'offline';
       } catch { valid = false; }
     }
@@ -57,7 +61,9 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   };
   broker.authenticate = (client, username, password, done) => {
     const allowed = store.consumeLimit(`mqtt-auth:${username ?? ''}`, 30, 60_000);
-    const device = allowed ? store.devices.authenticate(username ?? '', password?.toString() ?? '') : null;
+    const simulated = allowed ? options.simulation?.authenticate(username ?? '', password?.toString() ?? '') : null;
+    const device = allowed ? (simulated?.device ?? store.devices.authenticate(username ?? '', password?.toString() ?? '')) : null;
+    if (simulated) simulationIds.set(client, simulated.leaseId);
     if (device && client.id === device.id) identities.set(client, device);
     done(null, !!device && client.id === device.id);
   };
@@ -128,10 +134,12 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   store.telemetry.on('change', changed);
   store.devices.on('change', changed);
   const credentialChanged = (deviceId: string) => {
+    options.simulation?.invalidate(deviceId);
     const client = active.get(deviceId);
-    if (client && !current(client)) client.close();
+    if (client && !current(client)) { client.close(); if (simulationIds.has(client)) void options.simulation?.stopInternal(deviceId); }
   };
   store.devices.on('credential', credentialChanged);
+  options.simulation?.on('credential', credentialChanged);
   const upgrade = (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     const reject = (status: number) => { socket.end(`HTTP/1.1 ${status} Rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
     if (stopping) { reject(503); return; }
@@ -180,6 +188,8 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   }, options.tickMs ?? 1000);
   timer.unref();
   return { async close() {
+    await options.simulation?.close();
+    options.simulation?.off('credential', credentialChanged);
     stopping = true; clearInterval(timer); server.off('upgrade', upgrade);
     store.telemetry.off('change', changed); store.devices.off('change', changed); store.telemetry.off('command', dispatch); store.devices.off('credential', credentialChanged);
     for (const socket of live.clients) socket.terminate();

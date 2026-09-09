@@ -1,3 +1,4 @@
+import type { SimulationService } from './devices/simulation.js';
 import express from 'express';
 import type { ErrorRequestHandler, Request, Response, RequestHandler } from 'express';
 import { join } from 'node:path';
@@ -8,9 +9,9 @@ import { installAuth, currentUser, requireAdmin } from './auth.js';
 import { root } from './paths.js';
 import { installDeviceRoutes } from './devices/routes.js';
 
-export interface AppOptions { store: PlatformStore; secureCookies?: boolean; publicOrigin?: string; }
+export interface AppOptions { store: PlatformStore; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; }
 
-export function createApp({ store, secureCookies = false, publicOrigin }: AppOptions) {
+export function createApp({ store, secureCookies = false, publicOrigin, simulation }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
   app.set('view engine', 'ejs'); app.set('views', join(root, 'views'));
@@ -31,7 +32,7 @@ export function createApp({ store, secureCookies = false, publicOrigin }: AppOpt
     res.locals.mapAttribution = process.env.FRAME_MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     next();
   });
-  installDeviceRoutes(app, store);
+  installDeviceRoutes(app, store, simulation);
   const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
   const date = (value: string) => new Date(value + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const selected = (req: Request, res: Response) => { const q = String(req.query.q || '').slice(0, 100); const status = String(req.query.status || 'All'); return { q, status, bookings: store.bookings(currentUser(res).workspaceId).filter(b => `${b.name} ${b.email} ${b.booth}`.toLowerCase().includes(q.toLowerCase()) && (status === 'All' || b.status === status)) }; };

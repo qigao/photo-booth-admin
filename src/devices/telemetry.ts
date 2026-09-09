@@ -50,7 +50,7 @@ export class TelemetryStore extends EventEmitter {
   commands(workspaceId: string, deviceId: string): Command[] {
     return this.db.prepare(`SELECT ${columns} FROM device_commands WHERE workspace_id=? AND device_id=? ORDER BY created_at DESC,rowid DESC LIMIT 30`).all(workspaceId, deviceId) as unknown as Command[];
   }
-  command(actor: User, deviceId: string, requestKey: unknown, now = Date.now()): Command {
+  command(actor: User, deviceId: string, requestKey: unknown, now = Date.now(), simulation = false): Command {
     if (actor.role !== 'admin') throw new RegistryError(403, 'Administrator role required');
     if (!uuid(requestKey)) throw new RegistryError(422, 'Invalid command request key');
     const result = this.transaction(() => {
@@ -58,7 +58,7 @@ export class TelemetryStore extends EventEmitter {
       if (!device) throw new RegistryError(404, 'Device not found');
       const existing = this.db.prepare(`SELECT ${columns} FROM device_commands WHERE workspace_id=? AND device_id=? AND request_key=?`).get(actor.workspaceId, deviceId, requestKey) as unknown as Command | undefined;
       if (existing) return existing;
-      if (device.credential_status !== 'active') throw new RegistryError(409, 'Issue a device credential first');
+      if (device.credential_status !== 'active' && !simulation) throw new RegistryError(409, 'Issue a device credential first');
       if (this.db.prepare("SELECT 1 FROM device_commands WHERE device_id=? AND status IN ('pending','acknowledged') AND expires_at>?").get(deviceId, now)) throw new RegistryError(409, 'A diagnostic is already in progress');
       const id = randomUUID();
       this.db.prepare("INSERT INTO device_commands(id,device_id,workspace_id,actor_id,request_key,created_at,expires_at,status) VALUES (?,?,?,?,?,?,?,'pending')").run(id, deviceId, actor.workspaceId, actor.id, requestKey, now, now + 30_000);

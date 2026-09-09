@@ -3,7 +3,7 @@ interface MappedLocation {
   operatingStatus: 'active' | 'maintenance' | 'inactive'; total: number; online: number; offline: number; attention: number; unknown: number;
 }
 
-interface MappedDevice { id: string; name: string; serial: string; model: string; locationId: string; connectionState: string; }
+interface MappedDevice { id: string; name: string; serial: string; model: string; locationId: string; connectionState: string; health: string; firmwareVersion: string | null; }
 
 const mapElement = document.querySelector<HTMLElement>('[data-location-map]');
 if (mapElement && typeof L !== 'undefined') {
@@ -30,7 +30,9 @@ if (mapElement && typeof L !== 'undefined') {
   let disposed = false;
   const text = (tag: string, value: string) => { const node = document.createElement(tag); node.textContent = value; return node; };
   const state = (site: MappedLocation) => site.operatingStatus !== 'active' ? 'paused' : site.offline || site.attention ? 'attention' : site.total && site.online === site.total && !site.unknown ? 'online' : 'unknown';
-  const statusText = (site: MappedLocation) => `${site.online}/${site.total} online · ${site.offline} offline/stale · ${site.attention} alerts · ${site.unknown} unknown`;
+  const statusText = (site: MappedLocation) => `${site.online}/${site.total} online · ${site.offline} offline/stale · ${site.attention} alerts · ${devices.filter(device => device.locationId === site.id && device.firmwareVersion?.startsWith('sim-')).length} simulated`;
+  const siteStatus = (site: MappedLocation) => { const node = text('p', statusText(site)); node.dataset.siteStatus = site.id; return node; };
+  const deviceStatus = (device: MappedDevice) => `${device.connectionState} · ${device.health}${device.firmwareVersion?.startsWith('sim-') ? ' · Simulated' : ''}`;
   const render = () => {
     markers.clearLayers();
     const cards = document.querySelector<HTMLElement>('[data-location-cards]')!;
@@ -43,7 +45,7 @@ if (mapElement && typeof L !== 'undefined') {
       const content = document.createElement('article'); content.className = `location-card status-${state(site)}`; content.dataset.locationId = site.id;
       const link = document.createElement('a'); link.href = `/locations/${site.id}`; link.textContent = site.name; link.className = 'device-link';
       if (manager) link.onclick = event => { event.preventDefault(); editLocation(site); };
-      content.append(link, text('small', site.address || 'Address not specified'), text('strong', site.operatingStatus), text('p', statusText(site)));
+      content.append(link, text('small', site.address || 'Address not specified'), text('strong', site.operatingStatus), siteStatus(site));
       const devices = document.createElement('a'); devices.href = `/devices?locationId=${site.id}`; devices.textContent = 'View devices →'; if (manager) devices.onclick = event => { event.preventDefault(); manageDevices(site); }; content.append(devices);
       if (site.latitude !== null && site.longitude !== null) {
         const point: import('leaflet').LatLngTuple = [site.latitude, site.longitude]; bounds.push(point);
@@ -156,7 +158,8 @@ if (mapElement && typeof L !== 'undefined') {
     deviceList!.replaceChildren(button('Add device', () => editDevice(site)));
     for (const device of devices.filter(device => device.locationId === site.id)) {
       const row = document.createElement('article'); row.className = 'map-device-row';
-      row.append(text('strong', device.name), text('small', `${device.serial} · ${device.connectionState}`));
+      const status = text('small', deviceStatus(device)); status.dataset.mappedDeviceStatus = device.id;
+      row.append(text('strong', device.name), status);
       const actions = document.createElement('div'); actions.className = 'map-actions';
       const details = document.createElement('a'); details.href = `/devices/${device.id}`; details.textContent = 'Details';
       actions.append(button('Edit / move', () => editDevice(site, device)), button('Delete device', () => void deleteItem('devices', device.id, device.name)), details);
@@ -167,7 +170,7 @@ if (mapElement && typeof L !== 'undefined') {
   };
   const siteActions = (site: MappedLocation) => {
     const popup = document.createElement('div'); popup.className = 'map-popup-actions';
-    popup.append(text('strong', site.name), text('p', site.address || 'Address not specified'), text('p', statusText(site)));
+    popup.append(text('strong', site.name), text('p', site.address || 'Address not specified'), siteStatus(site));
     if (manager) popup.append(button('Edit address / status', () => editLocation(site)), button('Add device here', () => editDevice(site)), button('Manage devices', () => manageDevices(site)), button('Delete location', () => void deleteItem('locations', site.id, site.name)));
     else { const link = document.createElement('a'); link.href = `/devices?locationId=${site.id}`; link.textContent = 'View devices'; popup.append(link); }
     return popup;
@@ -231,13 +234,25 @@ if (mapElement && typeof L !== 'undefined') {
   }
   let lastData = '', initial = mapElement.dataset.initialLocation;
   const refresh = async () => {
-    if (disposed || document.hidden || manager?.open || popupOpen) return;
+    if (disposed || document.hidden) return;
     try {
       const response = await fetch('/locations/map', { signal: AbortSignal.timeout(8000) });
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Session expired');
       const data = await response.json() as { locations: MappedLocation[]; devices: MappedDevice[] };
-      if (disposed || manager?.open || popupOpen) return;
+      if (disposed) return;
       devices = data.devices;
+      if (manager?.open || popupOpen) {
+        // Update text only while an operator is using controls; preserve their draft and focus.
+        document.querySelectorAll<HTMLElement>('[data-site-status]').forEach(node => {
+          const site = data.locations.find(site => site.id === node.dataset.siteStatus);
+          node.textContent = site ? statusText(site) : 'Location removed';
+        });
+        document.querySelectorAll<HTMLElement>('[data-mapped-device-status]').forEach(node => {
+          const device = devices.find(device => device.id === node.dataset.mappedDeviceStatus);
+          node.textContent = device ? deviceStatus(device) : 'Device removed';
+        });
+        return;
+      }
       const serialized = JSON.stringify(data);
       if (serialized !== lastData) { locations = data.locations; render(); lastData = serialized; }
       if (initial) { const site = locations.find(site => site.id === initial); initial = ''; if (site && manager) editLocation(site); }
@@ -251,7 +266,7 @@ if (mapElement && typeof L !== 'undefined') {
     void refresh();
   });
   void refresh();
-  const timer = window.setInterval(() => void refresh(), 15000);
+  const timer = window.setInterval(() => void refresh(), 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
   window.addEventListener('pagehide', () => { disposed = true; clearInterval(timer); resize.disconnect(); picker?.remove(); map.remove(); });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
