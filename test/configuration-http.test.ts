@@ -49,6 +49,7 @@ test('configuration HTTP scopes reads and validates typed modal actions, CSRF an
     assert.equal((await request(`/configuration/drafts/${draftId}/publish`,{revision:'1',expectedVersionId:''})).status,404);
     const report=store.configuration.report(staff,[a.id],'device'), deployment=report.deployments[0]!;
     assert.match(published,/required configuration capability/);
+    assert.doesNotMatch(published,/>Rollback<\/button>/);assert.match(published,/Rollback unavailable/);assert.doesNotMatch(published,/id="rollback-0"/);
     assert.equal((await request(`/configuration/deployments/${deployment.id}/rollback`,{targetVersionId:deployment.versionId})).status,422);
     assert.equal((await request(`/configuration/deployments/${deployment.id}/retry`,{})).status,303);
     assert.equal((await request(`/configuration/deployments/${deployment.id}/retry`,{})).status,409);

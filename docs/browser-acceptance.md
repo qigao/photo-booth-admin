@@ -60,6 +60,12 @@ The test opens a replenishment modal at 390px, checks page overflow, navigates t
 
 This does not establish manual-operation replay safety. Isolated reproduction showed two identical stock adjustments doubled quantities; #76 tracks persistent operation keys and stale state protection for stock/replacement/inspection. Service receipt retry protection does not cover these manual operations. Physical printer/consumable behavior remains open.
 
+## Configuration browser evidence (2026-09-10)
+
+`test/browser/configuration.test.ts` verifies a location-scoped operator creates and edits a draft, reviews 2500 minor units/three copies and exactly one affected device, publishes an immutable version and sees unsupported deployment failure. Retry opens its confirmation modal, creates a second deployment and preserves the target. Unsupported devices now show a Rollback unavailable explanation without an unusable button/modal; ingesting a source-matched heartbeat advertising both capabilities enables the rollback modal. Backend checks remain authoritative.
+
+Chrome also verifies draft Escape/focus restoration, hidden-location exclusion, 390px draft overflow and rejection of a pre-opened draft after publish permission revocation. It does not submit an actual rollback or establish physical firmware application. Existing domain/MQTT tests cover rollback protocol behavior separately. Full role matrices and hardware acceptance remain open.
+
 ## Unified Overview update
 
 Issue #65 replaces the duplicate Dealer home landing with Overview. The browser suite now has ten behavior scenarios plus its parent (eleven reported tests). Date-filter and day/week/month checks run on Analytics. It additionally verifies icon-only Alpine AJAX windows, message-detail dialogs, hide/reopen controls and cancellation of delayed responses after closing. Existing location CRUD checks use the new list dialog. See `docs/overview-events.md` for the current architecture and backend daemon configuration.
