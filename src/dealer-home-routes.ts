@@ -3,7 +3,7 @@ import { currentUser } from './auth.js';
 import { RegistryError } from './devices/types.js';
 import type { PlatformStore } from './store.js';
 
-const metrics = ['payments','today-payments','refunds','orders','exceptions','settlements','readiness'] as const;
+const metrics = ['payments','today-payments','today-refunds','refunds','orders','exceptions','settlements','readiness'] as const;
 function scalarFilters(req: Request): Record<string, string> {
   const input: Record<string,string> = {};
   for (const key of ['from','to','currency','source','timezone','period','locationId','page','asOf']) {

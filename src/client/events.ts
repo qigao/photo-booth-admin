@@ -67,7 +67,7 @@
  detail.addEventListener('close',()=>{if(detailOpener?.isConnected)detailOpener.focus();});
  window.addEventListener('ajax:error',()=>{status.textContent='Unable to load. Close and reopen to retry.';if(detail.open)detail.querySelector('[data-message-feedback]')!.textContent='Unable to update. Close and reopen this message to retry.';});
  interface Message {id:string;at:number;title:string;message:string;unread?:boolean;href?:string;}
- interface Snapshot {type:string;accessRevision:string;income:number|null;traffic:Message[];notifications:Message[];notificationUnread:number;notificationTotal:number;devices:{id:string;name:string;state:string;health:string;locationName:string}[];locations:{id:string}[];online:number;total:number;}
+ interface Snapshot {type:string;accessRevision:string;income:number|null;financeVisible:boolean;finance:{grossMinor:number;refundMinor:number;netMinor:number}|null;financeLinks:{payments:string;refunds:string};updatedAt:number;readiness:{available:number;busy:number;blocked:number;unknown:number;total:number};traffic:Message[];notifications:Message[];notificationUnread:number;notificationTotal:number;devices:{id:string;name:string;state:string;health:string;locationName:string}[];locations:{id:string}[];online:number;total:number;}
  let accessRevision:string|undefined;
  let socket:WebSocket|undefined,retry=0,timer:number|undefined,watchdog:number|undefined,stopped=false,lastMessage=0;
  const setCount=(kind:string,count:number)=>{const badge=document.querySelector<HTMLElement>(`[data-event-count="${kind}"]`);if(badge){badge.textContent=count>99?'99+':String(count);badge.title=String(count);badge.hidden=count===0;}};
@@ -81,7 +81,15 @@
    if(accessRevision!==undefined&&accessRevision!==data.accessRevision){detail.close();panel.close();document.querySelector<HTMLDialogElement>('#locations-dialog')?.close();}
    accessRevision=data.accessRevision;
    setCount('mqtt',data.traffic.length);setCount('notifications',data.notificationUnread);setCount('devices',data.devices.length);setCount('locations',data.locations.length);
-   const income=document.querySelector<HTMLElement>('[data-overview-revenue]');if(income){income.textContent=data.income===null?'—':new Intl.NumberFormat('en',{style:'currency',currency:'CNY'}).format(data.income/100);income.closest<HTMLElement>('article')!.hidden=data.income===null;}
+   const money=(n:number|null)=>n===null?'—':new Intl.NumberFormat('en',{style:'currency',currency:'CNY'}).format(n/100);
+   document.querySelectorAll<HTMLElement>('[data-overview-finance],[data-overview-finance-note]').forEach(el=>el.hidden=!data.financeVisible);
+   document.querySelectorAll<HTMLElement>('[data-overview-money]').forEach(el=>el.textContent=money(data.finance?.[el.dataset.overviewMoney as 'grossMinor'|'refundMinor'|'netMinor']??null));
+   document.querySelectorAll<HTMLAnchorElement>('[data-overview-finance-link]').forEach(el=>el.href=data.financeLinks[el.dataset.overviewFinanceLink as 'payments'|'refunds']);
+   const income=document.querySelector<HTMLElement>('[data-overview-revenue]');if(income)income.textContent=money(data.income);
+   const updated=document.querySelector('[data-overview-updated]');if(updated)updated.textContent=new Date(data.updatedAt).toISOString();
+   const ready=document.querySelector('[data-overview-ready]');if(ready)ready.textContent=`${data.readiness.available}/${data.readiness.total}`;
+   const readiness=document.querySelector('[data-overview-readiness]');if(readiness)readiness.textContent=`${data.readiness.busy} busy · ${data.readiness.blocked} blocked · ${data.readiness.unknown} unknown`;
+   const locations=document.querySelector('[data-overview-locations]');if(locations)locations.textContent=String(data.locations.length);
    const online=document.querySelector('[data-overview-online]');if(online)online.textContent=`${data.online}/${data.total}`;
    document.dispatchEvent(new CustomEvent('fleet-events',{detail:data}));
    const kind=panel.dataset.kind;
@@ -113,7 +121,10 @@
   };
   socket.onclose=event=>{
    if(stopped)return;
-   if(event.code===1008){stopped=true;clear();panel.close();document.querySelector<HTMLDialogElement>('#locations-dialog')?.close();document.querySelector('[data-location-cards]')?.replaceChildren();status.textContent='Session ended. Reload to sign in.';return;}
+   if(event.code===1008){stopped=true;clear();panel.close();document.querySelector<HTMLDialogElement>('#locations-dialog')?.close();document.querySelector('[data-location-cards]')?.replaceChildren();
+    document.querySelectorAll<HTMLElement>('[data-overview-finance],[data-overview-finance-note]').forEach(el=>el.hidden=true);
+    document.querySelectorAll<HTMLElement>('[data-overview-money],[data-overview-revenue],[data-overview-ready],[data-overview-online],[data-overview-readiness],[data-overview-locations]').forEach(el=>el.textContent='—');
+    status.textContent='Session ended. Reload to sign in.';return;}
    status.textContent='Disconnected · Reconnecting…';timer=window.setTimeout(connect,Math.min(30000,1000*2**Math.min(retry++,5))+Math.random()*500);
   };
   socket.onerror=()=>socket?.close();

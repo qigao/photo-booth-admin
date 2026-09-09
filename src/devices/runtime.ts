@@ -196,9 +196,11 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const user = store.session(identity.token)?.user;
     if(!identity.deviceId){
       if(!user || user.mustChangePassword || user.workspaceId!==identity.workspaceId){socket.close(1008,'Session expired');return;}
-      const payload=JSON.stringify(eventSnapshot(store,user));
+      const event=eventSnapshot(store,user),{updatedAt:_updatedAt,financeLinks:_financeLinks,...content}=event;
+      // Cutoff metadata advances with time; only business changes bypass the heartbeat.
+      const signature=JSON.stringify(content),payload=JSON.stringify(event);
       if(socket.bufferedAmount>65536){socket.terminate();return;}
-      if(identity.signature!==payload||Date.now()-(identity.sentAt??0)>15000){socket.send(payload);identity.signature=payload;identity.sentAt=Date.now();}
+      if(identity.signature!==signature||Date.now()-(identity.sentAt??0)>15000){socket.send(payload);identity.signature=signature;identity.sentAt=Date.now();}
       return;
     }
     const device = user?.workspaceId === identity.workspaceId ? store.devices.get(user.workspaceId, identity.deviceId, store.scope(user,'device.read')) : null;

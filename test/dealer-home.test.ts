@@ -10,6 +10,23 @@ import type { Permission } from '../src/permissions.js';
 const actor: User = { id: 'u', workspaceId: 'w', workspaceName: 'W', email: 'u@x.test', role: 'admin' };
 const now = Date.parse('2026-09-09T12:00:00Z');
 const input = { from: '2026-09-01', to: '2026-09-09', timezone: 'UTC', source: 'channel' };
+test('today finance uses recorded success time, exact as-of bounds and scoped detail totals',()=>{
+ const {db,store,permissions}=setup();try{
+  const start=Date.parse('2026-09-09T00:00:00+08:00');order(db,'old',start-86400000);
+  const payment=db.prepare("INSERT INTO channel_payments(id,workspace_id,order_id,request_key,amount_minor,currency,status,source,created_at,updated_at) VALUES (?,'w','old',?,?,'CNY','confirmed','channel',?,?)");
+  for(const [id,at,amount] of [['before',start-1,999],['first',start,2000],['last',now,300],['future',now+1,777]] as const)payment.run(id,id,amount,at,at);
+  db.prepare("INSERT INTO refund_requests(id,workspace_id,order_id,request_key,requester_id,amount_minor,currency,reason,status,processor_source,created_at,updated_at) VALUES ('refund','w','old','refund','u',500,'CNY','reason','succeeded','channel',?,?)").run(start-1000,now);
+  const result=store.todayFinance(actor,'channel',now)!;assert.equal(result.grossMinor,2300);assert.equal(result.refundMinor,500);assert.equal(result.netMinor,1800);
+  const f={source:'channel',asOf:String(now)};
+  assert.equal(store.details(actor,f,'today-payments',1,now).rows.reduce((n,r)=>n+Number(r.amountMinor),0),result.grossMinor);
+  assert.equal(store.details(actor,f,'today-refunds',1,now).rows.reduce((n,r)=>n+Number(r.amountMinor),0),result.refundMinor);
+  assert.equal(store.todayFinance(actor,'simulation',now)?.grossMinor,0);
+  db.exec("UPDATE refund_requests SET status='failed'; UPDATE channel_payments SET currency='USD'");
+  assert.equal(store.todayFinance(actor,'channel',now)?.netMinor,0);
+  permissions.set('analytics.read',['b']);assert.equal(store.todayFinance(actor,'channel',now)?.grossMinor,0);
+  permissions.delete('analytics.read');assert.equal(store.todayFinance(actor,'channel',now),null);
+ }finally{db.close();}
+});
 function setup() { const db = openDatabase(':memory:'); db.exec("INSERT INTO workspaces VALUES ('w','W'); INSERT INTO locations(id,workspace_id,name,address) VALUES ('a','w','A',''),('b','w','B',''); INSERT INTO devices(id,workspace_id,location_id,name,serial,model,created_at) VALUES ('d','w','a','D','serial','Mini',1)"); const permissions = new Map<Permission, readonly string[] | null>([['analytics.read', null], ['order.read', null], ['device.read', null], ['settlement.read', null]]); const authorize = () => { }; const operations = new OperationsStore(db, authorize, () => { }); const settlements = new SettlementStore(db, authorize, () => { }); const workflows = new OrderWorkflowStore(db, authorize, () => { }); const store = new DealerHomeStore(db, { scope: (_a, p) => permissions.has(p) ? permissions.get(p)! : [], authorize, operations, settlements, workflows }); return { db, store, permissions, operations }; }
 function order(db: ReturnType<typeof openDatabase>, id: string, at: number, source = 'device') { db.prepare("INSERT INTO reported_payments(workspace_id,transaction_id,device_id,amount_minor,currency,occurred_at,received_at,source,location_id) VALUES ('w',?,'d',999999,'CNY',?,?,?,'a')").run(id, at, at, source); db.prepare("INSERT INTO device_orders(workspace_id,order_id,device_id,transaction_id,photo_count,photos_json,received_at,updated_at,location_id) VALUES ('w',?,'d',?,0,'[]',?,?,'a')").run(id, id, at, at); }
 test('financial omission is fresh and each permission keeps its own location scope', () => { const { db, store, permissions } = setup(); try {

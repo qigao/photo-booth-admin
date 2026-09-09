@@ -17,11 +17,18 @@ export function eventSnapshot(store: PlatformStore, user: User) {
  }).slice(0,100).map(({sequence,at,direction,type,deviceName,summary})=>({id:String(sequence),at,title:`${direction} · ${type} · ${deviceName}`,message:summary}));
  const feed=store.operations.notificationPage(user,store.scope(user,'ticket.read'));
  const notifications=feed.rows.map(notificationMessage);
- const financialScope=store.scope(user,'analytics.read'),today=new Date(Date.now()+28800000).toISOString().slice(0,10);
+ const financialScope=store.scope(user,'analytics.read'),updatedAt=Date.now(),today=new Date(updatedAt+28800000).toISOString().slice(0,10),source=process.env.FRAME_DATA_SOURCE==='simulation'?'simulation':'channel';
+ const financeVisible=financialScope===null||financialScope.length>0;
+ let finance:ReturnType<PlatformStore['dealerHome']['todayFinance']>=null;
+ if(financeVisible){try{finance=store.dealerHome.todayFinance(user,source,updatedAt);}catch{/* Unavailable is distinct from a zero total. */}}
+ const detailQuery=new URLSearchParams({from:today,to:today,source,currency:'CNY',timezone:'Asia/Shanghai',asOf:String(updatedAt)}).toString();
+ const financeLinks={payments:'/dealer/details/today-payments?'+detailQuery,refunds:'/dealer/details/today-refunds?'+detailQuery};
+ const readiness={available:0,busy:0,blocked:0,unknown:0,total:devices.length};
+ for(const device of devices){const status=store.operations.deviceStatus(user.workspaceId,device.id,store.scope(user,'device.read'),updatedAt);readiness[status.source===(source==='channel'?'device':'simulation')?status.readiness:'unknown']++;}
  let income:number|null=null;
  if(financialScope===null||financialScope.length){try{income=store.analytics.report(user.workspaceId,{from:today,to:today,source:process.env.FRAME_DATA_SOURCE==='simulation'?'simulation':'device',currency:'CNY'},Date.now(),financialScope).revenueMinor;}catch{/* Keep live status available when the financial report exceeds its query bound. */}}
  const accessRevision=createHash('sha256').update(JSON.stringify(['device.read','location.read','mqtt.read','ticket.read','analytics.read'].map(permission=>store.scope(user,permission as import('./permissions.js').Permission)))).digest('hex');
- return {type:'events' as const,accessRevision,income,traffic,notifications,notificationUnread:feed.unread,notificationTotal:feed.total,devices:devices.map(d=>({id:d.id,name:d.name,locationName:d.locationName,locationId:d.locationId,state:d.connectionState,health:d.health})),locations:locations.map(l=>({id:l.id,name:l.name,address:l.address,status:l.operatingStatus})),online:devices.filter(d=>d.connectionState==='online').length,total:devices.length};
+ return {type:'events' as const,accessRevision,income,finance,financeVisible,financeLinks,updatedAt,today,source,readiness,traffic,notifications,notificationUnread:feed.unread,notificationTotal:feed.total,devices:devices.map(d=>({id:d.id,name:d.name,locationName:d.locationName,locationId:d.locationId,state:d.connectionState,health:d.health})),locations:locations.map(l=>({id:l.id,name:l.name,address:l.address,status:l.operatingStatus})),online:devices.filter(d=>d.connectionState==='online').length,total:devices.length};
 }
 export function installEventRoutes(app:Express,store:PlatformStore) {
  app.post('/events/notifications/:id/read',requirePermission(store,'ticket.read'),(req,res,next)=>{

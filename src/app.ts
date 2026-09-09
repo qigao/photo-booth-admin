@@ -156,7 +156,7 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   app.get('/', (_req,res)=> {
     const workspaceId=currentUser(res).workspaceId;
     const actor=currentUser(res), snapshot=eventSnapshot(store,actor);
-    res.render('index',{snapshot,todayRevenue:snapshot.income===null?null:new Intl.NumberFormat('en',{style:'currency',currency:'CNY'}).format(snapshot.income/100)});
+    res.set('Cache-Control','no-store').render('index',{snapshot});
   });
   installAuditRoutes(app,store);
   app.use((_, res) => res.status(404).send('Page not found. <a href="/">Return to dashboard</a>'));

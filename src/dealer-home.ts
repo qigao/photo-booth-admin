@@ -5,7 +5,7 @@ import type { OperationsStore } from './operations.js';
 import type { OrderWorkflowStore } from './order-workflows.js';
 import type { SettlementStore } from './settlements.js';
 import { RegistryError } from './devices/types.js';
-export type DealerHomeMetric = 'today-payments' | 'payments' | 'refunds' | 'orders' | 'exceptions' | 'settlements' | 'readiness';
+export type DealerHomeMetric = 'today-payments' | 'today-refunds' | 'payments' | 'refunds' | 'orders' | 'exceptions' | 'settlements' | 'readiness';
 export interface DealerHomeFilter {
     from: string;
     to: string;
@@ -143,6 +143,16 @@ export function normalizeDealerHomeFilter(input: Record<string, unknown> = {}, n
 }
 export class DealerHomeStore {
     constructor(private readonly db: DatabaseSync, private readonly options: Options) { }
+    todayFinance(actor: User, source: 'channel' | 'simulation', now = Date.now()) {
+        const today=iso(now+28800000),filters=normalizeDealerHomeFilter({from:today,to:today,source},now);
+        filters.endAt=now+1;
+        const scope=this.scope(actor,'analytics.read',filters);
+        if(!this.allowed(scope))return null;
+        const grossMinor=sum(this.rows(actor,filters,'payments',scope)),refundMinor=sum(this.rows(actor,filters,'refunds',scope));
+        const netMinor=grossMinor-refundMinor;
+        if(!Number.isSafeInteger(netMinor))fail('Currency total exceeds safe integer range');
+        return {grossMinor,refundMinor,netMinor};
+    }
     private scope(actor: User, p: Permission, f: DealerHomeFilter): Scope { const ids = this.options.scope(actor, p); return f.locationId ? (ids === null || ids.includes(f.locationId) ? [f.locationId] : []) : ids; }
     private locations(actor: User, f: DealerHomeFilter) { const scopes = (['analytics.read', 'settlement.read', 'order.read', 'device.read', 'ticket.read'] as Permission[]).map(p => this.options.scope(actor, p)); const rows = this.db.prepare('SELECT id,name FROM locations WHERE workspace_id=? ORDER BY name,id').all(actor.workspaceId) as unknown as {
         id: string;
@@ -226,12 +236,12 @@ export class DealerHomeStore {
         throw e;
     } }
     details(actor: User, input: Record<string, unknown>, metric: DealerHomeMetric, page = 1, now = Date.now()): DealerHomeDetails {
-        if (!['today-payments', 'payments', 'refunds', 'orders', 'exceptions', 'settlements', 'readiness'].includes(metric))
+        if (!['today-payments', 'today-refunds', 'payments', 'refunds', 'orders', 'exceptions', 'settlements', 'readiness'].includes(metric))
             fail('Metric not found', 404);
         if (!Number.isSafeInteger(page) || page < 1)
             fail('Invalid page');
         const filters = normalizeDealerHomeFilter(input, now);
-        if (metric === 'today-payments') {
+        if (metric === 'today-payments' || metric === 'today-refunds') {
             const raw = input.asOf;
             const at = raw === undefined ? now : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : fail('Invalid asOf');
             if (!Number.isSafeInteger(at) || at > now || at < 0)
@@ -243,7 +253,7 @@ export class DealerHomeStore {
             filters.asOf = at;
         }
         this.locations(actor, filters);
-        const permission: Permission = metric === 'today-payments' || metric === 'payments' || metric === 'refunds' ? 'analytics.read' : metric === 'settlements' ? 'settlement.read' : metric === 'readiness' ? 'device.read' : 'order.read', ids = this.scope(actor, permission, filters);
+        const permission: Permission = metric === 'today-payments' || metric === 'today-refunds' || metric === 'payments' || metric === 'refunds' ? 'analytics.read' : metric === 'settlements' ? 'settlement.read' : metric === 'readiness' ? 'device.read' : 'order.read', ids = this.scope(actor, permission, filters);
         if (!this.allowed(ids))
             fail('Missing metric permission', 403);
         let rows: DealerHomeDetailRow[];
@@ -266,7 +276,7 @@ export class DealerHomeStore {
             }
         }
         else {
-            rows = this.rows(actor, filters, metric === 'exceptions' ? 'orders' : metric === 'today-payments' ? 'payments' : metric, ids);
+            rows = this.rows(actor, filters, metric === 'exceptions' ? 'orders' : metric === 'today-payments' ? 'payments' : metric === 'today-refunds' ? 'refunds' : metric, ids);
             if (metric === 'exceptions')
                 rows = this.exceptionRows(actor, rows, now);
         }
