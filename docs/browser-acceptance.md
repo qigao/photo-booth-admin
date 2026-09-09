@@ -1,0 +1,44 @@
+# Real browser acceptance
+
+The user explicitly selected standalone Playwright on 2026-09-09. Browser verification can now run directly against Chrome; it does not depend on the unavailable ChatGPT browser extension. Each test creates its own SQLite database, random test password and browser context. It logs in through the actual form and does not use the operator's Chrome profile, production database or S3 credentials.
+
+## Reproduce
+
+```sh
+npm ci
+npm run build
+npx playwright-core install --with-deps chromium
+npm run test:browser
+```
+
+CI installs the browser pinned by `playwright-core` and runs the same command. To use the supplied default Chrome on Windows instead:
+
+```powershell
+$env:FRAME_BROWSER_EXECUTABLE='C:\Program Files\Google\Chrome\Application\chrome.exe'
+npm run test:browser
+```
+
+`FRAME_BROWSER_CHANNEL=chrome` also selects installed Chrome. Without an override the test uses Playwright Chromium. These commands launch a separate headless browser with real rendering, input events and native dialogs.
+
+## Verified scope
+
+The local run used Chrome152.0.7977.76. The committed suite has six behavior checks plus its parent test (seven reported tests):
+
+- Password login; create an independent clerk using the account modal; Tab does not focus background controls, Escape dismisses the modal and restores the opener's focus.
+- First-login password replacement; mismatched confirmation is rejected, matching replacement succeeds, and the clerk receives403 at the member-management URL.
+- The last navigation entry can be scrolled into a720px-high desktop viewport and actually clicked.
+- At1440px width, the date filters share a row and the filter panel stays below320px high.
+- At390px width, the mobile navigation can reach its last entry and close with Escape; dealer filter controls remain within the viewport.
+- Week, month and day selection survives form submission and renders an ECharts canvas for each grouping.
+
+An additional local visual walkthrough opened Devices, Locations, Audit and Dealer pages and checked a390px Members screenshot. The Leaflet tiles and shared icon navigation rendered. This walkthrough proves those observations, not every operation on those pages. No page script exceptions were observed.
+
+## Defects found and repaired
+
+The original fixed sidebar had no vertical overflow handling. Its longer role-dependent menu extended below short desktop and mobile screens, leaving bottom links unreachable. It now scrolls vertically while keeping its sections from shrinking.
+
+The dealer filter form inherited daisyUI card's column direction. Every filter appeared in a narrow column at the right of a tall empty panel. It now explicitly lays out a wrapping row with padding. Before the fix, real browser assertions failed for desktop navigation, mobile navigation and same-row date controls; afterward they passed.
+
+## Still open
+
+Continue browser coverage for the other role matrices, edit/deactivation modals, device delivery/transfers, order/refund and settlement actions, operations/supplies/configuration, photo delivery/collection management and service-center workflows. The entire58-requirement ledger is not accepted by this initial suite. Physical hardware, actual payment providers, public HTTPS/WSS deployment, external alert delivery and agreed production capacity/recovery/retention targets remain separate gates under #38/#49.
