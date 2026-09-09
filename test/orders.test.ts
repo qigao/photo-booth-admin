@@ -1,3 +1,5 @@
+import sharp from 'sharp';
+import { Thumbnails } from '../src/thumbnails.js';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -119,7 +121,7 @@ test('gallery previews and deletion enforce roles, confirmation and durable repl
  const path=`/bookings/${event.orderId}/photos/0`;
  const request=(url:string,session:typeof admin,body?:Record<string,string>)=>fetch(base+url,{headers:{Cookie:`frame_session=${session.token}`},redirect:'manual',...(body?{method:'POST',body:new URLSearchParams(body)}:{})});
  try {
-  const gallery=await(await request('/photos',read)).text();assert.match(gallery,/booth-grid photo-gallery/);assert.match(gallery,/class="card booth-card"/);assert.match(gallery,/\/preview/);
+  const gallery=await(await request('/photos',read)).text();assert.match(gallery,/booth-grid photo-gallery/);assert.match(gallery,/class="card booth-card"/);assert.match(gallery,/\/thumbnail/);
   const preview=await request(path+'/preview',read);assert.equal(preview.status,200);assert.match(preview.headers.get('content-security-policy')!,/sandbox/);assert.equal(preview.headers.get('cache-control'),'no-store');
   const view=await(await request(`/bookings/${event.orderId}`,read)).text();assert.doesNotMatch(view,/Confirm delete/);
   assert.equal((await request(path+'/delete',read,{_csrf:read.csrf,confirm:'delete'})).status,403);
@@ -173,4 +175,26 @@ test('collection deletion retries partially completed storage work and blocks la
   const viewer=store.createUser({email:'collection-reader@example.com',passwordHash:'test',role:'viewer',workspaceId:actor.workspaceId}),read=store.createSession(viewer.id);
   assert.equal((await fetch(base+path,{method:'POST',headers:{Cookie:`frame_session=${read.token}`},body:new URLSearchParams({_csrf:read.csrf,confirm:'delete-collection'})})).status,403);
  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
+});
+
+test('independent thumbnails are resized WebP with bounded cache and deletion checks',async()=>{
+ const {store,actor,device,event,key}=setup();store.telemetry.ingest(device,{...event,photos:[key('1'),key('2')]});
+ const png=await sharp({create:{width:1600,height:1200,channels:3,background:'#527044'}}).png().toBuffer();let reads=0,now=0;
+ const reader=async()=>{reads++;return {body:png,contentType:'image/png'};};const thumbnails=new Thumbnails(reader,()=>now);
+ try {
+  const [first,duplicate]=await Promise.all([thumbnails.get('one'),thumbnails.get('one')]);assert.equal(reads,1);assert.deepEqual(first,duplicate);
+  const metadata=await sharp(first).metadata();assert.equal(metadata.format,'webp');assert.equal(metadata.width,640);assert.equal(metadata.height,480);assert.ok(first.length<png.length);
+  await thumbnails.get('one');assert.equal(reads,1);now=61000;await thumbnails.get('one');assert.equal(reads,2);
+  const invalid=new Thumbnails(async()=>({body:Buffer.from('<svg><image href="file:///secret"/></svg>'),contentType:'image/svg+xml'}));await assert.rejects(invalid.get('unsafe'),/External SVG/);
+  const server=createApp({store,photoReader:reader}).listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const session=store.createSession(actor.id),headers={Cookie:`frame_session=${session.token}`};const path=`/bookings/${event.orderId}/photos/0/thumbnail`;
+  try {
+   assert.equal((await fetch(base+path,{redirect:'manual'})).status,303);
+   const response=await fetch(base+path,{headers});assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'image/webp');assert.equal(response.headers.get('cache-control'),'no-store');
+   const viewer=await(await fetch(base+`/bookings/${event.orderId}`,{headers})).text();assert.match(viewer,/collectionViewer\(\[0,1\]\)/);assert.match(viewer,/Collection thumbnails/);assert.match(viewer,/Previous photo/);assert.match(viewer,/Next photo/);assert.match(viewer,/Zoom in/);assert.match(viewer,/data-full-src=/);
+   store.orders.beginDelete(actor,event.orderId,0);const before=reads;assert.equal((await fetch(base+path,{headers})).status,410);assert.equal(reads,before);
+   const foreign=store.createUser({email:'thumb-other@example.com',passwordHash:'test',role:'viewer',workspaceId:store.createWorkspace('Thumb other').id});const other=store.createSession(foreign.id);
+   assert.equal((await fetch(base+path,{headers:{Cookie:`frame_session=${other.token}`}})).status,404);
+  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));}
+ }finally{store.close();}
 });

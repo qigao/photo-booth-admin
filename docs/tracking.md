@@ -42,3 +42,5 @@ MQTT orders and S3 photos: [#30](https://github.com/qigao/photo-booth-admin/issu
 Photo gallery management: [#32](https://github.com/qigao/photo-booth-admin/issues/32), stacked on #31. Booth-style photo cards, authenticated image previews, administrator-confirmed S3 deletion and durable audited tombstones with retry.
 
 Demo photo collections: [#34](https://github.com/qigao/photo-booth-admin/issues/34), stacked on #33. Three generated photographic demo collections in S3 and administrator-confirmed whole-collection deletion with resumable tombstones.
+
+Collection viewer: [#36](https://github.com/qigao/photo-booth-admin/issues/36), stacked on #35. Independent authenticated WebP thumbnails, single-current-photo modal with previous/next/thumbnail selection/zoom, and a three-photo MQTT demo collection.

@@ -11,6 +11,21 @@ interface DocumentEventMap {
 }
 
 document.addEventListener('alpine:init', () => {
+  Alpine.data('collectionViewer', (indices:number[]) => ({
+    indices, selected:indices[0] ?? -1, zoomed:false,
+    select(index:number) {
+      if(!this.indices.includes(index))return;
+      const restore=!!document.activeElement?.closest('[data-viewer-panel],.viewer-thumbnail');
+      this.selected=index;this.zoomed=false;
+      if(restore)this.$nextTick(()=>this.$el.querySelector<HTMLButtonElement>(`[data-viewer-thumb="${index}"]`)?.focus({preventScroll:true}));
+    },
+    move(step:number) { const position=this.indices.indexOf(this.selected)+step;if(position>=0&&position<this.indices.length)this.select(this.indices[position]); },
+    key(event:KeyboardEvent) {
+      const target=event.target as HTMLElement;
+      if(target.closest('input,textarea,select,form,summary') || (this.zoomed && target.closest('.viewer-stage')))return;
+      if(event.key==='ArrowRight'||event.key==='ArrowLeft'){event.preventDefault();this.move(event.key==='ArrowRight'?1:-1);}
+    },
+  }));
   Alpine.data('dashboard', () => ({
     mobileOpen: false,
 

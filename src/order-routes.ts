@@ -1,3 +1,4 @@
+import { Thumbnails } from './thumbnails.js';
 import type { Express } from 'express';
 import { currentUser, requireAdmin } from './auth.js';
 import type { PlatformStore } from './store.js';
@@ -5,6 +6,7 @@ import { RegistryError } from './devices/types.js';
 import type { PhotoSigner, PhotoReader, PhotoDeleter } from './order-photos.js';
 export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?: PhotoSigner, readPhoto?: PhotoReader, deletePhoto?: PhotoDeleter) {
   const deleting=new Set<string>();
+  const thumbnails=readPhoto?new Thumbnails(readPhoto):undefined;
   app.get('/booths',(_req,res)=>res.redirect(303,'/photos'));
   app.post('/bookings',requireAdmin,(_req,res)=>res.status(405).set('Allow','GET').send('Orders are reported through MQTT.'));
   app.get(['/bookings','/photos','/bookings/:orderId'],(req,res,next)=>{
@@ -29,6 +31,18 @@ export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?:
       if(new URL(url).protocol!=='https:') throw new RegistryError(503,'Photo access is temporarily unavailable.');
       res.set('Referrer-Policy','no-referrer').redirect(303,url);
     } catch(error) { if(error instanceof RegistryError) res.status(error.status).send(error.message);else next(error); }
+  });
+  app.get('/bookings/:orderId/photos/:index/thumbnail',async(req,res)=>{
+    try {
+      if(!/^(0|[1-9][0-9]?)$/.test(req.params.index))throw new RegistryError(404,'Photo not found');
+      const user=currentUser(res),index=Number(req.params.index);
+      const {key}=store.orders.photo(user.workspaceId,req.params.orderId,index);
+      if(!thumbnails)throw new RegistryError(503,'Photo preview is not configured.');
+      if(!store.consumeLimit(`photo-thumbnail:${user.id}`,240,60000))throw new RegistryError(429,'Too many thumbnail requests');
+      const body=await thumbnails.get(key);
+      store.orders.photo(user.workspaceId,req.params.orderId,index);
+      res.set({'Content-Type':'image/webp','Referrer-Policy':'no-referrer'}).send(body);
+    }catch(error){res.status(error instanceof RegistryError?error.status:503).send(error instanceof RegistryError?error.message:'Thumbnail unavailable. Open the collection to view the original.');}
   });
   app.get('/bookings/:orderId/photos/:index/preview',async(req,res,next)=>{
     try {

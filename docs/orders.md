@@ -78,3 +78,13 @@ One collection contains the photos reported for one order. Administrators can ch
 The action deletes all reported object references, not arbitrary unreported files under a bucket prefix. As with single-photo deletion, bucket version retention remains in force. Photos navigation is preserved and pagination resets to the first page after collection removal.
 
 Three photographic demo collections are uploaded and available under Simulation; see [asset names and generation prompts](demo-photo-assets.md).
+
+## Thumbnails and collection viewer
+
+Cards and the modal thumbnail strip load a separate authenticated `/thumbnail` endpoint. The backend generates WebP images bounded to 640×480, preserves aspect ratio and orientation, and does not enlarge small images. These are independent thumbnail bytes, not original images resized by CSS. Generation follows [Sharp resize options](https://sharp.pixelplumbing.com/api-resize/).
+
+Thumbnails use an in-process 60-second LRU cache capped at 128 entries/8 MiB. At most two conversions run concurrently with 16 total pending requests; input is bounded to 10 MiB/40 megapixels and conversion has a five-second timeout. XML-like images with external references and compressed SVG are rejected. Cache hits still enforce workspace and photo/collection tombstone checks. Browser responses remain no-store. Thumbnails are not uploaded to S3 and original photo objects are unchanged.
+
+**View photos** opens the selected collection with one full-size photo at a time, Previous/Next buttons, a selectable thumbnail strip, and Zoom in/Fit image. Arrow keys switch photos except in forms; in the focused zoomed viewport they pan. Boundary buttons remain focusable. Original image requests occur only for the current selection. Order metadata is collapsed below the viewer; single-photo and collection deletion stay in the same modal. Pending deletion rows retain retry controls.
+
+An additional three-photo simulated collection was uploaded and reported through MQTT to demonstrate navigation. Its local manifest is `data/demo-photos/viewer-collection.json`. Live PNG-to-WebP checks returned 640×480 thumbnails, with a 2.16 MB source reduced to about 28 KiB. The application has no connected browser for live interaction/visual verification.
