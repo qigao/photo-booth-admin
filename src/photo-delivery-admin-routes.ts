@@ -36,7 +36,7 @@ export function installPhotoDeliveryAdminRoutes(app:Express,store:PlatformStore,
   res.render('photo-delivery/admin',{selected,selectedRetention,claims,token,source,preview,pageUrl,policy:preview.policy,canShare,canDelete,canPolicy:store.can(actor,'photo.delete'),detailPath});
  }
  const handle=(fn:(req:Request,res:Response)=>void|Promise<void>)=>async(req:Request,res:Response,next:NextFunction)=>{
-  res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'});
+  res.set({'Cache-Control':'no-store','Referrer-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
   try{
    if(req.method==='POST'&&(!req.body||typeof req.body!=='object'||Object.entries(req.body).some(([name,value])=>!/^[A-Za-z_]+$/.test(name)||typeof value!=='string')))throw new RegistryError(422,'Invalid form fields');
    await fn(req,res);
