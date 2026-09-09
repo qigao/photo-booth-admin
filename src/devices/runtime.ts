@@ -1,3 +1,4 @@
+import { validatePublicOrigin } from '../deployment.js';
 import { EventEmitter } from 'node:events';
 import type { SimulationService } from './simulation.js';
 import type { Server, IncomingMessage } from 'node:http';
@@ -33,6 +34,7 @@ class PacketLimit extends Transform {
 }
 
 export async function attachRuntime(server: Server, store: PlatformStore, options: { publicOrigin?: string; tickMs?: number; simulation?: SimulationService } = {}) {
+  validatePublicOrigin(options.publicOrigin);
   const broker = await Aedes.createBroker({ connectTimeout: 5000, drainTimeout: 1000, queueLimit: 10, maxClientsIdLength: 64 });
   const mqtt = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: false });
   const live = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });

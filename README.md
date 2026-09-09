@@ -97,3 +97,5 @@ Analytics: open `/analytics` for ECharts revenue/device/reliability comparisons.
 ## Machine orders and photos
 
 Bookings now displays MQTT machine orders; Order photos replaces the illustrative Booth models page. See [order protocol, RustFS configuration and simulation](docs/orders.md). Legacy bookings remain stored but are not shown as orders.
+
+See [deployment acceptance](docs/deployment.md) for canonical HTTPS origin configuration, proxy limitations and the remaining external verification gates.

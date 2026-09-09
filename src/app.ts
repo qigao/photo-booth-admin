@@ -1,3 +1,4 @@
+import { validatePublicOrigin } from './deployment.js';
 import { installDealerHomeRoutes } from './dealer-home-routes.js';
 import { HealthMonitor } from './health.js';
 import { installPublicHealth, installPrivateHealth } from './health-routes.js';
@@ -30,6 +31,7 @@ import { installDeviceRoutes } from './devices/routes.js';
 export interface AppOptions { store: PlatformStore; health?:HealthMonitor; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
 
 export function createApp({ store, health, secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
+  validatePublicOrigin(publicOrigin, secureCookies);
   const app = express();
   const healthMonitor=health??new HealthMonitor({database:()=>store.databaseHealth(),payment:()=> 'unconfigured'});
   const thumbnails=photoReader?new Thumbnails(photoReader):undefined;

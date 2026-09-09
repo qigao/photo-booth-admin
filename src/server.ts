@@ -1,3 +1,4 @@
+import { validatePublicOrigin } from './deployment.js';
 import { SimulationService } from './devices/simulation.js';
 import { createServer } from 'node:http';
 import { attachRuntime } from './devices/runtime.js';
@@ -9,9 +10,7 @@ import { configuredPhotoHealthProbe } from './order-photos.js';
 
 const secureCookies = process.env.NODE_ENV === 'production';
 const publicOrigin = process.env.FRAME_PUBLIC_ORIGIN;
-if (secureCookies && (!publicOrigin || new URL(publicOrigin).protocol !== 'https:')) {
-  throw new Error('Production requires FRAME_PUBLIC_ORIGIN with an HTTPS origin');
-}
+validatePublicOrigin(publicOrigin, secureCookies);
 const store = new PlatformStore(databaseFile());
 const port = Number(process.env.PORT || 3000);
 const simulation: SimulationService = new SimulationService(store, (): string => {
