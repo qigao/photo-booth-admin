@@ -17,6 +17,7 @@
     "watch:client": "tsc -p tsconfig.client.json --watch",
     "typecheck": "tsc -p tsconfig.test.json && tsc -p tsconfig.client.json --noEmit",
     "user:create": "tsx src/manage.ts create-user",
+    "db:recovery": "tsx src/recovery-cli.ts",
     "bookings:import": "tsx src/manage.ts import-bookings",
     "device:simulate": "tsx src/simulator.ts",
     "analytics:demo": "tsx src/analytics-demo.ts",

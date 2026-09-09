@@ -51,6 +51,8 @@ The compiled server expects `views/`, `public/`, `node_modules/` and `data/` alo
 
 ## Data and boundaries
 
+Use [the recovery operator guide](docs/recovery.md) for consistent SQLite bundles, verification and isolated restore rehearsals (`npm run db:recovery -- ...`). Photo objects and deployment secrets require separate recovery procedures.
+
 The server binds to loopback and stores data in `data/admin.sqlite`. Set `FRAME_DATABASE` to override the path. Schema migrations run transactionally on startup. The database starts with no users or bookings, and no JSON data is imported automatically. Existing `data/bookings.json` is left untouched.
 
 To deliberately import legacy bookings into an existing administrator's workspace:
