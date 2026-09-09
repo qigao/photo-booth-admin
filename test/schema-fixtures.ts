@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 /** Reconstruct the pre-dealer schema used by legacy upgrade fixtures. Test databases only. */
 export function removeDealerMigrations(db: DatabaseSync): void {
+  db.exec('DROP TABLE IF EXISTS settlement_bill_entries; DROP TABLE IF EXISTS settlement_bills; DROP TABLE IF EXISTS settlement_ledger; DROP TABLE IF EXISTS settlement_rules;');
   db.exec('DROP TABLE IF EXISTS refund_events; DROP TABLE IF EXISTS refund_requests; DROP TABLE IF EXISTS order_fulfillment_events; DROP TABLE IF EXISTS channel_payments; DROP TABLE IF EXISTS payment_attempts;');
   for (const [table, columns] of Object.entries({devices:['capabilities_json'],device_commands:['type','order_id','reason']})) for (const column of columns) {
     if(db.prepare(`PRAGMA table_info(${table})`).all().some(item=>item.name===column))db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);

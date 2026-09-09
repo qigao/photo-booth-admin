@@ -51,3 +51,6 @@ Collection viewer: [#36](https://github.com/qigao/photo-booth-admin/issues/36), 
 
 
 Order operations: [#41](https://github.com/qigao/photo-booth-admin/issues/41), stacked on permission PR #51. Scoped exception queue and modal order review, fulfillment receipts and capability-gated retries, separate simulated payment evidence, refund request/approval with reservation limits. [Design and protocol](order-workflows.md). Real payment, physical hardware and browser acceptance remain open.
+
+
+Dealer settlements: [#42](https://github.com/qigao/photo-booth-admin/issues/42), stacked on order operations PR #52. Confirmed immutable ledger, effective rules, cumulative partial-refund rounding, reviewed bill snapshots, audited adjustments and verified/simulated settlement records. [Accounting and operations](settlements.md). Actual payment integration and browser acceptance remain open.

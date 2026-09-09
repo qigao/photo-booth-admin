@@ -28,7 +28,7 @@ function setup(source: 'device' | 'simulation' = 'simulation') {
 test('migration 14 adds workflow and device command capability schema', () => {
   const db = openDatabase(':memory:');
   try {
-    assert.equal(db.prepare('SELECT MAX(version) version FROM schema_migrations').get()?.version, 14);
+    assert.equal(db.prepare('SELECT version FROM schema_migrations WHERE version=14').get()?.version, 14);
     const device = db.prepare("SELECT dflt_value FROM pragma_table_info('devices') WHERE name='capabilities_json'").get();
     assert.equal(device?.dflt_value, "'[]'");
     const command = db.prepare("SELECT COUNT(*) count FROM pragma_table_info('device_commands') WHERE name IN ('type','order_id','reason')").get();

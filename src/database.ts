@@ -241,6 +241,59 @@ const migrations = [
      actor_id TEXT NOT NULL, reason TEXT NOT NULL, created_at INTEGER NOT NULL
    ) STRICT;
    CREATE INDEX refund_events_refund ON refund_events(refund_id,id);`,
+  `CREATE TABLE settlement_rules (
+    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, location_id TEXT NOT NULL, currency TEXT NOT NULL,
+    effective_at INTEGER NOT NULL, payload TEXT NOT NULL, UNIQUE(workspace_id,location_id,currency,effective_at),
+    FOREIGN KEY(workspace_id,location_id) REFERENCES locations(workspace_id,id)
+  ) STRICT;
+  CREATE TABLE settlement_ledger (
+    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, location_id TEXT NOT NULL, order_id TEXT NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('channel','simulation')), evidence_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('payment','refund','adjustment')), amount_minor INTEGER NOT NULL,
+    currency TEXT NOT NULL, occurred_at INTEGER NOT NULL, rule_at INTEGER NOT NULL, payload TEXT NOT NULL,
+    UNIQUE(workspace_id,source,evidence_id,kind),
+    FOREIGN KEY(workspace_id,location_id) REFERENCES locations(workspace_id,id)
+  ) STRICT;
+  CREATE INDEX settlement_ledger_period ON settlement_ledger(workspace_id,location_id,currency,source,occurred_at);
+  CREATE TABLE settlement_bills (
+    id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,currency TEXT NOT NULL,source TEXT NOT NULL CHECK(source IN ('channel','simulation')),
+    from_at INTEGER NOT NULL,to_at INTEGER NOT NULL,request_key TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('draft','reviewed','payable','paid','simulated_paid','settled_zero')),
+    payload TEXT NOT NULL,UNIQUE(workspace_id,request_key),
+    FOREIGN KEY(workspace_id,location_id) REFERENCES locations(workspace_id,id)
+  ) STRICT;
+  CREATE TABLE settlement_bill_entries (
+    ledger_id TEXT PRIMARY KEY REFERENCES settlement_ledger(id),bill_id TEXT NOT NULL REFERENCES settlement_bills(id)
+  ) STRICT;
+  CREATE TRIGGER settlement_bill_transition BEFORE UPDATE ON settlement_bills WHEN NOT (
+    NEW.status=OLD.status OR (OLD.status='draft' AND NEW.status='reviewed') OR (OLD.status='reviewed' AND NEW.status='payable') OR
+    (OLD.status='payable' AND ((NEW.status='paid' AND OLD.source='channel') OR (NEW.status='simulated_paid' AND OLD.source='simulation') OR NEW.status='settled_zero'))
+  ) BEGIN SELECT RAISE(ABORT,'Invalid settlement status transition or source'); END;
+  CREATE TRIGGER settlement_final_receipt BEFORE UPDATE ON settlement_bills WHEN OLD.status IN ('paid','simulated_paid','settled_zero') AND NEW.payload<>OLD.payload BEGIN SELECT RAISE(ABORT,'Final settlement receipt is immutable'); END;
+  CREATE TRIGGER settlement_frozen_bill_delete BEFORE DELETE ON settlement_bills WHEN OLD.status<>'draft' BEGIN SELECT RAISE(ABORT,'Reviewed settlement snapshot is immutable'); END;
+  CREATE TRIGGER settlement_bill_insert_consistent BEFORE INSERT ON settlement_bills WHEN NEW.status<>'draft' OR
+    json_extract(NEW.payload,'$.id') IS NOT NEW.id OR json_extract(NEW.payload,'$.workspaceId') IS NOT NEW.workspace_id OR
+    json_extract(NEW.payload,'$.locationId') IS NOT NEW.location_id OR json_extract(NEW.payload,'$.currency') IS NOT NEW.currency OR
+    json_extract(NEW.payload,'$.source') IS NOT NEW.source OR json_extract(NEW.payload,'$.from') IS NOT NEW.from_at OR
+    json_extract(NEW.payload,'$.to') IS NOT NEW.to_at OR json_extract(NEW.payload,'$.requestKey') IS NOT NEW.request_key OR json_extract(NEW.payload,'$.status') IS NOT NEW.status
+    BEGIN SELECT RAISE(ABORT,'Settlement payload must be consistent with columns and initial draft status'); END;
+  CREATE TRIGGER settlement_bill_update_consistent BEFORE UPDATE ON settlement_bills WHEN
+    json_extract(NEW.payload,'$.id') IS NOT NEW.id OR json_extract(NEW.payload,'$.workspaceId') IS NOT NEW.workspace_id OR
+    json_extract(NEW.payload,'$.locationId') IS NOT NEW.location_id OR json_extract(NEW.payload,'$.currency') IS NOT NEW.currency OR
+    json_extract(NEW.payload,'$.source') IS NOT NEW.source OR json_extract(NEW.payload,'$.from') IS NOT NEW.from_at OR
+    json_extract(NEW.payload,'$.to') IS NOT NEW.to_at OR json_extract(NEW.payload,'$.requestKey') IS NOT NEW.request_key OR json_extract(NEW.payload,'$.status') IS NOT NEW.status OR
+    (NEW.status='settled_zero' AND json_extract(NEW.payload,'$.totals.dueMinor') IS NOT 0)
+    BEGIN SELECT RAISE(ABORT,'Settlement payload must be consistent with columns and balance'); END;
+  CREATE TRIGGER settlement_frozen_bill BEFORE UPDATE ON settlement_bills WHEN OLD.status<>'draft' AND (
+    NEW.workspace_id<>OLD.workspace_id OR NEW.location_id<>OLD.location_id OR NEW.currency<>OLD.currency OR NEW.source<>OLD.source OR NEW.from_at<>OLD.from_at OR NEW.to_at<>OLD.to_at OR NEW.request_key<>OLD.request_key OR
+    json_remove(NEW.payload,'$.status','$.payment','$.totals.pendingMinor','$.totals.paidMinor','$.totals.simulatedPaidMinor')<>json_remove(OLD.payload,'$.status','$.payment','$.totals.pendingMinor','$.totals.paidMinor','$.totals.simulatedPaidMinor')
+  ) BEGIN SELECT RAISE(ABORT,'Reviewed settlement snapshot is immutable'); END;
+  CREATE TRIGGER settlement_frozen_entries_delete BEFORE DELETE ON settlement_bill_entries WHEN (SELECT status FROM settlement_bills WHERE id=OLD.bill_id)<>'draft' BEGIN SELECT RAISE(ABORT,'Reviewed settlement snapshot is immutable'); END;
+  CREATE TRIGGER settlement_frozen_entries_insert BEFORE INSERT ON settlement_bill_entries WHEN (SELECT status FROM settlement_bills WHERE id=NEW.bill_id)<>'draft' BEGIN SELECT RAISE(ABORT,'Reviewed settlement snapshot is immutable'); END;
+  CREATE TRIGGER settlement_entries_no_update BEFORE UPDATE ON settlement_bill_entries BEGIN SELECT RAISE(ABORT,'Settlement assignment is immutable'); END;
+  CREATE TRIGGER settlement_ledger_no_update BEFORE UPDATE ON settlement_ledger BEGIN SELECT RAISE(ABORT,'Settlement ledger is immutable'); END;
+  CREATE TRIGGER settlement_ledger_no_delete BEFORE DELETE ON settlement_ledger BEGIN SELECT RAISE(ABORT,'Settlement ledger is immutable'); END;
+  CREATE TRIGGER settlement_rules_no_update BEFORE UPDATE ON settlement_rules BEGIN SELECT RAISE(ABORT,'Settlement rules are immutable'); END;
+  CREATE TRIGGER settlement_rules_no_delete BEFORE DELETE ON settlement_rules BEGIN SELECT RAISE(ABORT,'Settlement rules are immutable'); END;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {
