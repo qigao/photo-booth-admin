@@ -140,8 +140,11 @@ test('real MQTT payment uploads persist and legacy CLI simulation stays separate
   const publish=(value:object)=>client.publishAsync(topic,JSON.stringify(value),{qos:1});
   try{
     await publish({v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'sim-1',config:'1'});
-    await publish({v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:2500,currency:'CNY',occurredAt:Date.now()});
-    assert.equal(store.analytics.report(actor.workspaceId,{source:'simulation'}).revenueMinor,2500);
+    // Reports use a half-open interval. Keep the receipt strictly before its query cutoff,
+    // even when a fast broker roundtrip completes within the same millisecond.
+    const simulatedAt=Date.now();
+    await publish({v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:2500,currency:'CNY',occurredAt:simulatedAt});
+    assert.equal(store.analytics.report(actor.workspaceId,{source:'simulation'},Math.max(Date.now(),simulatedAt+1)).revenueMinor,2500);
     assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).revenueMinor,0);
     await publish({v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'device-1',config:'1'});
     const transactionId=randomUUID();
