@@ -1,4 +1,5 @@
 import { DealerHomeStore } from './dealer-home.js';
+import { ServiceCenterStore } from './service-center.js';
 import { PhotoDeliveryStore } from './photo-delivery.js';
 import { ConfigurationStore } from './configuration.js';
 import { SuppliesStore } from './supplies.js';
@@ -34,6 +35,7 @@ export class PlatformStore {
   readonly operations: OperationsStore;
   readonly lifecycle: DeviceLifecycleStore;
   readonly dealerHome: DealerHomeStore;
+  readonly serviceCenter: ServiceCenterStore;
   readonly photoDelivery: PhotoDeliveryStore;
   readonly configuration: ConfigurationStore;
   readonly supplies: SuppliesStore;
@@ -57,6 +59,7 @@ export class PlatformStore {
     this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));
     this.lifecycle = new DeviceLifecycleStore(this.db,(actor,permission,locationId)=>this.authorize(actor,permission,locationId),(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome),id=>this.platform.isAdmin(id),(id,from,to)=>{this.devices.emit('credential',id);this.devices.emit('change',from);if(to!==from)this.devices.emit('change',to);});
     this.dealerHome=new DealerHomeStore(this.db,{scope:(actor,permission)=>this.scope(actor,permission),authorize:(actor,permission,locationId)=>this.authorize(actor,permission,locationId),operations:this.operations,workflows:this.workflows,settlements:this.settlements});
+    this.serviceCenter=new ServiceCenterStore(this.db,{scope:(actor,permission)=>this.scope(actor,permission),authorize:(actor,permission,locationId)=>this.authorize(actor,permission,locationId),audit:(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome),supplies:this.supplies,operations:this.operations});
   }
   close(): void { this.db.close(); }
 

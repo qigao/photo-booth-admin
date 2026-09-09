@@ -173,6 +173,21 @@ export class SuppliesStore {
             return after;
         });
     }
+    /** Receipt participant: caller owns commit/rollback for service status, stock, history and audits. */
+    receiveInTransaction(actor: User, input: { locationId: string; model: string; source: SupplySource; paper: number; ribbon: number; requestId: string; reference: string; reason: string }, now = Date.now()): SupplyInventory {
+        if (!this.db.isTransaction) fail('Supply receipt requires an active transaction', 409);
+        const locationId=str(input.locationId,'location'),model=str(input.model,'model'),src=source(input.source);
+        this.authorize(actor,'supplies.manage',locationId);
+        if(!this.db.prepare('SELECT 1 FROM locations WHERE workspace_id=? AND id=?').get(actor.workspaceId,locationId))fail('Location not found',404);
+        const paper=int(input.paper,'paper quantity',0,1000000),ribbon=int(input.ribbon,'ribbon quantity',0,1000000);
+        if(!paper&&!ribbon)fail('Receipt quantities must be positive');
+        const reason=str(input.reason,'reason',1000),reference=str(input.reference,'receipt reference',256),requestId=str(input.requestId,'request');
+        const before=this.stock(actor.workspaceId,locationId,model,src),after={...before,paper:before.paper+paper,ribbon:before.ribbon+ribbon};
+        this.saveStock(after);
+        this.history({workspaceId:actor.workspaceId,locationId,source:src,action:'service-receipt',actorId:actor.id,reason,before,after,at:now,observation:{requestId,reference}});
+        this.audit(actor,'supplies.service-receipt',requestId,'succeeded');
+        return after;
+    }
     replace(actor: User, input: Record<string, unknown>, now = Date.now()) { return this.baseline(actor, input, now, true); }
     inspect(actor: User, input: Record<string, unknown>, now = Date.now()) { return this.baseline(actor, input, now, false); }
     private baseline(actor: User, input: Record<string, unknown>, now: number, replacement: boolean) {

@@ -1,4 +1,5 @@
 import { installDealerHomeRoutes } from './dealer-home-routes.js';
+import { installServiceCenterRoutes } from './service-center-routes.js';
 import { installPhotoClaimRoutes } from './photo-claim-routes.js';
 import { installPhotoDeliveryAdminRoutes } from './photo-delivery-admin-routes.js';
 import { Thumbnails } from './thumbnails.js';
@@ -91,6 +92,7 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     next();
   });
   installDealerHomeRoutes(app, store);
+  installServiceCenterRoutes(app, store);
   installConfigurationRoutes(app, store);
   installSuppliesRoutes(app, store);
   installDeviceLifecycleRoutes(app, store);

@@ -355,6 +355,18 @@ const migrations = [
   `CREATE TABLE dealer_readiness_spans(id INTEGER PRIMARY KEY,device_id TEXT NOT NULL REFERENCES devices(id),workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,device_name TEXT NOT NULL,source TEXT NOT NULL CHECK(source IN ('device','simulation')),custody_id INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('available','busy','blocked','unknown')),start_at INTEGER NOT NULL,end_at INTEGER NOT NULL CHECK(end_at>=start_at)) STRICT;
    CREATE INDEX dealer_readiness_scope ON dealer_readiness_spans(workspace_id,location_id,source,start_at,end_at);
    CREATE INDEX dealer_readiness_device ON dealer_readiness_spans(device_id,id);`,
+  `CREATE TABLE service_warranties(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,device_id TEXT NOT NULL REFERENCES devices(id),custody_id TEXT NOT NULL,source TEXT NOT NULL CHECK(source IN ('device','simulation')),revision INTEGER NOT NULL CHECK(revision>0),payload TEXT NOT NULL,UNIQUE(workspace_id,device_id,custody_id,source,revision)) STRICT;
+   CREATE INDEX service_warranty_scope ON service_warranties(workspace_id,location_id,device_id);
+   CREATE TRIGGER service_warranty_no_update BEFORE UPDATE ON service_warranties BEGIN SELECT RAISE(ABORT,'Warranty revision is immutable'); END;
+   CREATE TRIGGER service_warranty_no_delete BEFORE DELETE ON service_warranties BEGIN SELECT RAISE(ABORT,'Warranty revision is immutable'); END;
+   CREATE TABLE service_requests(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,device_id TEXT,source TEXT NOT NULL CHECK(source IN ('device','simulation')),status TEXT NOT NULL CHECK(status IN ('submitted','confirmed','shipped','received','rejected','cancelled')),revision INTEGER NOT NULL CHECK(revision>0),payload TEXT NOT NULL) STRICT;
+   CREATE INDEX service_request_scope ON service_requests(workspace_id,location_id,source);
+   CREATE TRIGGER service_request_snapshot BEFORE UPDATE ON service_requests WHEN NEW.id<>OLD.id OR NEW.workspace_id<>OLD.workspace_id OR NEW.location_id<>OLD.location_id OR NEW.device_id IS NOT OLD.device_id OR NEW.source<>OLD.source OR json_remove(NEW.payload,'$.status','$.revision','$.updatedAt','$.history')<>json_remove(OLD.payload,'$.status','$.revision','$.updatedAt','$.history') BEGIN SELECT RAISE(ABORT,'Service request snapshot is immutable'); END;
+   CREATE TABLE service_ticket_links(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,target_kind TEXT NOT NULL CHECK(target_kind IN ('device','request')),target_id TEXT NOT NULL,custody_id TEXT NOT NULL,source TEXT NOT NULL,ticket_id TEXT NOT NULL REFERENCES operations_tickets(id),payload TEXT NOT NULL) STRICT;
+   CREATE INDEX service_ticket_target ON service_ticket_links(workspace_id,target_kind,target_id,source);
+   CREATE TRIGGER service_ticket_no_update BEFORE UPDATE ON service_ticket_links BEGIN SELECT RAISE(ABORT,'Service ticket association is immutable'); END;
+   CREATE TRIGGER service_ticket_no_delete BEFORE DELETE ON service_ticket_links BEGIN SELECT RAISE(ABORT,'Service ticket association is immutable'); END;
+   CREATE TABLE service_idempotency(workspace_id TEXT NOT NULL,request_key TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(workspace_id,request_key)) STRICT;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {
