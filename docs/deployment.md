@@ -16,7 +16,7 @@ Use `/health/live` for process liveness and `/health/ready` for database/broker 
 
 ## Storage and recovery
 
-Use separately scoped S3 application credentials for the configured photo prefix. Record actual read/write/delete access as applicable; do not assume a successful HeadObject proves backup, version or lifecycle permissions. Current bucket version/lifecycle inspection returned 403. Rotation acceptance requires installing a replacement credential securely, verifying required application operations, then retiring the old credential and checking it fails. Do not publish credential values in issues or logs.
+Use separately scoped S3 application credentials for the configured photo prefix. Record actual read/write/delete access as applicable; do not assume a successful HeadObject proves backup, version or lifecycle permissions. Application bucket version/lifecycle inspection returned403; subsequent [operator inspection](storage-acceptance.md) found no versioning status or lifecycle configuration and confirmed the current read/delete prefix policies. Rotation acceptance requires installing a replacement credential securely, verifying required application operations, then retiring the old credential and checking it fails. Do not publish credential values in issues or logs.
 
 Follow [recovery.md](recovery.md) using an isolated destination first. Before restoring public service, reconcile changes since the snapshot, including account/session revocations, deleted photo collections and provider-side payment/refund facts. Keep external photo objects and protected secret configuration recoverable separately. Confirm RPO/RTO and load targets before recording a successful pilot acceptance.
 

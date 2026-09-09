@@ -105,3 +105,5 @@ Use the [isolated MQTT load rehearsal](docs/pilot-load.md) to generate parameter
 Run the [integrated dealer pilot suite](docs/pilot-acceptance.md) with `npm run pilot:acceptance` for isolated role, refund, reconciliation and recovery evidence.
 
 See the [58-item dealer acceptance ledger](docs/dealer-acceptance-ledger.md) for implementation evidence and the outstanding browser, deployment, hardware and provider gates under #38.
+
+See [current S3 deployment evidence](docs/storage-acceptance.md) for verified application credential scope and remaining rotation/backup work.
