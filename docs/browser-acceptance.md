@@ -119,3 +119,9 @@ Validation note: focused notification flow/typecheck passed. The first concurren
 ## Order and settlement action focus (2026-09-10)
 
 Adding condition-based opener-focus assertions to the existing Print remaining copies and Verify receipt Escape paths reproduced both failures: detail reopened but focus did not return to the action button. Both template action helpers now capture the actual trigger before closing detail, and restore it after reopening detail. The two regression paths pass with their existing print/receipt behavior checks retained. This is evidence for those two Escape paths, not a complete keyboard or screen-reader audit.
+
+## Platform dealer creation errors (2026-09-10)
+
+Chrome reproduced a creation failure returning422 with the Create dealer modal closed. Creation errors now reopen that modal and show its alert inside it. Only bounded dealer name and owner email are preserved, escaped by EJS; both password inputs remain blank.
+
+The isolated platform browser test corrects a password mismatch, creates a separate owner membership with the first-password-change flag and no platform role, then revokes the acting platform administrator while a new creation form is open. The old submission returns403 and neither account nor workspace is created. No live platform roles or real dealer accounts are changed. Actual new-owner login and the complete platform role matrix are separate checks.
