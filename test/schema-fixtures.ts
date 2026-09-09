@@ -1,7 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+export function removeDeliveryMigration(db: DatabaseSync): void {
+  db.exec('DROP TABLE IF EXISTS device_event_quarantine; DROP TABLE IF EXISTS device_transfers; DROP TABLE IF EXISTS device_lifecycle_events; DROP TABLE IF EXISTS device_ownership_history;');
+  for(const [table,columns] of Object.entries({devices:['lifecycle_state','ownership_started_at'],device_orders:['device_name','device_serial']}))for(const column of columns) {
+    if(db.prepare(`PRAGMA table_info(${table})`).all().some(item=>item.name===column))db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+  }
+  db.exec('DELETE FROM schema_migrations WHERE version>=18');
+}
+
 /** Reconstruct the pre-dealer schema used by legacy upgrade fixtures. Test databases only. */
 export function removeDealerMigrations(db: DatabaseSync): void {
+  removeDeliveryMigration(db);
   db.exec('DROP TABLE IF EXISTS operations_notification_reads; DROP TABLE IF EXISTS operations_notifications; DROP TABLE IF EXISTS operations_attachments; DROP TABLE IF EXISTS operations_tickets; DROP TABLE IF EXISTS operations_alerts; DROP TABLE IF EXISTS operations_conditions; DROP TABLE IF EXISTS operations_settings; DROP TABLE IF EXISTS operations_runtime;');
   db.exec('DROP TABLE IF EXISTS settlement_bill_entries; DROP TABLE IF EXISTS settlement_bills; DROP TABLE IF EXISTS settlement_ledger; DROP TABLE IF EXISTS settlement_rules;');
   db.exec('DROP TABLE IF EXISTS refund_events; DROP TABLE IF EXISTS refund_requests; DROP TABLE IF EXISTS order_fulfillment_events; DROP TABLE IF EXISTS channel_payments; DROP TABLE IF EXISTS payment_attempts;');

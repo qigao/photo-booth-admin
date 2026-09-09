@@ -19,6 +19,8 @@ export interface Device {
   health: 'unknown' | 'healthy' | 'warning' | 'fault';
   credentialStatus: 'not-issued' | 'active' | 'revoked';
   credentialVersion: number;
+  lifecycleState: 'legacy' | 'delivered' | 'active' | 'disabled';
+  ownershipStartedAt: number;
   capabilities: DeviceCapability[];
   components: DeviceComponents;
   componentsSeenAt: number | null;

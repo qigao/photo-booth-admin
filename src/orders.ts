@@ -7,8 +7,8 @@ import { RegistryError } from './devices/types.js';
 import { analyticsFilters } from './devices/analytics.js';
 export interface OrderReport { orderId: string; transactionId: string; amountMinor: number; currency: string; paidAt: number; photoCount: number; photos: string[]; }
 export interface Order extends OrderReport { deviceId: string; deviceName: string; serial: string; locationId: string; source: DataSource; receivedAt: number; photoStates: Record<number,'pending'|'deleted'>; collectionState?: 'pending'|'deleted'; }
-const columns = `o.order_id AS orderId,o.device_id AS deviceId,d.name AS deviceName,d.serial,o.location_id AS locationId,o.transaction_id AS transactionId,o.photo_count AS photoCount,o.photos_json AS photos,p.amount_minor AS amountMinor,p.currency,p.occurred_at AS paidAt,p.source,o.received_at AS receivedAt`;
-const joins = `device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id JOIN devices d ON d.id=o.device_id AND d.workspace_id=o.workspace_id`;
+const columns = `o.order_id AS orderId,o.device_id AS deviceId,o.device_name AS deviceName,o.device_serial AS serial,o.location_id AS locationId,o.transaction_id AS transactionId,o.photo_count AS photoCount,o.photos_json AS photos,p.amount_minor AS amountMinor,p.currency,p.occurred_at AS paidAt,p.source,o.received_at AS receivedAt`;
+const joins = `device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id`;
 function decode(row: unknown): Order { const value = row as Order & { photos: string }; return {...value, photoStates:{}, photos: JSON.parse(value.photos) as string[]}; }
 export class OrderStore {
   constructor(private readonly db: DatabaseSync, private readonly analytics: AnalyticsStore, private readonly audit: (actor: User, action: string, target: string, outcome: string)=>void, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }) {}
@@ -29,7 +29,10 @@ export class OrderStore {
     this.analytics.payment(device,{transactionId:event.transactionId,amountMinor:event.amountMinor,currency:event.currency,occurredAt:event.paidAt},source,now);
     const locationId=this.db.prepare('SELECT location_id FROM reported_payments WHERE workspace_id=? AND transaction_id=?').get(device.workspaceId,event.transactionId)?.location_id;
     if(typeof locationId!=='string') throw new Error('Invalid order payment');
-    this.db.prepare('INSERT INTO device_orders(workspace_id,order_id,device_id,transaction_id,photo_count,photos_json,received_at,updated_at,location_id) VALUES (?,?,?,?,?,?,?,?,?)').run(device.workspaceId,event.orderId,device.id,event.transactionId,event.photoCount,JSON.stringify(event.photos),now,now,locationId);
+    const identity=this.db.prepare('SELECT name,serial FROM devices WHERE workspace_id=? AND id=? AND location_id=?').get(device.workspaceId,device.id,locationId)
+      ?? this.db.prepare('SELECT device_name AS name,device_serial AS serial FROM device_ownership_history WHERE workspace_id=? AND device_id=? AND location_id=? ORDER BY CASE WHEN start_at<=? THEN 0 ELSE 1 END,start_at DESC LIMIT 1').get(device.workspaceId,device.id,locationId,event.paidAt);
+    if(!identity) throw new Error('Invalid order device');
+    this.db.prepare('INSERT INTO device_orders(workspace_id,order_id,device_id,transaction_id,photo_count,photos_json,received_at,updated_at,location_id,device_name,device_serial) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(device.workspaceId,event.orderId,device.id,event.transactionId,event.photoCount,JSON.stringify(event.photos),now,now,locationId,identity.name,identity.serial);
     return true;
   }
   get(workspaceId: string, orderId: string, locationIds: readonly string[] | null = null): Order {
@@ -100,7 +103,7 @@ export class OrderStore {
     if(typeof q!=='string'||q.length>100||typeof pageValue!=='string'||!/^[1-9][0-9]{0,5}$/.test(pageValue)) throw new RegistryError(422,'Invalid order filter');
     const page=Number(pageValue), photosOnly=input.photosOnly===true;
     const locations=locationIds===null?null:JSON.stringify(locationIds);
-    const where=`o.workspace_id=? AND (? IS NULL OR o.location_id IN (SELECT value FROM json_each(?))) AND p.source=? AND p.currency=? AND p.occurred_at>=? AND p.occurred_at<? AND (?='' OR o.device_id=?) AND (?='' OR instr(lower(o.order_id || ' ' || o.device_id || ' ' || d.name || ' ' || d.serial),lower(?))>0) AND (?=0 OR (o.photo_count>0 AND NOT EXISTS (SELECT 1 FROM order_collection_deletions c WHERE c.workspace_id=o.workspace_id AND c.order_id=o.order_id AND c.status='deleted')))`;
+    const where=`o.workspace_id=? AND (? IS NULL OR o.location_id IN (SELECT value FROM json_each(?))) AND p.source=? AND p.currency=? AND p.occurred_at>=? AND p.occurred_at<? AND (?='' OR o.device_id=?) AND (?='' OR instr(lower(o.order_id || ' ' || o.device_id || ' ' || o.device_name || ' ' || o.device_serial),lower(?))>0) AND (?=0 OR (o.photo_count>0 AND NOT EXISTS (SELECT 1 FROM order_collection_deletions c WHERE c.workspace_id=o.workspace_id AND c.order_id=o.order_id AND c.status='deleted')))`;
     const args=[workspaceId,locations,locations,filters.source,filters.currency,filters.start,filters.end,filters.deviceId,filters.deviceId,q,q,Number(photosOnly)];
     const total=Number(this.db.prepare(`SELECT COUNT(*) AS total FROM ${joins} WHERE ${where}`).get(...args)!.total);
     const pages=Math.max(1,Math.ceil(total/50)); if(page>pages) throw new RegistryError(422,'Order page out of range');

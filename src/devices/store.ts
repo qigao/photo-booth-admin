@@ -1,3 +1,4 @@
+import { cutoverOwnership } from '../device-lifecycle.js';
 import { EventEmitter } from 'node:events';
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -10,7 +11,7 @@ import { RegistryError } from './types.js';
 const columns = `d.id,d.workspace_id AS workspaceId,d.name,d.serial,d.model,
   d.location_id AS locationId,l.name AS locationName,d.firmware_version AS firmwareVersion,
   d.config_version AS configVersion,d.last_seen_at AS lastSeenAt,d.connection_state AS connectionState,
-  d.availability,d.health,d.credential_status AS credentialStatus,d.credential_version AS credentialVersion,d.capabilities_json AS capabilitiesJson,d.components_json AS componentsJson,d.components_seen_at AS componentsSeenAt,d.observation_source AS observationSource`;
+  d.availability,d.health,d.credential_status AS credentialStatus,d.credential_version AS credentialVersion,d.capabilities_json AS capabilitiesJson,d.components_json AS componentsJson,d.components_seen_at AS componentsSeenAt,d.observation_source AS observationSource,d.lifecycle_state AS lifecycleState,d.ownership_started_at AS ownershipStartedAt`;
 type DeviceRow = Omit<Device, 'capabilities'|'components'> & { capabilitiesJson: string; componentsJson:string };
 function decodeDevice(row: unknown): Device {
   const value = row as DeviceRow;
@@ -157,16 +158,17 @@ export class DeviceRegistry extends EventEmitter {
       this.authorize(actor, 'device.create', typeof input.locationId === 'string' ? input.locationId : undefined);
       const locationId = this.location(actor.workspaceId, input.locationId);
       if (this.db.prepare('SELECT 1 FROM devices WHERE serial=?').get(serial)) throw new RegistryError(409, 'This serial number is unavailable');
-      const id = randomUUID();
-      this.db.prepare('INSERT INTO devices(id,workspace_id,location_id,name,serial,model,created_at) VALUES (?,?,?,?,?,?,?)')
-        .run(id, actor.workspaceId, locationId, name, serial, model, Date.now());
+      const id = randomUUID(),createdAt=Date.now();
+      this.db.prepare("INSERT INTO devices(id,workspace_id,location_id,name,serial,model,created_at,lifecycle_state) VALUES (?,?,?,?,?,?,?,'delivered')")
+        .run(id, actor.workspaceId, locationId, name, serial, model, createdAt);
+      this.db.prepare('INSERT INTO device_ownership_history(device_id,workspace_id,location_id,device_name,device_serial,start_at) VALUES (?,?,?,?,?,?)').run(id,actor.workspaceId,locationId,name,serial,createdAt);
       this.audit(actor, 'device.registered', id, 'succeeded');
       return this.get(actor.workspaceId, id)!;
     });
   }
 
   update(actor: User, id: string, input: Record<string, unknown>): Device {
-    return this.transaction(() => {
+    const result = this.transaction(() => {
       const existing = this.get(actor.workspaceId, id);
       this.authorize(actor, 'device.update', existing?.locationId);
       if (!existing) throw new RegistryError(404, 'Device not found');
@@ -174,11 +176,16 @@ export class DeviceRegistry extends EventEmitter {
       const locationId = this.location(actor.workspaceId, input.locationId);
       this.authorize(actor, 'device.update', locationId);
       const current=this.get(actor.workspaceId,id)!;
-      if(current.locationId!==locationId){this.authorize(actor,'device.transfer',current.locationId);this.authorize(actor,'device.transfer',locationId);}
+      if(current.locationId!==locationId){
+        this.authorize(actor,'device.transfer',current.locationId);this.authorize(actor,'device.transfer',locationId);
+        if(this.db.prepare("SELECT 1 FROM device_transfers WHERE device_id=? AND status IN ('requested','accepted')").get(id))throw new RegistryError(409,'Finish or cancel the pending transfer first');
+        cutoverOwnership(this.db,id,actor.workspaceId,locationId,Date.now());
+      }
       this.db.prepare('UPDATE devices SET name=?,location_id=? WHERE workspace_id=? AND id=?').run(name, locationId, actor.workspaceId, id);
       this.audit(actor, 'device.updated', id, 'succeeded');
       return this.get(actor.workspaceId, id)!;
     });
+    this.emit('credential',id);this.emit('change',actor.workspaceId);return result;
   }
 
   issueCredential(actor: User, id: string): string {
@@ -186,8 +193,9 @@ export class DeviceRegistry extends EventEmitter {
       const device = this.get(actor.workspaceId, id);
       this.authorize(actor, 'device.credentials', device?.locationId);
       if (!device) throw new RegistryError(404, 'Device not found');
+      if(device.lifecycleState==='disabled')throw new RegistryError(409,'Resume the device before issuing a credential');
       const token = randomBytes(32).toString('hex');
-      this.db.prepare("UPDATE devices SET credential_hash=?,credential_status='active',credential_version=credential_version+1 WHERE workspace_id=? AND id=?")
+      this.db.prepare("UPDATE devices SET credential_hash=?,credential_status='active',credential_version=credential_version+1,last_seen_at=NULL,components_seen_at=NULL,components_json='{}',connection_state='not-connected',availability='unknown',health='unknown' WHERE workspace_id=? AND id=?")
         .run(hash(token), actor.workspaceId, id);
       this.audit(actor, 'device.credential.issued', id, 'succeeded');
       return token;
@@ -210,7 +218,7 @@ export class DeviceRegistry extends EventEmitter {
   // Broker authentication does not establish hardware readiness.
   authenticate(id: string, token: string): Device | null {
     if (!/^[a-f0-9]{64}$/.test(token)) return null;
-    const row = this.db.prepare("SELECT workspace_id AS workspaceId,credential_hash AS hash FROM devices WHERE id=? AND credential_status='active'").get(id);
+    const row = this.db.prepare("SELECT workspace_id AS workspaceId,credential_hash AS hash FROM devices WHERE id=? AND credential_status='active' AND lifecycle_state<>'disabled'").get(id);
     if (!row || typeof row.hash !== 'string' || !timingSafeEqual(Buffer.from(hash(token)), Buffer.from(row.hash))) return null;
     return this.get(String(row.workspaceId), id);
   }

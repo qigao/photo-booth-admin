@@ -92,6 +92,10 @@ export class TelemetryStore extends EventEmitter {
   }
   received(device: Device, value: unknown, applied: boolean): void {
     const event = parseEvent(value);
+    if(this.db.prepare('SELECT 1 FROM device_event_quarantine WHERE device_id=? AND event_id=? AND workspace_id=?').get(device.id,event.id,device.workspaceId)) {
+      this.appendTraffic(device,'RX',event.type,'Event quarantined: ownership review required');return;
+    }
+    if(!applied){this.appendTraffic(device,'RX',event.type,'Event ignored: duplicate or unavailable');return;}
     // Only controlled protocol fields. Never retain CONNECT, raw payloads, firmware or free-text results.
     const summary = event.type === 'order' ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · ${event.photoCount} photos · order received` : (event.type === 'payment' || event.type === 'refund') ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · reported ${event.type}` : event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
       : event.type === 'offline' ? 'Offline message accepted' : event.type === 'fulfillment' ? `${event.stage} · ${event.status}`
@@ -169,11 +173,45 @@ export class TelemetryStore extends EventEmitter {
     if ((event.type === 'payment' || event.type === 'refund') && event.occurredAt > now + 300000) throw new Error('Payment time is in the future');
     if (event.type === 'order' && event.paidAt > now + 300000) throw new Error('Payment time is in the future');
     const changed = this.transaction(() => {
-      const registered = this.db.prepare('SELECT deleted_at FROM devices WHERE id=? AND workspace_id=?').get(device.id, device.workspaceId);
+      const registered = this.db.prepare('SELECT deleted_at,location_id,ownership_started_at,lifecycle_state FROM devices WHERE id=? AND workspace_id=?').get(device.id, device.workspaceId);
       if (!registered) throw new Error('Invalid device');
-      if (registered.deleted_at !== null) return false;
+      if (registered.deleted_at !== null || registered.lifecycle_state === 'disabled') return false;
       const inserted = this.db.prepare('INSERT OR IGNORE INTO device_events(device_id,event_id,received_at) VALUES (?,?,?)').run(device.id, event.id, now);
       if (!inserted.changes) return false;
+      const cutoff=Number(registered.ownership_started_at);
+      let quarantineReason:string|null=null;
+      const eventTime=event.type==='order'?event.paidAt:['payment','refund','fulfillment'].includes(event.type)?(event as PaymentReport).occurredAt:null;
+      if(cutoff>0 && eventTime!==null && eventTime<cutoff)quarantineReason='Event precedes current ownership cutoff';
+      // An already recorded payment fixes historical ownership within this dealer.
+      if(quarantineReason && (event.type==='order'||event.type==='payment'||event.type==='refund')) {
+        const originalId=event.type==='refund'?event.paymentTransactionId:event.transactionId;
+        if(this.db.prepare('SELECT 1 FROM reported_payments WHERE workspace_id=? AND device_id=? AND transaction_id=?').get(device.workspaceId,device.id,originalId))quarantineReason=null;
+      }
+      if(event.type==='order' || event.type==='payment') {
+        if(this.db.prepare('SELECT 1 FROM reported_payments WHERE device_id=? AND workspace_id<>? AND transaction_id=?').get(device.id,device.workspaceId,event.transactionId))quarantineReason='Transaction belongs to a previous owner';
+        if(event.type==='order' && this.db.prepare('SELECT 1 FROM device_orders WHERE device_id=? AND workspace_id<>? AND order_id=?').get(device.id,device.workspaceId,event.orderId))quarantineReason='Order belongs to a previous owner';
+      }
+      if(cutoff>0 && event.type==='refund' && !this.db.prepare('SELECT 1 FROM reported_payments WHERE device_id=? AND workspace_id=? AND transaction_id=?').get(device.id,device.workspaceId,event.paymentTransactionId))quarantineReason='Original payment unavailable in current ownership';
+      if(cutoff>0 && event.type==='fulfillment' && !this.db.prepare('SELECT 1 FROM device_orders WHERE device_id=? AND workspace_id=? AND order_id=?').get(device.id,device.workspaceId,event.orderId))quarantineReason='Original order unavailable in current ownership';
+      // Returning to the same dealer creates a new custody epoch. Workspace equality
+      // alone cannot authorize new receipts against facts from its earlier tenure.
+      const arrival=this.db.prepare("SELECT MAX(completed_at) AS cutoff FROM device_transfers WHERE device_id=? AND target_workspace_id=? AND status='completed'").get(device.id,device.workspaceId)?.cutoff;
+      if(typeof arrival==='number') {
+        let original:Record<string,unknown>|undefined;
+        if(event.type==='order'||event.type==='payment'||event.type==='refund') {
+          const id=event.type==='refund'?event.paymentTransactionId:event.transactionId;
+          original=this.db.prepare('SELECT received_at FROM reported_payments WHERE workspace_id=? AND device_id=? AND transaction_id=?').get(device.workspaceId,device.id,id);
+        }else if(event.type==='fulfillment')original=this.db.prepare('SELECT received_at FROM device_orders WHERE workspace_id=? AND device_id=? AND order_id=?').get(device.workspaceId,device.id,event.orderId);
+        // Equal millisecond boundaries are ambiguous and are isolated conservatively.
+        if(original && Number(original.received_at)<=arrival)quarantineReason='Original fact belongs to an earlier custody epoch';
+      }
+      if(quarantineReason) {
+        const payload=JSON.stringify(event);
+        if(Buffer.byteLength(payload)>8192 || Number(this.db.prepare('SELECT COUNT(*) n FROM device_event_quarantine WHERE device_id=?').get(device.id)!.n)>=1000)throw new Error('Device quarantine capacity exceeded');
+        this.db.prepare('INSERT INTO device_event_quarantine(device_id,workspace_id,location_id,event_id,received_at,source,reason,payload) VALUES (?,?,?,?,?,?,?,?)').run(device.id,device.workspaceId,String(registered.location_id),event.id,now,source,quarantineReason,payload);
+        this.audit({id:'system:mqtt',workspaceId:device.workspaceId} as User,'device.event.quarantined',event.id,quarantineReason);
+        return false;
+      }
       if (event.type === 'order') return this.orders.ingest(device, event, source, now);
       if (event.type === 'refund') return this.analytics.refund(device, event, source, now);
       if (event.type === 'payment') return this.analytics.payment(device, event, source, now);

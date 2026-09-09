@@ -1,3 +1,4 @@
+import { installDeviceLifecycleRoutes } from './device-lifecycle-routes.js';
 import { installOperationsRoutes } from './operations-routes.js';
 import { installSettlementRoutes } from './settlement-routes.js';
 import { installWorkflowRoutes } from './workflow-routes.js';
@@ -60,6 +61,7 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     res.locals.mapAttribution = process.env.FRAME_MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     next();
   });
+  installDeviceLifecycleRoutes(app, store);
   installDeviceRoutes(app, store, simulation);
   app.get(['/analytics', '/analytics/data'], requirePermission(store,'analytics.read'), (req, res, next) => {
     try {

@@ -54,6 +54,8 @@ test('MQTT observations drive readiness and runtime shutdown makes component evi
     await client.publishAsync(topic,JSON.stringify({...heartbeat(),components:{printer:'healthy',camera:'healthy',paper:'ready',upload:'healthy'}}),{qos:1});
     for(let i=0;i<100&&!retried;i++)await delay(10);
     assert.equal(retried,true,'runtime survives evaluation failure and retries without rejecting committed heartbeat');
+    assert.equal(store.operations.deviceStatus(ws.id,device.id,null).readiness,'blocked');
+    store.lifecycle.activate(actor,device.id,'Physical heartbeat received');
     assert.equal(store.operations.deviceStatus(ws.id,device.id,null).readiness,'available');
     await client.publishAsync(topic,JSON.stringify({...heartbeat(),components:{printer:'fault',camera:'healthy',paper:'ready',upload:'healthy'}}),{qos:1});
     assert.equal(store.operations.deviceStatus(ws.id,device.id,null).readiness,'blocked');

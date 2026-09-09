@@ -87,6 +87,7 @@ interface DeviceRow {
     observation_source: OperationSource;
     availability: string;
     connection_state: string;
+    lifecycle_state: string;
 }
 interface Condition {
     badSince: number | null;
@@ -143,7 +144,7 @@ export class OperationsStore {
         const components: Record<string, string> = { printer: raw.printer ?? 'unknown', camera: raw.camera ?? 'unknown', paper: raw.paper ?? 'unknown', upload: raw.upload ?? 'unknown' };
         const fault = Object.values(components).some(v => v === 'fault' || v === 'empty');
         const allHealthy = components.printer === 'healthy' && components.camera === 'healthy' && components.upload === 'healthy' && components.paper === 'ready';
-        const readiness: 'available' | 'busy' | 'blocked' | 'unknown' = !observing ? 'unknown' : offline || fault || d.availability === 'maintenance' ? 'blocked' : !allHealthy ? 'unknown' : d.availability === 'busy' ? 'busy' : d.availability === 'available' ? 'available' : 'unknown';
+        const readiness: 'available' | 'busy' | 'blocked' | 'unknown' = d.lifecycle_state === 'disabled' || (d.lifecycle_state === 'delivered' && d.observation_source !== 'simulation') ? 'blocked' : !observing ? 'unknown' : offline || fault || d.availability === 'maintenance' ? 'blocked' : !allHealthy ? 'unknown' : d.availability === 'busy' ? 'busy' : d.availability === 'available' ? 'available' : 'unknown';
         return { connectivity: connected ? 'online' as const : offline ? 'offline' as const : 'unknown' as const, components, readiness, source: d.observation_source, observationAt: d.components_seen_at };
     }
     private config(ws: string, locationId: string): OperationSettings { return decode<OperationSettings>(this.db.prepare('SELECT payload FROM operations_settings WHERE workspace_id=? AND location_id=?').get(ws, locationId)) ?? { locationId, delayMs: 30000, recoveryMs: 10000, escalateMs: 900000, repeatMs: 300000, silenceUntil: 0 }; }

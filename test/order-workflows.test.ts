@@ -14,7 +14,7 @@ function setup(source: 'device' | 'simulation' = 'simulation') {
   db.prepare("INSERT INTO locations(id,workspace_id,name,address) VALUES ('loc','ws','Store','')").run();
   db.prepare("INSERT INTO devices(id,workspace_id,location_id,name,serial,model,created_at) VALUES ('dev','ws','loc','Booth','FLOW-1','Mini',1)").run();
   db.prepare('INSERT INTO reported_payments(workspace_id,transaction_id,device_id,amount_minor,currency,occurred_at,received_at,source,location_id) VALUES (?,?,?,?,?,?,?,?,?)').run('ws','txn','dev',2500,'CNY',1000,1000,source,'loc');
-  db.prepare("INSERT INTO device_orders(workspace_id,order_id,device_id,transaction_id,photo_count,photos_json,received_at,updated_at,location_id) VALUES ('ws','order','dev','txn',0,'[]',1000,1000,'loc')").run();
+  db.prepare("INSERT INTO device_orders(workspace_id,order_id,device_id,transaction_id,photo_count,photos_json,received_at,updated_at,location_id,device_name,device_serial) VALUES ('ws','order','dev','txn',0,'[]',1000,1000,'loc','Booth','FLOW-1')").run();
   const permissions: Permission[] = [];
   const audits: string[] = [];
   const store = new OrderWorkflowStore(db, (_subject, permission, locationId) => {

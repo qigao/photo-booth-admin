@@ -123,8 +123,14 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   broker.on('clientDisconnect', client => {
     const device = identities.get(client);
     if (!device || active.get(device.id) !== client) return;
+    const registered=store.devices.get(device.workspaceId,device.id);
+    const stillCurrent=registered?.credentialVersion===device.credentialVersion?registered:null;
     active.delete(device.id);
-    store.telemetry.ingest(device, { v: 1, id: randomUUID(), type: 'offline' });
+    // Revoked or transferred sessions cannot change the new owner's live state.
+    if(stillCurrent) {
+      try { store.telemetry.ingest(stillCurrent, { v: 1, id: randomUUID(), type: 'offline' }); }
+      catch { console.error('Unable to persist disconnect; heartbeat freshness will expire.'); }
+    }
   });
   // Expected malformed/unauthorized clients must not become unhandled errors or log secrets.
   broker.on('clientError', () => {});

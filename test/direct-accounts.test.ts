@@ -1,3 +1,4 @@
+import { removeDeliveryMigration } from './schema-fixtures.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -104,7 +105,7 @@ test('migration 17 revokes pending invitations without changing existing passwor
   const w=store.createWorkspace('Upgrade');const owner=store.createUser({email:'upgrade@test.com',passwordHash:'existing-hash',workspaceId:w.id,role:'admin'});
   const invitation=store.invitations.create(owner,{email:'pending@test.com',role:'viewer',locationIds:null});
   store.close();
-  const before=new DatabaseSync(file);before.exec('ALTER TABLE users DROP COLUMN must_change_password; DELETE FROM schema_migrations WHERE version=17;');before.close();
+  const before=new DatabaseSync(file);removeDeliveryMigration(before);before.exec('ALTER TABLE users DROP COLUMN must_change_password; DELETE FROM schema_migrations WHERE version=17;');before.close();
   const upgraded=openDatabase(file);assert.ok(upgraded.prepare('SELECT revoked_at FROM invitations WHERE id=?').get(invitation.id)!.revoked_at);upgraded.close();
   store=new PlatformStore(file);
   assert.equal(store.credential(owner.email)!.passwordHash,'existing-hash');assert.equal(store.credential(owner.email)!.mustChangePassword,0);

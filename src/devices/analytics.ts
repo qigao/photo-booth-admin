@@ -70,9 +70,9 @@ export class AnalyticsStore {
   heartbeat(device: Pick<Device, 'id' | 'workspaceId'>, health: string, source: DataSource, now: number) {
     const locationId = this.db.prepare('SELECT location_id FROM devices WHERE workspace_id=? AND id=?').get(device.workspaceId, device.id)?.location_id;
     if (typeof locationId !== 'string') throw new Error('Invalid heartbeat device');
-    const previous = this.db.prepare('SELECT id,start_at,end_at,health,source,location_id FROM device_online_spans WHERE device_id=? ORDER BY start_at DESC,id DESC LIMIT 1').get(device.id);
+    const previous = this.db.prepare('SELECT id,start_at,end_at,health,source,workspace_id,location_id FROM device_online_spans WHERE device_id=? ORDER BY start_at DESC,id DESC LIMIT 1').get(device.id);
     if (previous && Number(previous.start_at) > now) return;
-    if (previous && previous.health === health && previous.source === source && previous.location_id === locationId && Number(previous.end_at) >= now) {
+    if (previous && previous.workspace_id === device.workspaceId && previous.health === health && previous.source === source && previous.location_id === locationId && Number(previous.end_at) >= now) {
       this.db.prepare('UPDATE device_online_spans SET end_at=? WHERE id=?').run(now + 30_000, previous.id);
     } else {
       if (previous && Number(previous.end_at) > now) this.db.prepare('UPDATE device_online_spans SET end_at=? WHERE id=?').run(now, previous.id);
@@ -121,15 +121,44 @@ export class AnalyticsStore {
       this.db.exec('COMMIT'); return added;
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
-  devices(workspaceId: string, locationIds: readonly string[] | null = null) {
+  private identities(workspaceId: string, locationIds: readonly string[] | null = null, source: DataSource = 'device') {
     const locations = locationIds === null ? null : JSON.stringify(locationIds);
-    return this.db.prepare('SELECT id,name,location_id AS locationId,deleted_at AS deletedAt FROM devices WHERE workspace_id=? AND (? IS NULL OR location_id IN (SELECT value FROM json_each(?))) ORDER BY name').all(workspaceId, locations, locations);
+    type Identity = { id: string; name: string; locationId: string; createdAt: number; deletedAt: number | null; periods: Span[] };
+    // Closed ownership snapshots remain readable independently of the mutable registry.
+    // Initial demo observations predate registration; derive their generated Shanghai day
+    // from that owner/location's simulation facts without rewriting ownership snapshots.
+    const candidates = this.db.prepare(`
+      SELECT d.id,d.name,d.location_id AS locationId,
+        CASE WHEN ?='simulation' AND NOT EXISTS (SELECT 1 FROM device_ownership_history old WHERE old.device_id=d.id AND old.end_at IS NOT NULL) THEN d.created_at ELSE COALESCE((SELECT h.start_at FROM device_ownership_history h WHERE h.device_id=d.id AND h.workspace_id=d.workspace_id AND h.end_at IS NULL ORDER BY h.start_at DESC LIMIT 1),d.created_at) END AS createdAt,
+        d.deleted_at AS deletedAt,1 AS current
+      FROM devices d WHERE d.workspace_id=? AND (? IS NULL OR d.location_id IN (SELECT value FROM json_each(?)))
+      UNION ALL
+      SELECT h.device_id,h.device_name,h.location_id,
+        CASE WHEN ?='simulation' AND h.id=(SELECT MIN(first.id) FROM device_ownership_history first WHERE first.device_id=h.device_id)
+          THEN MIN(h.start_at,COALESCE((SELECT MIN(s.start_at-((s.start_at+28800000)%86400000)) FROM device_online_spans s WHERE s.workspace_id=h.workspace_id AND s.device_id=h.device_id AND s.location_id=h.location_id AND s.source='simulation'),h.start_at))
+          ELSE h.start_at END,h.end_at,0
+      FROM device_ownership_history h WHERE h.workspace_id=? AND end_at IS NOT NULL AND (? IS NULL OR location_id IN (SELECT value FROM json_each(?)))
+      ORDER BY current DESC,createdAt DESC
+    `).all(source,workspaceId,locations,locations,source,workspaceId,locations,locations) as unknown as Omit<Identity,'periods'>[];
+    const identities = new Map<string,Identity>();
+    for (const candidate of candidates) {
+      const period = {start:candidate.createdAt,end:candidate.deletedAt ?? Number.MAX_SAFE_INTEGER};
+      const existing = identities.get(candidate.id);
+      if (existing) {
+        existing.periods.push(period);
+        existing.createdAt=Math.min(existing.createdAt,candidate.createdAt);
+        if (existing.deletedAt !== null) existing.deletedAt=Math.max(existing.deletedAt,candidate.deletedAt ?? Number.MAX_SAFE_INTEGER);
+      } else identities.set(candidate.id,{...candidate,periods:[period]});
+    }
+    return [...identities.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  }
+  devices(workspaceId: string, locationIds: readonly string[] | null = null) {
+    return this.identities(workspaceId,locationIds).map(({id,name,locationId,deletedAt})=>({id,name,locationId,deletedAt}));
   }
   history(workspaceId: string, deviceId: string, input: Record<string, unknown>, now = Date.now(), locationIds: readonly string[] | null = null) {
     const locations = locationIds === null ? null : JSON.stringify(locationIds);
     const filters = analyticsFilters({ ...input, deviceId, source: input.source || 'device' }, now);
-    const historical = `(location_id IN (SELECT value FROM json_each(?)) OR EXISTS (SELECT 1 FROM reported_payments p WHERE p.workspace_id=devices.workspace_id AND p.device_id=devices.id AND p.location_id IN (SELECT value FROM json_each(?)) AND p.source=? AND p.currency=? AND p.occurred_at>=? AND p.occurred_at<?) OR EXISTS (SELECT 1 FROM reported_refunds r WHERE r.workspace_id=devices.workspace_id AND r.device_id=devices.id AND r.location_id IN (SELECT value FROM json_each(?)) AND r.source=? AND r.currency=? AND r.occurred_at>=? AND r.occurred_at<?))`;
-    const device = this.db.prepare(`SELECT id,name,location_id AS locationId,deleted_at AS deletedAt FROM devices WHERE workspace_id=? AND id=? AND (? IS NULL OR ${historical})`).get(workspaceId, deviceId, locations, locations, locations, filters.source, filters.currency, filters.start, filters.end, locations, filters.source, filters.currency, filters.start, filters.end);
+    const device = this.devices(workspaceId,locationIds).find(device=>device.id===deviceId);
     if (!device) throw new RegistryError(404, 'Device not found');
     const pageText = input.page === undefined ? '1' : input.page;
     if (typeof pageText !== 'string' || !/^[1-9][0-9]{0,5}$/.test(pageText)) throw new RegistryError(422, 'Invalid history page');
@@ -162,8 +191,9 @@ export class AnalyticsStore {
   report(workspaceId: string, input: Record<string, unknown>, now = Date.now(), locationIds: readonly string[] | null = null) {
     const filters = analyticsFilters(input, now);
     const locations = locationIds === null ? null : JSON.stringify(locationIds);
-    const historical = `(location_id IN (SELECT value FROM json_each(?)) OR EXISTS (SELECT 1 FROM reported_payments p WHERE p.workspace_id=devices.workspace_id AND p.device_id=devices.id AND p.location_id IN (SELECT value FROM json_each(?)) AND p.source=? AND p.currency=? AND p.occurred_at>=? AND p.occurred_at<?) OR EXISTS (SELECT 1 FROM reported_refunds r WHERE r.workspace_id=devices.workspace_id AND r.device_id=devices.id AND r.location_id IN (SELECT value FROM json_each(?)) AND r.source=? AND r.currency=? AND r.occurred_at>=? AND r.occurred_at<?) OR EXISTS (SELECT 1 FROM device_online_spans s WHERE s.workspace_id=devices.workspace_id AND s.device_id=devices.id AND s.location_id IN (SELECT value FROM json_each(?)) AND s.source=? AND s.start_at<? AND s.end_at>?))`;
-    const devices = this.db.prepare(`SELECT id,name,location_id AS locationId,created_at AS createdAt,deleted_at AS deletedAt FROM devices WHERE workspace_id=? AND (? IS NULL OR ${historical}) AND (?='' OR id=?) AND (?='simulation' OR id NOT IN (SELECT device_id FROM analytics_demo_devices)) ORDER BY name LIMIT 501`).all(workspaceId, locations, locations, locations, filters.source, filters.currency, filters.start, filters.end, locations, filters.source, filters.currency, filters.start, filters.end, locations, filters.source, filters.end, filters.start, filters.deviceId, filters.deviceId, filters.source) as unknown as { id: string; name: string; locationId: string; createdAt: number; deletedAt: number | null }[];
+    const devices = this.identities(workspaceId,locationIds,filters.source).filter(device =>
+      (!filters.deviceId || device.id===filters.deviceId) &&
+      (filters.source==='simulation' || !this.isDemo(device.id)));
     if (filters.deviceId && !devices.length) throw new RegistryError(404, 'Device not found');
     if (devices.length > 500) throw new RegistryError(422, 'Select a device to analyze this fleet');
     const scopedDevice = `(? IS NULL OR location_id IN (SELECT value FROM json_each(?)))`;
@@ -194,8 +224,8 @@ export class AnalyticsStore {
     }
     const rows = devices.map(device => {
       const spans = online.filter(span => span.deviceId === device.id);
-      const observed = (this.db.prepare('SELECT MIN(start_at) AS at FROM device_online_spans WHERE device_id=? AND source=? AND (? IS NULL OR location_id IN (SELECT value FROM json_each(?)))').get(device.id, filters.source, locations, locations)?.at as number | null) ?? filters.end;
-      const covered = merge(coverage.map(span => ({ start: Math.max(span.start, observed, device.createdAt), end: Math.min(span.end, device.deletedAt ?? now) })));
+      const observed = (this.db.prepare('SELECT MIN(start_at) AS at FROM device_online_spans WHERE workspace_id=? AND device_id=? AND source=? AND (? IS NULL OR location_id IN (SELECT value FROM json_each(?)))').get(workspaceId, device.id, filters.source, locations, locations)?.at as number | null) ?? filters.end;
+      const covered = merge(coverage.flatMap(span => device.periods.map(period => ({ start: Math.max(span.start, observed, period.start), end: Math.min(span.end, period.end, now) }))));
       const intersect = (values: Span[]) => {
         const sorted = merge(values), result: Span[] = []; let i = 0, j = 0;
         while (i < sorted.length && j < covered.length) {
@@ -211,7 +241,7 @@ export class AnalyticsStore {
       const row = { id: device.id, name: device.name + (device.deletedAt ? ' (archived)' : ''), revenueMinor: 0, refundMinor: 0, netMinor: 0, refunds: ownRefunds.length, payments: ownPayments.length, onlineMs: 0, offlineMs: 0, unknownMs: 0, faultMs: 0, faultPeriods: spans.filter(s => s.health === 'fault' && s.start >= filters.start).length };
       for (const bucket of buckets) {
         const start = Math.max(bucket.start, device.createdAt), end = Math.min(bucket.end, device.deletedAt ?? now);
-        const eligible = Math.max(0, end - start), observedMs = duration(covered, start, end), onlineMs = duration(up, start, end), faultMs = duration(faults, start, end);
+        const eligible = duration(merge(device.periods), start, end), observedMs = duration(covered, start, end), onlineMs = duration(up, start, end), faultMs = duration(faults, start, end);
         const revenue = ownPayments.filter(p => p.at >= bucket.start && p.at < bucket.end);
         const amount = revenue.reduce((sum, p) => sum + p.amount, 0);
         bucket.revenueMinor += amount; bucket.payments += revenue.length; row.revenueMinor += amount;

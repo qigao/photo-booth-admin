@@ -310,6 +310,23 @@ const migrations = [
    CREATE TABLE operations_notification_reads (notification_id TEXT NOT NULL REFERENCES operations_notifications(id),user_id TEXT NOT NULL,read_at INTEGER NOT NULL,PRIMARY KEY(notification_id,user_id)) STRICT;`,
   `ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK(must_change_password IN (0,1));
    UPDATE invitations SET revoked_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE revoked_at IS NULL AND consumed_at IS NULL;`,
+
+  `ALTER TABLE devices ADD COLUMN lifecycle_state TEXT NOT NULL DEFAULT 'legacy' CHECK(lifecycle_state IN ('legacy','delivered','active','disabled'));
+   ALTER TABLE devices ADD COLUMN ownership_started_at INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE device_ownership_history(id INTEGER PRIMARY KEY,device_id TEXT NOT NULL REFERENCES devices(id),workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,device_name TEXT NOT NULL,device_serial TEXT NOT NULL,start_at INTEGER NOT NULL,end_at INTEGER) STRICT;
+   CREATE UNIQUE INDEX device_ownership_open ON device_ownership_history(device_id) WHERE end_at IS NULL;
+   INSERT INTO device_ownership_history(device_id,workspace_id,location_id,device_name,device_serial,start_at) SELECT id,workspace_id,location_id,name,serial,created_at FROM devices;
+   CREATE TABLE device_lifecycle_events(id INTEGER PRIMARY KEY,device_id TEXT NOT NULL REFERENCES devices(id),workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,action TEXT NOT NULL,actor_id TEXT NOT NULL,reason TEXT NOT NULL,created_at INTEGER NOT NULL) STRICT;
+   CREATE TABLE device_transfers(id TEXT PRIMARY KEY,device_id TEXT NOT NULL REFERENCES devices(id),device_name TEXT NOT NULL,device_serial TEXT NOT NULL,source_workspace_id TEXT NOT NULL,source_location_id TEXT NOT NULL,target_workspace_id TEXT NOT NULL,target_location_id TEXT NOT NULL,requester_id TEXT NOT NULL,acceptor_id TEXT,status TEXT NOT NULL CHECK(status IN ('requested','accepted','completed','cancelled')),reason TEXT NOT NULL,created_at INTEGER NOT NULL,accepted_at INTEGER,completed_at INTEGER,cancelled_at INTEGER,completion_reason TEXT,platform_override INTEGER NOT NULL DEFAULT 0 CHECK(platform_override IN (0,1)),FOREIGN KEY(target_workspace_id,target_location_id) REFERENCES locations(workspace_id,id)) STRICT;
+   CREATE UNIQUE INDEX device_transfer_pending ON device_transfers(device_id) WHERE status IN ('requested','accepted');
+   CREATE TRIGGER device_ownership_snapshot_immutable BEFORE UPDATE ON device_ownership_history WHEN NEW.device_id<>OLD.device_id OR NEW.workspace_id<>OLD.workspace_id OR NEW.location_id<>OLD.location_id OR NEW.device_name<>OLD.device_name OR NEW.device_serial<>OLD.device_serial OR NEW.start_at<>OLD.start_at OR OLD.end_at IS NOT NULL OR NEW.end_at IS NULL BEGIN SELECT RAISE(ABORT,'Ownership snapshot is immutable'); END;
+   CREATE TRIGGER device_ownership_no_delete BEFORE DELETE ON device_ownership_history BEGIN SELECT RAISE(ABORT,'Ownership snapshot is immutable'); END;
+   CREATE TRIGGER device_lifecycle_no_update BEFORE UPDATE ON device_lifecycle_events BEGIN SELECT RAISE(ABORT,'Lifecycle evidence is immutable'); END;
+   CREATE TRIGGER device_lifecycle_no_delete BEFORE DELETE ON device_lifecycle_events BEGIN SELECT RAISE(ABORT,'Lifecycle evidence is immutable'); END;
+   CREATE TABLE device_event_quarantine(id INTEGER PRIMARY KEY,device_id TEXT NOT NULL REFERENCES devices(id),workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,event_id TEXT NOT NULL,received_at INTEGER NOT NULL,source TEXT NOT NULL,reason TEXT NOT NULL,payload TEXT NOT NULL CHECK(length(CAST(payload AS BLOB))<=8192),UNIQUE(device_id,event_id)) STRICT;
+   ALTER TABLE device_orders ADD COLUMN device_name TEXT NOT NULL DEFAULT '';
+   ALTER TABLE device_orders ADD COLUMN device_serial TEXT NOT NULL DEFAULT '';
+   UPDATE device_orders SET device_name=COALESCE((SELECT name FROM devices WHERE id=device_orders.device_id),''),device_serial=COALESCE((SELECT serial FROM devices WHERE id=device_orders.device_id),'');`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

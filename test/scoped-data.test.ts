@@ -76,9 +76,10 @@ test('moving a device preserves historical order, refund and availability owners
     store.analytics.beginObservation(now - 5000);
     store.analytics.heartbeat(device, 'healthy', 'device', now - 4000);
     const oldPayment = store.orders.get(actor.workspaceId, oldOrder).transactionId;
+    store.lifecycle.relocate(actor,device.id,b.id,'Test relocation',now-2000);
     store.devices.update(actor, device.id, { name: 'Moved booth', locationId: b.id });
     const moved = store.devices.get(actor.workspaceId, device.id)!;
-    const newOrder = order(store, moved, 2000, now - 10_000);
+    const newOrder = order(store, moved, 2000, now - 1000);
     store.analytics.heartbeat(moved, 'healthy', 'device', now - 2000);
     store.analytics.observe(now);
     store.telemetry.ingest(moved, { v: 1, id: randomUUID(), type: 'refund', transactionId: randomUUID(), paymentTransactionId: oldPayment, amountMinor: 250, currency: 'CNY', occurredAt: now - 5000 }, now);
@@ -89,7 +90,7 @@ test('moving a device preserves historical order, refund and availability owners
     assert.throws(() => store.orders.photo(actor.workspaceId, oldOrder, 0, false, [b.id]), /not found/i);
 
     const oldHistory = store.analytics.history(actor.workspaceId, device.id, {}, now, [a.id]);
-    assert.equal(oldHistory.device.locationId, b.id);
+    assert.equal(oldHistory.device.locationId, a.id);
     assert.equal(oldHistory.total, 2);
     assert.deepEqual(new Set(oldHistory.entries.map(entry => entry.kind)), new Set(['payment', 'refund']));
     assert.equal(store.analytics.history(actor.workspaceId, device.id, {}, now, [b.id]).total, 1);

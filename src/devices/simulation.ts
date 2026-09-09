@@ -17,7 +17,7 @@ export class SimulationService extends EventEmitter {
   authorized(deviceId: string, leaseId: string) {
     const lease = this.leases.get(deviceId);
     const device = lease && this.store.devices.get(lease.workspaceId, deviceId);
-    return !!lease && lease.id === leaseId && lease.expiresAt > Date.now() && !!device && device.credentialStatus !== 'active' && this.store.can({id:lease.actorId,workspaceId:lease.workspaceId} as User,'device.simulate',device.locationId);
+    return !!lease && lease.id === leaseId && lease.expiresAt > Date.now() && !!device && device.lifecycleState !== 'disabled' && device.credentialStatus !== 'active' && this.store.can({id:lease.actorId,workspaceId:lease.workspaceId} as User,'device.simulate',device.locationId);
   }
   authenticate(deviceId: string, password: string) {
     const lease = this.leases.get(deviceId);
