@@ -107,3 +107,11 @@ This is isolated browser evidence using an injected deleter; no existing S3 obje
 Refund request dialogs now show and cap the remaining refundable amount, subtracting requested, approved, processing and succeeded refunds from confirmed payments. At zero remaining balance the request action disappears. Rejected/failed requests release capacity as in backend authorization; concurrent submissions still recheck on the server.
 
 Chrome uses simulated payment evidence prepared in the backend, then separate owner/approver sessions request1000 of2500, replay the exact request without duplicating it, verify a1500 input maximum, approve independently, and reserve the remaining1500 so the action disappears. The requester has no self-review button. HTTP regression additionally proves rejection releases the reserved balance. No payment-provider refund is executed or claimed.
+
+## Alert acknowledgement, silence and settings (2026-09-10)
+
+The notification Chrome scenario continues from the specific alert link through native Acknowledge, Silence and Edit alert settings dialogs. It verifies acknowledged status and actor, exact Shanghai silence deadline and reason, visible silence status, and persisted trigger/recovery/escalation/repeat timings of2000/3000/120000/180000ms plus the location-wide silence deadline. Existing paged notification, per-user read and delayed-response checks remain in the same scenario.
+
+This uses the isolated simulated printer-fault fixture and local WebSocket runtime. It does not establish hardware recovery, external delivery, location silence expiration or permission revocation during these particular dialogs.
+
+Validation note: focused notification flow/typecheck passed. The first concurrent run timed out waiting for the unrelated retention Edit policy button; isolated retention and full rerun passed (26/26). This does not establish that the intermittent actionability timeout is resolved.
