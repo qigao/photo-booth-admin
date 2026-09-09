@@ -20,3 +20,5 @@ Device registry increment (#4): physical locations/devices, globally unique seri
 MQTT increment (#5): embedded Aedes over WS, credential topic ACLs, persisted telemetry/dedupe and diagnostic commands, simulator and authenticated live device snapshots. Includes shared sidebar/topbar/icons across all authenticated pages per UI feedback. Protocol, limits and deployment boundaries: [docs/mqtt.md](mqtt.md). Hardware and production TLS verification remain follow-up work.
 
 - [Shared admin navigation regression](https://github.com/qigao/photo-booth-admin/issues/12)
+
+Location maps increment: [#14](https://github.com/qigao/photo-booth-admin/issues/14), stacked on MQTT #13. Leaflet maps on Locations/Overview, editable address/WGS84 position/operating state, explicit Photon search, actual fleet counts and migration/authorization coverage. [Provider and usage details](location-maps.md).

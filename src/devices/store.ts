@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { User } from '../types.js';
 import { isBoothName } from '../booking-validation.js';
-import type { Device, Location } from './types.js';
+import type { Device, Location, LocationSummary } from './types.js';
 import { RegistryError } from './types.js';
 
 const columns = `d.id,d.workspace_id AS workspaceId,d.name,d.serial,d.model,
@@ -17,6 +17,22 @@ function textField(value: unknown, name: string, max: number): string {
   return value.trim();
 }
 
+function locationInput(input: Record<string, unknown>): Pick<Location, 'name' | 'address' | 'latitude' | 'longitude' | 'operatingStatus'> {
+  const name = textField(input.name, 'Location name', 100);
+  const address = input.address ?? '';
+  if (typeof address !== 'string' || address.length > 250) throw new RegistryError(422, 'Address must be at most 250 characters');
+  const coordinate = (value: unknown): number | null => {
+    if (value === undefined || value === null || value === '') return null;
+    if ((typeof value !== 'string' && typeof value !== 'number') || (typeof value === 'string' && !/^-?\d+(\.\d+)?$/.test(value))) throw new RegistryError(422, 'Invalid coordinates');
+    return Number(value);
+  };
+  const latitude = coordinate(input.latitude), longitude = coordinate(input.longitude);
+  if ((latitude === null) !== (longitude === null) || (latitude !== null && (!Number.isFinite(latitude) || Math.abs(latitude) > 90)) || (longitude !== null && (!Number.isFinite(longitude) || Math.abs(longitude) > 180))) throw new RegistryError(422, 'Invalid coordinates: supply both latitude and longitude within range');
+  const operatingStatus = input.operatingStatus ?? 'active';
+  if (operatingStatus !== 'active' && operatingStatus !== 'maintenance' && operatingStatus !== 'inactive') throw new RegistryError(422, 'Invalid operating status');
+  return { name, address: address.trim(), latitude, longitude, operatingStatus };
+}
+
 export class DeviceRegistry extends EventEmitter {
   constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void) { super(); }
 
@@ -27,22 +43,47 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   locations(workspaceId: string): Location[] {
-    return this.db.prepare('SELECT id,workspace_id AS workspaceId,name,address FROM locations WHERE workspace_id=? ORDER BY name,id')
+    return this.db.prepare('SELECT id,workspace_id AS workspaceId,name,address,latitude,longitude,operating_status AS operatingStatus FROM locations WHERE workspace_id=? ORDER BY name,id')
       .all(workspaceId) as unknown as Location[];
   }
 
   addLocation(actor: User, input: Record<string, unknown>): Location {
     adminOnly(actor);
-    const name = textField(input.name, 'Location name', 100);
-    const address = input.address ?? '';
-    if (typeof address !== 'string' || address.length > 250) throw new RegistryError(422, 'Address must be at most 250 characters');
+    const { name, address, latitude, longitude, operatingStatus } = locationInput(input);
     return this.transaction(() => {
       if (this.db.prepare('SELECT 1 FROM locations WHERE workspace_id=? AND name=?').get(actor.workspaceId, name)) throw new RegistryError(409, 'Location name already exists in this workspace');
-      const location = { id: randomUUID(), workspaceId: actor.workspaceId, name, address: address.trim() };
-      this.db.prepare('INSERT INTO locations(id,workspace_id,name,address) VALUES (?,?,?,?)').run(location.id, location.workspaceId, location.name, location.address);
+      const location = { id: randomUUID(), workspaceId: actor.workspaceId, name, address, latitude, longitude, operatingStatus };
+      this.db.prepare('INSERT INTO locations(id,workspace_id,name,address,latitude,longitude,operating_status) VALUES (?,?,?,?,?,?,?)').run(location.id, location.workspaceId, location.name, location.address, latitude, longitude, operatingStatus);
       this.audit(actor, 'location.created', location.id, 'succeeded');
       return location;
     });
+  }
+
+  updateLocation(actor: User, id: string, input: Record<string, unknown>): Location {
+    adminOnly(actor);
+    return this.transaction(() => {
+      if (!this.locations(actor.workspaceId).some(location => location.id === id)) throw new RegistryError(404, 'Location not found');
+      const { name, address, latitude, longitude, operatingStatus } = locationInput(input);
+      if (this.db.prepare('SELECT 1 FROM locations WHERE workspace_id=? AND name=? AND id<>?').get(actor.workspaceId, name, id)) throw new RegistryError(409, 'Location name already exists in this workspace');
+      this.db.prepare('UPDATE locations SET name=?,address=?,latitude=?,longitude=?,operating_status=? WHERE workspace_id=? AND id=?').run(name, address, latitude, longitude, operatingStatus, actor.workspaceId, id);
+      this.audit(actor, 'location.updated', id, 'succeeded');
+      return this.locations(actor.workspaceId).find(location => location.id === id)!;
+    });
+  }
+
+  locationSummaries(workspaceId: string, now = Date.now()): LocationSummary[] {
+    const summaries = this.locations(workspaceId).map(location => ({ ...location, total: 0, online: 0, offline: 0, attention: 0, unknown: 0 }));
+    const byId = new Map(summaries.map(location => [location.id, location]));
+    for (const device of this.list(workspaceId)) {
+      const location = byId.get(device.locationId)!;
+      location.total++;
+      const online = device.connectionState === 'online' && device.lastSeenAt !== null && device.lastSeenAt > now - 30_000;
+      if (online) location.online++;
+      else if (device.connectionState !== 'not-connected') location.offline++;
+      if (online && ['warning','fault'].includes(device.health)) location.attention++;
+      if (device.connectionState === 'not-connected' || (online && device.health === 'unknown')) location.unknown++;
+    }
+    return summaries;
   }
 
   private location(workspaceId: string, value: unknown): string {

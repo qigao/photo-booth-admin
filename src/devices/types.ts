@@ -1,6 +1,7 @@
 import type { BoothName } from '../types.js';
 
-export interface Location { id: string; workspaceId: string; name: string; address: string; }
+export interface Location { id: string; workspaceId: string; name: string; address: string; latitude: number | null; longitude: number | null; operatingStatus: 'active' | 'maintenance' | 'inactive'; }
+export interface LocationSummary extends Location { total: number; online: number; offline: number; attention: number; unknown: number; }
 export interface Device {
   id: string;
   workspaceId: string;

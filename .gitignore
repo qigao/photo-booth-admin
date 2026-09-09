@@ -8,3 +8,6 @@ public/app.js.map
 .env
 .env.*
 !.env.example
+
+public/maps.js
+public/maps.js.map

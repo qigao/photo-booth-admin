@@ -85,3 +85,5 @@ Payment processing, real hardware integration, booking status editing, account r
 References: [HTMX documentation](https://htmx.org/docs/), [Alpine state](https://alpinejs.dev/directives/data), and [daisyUI with the Tailwind CLI](https://daisyui.com/docs/install/cli/).
 
 All authenticated pages share `views/partials/sidebar.ejs`, `topbar.ejs` and `icons.ejs`, including Devices, Locations and Audit. Navigation consistently shows icons, active-page markers and the mobile menu.
+
+Locations and Overview now share Leaflet maps and fleet status cards. Admins can search addresses, place/drag pins, edit WGS84 coordinates and set venue operating status. See [location maps and provider configuration](docs/location-maps.md).

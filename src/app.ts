@@ -23,7 +23,13 @@ export function createApp({ store, secureCookies = false, publicOrigin }: AppOpt
   app.use('/assets', express.static(join(root, 'public')));
   app.get('/vendor/htmx.js', (_, res) => res.sendFile(join(root, 'node_modules/htmx.org/dist/htmx.min.js')));
   app.get('/vendor/alpine.js', (_, res) => res.sendFile(join(root, 'node_modules/alpinejs/dist/cdn.min.js')));
+  app.use('/vendor/leaflet', express.static(join(root, 'node_modules/leaflet/dist')));
   installAuth(app, store, { secureCookies, publicOrigin });
+  app.use((_req, res, next) => {
+    res.locals.mapTileUrl = process.env.FRAME_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    res.locals.mapAttribution = process.env.FRAME_MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+    next();
+  });
   installDeviceRoutes(app, store);
   const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
   const date = (value: string) => new Date(value + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });

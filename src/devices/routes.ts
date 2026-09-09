@@ -1,3 +1,4 @@
+import { Geocoder } from './geocoder.js';
 import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import type { PlatformStore } from '../store.js';
@@ -9,6 +10,7 @@ const queryText = (value: unknown, max = 100) => typeof value === 'string' ? val
 
 export function installDeviceRoutes(app: Express, store: PlatformStore): void {
   const registry = store.devices;
+  const geocoder = new Geocoder(store);
   const render = (res: Response, view: string, values: Record<string, unknown> = {}) => res.render('devices/page', {
     view, locations: registry.locations(currentUser(res).workspaceId), models: booths.map(booth => booth.name), ...values,
   });
@@ -41,7 +43,24 @@ export function installDeviceRoutes(app: Express, store: PlatformStore): void {
     const device = registry.register(currentUser(res), req.body ?? {});
     redirect(req, res, `/devices/${device.id}`);
   }));
-  app.get('/locations', (_req, res) => render(res, 'locations'));
+  app.get('/locations', (_req, res) => render(res, 'locations', { editing: null }));
+  app.get('/locations/map', (_req, res) => res.json({ locations: registry.locationSummaries(currentUser(res).workspaceId) }));
+  app.get('/locations/:id', action((req, res) => {
+    const location = registry.locations(currentUser(res).workspaceId).find(location => location.id === req.params.id);
+    if (!location) throw new RegistryError(404, 'Location not found');
+    render(res, 'locations', { editing: location });
+  }));
+  app.post('/locations/search', requireAdmin, async (req, res, next) => {
+    try { res.json({ results: await geocoder.search(req.body?.q) }); }
+    catch (error) {
+      if (error instanceof RegistryError) res.status(error.status).json({ error: error.message });
+      else next(error);
+    }
+  });
+  app.post('/locations/:id', requireAdmin, action((req, res) => {
+    registry.updateLocation(currentUser(res), String(req.params.id), req.body ?? {});
+    redirect(req, res, `/locations/${String(req.params.id)}`);
+  }));
   app.post('/locations', requireAdmin, action((req, res) => {
     registry.addLocation(currentUser(res), req.body ?? {});
     redirect(req, res, '/locations');

@@ -65,6 +65,9 @@ const migrations = [
    ) STRICT;
    CREATE INDEX commands_device ON device_commands(workspace_id,device_id,created_at DESC);
    CREATE INDEX commands_expiry ON device_commands(status,expires_at);`,
+  `ALTER TABLE locations ADD COLUMN latitude REAL CHECK(latitude BETWEEN -90 AND 90);
+   ALTER TABLE locations ADD COLUMN longitude REAL CHECK(longitude BETWEEN -180 AND 180 AND ((latitude IS NULL AND longitude IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL)));
+   ALTER TABLE locations ADD COLUMN operating_status TEXT NOT NULL DEFAULT 'active' CHECK(operating_status IN ('active','maintenance','inactive'));`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

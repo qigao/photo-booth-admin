@@ -251,3 +251,25 @@ h1{font-size:25px}
 
 @media(max-width:680px){.booking-dialog .input,.booking-dialog .select{font-size:16px}
 }
+
+/* Shared location maps: Leaflet panes stay below navigation and dialogs. */
+.fleet-panel{margin-block:24px;padding:24px}
+.fleet-summary{font-size:15px;font-weight:600;margin-block:14px 20px;line-height:1.8}
+.fleet-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(230px,1fr);gap:24px}
+.location-map{height:390px;border:1px solid var(--line);border-radius:14px;isolation:isolate;z-index:0;background:#edf0e9}
+.location-map .leaflet-control-attribution{font-size:11px}
+.location-map img{max-width:none}
+.location-cards{max-height:470px;overflow:auto;display:grid;align-content:start;gap:12px;padding:2px}
+.location-card{border:1px solid var(--line);border-inline-start:4px solid #64748b;border-radius:10px;padding:16px;display:grid;gap:8px;overflow-wrap:anywhere}
+.location-card p{margin:0;font-size:12px;line-height:1.7}
+.location-card small,.map-note,.map-legend,.map-message{font-size:12px;color:#566050;line-height:1.7}
+.map-message{min-height:22px;margin-top:10px}
+.location-pin{display:grid!important;place-items:center;border:2px solid white;border-radius:50%;box-shadow:0 1px 7px #0004;background:white;font-size:18px;color:#64748b}
+.status-online{border-color:#408246}.location-pin.status-online{color:#246c30}
+.status-attention{border-color:#b96a21}.location-pin.status-attention{color:#a95009}
+.status-paused{border-color:#64748b}.location-pin.status-paused{color:#475569}
+.map-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-block:12px}
+.address-result{display:block;width:100%;text-align:start;padding:12px;border:1px solid var(--line);border-radius:8px;margin-block:8px;font:inherit;font-size:13px;background:white}
+.address-result:hover{background:#f3f7ed}
+@media(max-width:1000px){.fleet-layout{grid-template-columns:1fr}.location-cards{max-height:330px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}}
+@media(max-width:680px){.fleet-panel{padding:16px}.location-map{height:320px}.fleet-panel .section-heading{align-items:flex-start;gap:14px;flex-wrap:wrap}}
