@@ -1,3 +1,4 @@
+<% if(['mqtt.read','ticket.read','location.read','device.read'].some(permission=>canAny(permission))) { %>
 <aside class="event-dock" aria-label="Activity windows" x-data="eventDock">
  <div x-show="!hidden" class="event-launchers">
  <% [['mqtt','activity','MQTT activity','mqtt.read'],['notifications','bell','Operations notifications','ticket.read'],['locations','location','Locations','location.read'],['devices','device','Devices','device.read']].forEach(([kind,icon,label,permission])=>{if(!canAny(permission))return; %>
@@ -8,3 +9,4 @@
 </aside>
 <dialog class="event-dialog" id="event-dialog" aria-labelledby="event-title"><div class="dialog-heading"><h2 id="event-title">Activity</h2><button type="button" class="btn btn-ghost btn-square" data-event-close aria-label="Close activity window">×</button></div><p class="event-connection" data-event-connection role="status">Connecting…</p><div id="event-content" x-merge="update"><p>Loading…</p></div></dialog>
 <dialog class="event-dialog" id="event-message" aria-labelledby="event-message-title"><div class="dialog-heading"><h2 id="event-message-title">Message</h2><form method="dialog"><button class="btn btn-ghost btn-square" aria-label="Close message">×</button></form></div><p data-message-time></p><p data-message-body></p></dialog>
+<% } %>
