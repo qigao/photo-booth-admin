@@ -14,9 +14,24 @@ Broker health uses its process-local healthy flag and recent timer tick, separat
 
 Set `FRAME_HEALTH_S3_KEY` to an existing stable sentinel object in the configured photo bucket. The probe sends only HeadObject through the same validated S3 endpoint and read credentials as photo access. It does not require bucket administration permissions, write/delete an object, or check versioning/lifecycle/backup configuration. Use a dedicated stable object in deployment; a deleted demonstration image is not a reliable permanent sentinel. A successful check proves that object metadata is accessible with those credentials, not that every photo or storage policy is correct.
 
-The operator must separately verify HTTPS/WSS routing, S3 credential rotation, payment-provider integration, alert consumption, backup recovery and the full pilot acceptance under #49. No external messaging is configured by this change.
+The operator must separately verify HTTPS/WSS routing, payment-provider integration, alert consumption, production backup coverage and the full pilot acceptance under #49. Actual application credential rotation and a manual demonstration photo restore are recorded in [storage acceptance](storage-acceptance.md). No external messaging is configured by this change.
 
-Validation on 2026-09-09: 236 tests and the full build passed. Tests include permission revocation during an asynchronous probe, bounded outstanding checks, late-result rejection, immediate shutdown readiness and real local MQTT broker status. Local liveness/core-readiness returned 200; the ordinary dealer administrator was correctly denied platform diagnostics. A separate HeadObject check of an existing demonstration photo succeeded without storage mutation. The running server has no permanent sentinel key configured, so its S3 state remains unknown rather than inheriting that one-time result.
+Initial validation on 2026-09-09: 236 tests and the full build passed. Tests include permission revocation during an asynchronous probe, bounded outstanding checks, late-result rejection, immediate shutdown readiness and real local MQTT broker status. Local liveness/core-readiness returned 200; the ordinary dealer administrator was correctly denied platform diagnostics. A separate HeadObject check of an existing demonstration photo succeeded without storage mutation. At that stage no permanent sentinel key was configured, so the S3 state remained unknown. The later deployment below configures and verifies a dedicated sentinel.
+
+## Actual local S3 monitoring
+
+On 2026-09-09 a dedicated stable sentinel was provisioned under the already-approved demo dealer prefix, independently of order photos and their collection deletion. It contains only a non-sensitive ownership marker. The local protected environment now sets `FRAME_HEALTH_S3_KEY`; neither read nor delete credential policy was broadened. Remote root authentication provisioned the object, while all ongoing application probes use the limited read credential and HeadObject only.
+
+Before configuration/restart, the original environment was preserved with its restricted ACL and SQLite backup verification passed at schema23 with66 tables. The running journal then recorded S3 changing from unknown to healthy. Application, database and broker stayed healthy; payment remains explicitly unconfigured.
+
+A controlled missing-sentinel rehearsal subsequently verified the actual running monitor:
+
+1. Verify the sentinel's ownership marker, then remove only that object.
+2. Observe the running server persist S3 `healthy → unavailable` while the other core components remain healthy.
+3. Verify `/health/ready` still returns200 and the existing demonstration thumbnail/preview both work. This is the documented separation between core readiness and S3 diagnostics.
+4. Restore the same owned sentinel in a `finally` recovery path and observe persisted S3 `unavailable → healthy`.
+
+Both transitions were observed in the live health journal. The sentinel is restored and retained for continued monitoring. Existing photos, order mappings, bucket settings and credential policies were unchanged; no external notification was sent. This proves controlled object-unavailability detection and recovery through the deployed S3 probe. It does not prove a whole-storage outage, host-failure detection, payment-channel health or external alert delivery.
 
 ## Persistent local history
 
