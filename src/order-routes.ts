@@ -43,8 +43,31 @@ export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?:
       res.set({'Content-Type':photo.contentType,'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'",'Referrer-Policy':'no-referrer','Content-Disposition':'inline'}).send(Buffer.from(photo.body));
     } catch(error) { if(error instanceof RegistryError) res.status(error.status).send(error.message);else next(error); }
   });
+  app.post('/bookings/:orderId/collection/delete',requireAdmin,async(req,res,next)=>{
+    const actor=currentUser(res),orderId=String(req.params.orderId),lock=`${actor.workspaceId}:${orderId}`;
+    if(deleting.has(lock)){res.status(409).send('Photo deletion is already in progress');return;}deleting.add(lock);
+    try {
+      if(req.body.confirm!=='delete-collection') throw new RegistryError(422,'Confirm collection deletion');
+      if(!deletePhoto) throw new RegistryError(503,'Photo deletion is not configured.');
+      const order=store.orders.beginCollectionDelete(actor,orderId);
+      if(order.collectionState!=='deleted') {
+        try {
+          for(let index=0;index<order.photos.length;index++) {
+            if(order.photoStates[index]==='deleted')continue;
+            const {key}=store.orders.photo(actor.workspaceId,orderId,index,true);
+            await deletePhoto(key);store.orders.finishDelete(actor,orderId,index);
+          }
+          store.orders.finishCollectionDelete(actor,orderId);
+        }catch{ /* The collection remains pending and can resume from the first unfinished photo. */ }
+      }
+      const query=new URLSearchParams();
+      for(const name of ['from','to','source','currency','deviceId','q','origin'])if(typeof req.body[name]==='string')query.set(name,req.body[name]);
+      res.redirect(303,`/bookings/${encodeURIComponent(orderId)}?${query}`);
+    }catch(error){if(error instanceof RegistryError)res.status(error.status).send(error.message);else next(error);}
+    finally{deleting.delete(lock);}
+  });
   app.post('/bookings/:orderId/photos/:index/delete',requireAdmin,async(req,res,next)=>{
-    const lock=`${currentUser(res).workspaceId}:${req.params.orderId}:${req.params.index}`;
+    const lock=`${currentUser(res).workspaceId}:${req.params.orderId}`;
     if(deleting.has(lock)) {res.status(409).send('Photo deletion is already in progress');return;}
     deleting.add(lock);
     try {

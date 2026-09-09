@@ -148,3 +148,29 @@ test('pending photo deletion survives restart and failed audit blocks external d
   const restarted=new PlatformStore(file);try {assert.equal(restarted.orders.get(actor.workspaceId,event.orderId).photoStates[0],'pending');restarted.orders.finishDelete(actor,event.orderId,0);assert.throws(()=>restarted.orders.photo(actor.workspaceId,event.orderId,0),/removed/);}finally{restarted.close();}
  }finally{await rm(directory,{recursive:true,force:true});}
 });
+
+test('collection deletion retries partially completed storage work and blocks late MQTT photos',async()=>{
+ const {store,actor,device,event,key}=setup();store.telemetry.ingest(device,{...event,photos:[key('1'),key('2')]});
+ let fail=true;const calls:string[]=[];
+ const server=createApp({store,photoDeleter:async object=>{calls.push(object);if(object===key('2')&&fail)throw new Error('unavailable');}}).listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+ const session=store.createSession(actor.id);const headers={Cookie:`frame_session=${session.token}`};const path=`/bookings/${event.orderId}/collection/delete`;
+ const remove=(confirm?:string)=>fetch(base+path,{headers,method:'POST',body:new URLSearchParams({_csrf:session.csrf,origin:'photos',page:'99',...(confirm?{confirm}:{})}),redirect:'manual'});
+ try {
+  assert.equal((await remove()).status,422);assert.equal(calls.length,0);
+  assert.equal((await remove('delete-collection')).status,303);
+  let order=store.orders.get(actor.workspaceId,event.orderId);assert.equal(order.collectionState,'pending');assert.equal(order.photoStates[0],'deleted');assert.equal(order.photoStates[1],'pending');
+  assert.throws(()=>store.orders.photo(actor.workspaceId,event.orderId,1),/removed/);
+  fail=false;const finished=await remove('delete-collection');assert.equal(finished.status,303);assert.match(finished.headers.get('location')!,/origin=photos/);assert.doesNotMatch(finished.headers.get('location')!,/page=99/);assert.deepEqual(calls,[key('1'),key('2'),key('2')]);
+  assert.equal(store.orders.get(actor.workspaceId,event.orderId).collectionState,'deleted');assert.equal(store.orders.list(actor.workspaceId,{photosOnly:true}).total,0);assert.equal(store.orders.list(actor.workspaceId,{}).total,1);
+  await remove('delete-collection');assert.equal(calls.length,3);
+  assert.equal(store.telemetry.ingest(device,{...event,id:randomUUID(),photos:[key('1'),key('2')]}),false);
+  assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).revenueMinor,event.amountMinor);
+  assert.equal(store.audit(actor.workspaceId).filter(e=>e.action==='order.collection.deleted').length,1);
+  const next={...event,id:randomUUID(),orderId:randomUUID(),transactionId:randomUUID(),photos:[]};store.telemetry.ingest(device,next);
+  store.orders.beginCollectionDelete(actor,next.orderId);store.orders.finishCollectionDelete(actor,next.orderId);
+  assert.equal(store.telemetry.ingest(device,{...next,id:randomUUID(),photos:[`${actor.workspaceId}/${device.id}/${next.orderId}/late.jpg`]}),false);
+  assert.equal(store.orders.get(actor.workspaceId,next.orderId).photos.length,0);
+  const viewer=store.createUser({email:'collection-reader@example.com',passwordHash:'test',role:'viewer',workspaceId:actor.workspaceId}),read=store.createSession(viewer.id);
+  assert.equal((await fetch(base+path,{method:'POST',headers:{Cookie:`frame_session=${read.token}`},body:new URLSearchParams({_csrf:read.csrf,confirm:'delete-collection'})})).status,403);
+ }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
+});

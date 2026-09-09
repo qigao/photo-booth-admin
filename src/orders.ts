@@ -5,7 +5,7 @@ import type { Device } from './devices/types.js';
 import { RegistryError } from './devices/types.js';
 import { analyticsFilters } from './devices/analytics.js';
 export interface OrderReport { orderId: string; transactionId: string; amountMinor: number; currency: string; paidAt: number; photoCount: number; photos: string[]; }
-export interface Order extends OrderReport { deviceId: string; deviceName: string; serial: string; source: DataSource; receivedAt: number; photoStates: Record<number,'pending'|'deleted'>; }
+export interface Order extends OrderReport { deviceId: string; deviceName: string; serial: string; source: DataSource; receivedAt: number; photoStates: Record<number,'pending'|'deleted'>; collectionState?: 'pending'|'deleted'; }
 const columns = `o.order_id AS orderId,o.device_id AS deviceId,d.name AS deviceName,d.serial,o.transaction_id AS transactionId,o.photo_count AS photoCount,o.photos_json AS photos,p.amount_minor AS amountMinor,p.currency,p.occurred_at AS paidAt,p.source,o.received_at AS receivedAt`;
 const joins = `device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id JOIN devices d ON d.id=o.device_id AND d.workspace_id=o.workspace_id`;
 function decode(row: unknown): Order { const value = row as Order & { photos: string }; return {...value, photoStates:{}, photos: JSON.parse(value.photos) as string[]}; }
@@ -19,6 +19,7 @@ export class OrderStore {
     if (old) {
       const order = decode(old);
       if (order.deviceId!==device.id || order.transactionId!==event.transactionId || order.amountMinor!==event.amountMinor || order.currency!==event.currency || order.paidAt!==event.paidAt || order.source!==source || order.photoCount!==event.photoCount) throw new Error('Conflicting order report');
+      if(this.db.prepare('SELECT 1 FROM order_collection_deletions WHERE workspace_id=? AND order_id=?').get(device.workspaceId,event.orderId)) return false;
       if (event.photos.some((key,index)=>index<order.photos.length && key!==order.photos[index])) throw new Error('Conflicting order photos');
       if (event.photos.length<=order.photos.length) return false;
       this.db.prepare('UPDATE device_orders SET photos_json=?,updated_at=? WHERE workspace_id=? AND order_id=?').run(JSON.stringify(event.photos),now,device.workspaceId,event.orderId);
@@ -34,13 +35,15 @@ export class OrderStore {
   }
   private withPhotoStates(workspaceId: string, order: Order): Order {
     for(const row of this.db.prepare('SELECT photo_index,status FROM order_photo_deletions WHERE workspace_id=? AND order_id=?').all(workspaceId,order.orderId)) order.photoStates[Number(row.photo_index)]=row.status as 'pending'|'deleted';
+    const collection=this.db.prepare('SELECT status FROM order_collection_deletions WHERE workspace_id=? AND order_id=?').get(workspaceId,order.orderId);
+    if(collection) order.collectionState=collection.status as 'pending'|'deleted';
     return order;
   }
   photo(workspaceId: string,orderId: string,index: number,allowDeleted=false) {
     const order=this.get(workspaceId,orderId),key=order.photos[index];
     if(!Number.isInteger(index)||index<0||!key) throw new RegistryError(404,'Photo not found');
     if(!key.startsWith(`${workspaceId}/${order.deviceId}/${orderId}/`)) throw new RegistryError(403,'Photo does not belong to this order');
-    if(!allowDeleted && order.photoStates[index]) throw new RegistryError(410,'Photo removed or awaiting deletion');
+    if(!allowDeleted && (order.photoStates[index] || order.collectionState)) throw new RegistryError(410,'Photo removed or awaiting deletion');
     return {key,status:order.photoStates[index]};
   }
   beginDelete(actor: User,orderId: string,index: number) {
@@ -63,13 +66,36 @@ export class OrderStore {
       this.db.exec('COMMIT');
     }catch(error){this.db.exec('ROLLBACK');throw error;}
   }
+  beginCollectionDelete(actor: User,orderId: string) {
+    if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required');
+    const order=this.get(actor.workspaceId,orderId);
+    if(order.collectionState) return order;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const now=Date.now();
+      this.db.prepare("INSERT INTO order_collection_deletions(workspace_id,order_id,status,actor_id,requested_at) VALUES (?,?,'pending',?,?)").run(actor.workspaceId,orderId,actor.id,now);
+      order.photos.forEach((_,index)=>this.db.prepare("INSERT OR IGNORE INTO order_photo_deletions(workspace_id,order_id,photo_index,status,actor_id,requested_at) VALUES (?,?,?,'pending',?,?)").run(actor.workspaceId,orderId,index,actor.id,now));
+      this.audit(actor,'order.collection.delete.requested',orderId,'pending');this.db.exec('COMMIT');
+      return this.get(actor.workspaceId,orderId);
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
+  }
+  finishCollectionDelete(actor: User,orderId: string) {
+    if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required');
+    const order=this.get(actor.workspaceId,orderId);
+    if(order.photos.some((_,index)=>order.photoStates[index]!=='deleted')) throw new RegistryError(409,'Collection deletion is incomplete');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const changed=this.db.prepare("UPDATE order_collection_deletions SET status='deleted',deleted_at=? WHERE workspace_id=? AND order_id=? AND status='pending'").run(Date.now(),actor.workspaceId,orderId);
+      if(changed.changes)this.audit(actor,'order.collection.deleted',orderId,'succeeded');this.db.exec('COMMIT');
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
+  }
   list(workspaceId: string, input: Record<string,unknown>, now=Date.now()) {
     const filters=analyticsFilters({...input,source:input.source||'device'},now);
     const q=input.q===undefined?'':input.q;
     const pageValue=input.page===undefined?'1':input.page;
     if(typeof q!=='string'||q.length>100||typeof pageValue!=='string'||!/^[1-9][0-9]{0,5}$/.test(pageValue)) throw new RegistryError(422,'Invalid order filter');
     const page=Number(pageValue), photosOnly=input.photosOnly===true;
-    const where=`o.workspace_id=? AND p.source=? AND p.currency=? AND p.occurred_at>=? AND p.occurred_at<? AND (?='' OR o.device_id=?) AND (?='' OR instr(lower(o.order_id || ' ' || o.device_id || ' ' || d.name || ' ' || d.serial),lower(?))>0) AND (?=0 OR o.photo_count>0)`;
+    const where=`o.workspace_id=? AND p.source=? AND p.currency=? AND p.occurred_at>=? AND p.occurred_at<? AND (?='' OR o.device_id=?) AND (?='' OR instr(lower(o.order_id || ' ' || o.device_id || ' ' || d.name || ' ' || d.serial),lower(?))>0) AND (?=0 OR (o.photo_count>0 AND NOT EXISTS (SELECT 1 FROM order_collection_deletions c WHERE c.workspace_id=o.workspace_id AND c.order_id=o.order_id AND c.status='deleted')))`;
     const args=[workspaceId,filters.source,filters.currency,filters.start,filters.end,filters.deviceId,filters.deviceId,q,q,Number(photosOnly)];
     const total=Number(this.db.prepare(`SELECT COUNT(*) AS total FROM ${joins} WHERE ${where}`).get(...args)!.total);
     const pages=Math.max(1,Math.ceil(total/50)); if(page>pages) throw new RegistryError(422,'Order page out of range');

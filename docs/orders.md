@@ -70,3 +70,11 @@ FRAME_S3_DELETE_SECRET_KEY=<restricted delete secret>
 The read-only credentials remain unchanged. No bucket deletion, upload, policy management or version-purge rights are granted. For versioned buckets, [S3 DeleteObject creates a delete marker](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html); historical versions follow the bucket retention policy. The UI does not offer undo or purge historical versions.
 
 Live verification deleted one synthetic demo photo: preview was 200 before deletion, S3 read became 404, and backend preview/download became 410. Its order/payment records were unchanged. Remaining demo photos remain available for the gallery.
+
+## Entire collections
+
+One collection contains the photos reported for one order. Administrators can choose **Delete collection** on a photo card, then confirm inside the order modal. Deletion marks the collection and every known photo pending before contacting S3. It resumes unfinished objects after a failure and hides completed collections from the photo gallery; the Orders list and payment history remain intact. Collection tombstones reject late photo uploads/replayed MQTT snapshots, including for orders whose expected photos had not all arrived.
+
+The action deletes all reported object references, not arbitrary unreported files under a bucket prefix. As with single-photo deletion, bucket version retention remains in force. Photos navigation is preserved and pagination resets to the first page after collection removal.
+
+Three photographic demo collections are uploaded and available under Simulation; see [asset names and generation prompts](demo-photo-assets.md).
