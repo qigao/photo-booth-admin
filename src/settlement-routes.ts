@@ -36,6 +36,7 @@ export function installSettlementRoutes(app:Express,store:PlatformStore):void {
       cases,casePage,casePages,caseRows:cases.slice((casePage-1)*50,casePage*50).map(c=>store.settlements.cases.get(actor.workspaceId,c.id,scope)),selectedCase,
       caseActorLabel:(id:string|undefined)=>{if(!id)return 'Unassigned';const participant=store.user(id);return participant?.workspaceId===actor.workspaceId?participant.email:id;},
       billCases:selected?store.settlements.billCases(selected):[],
+      billEvidenceGaps:selected?store.settlements.billEvidenceGaps(selected):[],
       billDifferences:selected?store.settlements.reconciliation(actor.workspaceId,{locationId:selected.locationId,source:selected.source,currency:selected.currency,from:selected.from,to:selected.to},scope).rows:[],
     });
   };

@@ -24,6 +24,41 @@ function setup() {
 const input = { locationId: 'loc', currency: 'CNY', source: 'simulation', from: '2026-01-01', to: '2026-01-31', requestKey: 'jan' };
 const reviewer: User = { ...actor, id: 'reviewer' };
 const receipt = { requestKey: 'receipt', reference: 'BANK-REF', reason: 'Statement checked', amountMinor: 8914, currency: 'CNY', receivedAt: day('2026-02-01') };
+test('refund period validates original payment evidence without requiring its prior period bill assignment',()=>{
+ const {db,store,pay,refund,rule}=setup();try{
+  rule();pay();refund();store.sync(actor,'loc');const bill=store.createBill(actor,{...input,from:'2026-02-01',to:'2026-02-28'});store.reviewBill(reviewer,bill.id);
+  assert.deepEqual(store.billEvidenceGaps(bill),[]);
+  db.exec("UPDATE channel_payments SET updated_at="+day('2026-01-11'));
+  assert.ok(store.billEvidenceGaps(bill).some(g=>g.type==='changed_evidence'&&g.evidenceId==='pay'));
+  assert.throws(()=>store.makePayable(actor,bill.id),/evidence/);
+ }finally{db.close();}
+});
+test('late same-period confirmed refunds require synchronization and a reviewed supplemental bill',()=>{
+ const {db,store,pay,refund,rule}=setup();try{
+  rule();pay();store.sync(actor,'loc');const bill=store.createBill(actor,input);store.reviewBill(reviewer,bill.id);
+  refund();db.exec("UPDATE refund_requests SET updated_at="+day('2026-01-20'));
+  assert.throws(()=>store.makePayable(actor,bill.id),/evidence/i);
+  store.sync(actor,'loc');assert.throws(()=>store.makePayable(actor,bill.id),/evidence/i);
+  const supplement=store.createBill(actor,{...input,requestKey:'supplement'});
+  assert.throws(()=>store.makePayable(actor,bill.id),/evidence/i);
+  store.reviewBill(reviewer,supplement.id);assert.equal(store.makePayable(actor,bill.id).status,'payable');
+  db.exec("UPDATE channel_payments SET amount_minor=10006 WHERE id='pay'");
+  assert.ok(store.billEvidenceGaps(bill).some(g=>g.type==='changed_evidence'));
+ }finally{db.close();}
+});
+test('evidence completeness rechecks receipt verification and ignores other periods and sources',()=>{
+ const {db,store,pay,refund,rule}=setup();try{
+  rule();pay();store.sync(actor,'loc');const bill=store.createBill(actor,input);store.reviewBill(reviewer,bill.id);store.makePayable(actor,bill.id);store.recordPayment(actor,bill.id,receipt);
+  refund();assert.deepEqual(store.billEvidenceGaps(bill),[],'February refund does not alter January coverage');
+  pay('other-source',10005,day('2026-01-10'),'channel');assert.deepEqual(store.billEvidenceGaps(bill),[]);
+  db.exec("UPDATE refund_requests SET updated_at="+day('2026-01-20'));
+  assert.throws(()=>store.verifyPayment(reviewer,bill.id,{receiptRequestKey:receipt.requestKey,reason:'Checked'}),/evidence/);
+  assert.equal(store.bill('ws',bill.id,null).status,'payable');
+  const before=db.prepare('SELECT total_changes() n').get()!.n;store.billEvidenceGaps(bill);assert.equal(db.prepare('SELECT total_changes() n').get()!.n,before);
+  db.exec("UPDATE channel_payments SET status='failed' WHERE id='pay'");
+  assert.ok(store.billEvidenceGaps(bill).some(g=>g.type==='changed_evidence'&&g.evidenceId==='pay'));
+ }finally{db.close();}
+});
 test('creator cannot approve own bill and receipt recording does not settle money', () => {
     const { db, store, pay, rule } = setup();
     try {

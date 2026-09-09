@@ -26,6 +26,10 @@ test('settlement receipt modals preserve pending balance until an independent us
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/settlements/'+bill.id);
   assert.equal(await page.getByRole('button',{name:'Review & freeze'}).count(),0);
   store.settlements.reviewBill(reviewer,bill.id);store.settlements.makePayable(owner,bill.id);await page.reload();
+  const lateOrder=randomUUID();store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'order',orderId:lateOrder,transactionId:randomUUID(),amountMinor:100,currency:'CNY',paidAt:at+1,photoCount:0,photos:[]},at+1,'simulation');store.workflows.simulatePayment(owner,lateOrder,{requestKey:'late-payment'},at+1);
+  await page.reload();assert.ok(await page.getByText('unsynchronized evidence',{exact:true}).isVisible());
+  store.settlements.sync(owner,location.id);const supplement=store.settlements.createBill(owner,{locationId:location.id,source:'simulation',currency:'CNY',from:at-1000,to:at+1000,requestKey:'supplemental-bill'});store.settlements.reviewBill(reviewer,supplement.id);await page.reload();
+  assert.equal(await page.getByText('unsynchronized evidence',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Record receipt',exact:true}).click();const receipt=page.getByRole('dialog',{name:'Record receipt',exact:true});
   await receipt.getByLabel('Received at · Shanghai').fill(new Date(at+28800000).toISOString().slice(0,16));await receipt.getByLabel('Receipt reference').fill('BANK-BROWSER');await receipt.getByLabel('Reason',{exact:true}).fill('Statement receipt');
   await Promise.all([page.waitForNavigation(),receipt.getByRole('button',{name:'Confirm',exact:true}).click()]);

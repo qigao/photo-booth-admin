@@ -346,6 +346,32 @@ export class SettlementStore {
         const differences = this.reconciliation(b.workspaceId, { locationId: b.locationId, source: b.source, currency: b.currency, from: b.from, to: b.to }, [b.locationId]);
         if (differences.total) fail(`Resolve ${differences.total} reconciliation differences before progressing this bill`, 409);
         if (this.billCases(b).length) fail('Resolve and independently review related reconciliation cases before progressing this bill', 409);
+        if (this.billEvidenceGaps(b).length) fail('Settlement evidence is incomplete or changed; sync evidence and review supplemental bills before progressing', 409);
+    }
+    billEvidenceGaps(b: SettlementBill) {
+        const gaps: { type: string; orderId: string; evidenceId: string; message: string }[] = [];
+        const ledger = this.db.prepare(`SELECT l.payload,be.bill_id,b.status bill_status FROM settlement_ledger l LEFT JOIN settlement_bill_entries be ON be.ledger_id=l.id LEFT JOIN settlement_bills b ON b.id=be.bill_id WHERE l.workspace_id=? AND l.location_id=? AND l.source=? AND l.currency=? AND l.occurred_at>=? AND l.occurred_at<?`).all(b.workspaceId,b.locationId,b.source,b.currency,b.from,b.to);
+        const originals=ledger.map(r=>parse<SettlementEntry>(r)).filter(e=>e.kind==='refund').map(e=>e.originalPaymentId);
+        const dependencies=this.db.prepare("SELECT payload FROM settlement_ledger WHERE workspace_id=? AND source=? AND kind='payment' AND evidence_id IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT value FROM json_each(?))").all(b.workspaceId,b.source,JSON.stringify(originals),JSON.stringify(ledger.map(r=>parse<SettlementEntry>(r).id)));
+        const inspectedLedger=[...ledger,...dependencies];
+        const evidenceSql = `SELECT p.id,p.order_id,p.amount_minor,p.currency,p.source,p.updated_at occurred_at,o.location_id,'payment' kind,p.status FROM channel_payments p JOIN device_orders o ON o.workspace_id=p.workspace_id AND o.order_id=p.order_id WHERE p.workspace_id=?
+            UNION ALL SELECT r.id,r.order_id,-r.amount_minor,r.currency,r.processor_source,r.updated_at,o.location_id,'refund',r.status FROM refund_requests r JOIN device_orders o ON o.workspace_id=r.workspace_id AND o.order_id=r.order_id WHERE r.workspace_id=?`;
+        const evidence = this.db.prepare(`SELECT * FROM (${evidenceSql}) WHERE (location_id=? AND source=? AND currency=? AND occurred_at>=? AND occurred_at<? AND ((kind='payment' AND status='confirmed') OR (kind='refund' AND status='succeeded'))) OR (kind||':'||id) IN (SELECT value FROM json_each(?))`).all(b.workspaceId,b.workspaceId,b.locationId,b.source,b.currency,b.from,b.to,JSON.stringify(inspectedLedger.map(r=>{const e=parse<SettlementEntry>(r);return e.kind+':'+e.evidenceId;})));
+        const byId = new Map(evidence.map(e=>[String(e.kind)+':'+String(e.id),e]));
+        const ledgerIds = new Set<string>();
+        for(const row of inspectedLedger) {
+            const e=parse<SettlementEntry>(row);ledgerIds.add(e.kind+':'+e.evidenceId);
+            if(e.kind!=='adjustment') {
+                const live=byId.get(e.kind+':'+e.evidenceId);
+                if(!live || live.status!==(e.kind==='payment'?'confirmed':'succeeded') || Number(live.amount_minor)!==e.amountMinor || live.currency!==e.currency || live.source!==e.source || live.location_id!==e.locationId || live.order_id!==e.orderId || Number(live.occurred_at)!==e.occurredAt)
+                    gaps.push({type:'changed_evidence',orderId:e.orderId,evidenceId:e.evidenceId,message:'Confirmed evidence differs from the immutable ledger. Investigate the source; do not overwrite reviewed history.'});
+            }
+            if(ledger.includes(row) && (!row.bill_id || (row.bill_id!==b.id && row.bill_status==='draft')))
+                gaps.push({type:'unreviewed_evidence',orderId:e.orderId,evidenceId:e.evidenceId,message:'Period evidence is not covered by a reviewed bill. Refresh a draft or review a supplemental bill.'});
+        }
+        for(const e of evidence) if(!ledgerIds.has(String(e.kind)+':'+String(e.id)))
+            gaps.push({type:'unsynchronized_evidence',orderId:String(e.order_id),evidenceId:String(e.id),message:'Confirmed period evidence has not been synchronized into the ledger.'});
+        return gaps;
     }
     billCases(b: SettlementBill) {
         return this.cases.list(b.workspaceId, [b.locationId], b).filter(c => c.status !== 'resolved' && (b.entries.some(e => e.orderId === c.orderId) || c.eventTimes.some(at => at >= b.from && at < b.to)));
