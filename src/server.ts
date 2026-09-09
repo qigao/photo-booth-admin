@@ -1,3 +1,4 @@
+import { HealthHistory } from './health-history.js';
 import { validatePublicOrigin } from './deployment.js';
 import { SimulationService } from './devices/simulation.js';
 import { createServer } from 'node:http';
@@ -20,7 +21,7 @@ const simulation: SimulationService = new SimulationService(store, (): string =>
 });
 let runtime:Awaited<ReturnType<typeof attachRuntime>>|undefined;
 const s3Probe=configuredPhotoHealthProbe();
-const health=new HealthMonitor({database:()=>store.databaseHealth(),broker:()=>runtime?.health()??'unknown',s3:s3Probe??(()=> 'unknown'),payment:()=> 'unconfigured'});
+const health=new HealthMonitor({database:()=>store.databaseHealth(),broker:()=>runtime?.health()??'unknown',s3:s3Probe??(()=> 'unknown'),payment:()=> 'unconfigured'},{history:new HealthHistory(databaseFile()+'.health.json')});
 const server = createServer(createApp({ store, health, secureCookies, publicOrigin, simulation }));
 runtime = await attachRuntime(server, store, { publicOrigin, simulation });
 health.start();

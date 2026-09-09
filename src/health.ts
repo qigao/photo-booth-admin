@@ -1,21 +1,25 @@
+import type { HealthHistory, HealthHistoryReport } from './health-history.js';
 export const COMPONENTS=['application','database','broker','s3','payment'] as const;
 export type Component=typeof COMPONENTS[number];
 export type HealthStatus='healthy'|'unavailable'|'unconfigured'|'unknown';
 export type Probe=(signal:AbortSignal)=>HealthStatus|Promise<HealthStatus>;
 export interface HealthCheck {status:HealthStatus;reason:'observed'|'failed'|'timeout'|'draining';checkedAt:number;latencyMs:number}
 export interface HealthEvent {component:Component;from:HealthStatus;to:HealthStatus;at:number}
-export interface HealthSnapshot {checkedAt:number;coreReady:boolean;components:Record<Component,HealthCheck>;events:HealthEvent[]}
+export interface HealthSnapshot {checkedAt:number;coreReady:boolean;components:Record<Component,HealthCheck>;events:HealthEvent[];history?:HealthHistoryReport}
 
 export class HealthMonitor {
   private cached?:HealthSnapshot;
   private pending?:Promise<HealthSnapshot>;
   private stopped=false;
+  private generation=0;
   private timer?:ReturnType<typeof setInterval>;
   private readonly events:HealthEvent[]=[];
   private readonly running=new Map<Component,{controller:AbortController;promise:Promise<{status:HealthStatus;reason:'observed'|'failed'}>}>();
   private readonly cacheMs:number;
   private readonly timeoutMs:number;
-  constructor(private readonly probes:Partial<Record<Component,Probe>>,options:{cacheMs?:number;timeoutMs?:number}={}){
+  private readonly history?:HealthHistory;
+  constructor(private readonly probes:Partial<Record<Component,Probe>>,options:{cacheMs?:number;timeoutMs?:number;history?:HealthHistory}={}){
+    this.history=options.history;
     this.cacheMs=options.cacheMs??5000;this.timeoutMs=options.timeoutMs??1000;
     if(!Number.isSafeInteger(this.cacheMs)||this.cacheMs<0||!Number.isSafeInteger(this.timeoutMs)||this.timeoutMs<1||this.timeoutMs>30000)throw Error('Invalid health timing');
   }
@@ -43,21 +47,25 @@ export class HealthMonitor {
     if(this.stopped)return this.draining();
     if(this.pending){const result=await this.pending;return this.stopped?this.draining():structuredClone(result);}
     if(!force&&this.cached&&Date.now()-this.cached.checkedAt<this.cacheMs)return structuredClone(this.cached);
+    const generation=this.generation;
     this.pending=(async()=>{
       const checks=await Promise.all(COMPONENTS.map(component=>this.check(component)));
+      if(this.stopped||generation!==this.generation)return this.draining();
       const components=Object.fromEntries(COMPONENTS.map((component,i)=>[component,checks[i]!])) as Record<Component,HealthCheck>;
       const checkedAt=Date.now();
       for(const component of COMPONENTS){const from=this.cached?.components[component].status??'unknown',to=components[component].status;if(from!==to)this.events.push({component,from,to,at:checkedAt});}
       if(this.events.length>64)this.events.splice(0,this.events.length-64);
-      return this.cached={checkedAt,coreReady:components.database.status==='healthy'&&components.broker.status==='healthy',components,events:[...this.events]};
+      const result:HealthSnapshot={checkedAt,coreReady:components.database.status==='healthy'&&components.broker.status==='healthy',components,events:[...this.events]};
+      if(this.history){this.history.record(result);result.history=this.history.report();}
+      return this.cached=result;
     })();
     try{const result=await this.pending;return this.stopped?this.draining():structuredClone(result);}finally{this.pending=undefined;}
   }
   private draining():HealthSnapshot {
     const checkedAt=Date.now(),components=this.cached?structuredClone(this.cached.components):Object.fromEntries(COMPONENTS.map(c=>[c,{status:'unknown',reason:'observed',checkedAt,latencyMs:0}])) as Record<Component,HealthCheck>;
     components.application={status:'unavailable',reason:'draining',checkedAt,latencyMs:0};
-    return {checkedAt,coreReady:false,components,events:structuredClone(this.events)};
+    return {checkedAt,coreReady:false,components,events:structuredClone(this.events),...(this.history?{history:this.history.report()}:{})};
   }
   start(intervalMs=5000):void {if(this.timer)return;if(!Number.isSafeInteger(intervalMs)||intervalMs<100)throw Error('Invalid health polling interval');this.stopped=false;this.cached=undefined;void this.sample(true).catch(()=>{});this.timer=setInterval(()=>{void this.sample(true).catch(()=>{});},intervalMs);this.timer.unref();}
-  stop():void {this.stopped=true;if(this.timer)clearInterval(this.timer);this.timer=undefined;for(const entry of this.running.values())entry.controller.abort();}
+  stop():void {this.generation++;this.stopped=true;if(this.timer)clearInterval(this.timer);this.timer=undefined;for(const entry of this.running.values())entry.controller.abort();}
 }
