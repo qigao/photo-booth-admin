@@ -138,7 +138,7 @@ test('device HTTP routes enforce role, CSRF, validation and workspace boundaries
         if (/method="post"/.test(form[0])) assert.match(form[0], /action="\/logout"/, `${page}: management form outside modal`);
       }
     }
-    for (const operation of ['edit', 'diagnostic', 'connection', 'simulation', 'delete']) {
+    for (const operation of ['edit', 'diagnostic', 'connection', 'delete']) {
       const path = url + '/actions/' + operation;
       const actionHtml = await (await req(path)).text();
       assert.match(actionHtml.match(/<dialog[^>]*data-device-modal[\s\S]*?<\/dialog>/)![0], /data-device-content/);

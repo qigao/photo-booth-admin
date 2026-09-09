@@ -44,8 +44,8 @@ test('backend simulation reaches device and map through MQTT without exposing or
     assert.equal((await post(url + '/simulation', { operation: 'start', mode: 'success' })).status, 409);
     const map = await (await get('/locations/map')).json() as { locations: { online: number; attention: number }[]; devices: { connectionState: string }[] };
     assert.equal(map.locations[0].online, 1); assert.equal(map.devices[0].connectionState, 'online');
-    assert.match(await (await get('/devices?fragment=1')).text(), /Simulated telemetry/);
-    assert.match(await (await get(url + '/status')).text(), /Simulation is running/);
+    assert.match(await (await get('/devices?fragment=1')).text(), /Device telemetry/);
+    assert.match(await (await get(url + '/status')).text(), /This device is reporting normally/);
     assert.equal((await post(url + '/commands', { requestKey: randomUUID() })).status, 200);
     await until(() => store.telemetry.commands(ws.id, device.id)[0]?.status === 'succeeded');
     const activity = await (await get('/mqtt/activity')).json() as { entries: { direction: string; type: string; workspaceId: string }[] };

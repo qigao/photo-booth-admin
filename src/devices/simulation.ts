@@ -32,7 +32,7 @@ export class SimulationService extends EventEmitter {
     this.store.authorize(actor,'device.simulate',device.locationId);
     return device;
   }
-  async start(actor: User, deviceId: string, mode: unknown) {
+  async start(actor: User, deviceId: string, mode: unknown, transactionIntervalMs?: number) {
     const device = this.check(actor, deviceId);
     if (this.stopping) throw new RegistryError(503, 'Simulation is shutting down');
     if (device.credentialStatus === 'active') throw new RegistryError(409, 'Use an unprovisioned test device for simulation. This device has a physical-device credential.');
@@ -45,7 +45,7 @@ export class SimulationService extends EventEmitter {
       timer: setTimeout(() => { void this.stopInternal(deviceId); }, this.ttlMs) };
     lease.timer.unref(); this.leases.set(deviceId, lease);
     try {
-      const client = await startSimulator({ url: this.url(), deviceId, workspaceId: device.workspaceId, credential, mode, stateFile: ':memory:', signal: lease.controller.signal });
+      const client = await startSimulator({ url: this.url(), deviceId, workspaceId: device.workspaceId, credential, mode, transactionIntervalMs, stateFile: ':memory:', signal: lease.controller.signal });
       if (this.leases.get(deviceId) !== lease) { await client.close(); throw new RegistryError(409, 'Simulation stopped while connecting'); }
       lease.client = client;
     } catch {

@@ -16,6 +16,7 @@ function scalarFilters(req: Request): Record<string, string> {
 export function installDealerHomeRoutes(app: Express, store: PlatformStore) {
   app.get(['/dealer','/dealer/data','/dealer/details/:metric'],(req,res,next)=>{
     try {
+      if(req.path==='/dealer'){res.redirect(302,'/');return;}
       const actor = currentUser(res), input = scalarFilters(req);
       res.set('Cache-Control','no-store');
       const queryFor = (filters: Record<string,unknown>) => {

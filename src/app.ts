@@ -1,3 +1,4 @@
+import { installEventRoutes, eventSnapshot } from './event-center.js';
 import { validatePublicOrigin } from './deployment.js';
 import { installDealerHomeRoutes } from './dealer-home-routes.js';
 import { HealthMonitor } from './health.js';
@@ -66,10 +67,17 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   installPublicHealth(app,healthMonitor);
   app.get('/vendor/echarts.js', (_, res) => res.sendFile(join(root, 'node_modules/echarts/dist/echarts.min.js')));
   app.get('/vendor/htmx.js', (_, res) => res.sendFile(join(root, 'node_modules/htmx.org/dist/htmx.min.js')));
+  app.get('/vendor/alpine-ajax.js', (_, res) => res.sendFile(join(root, 'node_modules/@imacrayon/alpine-ajax/dist/cdn.min.js')));
   app.get('/vendor/alpine.js', (_, res) => res.sendFile(join(root, 'node_modules/alpinejs/dist/cdn.min.js')));
   app.use('/vendor/leaflet', express.static(join(root, 'node_modules/leaflet/dist')));
   installPhotoClaimRoutes(app,store,photoSigner,photoReader,thumbnails);
   installAuth(app, store, { secureCookies, publicOrigin });
+  app.use((req,res,next)=>{
+    const displaySource=process.env.FRAME_DATA_SOURCE==='simulation'?'simulation':'device';
+    res.locals.displaySource=displaySource;
+    if(displaySource==='simulation' && req.query.source===undefined){Object.defineProperty(req,'query',{value:{...req.query,source:displaySource},configurable:true});}
+    next();
+  });
   installPrivateHealth(app,store,healthMonitor);
   installPhotoDeliveryAdminRoutes(app,store,async(actor,orderId,revision)=>{
     if(!photoDeleter)throw new RegistryError(503,'Photo deletion is not configured');
@@ -92,12 +100,13 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   });
   installMemberRoutes(app, store);
   installPlatformRoutes(app, store);
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.locals.mapModels = booths.map(booth => booth.name);
     res.locals.mapTileUrl = process.env.FRAME_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     res.locals.mapAttribution = process.env.FRAME_MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     next();
   });
+  installEventRoutes(app, store);
   installDealerHomeRoutes(app, store);
   installServiceCenterRoutes(app, store);
   installConfigurationRoutes(app, store);
@@ -106,7 +115,7 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   installDeviceRoutes(app, store, simulation);
   app.get(['/analytics', '/analytics/data'], requirePermission(store,'analytics.read'), (req, res, next) => {
     try {
-      const report = store.analytics.report(currentUser(res).workspaceId, req.query, Date.now(), store.scope(currentUser(res),'analytics.read'));
+      const report = store.analytics.report(currentUser(res).workspaceId, {...req.query,source:req.query.source??'device'}, Date.now(), store.scope(currentUser(res),'analytics.read'));
       if (req.path.endsWith('/data')) res.json(report);
       else res.render('analytics', { report, devices: store.analytics.devices(currentUser(res).workspaceId, store.scope(currentUser(res),'analytics.read')) });
     } catch (error) {
@@ -120,7 +129,7 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
       const history = store.analytics.history(workspaceId, String(req.params.id), req.query, Date.now(), store.scope(currentUser(res),'analytics.read'));
       // Explicit device pages also show an empty real-data view for demo devices.
       let report: ReturnType<typeof store.analytics.report> | null = null;
-      let summaryNotice = 'No device-reported observations for this demo device. Choose Simulated to inspect its demo history.';
+      let summaryNotice = 'No observations are available for this device.';
       if (!(history.filters.source === 'device' && store.analytics.isDemo(String(req.params.id)))) {
         try { report = store.analytics.report(workspaceId, history.filters, Date.now(), store.scope(currentUser(res),'analytics.read')); }
         catch (error) {
@@ -145,7 +154,8 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   installOrderRoutes(app, store, photoSigner, photoReader, photoDeleter,thumbnails,deleting);
   app.get('/', (_req,res)=> {
     const workspaceId=currentUser(res).workspaceId;
-    res.render('index',{deviceCount:store.devices.list(workspaceId, {}, store.scope(currentUser(res),'device.read')).length,locationCount:store.devices.locations(workspaceId, store.scope(currentUser(res),'location.read')).length});
+    const actor=currentUser(res), snapshot=eventSnapshot(store,actor);
+    res.render('index',{snapshot,todayRevenue:snapshot.income===null?null:new Intl.NumberFormat('en',{style:'currency',currency:'CNY'}).format(snapshot.income/100)});
   });
   app.get('/audit', requirePermission(store,'audit.read','workspace'), (_req, res) => res.render('audit', { entries: store.audit(currentUser(res).workspaceId) }));
   app.use((_, res) => res.status(404).send('Page not found. <a href="/">Return to dashboard</a>'));

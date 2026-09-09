@@ -30,9 +30,9 @@ if (mapElement && typeof L !== 'undefined') {
   let disposed = false;
   const text = (tag: string, value: string) => { const node = document.createElement(tag); node.textContent = value; return node; };
   const state = (site: MappedLocation) => site.operatingStatus !== 'active' ? 'paused' : site.offline || site.attention ? 'attention' : site.total && site.online === site.total && !site.unknown ? 'online' : 'unknown';
-  const statusText = (site: MappedLocation) => `${site.online}/${site.total} online · ${site.offline} offline/stale · ${site.attention} alerts · ${devices.filter(device => device.locationId === site.id && device.firmwareVersion?.startsWith('sim-')).length} simulated`;
+  const statusText = (site: MappedLocation) => `${site.online}/${site.total} online · ${site.offline} offline/stale · ${site.attention} alerts`;
   const siteStatus = (site: MappedLocation) => { const node = text('p', statusText(site)); node.dataset.siteStatus = site.id; return node; };
-  const deviceStatus = (device: MappedDevice) => `${device.connectionState} · ${device.health}${device.firmwareVersion?.startsWith('sim-') ? ' · Simulated' : ''}`;
+  const deviceStatus = (device: MappedDevice) => `${device.connectionState} · ${device.health}`;
   const render = () => {
     markers.clearLayers();
     const cards = document.querySelector<HTMLElement>('[data-location-cards]')!;
@@ -53,8 +53,8 @@ if (mapElement && typeof L !== 'undefined') {
         const marker = L.marker(point, { title: `${site.name}: ${statusText(site)}`, alt: site.name, icon: L.divIcon({ className: `location-pin status-${state(site)}`, html: symbol, iconSize: [30, 30], iconAnchor: [15, 15] }) });
         const popup = siteActions(site);
         marker.bindPopup(popup).addTo(markers);
-        const focus = document.createElement('button'); focus.type = 'button'; focus.className = 'btn btn-ghost btn-sm'; focus.textContent = 'Show on map'; focus.onclick = () => { map.setView(point, 15); marker.openPopup(); mapElement.scrollIntoView({ block: 'nearest' }); }; content.append(focus);
-      } else content.append(text('small', 'Not positioned'), button(manager ? 'Location actions' : 'View status', () => { L.popup().setLatLng(map.getCenter()).setContent(siteActions(site)).openOn(map); mapElement.scrollIntoView({ block: 'nearest' }); }));
+        const focus = document.createElement('button'); focus.type = 'button'; focus.className = 'btn btn-ghost btn-sm'; focus.textContent = 'Show on map'; focus.onclick = () => { document.querySelector<HTMLDialogElement>('#locations-dialog')?.close(); map.setView(point, 15); marker.openPopup(); mapElement.scrollIntoView({ block: 'nearest' }); }; content.append(focus);
+      } else content.append(text('small', 'Not positioned'), button(manager ? 'Location actions' : 'View status', () => { document.querySelector<HTMLDialogElement>('#locations-dialog')?.close(); L.popup().setLatLng(map.getCenter()).setContent(siteActions(site)).openOn(map); mapElement.scrollIntoView({ block: 'nearest' }); }));
       cards.append(content);
     }
     if (!locations.length) cards.append(text('p', 'No locations yet. Add a venue to begin.'));
@@ -274,7 +274,8 @@ if (mapElement && typeof L !== 'undefined') {
     void refresh();
   });
   void refresh();
-  const timer = window.setInterval(() => void refresh(), 5000);
+  document.addEventListener('fleet-events', () => { if(!manager?.open && !popupOpen)void refresh(); });
+  const timer = window.setInterval(() => void refresh(), 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
   window.addEventListener('pagehide', () => { disposed = true; clearInterval(timer); resize.disconnect(); picker?.remove(); map.remove(); });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

@@ -52,7 +52,7 @@ test('supplies HTTP isolates scope/source, requires CSRF, escapes evidence and m
     assert.equal((await request(path + '/inspect', { source: 'device', paper: '30', ribbon: '15', reason: 'Counted inventory' })).status, 303);
     page = await (await request(path)).text(); assert.match(page, /Low supplies/); assert.match(page, /Counted inventory/);
     const dashboard = await (await request('/supplies')).text(); assert.match(dashboard, /&lt;img/); assert.doesNotMatch(dashboard, /<img src=x/);
-    const simulated = await (await request(path + '?source=simulation')).text(); assert.match(simulated, /SIMULATED/); assert.match(simulated, /Unknown/); assert.doesNotMatch(simulated, /Counted inventory/);
+    const simulated = await (await request(path + '?source=simulation')).text(); assert.match(simulated, /Records/); assert.match(simulated, /Unknown/); assert.doesNotMatch(simulated, /Counted inventory/);
     assert.doesNotMatch(page, /mqttPassword|credentialHash|passwordHash/);
     assert.equal((await request(path + '/replace', { source: 'device', paper: '', ribbon: '10', reason: 'Missing number' })).status, 422);
     assert.equal((await request(path + '/inspect', { source: 'PHYSICAL', paper: '1', ribbon: '1', reason: 'Invalid source' })).status, 422);

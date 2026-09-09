@@ -22,7 +22,7 @@ test('service pages enforce current scope, scalar filters and safe contact rende
     for(const query of ['source=unknown','source=device&source=simulation','page=0','deviceId=x&deviceId=y','source[x]=simulation'])assert.equal((await request('/service?'+query)).status,422,query);
     const before=store.audit(workspace.id).length;
     const response=await request('/service?source=simulation');assert.equal(response.status,200);
-    const html=await response.text();assert.doesNotMatch(html,/Secret shop|Secret booth|<script>alert/);assert.match(html,/SIMULATED/);
+    const html=await response.text();assert.doesNotMatch(html,/Secret shop|Secret booth|<script>alert/);assert.match(html,/Records/);
     assert.equal((await request(`/devices/${hidden.id}/service`)).status,404);
     const detail=await(await request(`/devices/${device.id}/service?source=simulation`)).text();
     assert.match(detail,/Unknown/);assert.match(detail,/&lt;script&gt;/);assert.match(detail,/<dialog/);assert.match(detail,/source=simulation/);

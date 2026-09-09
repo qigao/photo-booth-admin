@@ -114,7 +114,7 @@ test('analytics HTTP access is workspace-scoped, supports viewers and escapes em
   const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try{
     assert.equal((await fetch(base+'/analytics/data',{redirect:'manual'})).status,303);
-    const response=await fetch(base+'/analytics',{headers:{Cookie:`frame_session=${session.token}`}});
+    const response=await fetch(base+'/analytics?source=simulation',{headers:{Cookie:`frame_session=${session.token}`}});
     assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
     const html=await response.text();assert.doesNotMatch(html,/<script>alert\(1\)<\/script>/);
     const embedded=html.match(/id="analytics-data">([\s\S]*?)<\/script>/)![1];
@@ -231,10 +231,10 @@ test('device data page defaults to real reports and links from aggregate analysi
     const path=`/devices/${devices[2].id}/data`;
     assert.equal((await fetch(base+path,{redirect:'manual'})).status,303);
     const response=await fetch(base+path,{headers});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
-    const html=await response.text();assert.match(html,/DEVICE-REPORTED DATA/);assert.match(html,/No device-reported transactions/);assert.doesNotMatch(html,/<script>alert/);
+    const html=await response.text();assert.match(html,/Device data/);assert.match(html,/No\s+transactions/);assert.doesNotMatch(html,/<script>alert/);
     const simulated=await (await fetch(base+path+'?source=simulation&period=week',{headers})).text();
-    assert.match(simulated,/SIMULATED DATA/);assert.match(simulated,/Transaction history/);assert.match(simulated,/rel="next"/);assert.match(simulated,/href="\/devices" aria-current="page"/);
-    const analysis=await(await fetch(base+'/analytics',{headers})).text();assert.doesNotMatch(analysis,/data-analysis-rows|data-analysis-periods|View period data/);assert.ok(analysis.includes(path+'?'));
+    assert.match(simulated,/Device data/);assert.match(simulated,/Transaction history/);assert.match(simulated,/rel="next"/);assert.match(simulated,/href="\/devices" aria-current="page"/);
+    const analysis=await(await fetch(base+'/analytics?source=simulation',{headers})).text();assert.doesNotMatch(analysis,/data-analysis-rows|data-analysis-periods|View period data/);assert.ok(!analysis.includes(path+'?'));
     const manage=await(await fetch(base+`/devices/${devices[2].id}`,{headers})).text();assert.ok(manage.includes(`href="${path}"`));
     const other=store.createUser({email:'foreign@example.com',passwordHash:'test',role:'viewer',workspaceId:store.createWorkspace('Other').id});const foreign=store.createSession(other.id);
     assert.equal((await fetch(base+path,{headers:{Cookie:`frame_session=${foreign.token}`}})).status,404);

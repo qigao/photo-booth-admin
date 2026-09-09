@@ -80,7 +80,7 @@ test('map CRUD JSON actions enforce CSRF and roles; Overview is read-only', asyn
       if (path === '/') {
         assert.match(html, /data-editable="false"/);
         assert.doesNotMatch(html, /data-map-manager|data-device-editor|data-map-add/);
-        assert.match(html, /overview-monitor/); assert.match(html, /data-mqtt-panel/);
+        assert.match(html, /data-event-kind="mqtt"/); assert.doesNotMatch(html, /data-mqtt-panel/);
       } else {
         assert.match(html, /data-map-manager/); assert.match(html, /data-device-editor/); assert.match(html, /data-map-add/);
       }

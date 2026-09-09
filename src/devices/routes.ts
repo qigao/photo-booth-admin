@@ -12,6 +12,7 @@ import { RegistryError } from './types.js';
 const queryText = (value: unknown, max = 100) => typeof value === 'string' ? value.slice(0, max) : '';
 
 export function installDeviceRoutes(app: Express, store: PlatformStore, simulation?: SimulationService): void {
+  app.get('/devices/:id/actions/simulation', (_req,res)=>res.sendStatus(404));
   const registry = store.devices;
   const permit = (p: Permission, resource: 'any' | 'workspace' | 'device' | 'location' = 'any') => requirePermission(store, p, resource);
   const geocoder = new Geocoder(store);

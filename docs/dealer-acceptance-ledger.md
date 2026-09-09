@@ -157,3 +157,7 @@
 ### Additional browser evidence (2026-09-09)
 
 The isolated Playwright suite now verifies location modal create/edit/discard/delete and immediate table freshness, device registration/detail modal edit/discard/delete, and member role replacement/deactivation against an already signed-in browser. Nine behavior checks plus the parent pass locally on installed Chrome. Two location defects were reproduced before their fixes: stale All locations rows and a repeated discard prompt after closing a focused dirty input. These are partial #39/#40/#49 evidence, not acceptance of the entire role/scope matrix or hardware workflows. See `docs/browser-acceptance.md`.
+
+### Overview design revision (Issue #65)
+
+Per user direction, the duplicate Dealer home landing is merged into Overview, detailed records remain on their own pages, and shared icon launchers open message/list dialogs. New window HTTP uses Alpine AJAX; MQTT/operations updates use scoped native WebSocket. Backend daemon owns test generation; visible source selectors and simulator buttons are removed. Financial source isolation remains an internal requirement. Prior browser evidence is superseded by `docs/overview-events.md` and the updated browser suite. External deployment/hardware/payment and full workflow acceptance gates remain open.

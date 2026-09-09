@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 type Mode = 'success' | 'failure' | 'timeout' | 'duplicate';
 interface SimulatorOptions {
   url: string; deviceId: string; workspaceId: string; credential: string;
-  mode?: Mode; stateFile: string; signal?: AbortSignal;
+  transactionIntervalMs?: number; mode?: Mode; stateFile: string; signal?: AbortSignal;
 }
 export async function startSimulator(options: SimulatorOptions) {
   const url = new URL(options.url);
@@ -88,12 +88,19 @@ export async function startSimulator(options: SimulatorOptions) {
   client.on('error', () => {});
   ready();
   const timer = setInterval(heartbeat, 10_000);
+  let orderSequence=0;
+  const transactions=options.transactionIntervalMs?setInterval(()=>{
+    if(!client.connected)return;
+    const transactionId=randomUUID(),amountMinor=1800+(orderSequence++%5)*500,now=Date.now();
+    publish(JSON.stringify({v:1,id:randomUUID(),type:'order',orderId:randomUUID(),transactionId,amountMinor,currency:'CNY',paidAt:now,photoCount:0,photos:[]}));
+    if(orderSequence%4===0)publish(JSON.stringify({v:1,id:randomUUID(),type:'refund',transactionId:randomUUID(),paymentTransactionId:transactionId,amountMinor:500,currency:'CNY',occurredAt:now}));
+  },Math.max(1000,options.transactionIntervalMs)):undefined;
   let closed = false;
   return {
     disconnect() { client.stream.destroy(); },
     async close() {
       if (closed) return;
-      closed = true; clearInterval(timer); await client.endAsync(true); cache.close();
+      closed = true; clearInterval(timer);clearInterval(transactions); await client.endAsync(true); cache.close();
     },
   };
 }

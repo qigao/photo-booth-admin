@@ -32,12 +32,13 @@ test('order operations render scoped modals and enforce refund separation, CSRF 
     return fetch(base+path,{redirect:'manual',method:body?'POST':'GET',headers:{Cookie:`frame_session=${auth.token}`,...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},body:body?new URLSearchParams({_csrf:auth.csrf,...body}):undefined});
   };
   try {
+    const defaultHtml=await(await request('/orders/operations')).text();const defaultSource=defaultHtml.match(/name="source" value="([^"]*)"/)![1]!;assert.equal((await request('/orders/operations?source='+defaultSource)).status,200);
     let response = await request('/orders/operations',undefined,true);
     assert.equal(response.status,200); assert.doesNotMatch(await response.text(),/Secret booth/);
     assert.equal((await request(`/orders/operations/${secret}`,undefined,true)).status,404);
     response = await request(`/orders/operations/${simulated}`);
     assert.equal(response.status,200); const html = await response.text();
-    assert.match(html,/<dialog id="order-review"/); assert.match(html,/SIMULATED ORDER/); assert.match(html,/Simulate payment confirmation/);
+    assert.match(html,/<dialog id="order-review"/); assert.match(html,/Recorded order/); assert.doesNotMatch(html,/Simulate payment confirmation/);
     assert.equal((await request(`/orders/operations/${real}/simulate-payment`,{requestKey:randomUUID()})).status,409);
     assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID(),_csrf:'invalid'})).status,403);
     assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID()},true)).status,403);

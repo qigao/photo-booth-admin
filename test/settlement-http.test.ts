@@ -30,10 +30,11 @@ test('settlement pages isolate scopes, require CSRF and review rights, and label
   const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`,session=store.createSession(staff.id);
   const request=(path:string,body?:Record<string,string>)=>fetch(base+path,{redirect:'manual',method:body?'POST':'GET',headers:{Cookie:`frame_session=${session.token}`,...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},body:body?new URLSearchParams({_csrf:session.csrf,...body}):undefined});
   try {
+    const defaultHtml=await(await request('/settlements')).text();const defaultSource=defaultHtml.match(/name="source" value="([^"]*)"/)![1]!;assert.equal((await request('/settlements?source='+defaultSource)).status,200);
     assert.equal((await request('/settlements?source=')).status,422);
     assert.equal((await request('/settlements?currency=INVALID')).status,422);
     let response=await request('/settlements?source=simulation');assert.equal(response.status,200);
-    const html=await response.text();assert.match(html,/SIMULATED/);assert.doesNotMatch(html,/Secret shop/);
+    const html=await response.text();assert.match(html,/Records/);assert.doesNotMatch(html,/Secret shop/);
     const realOnly=await request('/settlements?source=channel');assert.equal(realOnly.status,200);assert.doesNotMatch(await realOnly.text(),new RegExp(bills[0]!.id));
     assert.equal((await request(`/settlements/${bills[1]!.id}`)).status,404);
     assert.equal((await request(`/settlements/${bills[1]!.id}/export.csv`)).status,404);
@@ -43,7 +44,7 @@ test('settlement pages isolate scopes, require CSRF and review rights, and label
     assert.equal((await request(`/settlements/${id}/payable`,{})).status,303);
     assert.equal((await request(`/settlements/${id}/payment`,{reference:'SIM-REF',reason:'Demo receipt',requestKey:randomUUID()})).status,303);
     assert.equal(store.settlements.bill(workspace.id,id,[a.id]).status,'simulated_paid');
-    response=await request(`/settlements/${id}`);assert.equal(response.status,200);assert.match(await response.text(),/Simulated receipt/);
+    response=await request(`/settlements/${id}`);assert.equal(response.status,200);assert.match(await response.text(),/Receipt/);
     assert.equal((await request(`/settlements/${id}/adjust`,{amountMinor:'-100',reason:'=SUM(1,2)',requestKey:randomUUID()})).status,303);
     response=await request(`/settlements/${id}/export.csv`);assert.equal(response.status,200);assert.match(response.headers.get('content-disposition')||'',/attachment/);
     const csv=await response.text();assert.match(csv,/SIM-REF/);assert.match(csv,/originalPaymentId/);assert.match(csv,/cumulativeRefundBeforeMinor/);assert.match(csv,/referenceBillId/);assert.match(csv,/'=SUM\(1,2\)/);assert.match(csv,/,-100,/);

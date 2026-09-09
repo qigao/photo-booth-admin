@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="frame">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Overview · Frame Admin</title><link rel="stylesheet" href="/assets/components.css"><link rel="stylesheet" href="/assets/styles.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><script defer src="/vendor/leaflet/leaflet.js"></script><script defer src="/assets/maps.js"></script><script defer src="/vendor/htmx.js"></script><script defer src="/assets/app.js"></script><script defer src="/vendor/alpine.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Overview · Frame Admin</title><link rel="stylesheet" href="/assets/components.css"><link rel="stylesheet" href="/assets/styles.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><script defer src="/vendor/leaflet/leaflet.js"></script><script defer src="/assets/maps.js"></script><script defer src="/vendor/htmx.js"></script><script defer src="/assets/app.js"></script><script defer src="/vendor/alpine-ajax.js"></script><script defer src="/assets/events.js"></script><script defer src="/vendor/alpine.js"></script></head>
 <body x-data="dashboard">
 <a class="skip" href="#main">Skip to content</a>
 <%- include('partials/icons') %>
@@ -8,10 +8,9 @@
 <div class="app-shell">
 <%- include('partials/topbar', { pageTitle: 'Overview' }) %>
 <main id="main">
-  <div class="page-heading"><div><div class="eyebrow">WORKSPACE OVERVIEW</div><h1>Devices, orders and live activity.</h1><p>Monitor machines and inspect their reported orders.</p></div><% if(canAny('order.read')) { %><a class="btn btn-primary" href="/bookings">View orders</a><% } %></div>
-  <section class="studio-stats" aria-label="Studio summary"><% [['Registered devices',deviceCount],['Locations',locationCount]].forEach(([label,value])=>{ %><article class="card studio-stat"><span><%= label %></span><strong><%= value %></strong></article><% }); %></section>
-  <div class="overview-monitor"><% if(canAny('location.read') || canAny('device.read')) { %><%- include('partials/location-map', { editable: false, selectedLocation: null }) %><% } %><% if(canAny('mqtt.read')) { %><%- include('partials/mqtt-activity') %><% } %></div>
-  <% if(canAny('order.read') || canAny('photo.view') || canAny('analytics.read')) { %><section class="card panel"><h2>Orders and photos</h2><p>View MQTT order records and the photos attached to each order.</p><div class="device-data-links"><% if(canAny('order.read')) { %><a class="btn btn-outline" href="/bookings">Orders</a><% } %><% if(canAny('photo.view')) { %><a class="btn btn-outline" href="/photos">Order photos</a><% } %><% if(canAny('analytics.read')) { %><a class="btn btn-outline" href="/analytics">Revenue analysis</a><% } %></div></section><% } %>
+  <div class="page-heading"><div><h1>Overview</h1><p>Today's business and device status.</p></div></div>
+  <section class="studio-stats" aria-label="Overview summary"><% if(todayRevenue!==null){ %><article class="card studio-stat"><span>Today's income</span><strong data-overview-revenue><%= todayRevenue %></strong><small>Reported payments · Asia/Shanghai</small></article><% } %><article class="card studio-stat"><span>Devices online</span><strong data-overview-online><%= snapshot.online %>/<%= snapshot.total %></strong></article><article class="card studio-stat"><span>Locations</span><strong><%= snapshot.locations.length %></strong></article></section>
+  <% if(canAny('location.read') || canAny('device.read')) { %><%- include('partials/location-map', { editable: false, selectedLocation: null }) %><% } %>
 </main></div>
 <%- include('partials/device-modal') %>
 <div id="request-error" class="alert alert-error request-error" role="alert" hidden>Something went wrong. Please try again.</div>

@@ -38,7 +38,7 @@ test('operations HTTP scopes tickets, escapes input, enforces CSRF and privately
     assert.equal((await request(path+'/attachments',{name:'oversize.pdf',body:Buffer.concat([maximum,Buffer.from('x')]).toString('base64')})).status,422);
     store.telemetry.ingest(devices[0]!,{v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'sim',config:'1'},Date.now(),'simulation');
     const simulated=await request('/operations/tickets',{deviceId:devices[0]!.id,title:'Simulated inspection',description:'Simulation only',source:'simulation'});assert.equal(simulated.status,303);
-    assert.match(await (await request(simulated.headers.get('location')!)).text(),/SIMULATED/);
+    assert.match(await (await request(simulated.headers.get('location')!)).text(),/Records/);
     const observed=Date.now();
     for(const at of [observed,observed+1000]){
       store.telemetry.ingest(devices[0]!,{v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'fault',firmware:'sim',config:'1',components:{printer:'fault',camera:'healthy',paper:'ready',upload:'healthy'}},at,'simulation');

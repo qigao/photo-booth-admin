@@ -63,7 +63,7 @@ test('dealer browser navigation and responsive filter layout', {timeout:60000}, 
    await modal.waitFor({state:'hidden'});
    const row=page.getByRole('row').filter({hasText:'Browser venue'});
    await row.waitFor({state:'visible'});
-   await page.getByText('Browse locations as a list',{exact:true}).click();
+   await page.locator('[data-event-kind=locations]').click();
    await page.locator('[data-location-cards]').getByRole('link',{name:'Browser venue',exact:true}).click();
    const edit=page.getByRole('dialog',{name:'Edit Browser venue',exact:true});
    await edit.getByLabel('Address',{exact:true}).fill('Discard this address');
@@ -124,6 +124,32 @@ test('dealer browser navigation and responsive filter layout', {timeout:60000}, 
     assert.ok(response?.status()===403||new URL(memberPage.url()).pathname==='/login','disabled member must lose access in the existing session');
    }finally{await context.close();}
   });
+  await t.test('one overview and icon-only windows load with Alpine AJAX and show message details',async()=>{
+   const location=store.devices.locations(owner.workspaceId)[0]!;
+   const device=store.devices.register(owner,{name:'Event booth',serial:'EVENT-UI-01',model:'Mini',locationId:location.id});
+   store.telemetry.received(device,{v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'1',config:'1'},true);
+   await page.goto(base+'/dealer');await page.waitForURL(base+'/');
+   assert.equal(await page.getByRole('link',{name:'Dealer home',exact:true}).count(),0);
+   assert.equal(await page.getByRole('heading',{name:'Orders and photos',exact:true}).count(),0);
+   const trigger=page.locator('[data-event-kind=mqtt]');
+   assert.equal((await trigger.innerText()).trim(),'');
+   const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/events/panel/mqtt');
+   await trigger.click();assert.equal((await response).request().headers()['x-alpine-request'],'true');
+   const modal=page.locator('#event-dialog');await modal.waitFor({state:'visible'});
+   await modal.getByRole('button',{name:/RX.*heartbeat.*Event booth/}).click();
+   const message=page.locator('#event-message');await message.waitFor({state:'visible'});
+   assert.ok((await message.textContent())?.includes('available'));
+   await page.keyboard.press('Escape');await message.waitFor({state:'hidden'});
+   await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});
+   let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
+   await page.route('**/events/panel/mqtt?*',async route=>{const response=await route.fetch();await gate;try{await route.fulfill({response});}catch{}});
+   await trigger.click();await modal.waitFor({state:'visible'});await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});release();
+   await page.unrouteAll({behavior:'wait'});await page.waitForFunction('document.getElementById("event-content").textContent === ""');
+   await page.getByRole('button',{name:'Hide activity windows',exact:true}).click();await trigger.waitFor({state:'hidden'});
+   await page.getByRole('button',{name:'Show activity windows',exact:true}).click();await trigger.waitFor({state:'visible'});
+   await page.locator('[data-event-kind=locations]').click();await page.locator('#locations-dialog').waitFor({state:'visible'});await page.keyboard.press('Escape');
+   await page.goto(base+'/analytics');assert.equal(await page.getByRole('heading',{name:'Device data',exact:true}).count(),0);assert.equal(await page.locator('select[name=source]').count(),0);
+  });
   await t.test('all navigation entries can be reached on a short desktop viewport',async()=>{
    await page.goto(base+'/');await page.setViewportSize({width:1440,height:720});
    const audit=page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Audit history',exact:true});
@@ -133,10 +159,10 @@ test('dealer browser navigation and responsive filter layout', {timeout:60000}, 
    await audit.click();await page.waitForURL(base+'/audit');
   });
   await t.test('desktop filters use available width instead of one tall column',async()=>{
-   await page.setViewportSize({width:1440,height:900});await page.goto(base+'/dealer');
-   const first=await page.locator('.dealer-filters input[name="from"]').boundingBox();
-   const second=await page.locator('.dealer-filters input[name="to"]').boundingBox();
-   const panel=await page.locator('.dealer-filters').boundingBox();assert.ok(first&&second&&panel);
+   await page.setViewportSize({width:1440,height:900});await page.goto(base+'/analytics');
+   const first=await page.locator('.analytics-filters input[name="from"]').boundingBox();
+   const second=await page.locator('.analytics-filters input[name="to"]').boundingBox();
+   const panel=await page.locator('.analytics-filters').boundingBox();assert.ok(first&&second&&panel);
    assert.ok(Math.abs(first.y-second.y)<2,'date filters must share a row on desktop');
    assert.ok(panel.height<320,'filter panel must not displace the financial summary below a full screen');
   });
@@ -149,22 +175,22 @@ test('dealer browser navigation and responsive filter layout', {timeout:60000}, 
    await page.keyboard.press('Escape');await page.locator('#main-navigation').waitFor({state:'hidden'});
   });
   await t.test('mobile filters remain within the viewport',async()=>{
-   await page.goto(base+'/dealer');
+   await page.goto(base+'/analytics');
    assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= window.innerWidth'));
-   const filters=page.locator('.dealer-filters');
-   for(const control of await filters.locator('input,select,button').all()){
+   const filters=page.locator('.analytics-filters');
+   for(const control of await filters.locator('input:not([type=hidden]),select,button').all()){
     const rect=await control.boundingBox();assert.ok(rect);assert.ok(rect.x>=0&&rect.x+rect.width<=390);
    }
   });
   await t.test('day, week and month controls update the rendered chart filters',async()=>{
-   await page.setViewportSize({width:1440,height:900});await page.goto(base+'/dealer');
+   await page.setViewportSize({width:1440,height:900});await page.goto(base+'/analytics');
    for(const period of ['week','month','day']){
-    const label=period[0]!.toUpperCase()+period.slice(1);
-    await page.getByRole('radio',{name:label,exact:true}).check();
-    await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'Apply filters',exact:true}).click()]);
+    const label={day:'日',week:'周',month:'月'}[period as 'day'|'week'|'month'];
+    await Promise.all([page.waitForResponse(response=>response.url().includes('/analytics/data?')),page.getByRole('radio',{name:label,exact:true}).check()]);
+    await page.waitForFunction('new URL(location.href).searchParams.get("period") === '+JSON.stringify(period));
     assert.equal(new URL(page.url()).searchParams.get('period'),period);
     assert.ok(await page.getByRole('radio',{name:label,exact:true}).isChecked());
-    await page.locator('[data-dealer-chart="trend"] canvas').first().waitFor({state:'visible'});
+    await page.locator('[data-chart="revenue"] canvas').first().waitFor({state:'visible'});
    }
   });
   assert.deepEqual(errors,[]);

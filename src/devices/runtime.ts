@@ -1,3 +1,4 @@
+import { eventSnapshot } from '../event-center.js';
 import { validatePublicOrigin } from '../deployment.js';
 import { EventEmitter } from 'node:events';
 import type { SimulationService } from './simulation.js';
@@ -41,7 +42,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   const identities = new WeakMap<Client, Device>();
   const simulationIds = new WeakMap<Client, string>();
   const active = new Map<string, Client>();
-  const browsers = new Map<WebSocket, { token: string; deviceId: string; workspaceId: string }>();
+  const browsers = new Map<WebSocket, { token: string; deviceId: string; workspaceId: string; signature?: string; sentAt?: number }>();
   let stopping = false;
   let brokerHealthy = true;
   // A persisted healthy row may belong to a process that crashed moments ago.
@@ -180,16 +181,24 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   broker.on('subscribe', (_subscriptions, client) => sendPending(client));
   store.telemetry.on('command', dispatch);
 
-  const snapshot = (socket: WebSocket) => {
+  const sendSnapshot = (socket: WebSocket) => {
     const identity = browsers.get(socket);
     if (!identity || socket.readyState !== WebSocket.OPEN) return;
     const user = store.session(identity.token)?.user;
+    if(!identity.deviceId){
+      if(!user || user.mustChangePassword || user.workspaceId!==identity.workspaceId){socket.close(1008,'Session expired');return;}
+      const payload=JSON.stringify(eventSnapshot(store,user));
+      if(socket.bufferedAmount>65536){socket.terminate();return;}
+      if(identity.signature!==payload||Date.now()-(identity.sentAt??0)>15000){socket.send(payload);identity.signature=payload;identity.sentAt=Date.now();}
+      return;
+    }
     const device = user?.workspaceId === identity.workspaceId ? store.devices.get(user.workspaceId, identity.deviceId, store.scope(user,'device.read')) : null;
     if (!user || user.mustChangePassword || !device) { socket.close(1008, 'Session expired'); return; }
     const payload = JSON.stringify({ type: 'snapshot', device, commands: store.telemetry.commands(user.workspaceId, device.id).filter(command => command.type === 'diagnostic') });
     if (socket.bufferedAmount > 65536) { socket.terminate(); return; }
     socket.send(payload);
   };
+  const snapshot=(socket:WebSocket)=>{try{sendSnapshot(socket);}catch{socket.close(1011,'Live data unavailable');}};
   const evaluateOperations = () => {
     try { store.operations.evaluate(); }
     catch { console.error('Operations evaluation failed; retrying on the next tick.'); }
@@ -232,13 +241,13 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
         ws.on('close', () => { limit.destroy(); duplex.destroy(); });
         broker.handle(duplex, req);
       });
-    } else if (url.pathname === '/live') {
+    } else if (url.pathname === '/live' || url.pathname === '/events') {
       const token = sessionToken(req);
       const user = store.session(token)?.user;
-      const deviceId = url.searchParams.get('device') ?? '';
+      const deviceId = url.pathname==='/events'?'':url.searchParams.get('device') ?? '';
       if (req.headers.origin !== (options.publicOrigin ?? `http://${req.headers.host}`)) { reject(403); return; }
       if (!user || user.mustChangePassword) { reject(401); return; }
-      if (!store.devices.get(user.workspaceId, deviceId, store.scope(user,'device.read'))) { reject(404); return; }
+      if (url.pathname==='/live' && !store.devices.get(user.workspaceId, deviceId, store.scope(user,'device.read'))) { reject(404); return; }
       if (live.clients.size >= 1000 || [...browsers.values()].filter(b => b.token === token).length >= 10) { reject(429); return; }
       live.handleUpgrade(req, socket, head, ws => {
         browsers.set(ws, { token, deviceId, workspaceId: user.workspaceId });
@@ -265,6 +274,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     ticks++;
     for (const [id, client] of active) { credentialChanged(id); if (ticks % 5 === 0) sendPending(client); }
     for (const [socket, identity] of browsers) {
+      if(!identity.deviceId){snapshot(socket);continue;}
       const user=store.session(identity.token)?.user;
       if(!user || user.mustChangePassword || user.workspaceId!==identity.workspaceId || !store.devices.get(user.workspaceId,identity.deviceId,store.scope(user,'device.read')))socket.close(1008,'Session expired');
     }

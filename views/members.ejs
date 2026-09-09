@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="frame"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Members · Frame Admin</title><link rel="stylesheet" href="/assets/components.css"><link rel="stylesheet" href="/assets/styles.css"><script defer src="/vendor/alpine.js"></script></head>
+<html lang="en" data-theme="frame"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Members · Frame Admin</title><link rel="stylesheet" href="/assets/components.css"><link rel="stylesheet" href="/assets/styles.css"><script defer src="/vendor/alpine-ajax.js"></script><script defer src="/assets/events.js"></script><script defer src="/vendor/alpine.js"></script></head>
 <body x-data="{mobileOpen:false}"><a class="skip" href="#main">Skip to content</a><%- include('partials/icons') %><%- include('partials/sidebar',{activePage:'members'}) %>
 <div class="app-shell"><%- include('partials/topbar',{pageTitle:'Members'}) %><main id="main">
 <div class="page-heading"><div><div class="eyebrow">YOUR TEAM</div><h1>Members</h1><p>Roles determine actions. Location scopes determine where each role applies.</p></div><button class="btn btn-primary" type="button" @click="$refs.create.showModal()">Create account</button></div>
