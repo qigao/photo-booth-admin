@@ -1,5 +1,9 @@
 # Photo booth administration roadmap
 
+## Dealer operating model (planned)
+
+The [dealer roadmap](dealer-roadmap.md) extends this foundation with multi-workspace memberships, fixed roles plus location scopes, order exception handling, reconciliation, settlement records and operational service workflows. GitHub parent: [#38](https://github.com/qigao/photo-booth-admin/issues/38). Its acceptance criteria are planned work, not implemented functionality. The one-workspace/admin-viewer descriptions below describe the existing foundation; they are superseded only when the corresponding migration is delivered.
+
 ## Current implementation
 
 The foundation has a strict TypeScript Express server, EJS templates, daisyUI/Tailwind components, Alpine interactions, HTMX booking filters and forms, and CSV export. The database/authentication increment adds SQLite migrations, explicit legacy JSON import, password-based admin/viewer accounts, hashed server-side sessions, CSRF checks and workspace-scoped bookings/audit history. Device availability/session counts are sample data. Booked revenue is not payment settlement data. Actual hardware connectivity and payments are not implemented.
