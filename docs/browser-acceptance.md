@@ -125,3 +125,9 @@ Adding condition-based opener-focus assertions to the existing Print remaining c
 Chrome reproduced a creation failure returning422 with the Create dealer modal closed. Creation errors now reopen that modal and show its alert inside it. Only bounded dealer name and owner email are preserved, escaped by EJS; both password inputs remain blank.
 
 The isolated platform browser test corrects a password mismatch, creates a separate owner membership with the first-password-change flag and no platform role, then revokes the acting platform administrator while a new creation form is open. The old submission returns403 and neither account nor workspace is created. No live platform roles or real dealer accounts are changed. Actual new-owner login and the complete platform role matrix are separate checks.
+
+## Newly created owner login (2026-09-10)
+
+The platform creation Chrome fixture now signs in the newly created owner in a separate browser context. The initial password leads to mandatory replacement; a direct devices URL also returns to that screen. Replacement clears the flag and opens the new dealer's workspace. The account receives403 for platform administration and404 for a seeded foreign-workspace device. After clearing cookies, the initial password returns401 and the replacement password successfully signs in.
+
+This closes the new-owner login gap noted above for this isolated scenario. It does not validate every cross-workspace endpoint, recovery email, live account or complete role matrix. No live credentials are modified.
