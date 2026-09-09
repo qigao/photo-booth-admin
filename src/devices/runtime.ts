@@ -271,16 +271,20 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   }, options.tickMs ?? 1000);
   timer.unref();
   return { health() {return brokerHealthy&&!stopping&&Date.now()-healthTickAt<=Math.max(5000,(options.tickMs??1000)*3)?'healthy' as const:'unavailable' as const;}, async close() {
-    brokerHealthy=false;store.operations.observeRuntime(false);
-    await options.simulation?.close();
+    brokerHealthy=false;
+    stopping = true; clearInterval(timer); server.off('upgrade', upgrade);
+    try {
+      try { store.operations.observeRuntime(false); }
+      finally { await options.simulation?.close(); }
+    } finally {
     options.simulation?.off('credential', credentialChanged);
     store.configuration.setSimulationAuthorizer(()=>false);
-    stopping = true; clearInterval(timer); server.off('upgrade', upgrade);
     store.memberships.off('change',membershipChanged);
     store.telemetry.off('change', changed); store.devices.off('change', changed); store.telemetry.off('command', dispatch); store.devices.off('credential', credentialChanged);
     for (const socket of live.clients) socket.terminate();
     for (const socket of mqtt.clients) socket.terminate();
     await new Promise<void>(resolve => broker.close(resolve));
     await Promise.all([new Promise<void>(resolve => mqtt.close(() => resolve())), new Promise<void>(resolve => live.close(() => resolve()))]);
+    }
   } };
 }

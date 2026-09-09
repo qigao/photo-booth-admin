@@ -19,3 +19,7 @@ Wire database read probe through PlatformStore, broker status through runtime's 
 ## Deployment configuration increment
 
 Validate exact canonical public origins at server startup before opening SQLite, and at application/runtime construction. Secure-cookie mode requires HTTPS. Reject credential-bearing URLs, paths, queries, fragments and noncanonical values rather than accepting configuration that cannot match browser Origin. Add rejection regression tests and retain existing HTTPS cookie/CSRF coverage. Document proxy topology, shared IP-rate-limit limitation, actual HTTPS/WSS/rotation evidence and recovery cutover gates in docs/deployment.md. This increment does not deploy or certify an external endpoint.
+
+## Parameterized MQTT load rehearsal
+
+Add an isolated CLI with explicit new output directory, device count (4..100), order count and requested aggregate rate. Create two dealers and two locations each, run the actual broker on an ephemeral loopback port with synthetic device credentials, send simulated orders through MQTT QoS1, reconnect one client and replay both a duplicate and an offline-buffered order. Verify exact per-dealer counts/revenue, cross-dealer access denial, and consistent backup/restore of the generated database. Report requested versus achieved throughput, acknowledgement latency and scheduling lag plus backup/restore durations; none are confirmed capacity, RPO/RTO or physical/provider evidence. No existing database/endpoint/credentials accepted. Keep all-role/refund/reconciliation and actual endpoint gates open.
