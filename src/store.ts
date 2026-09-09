@@ -19,7 +19,7 @@ export class PlatformStore {
   constructor(file: string) {
     this.db = openDatabase(file);
     this.analytics = new AnalyticsStore(this.db);
-    this.orders = new OrderStore(this.db, this.analytics);
+    this.orders = new OrderStore(this.db, this.analytics, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders);
     this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
   }

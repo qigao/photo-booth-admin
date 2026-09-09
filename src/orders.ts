@@ -1,15 +1,16 @@
+import type { User } from './types.js';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AnalyticsStore, DataSource } from './devices/analytics.js';
 import type { Device } from './devices/types.js';
 import { RegistryError } from './devices/types.js';
 import { analyticsFilters } from './devices/analytics.js';
 export interface OrderReport { orderId: string; transactionId: string; amountMinor: number; currency: string; paidAt: number; photoCount: number; photos: string[]; }
-export interface Order extends OrderReport { deviceId: string; deviceName: string; serial: string; source: DataSource; receivedAt: number; }
+export interface Order extends OrderReport { deviceId: string; deviceName: string; serial: string; source: DataSource; receivedAt: number; photoStates: Record<number,'pending'|'deleted'>; }
 const columns = `o.order_id AS orderId,o.device_id AS deviceId,d.name AS deviceName,d.serial,o.transaction_id AS transactionId,o.photo_count AS photoCount,o.photos_json AS photos,p.amount_minor AS amountMinor,p.currency,p.occurred_at AS paidAt,p.source,o.received_at AS receivedAt`;
 const joins = `device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id JOIN devices d ON d.id=o.device_id AND d.workspace_id=o.workspace_id`;
-function decode(row: unknown): Order { const value = row as Order & { photos: string }; return {...value, photos: JSON.parse(value.photos) as string[]}; }
+function decode(row: unknown): Order { const value = row as Order & { photos: string }; return {...value, photoStates:{}, photos: JSON.parse(value.photos) as string[]}; }
 export class OrderStore {
-  constructor(private readonly db: DatabaseSync, private readonly analytics: AnalyticsStore) {}
+  constructor(private readonly db: DatabaseSync, private readonly analytics: AnalyticsStore, private readonly audit: (actor: User, action: string, target: string, outcome: string)=>void) {}
   // Caller supplies the telemetry transaction, so order, payment and message dedupe commit together.
   ingest(device: Pick<Device,'id'|'workspaceId'>, event: OrderReport, source: DataSource, now: number): boolean {
     const prefix = `${device.workspaceId}/${device.id}/${event.orderId}/`;
@@ -29,7 +30,38 @@ export class OrderStore {
   }
   get(workspaceId: string, orderId: string): Order {
     const row=this.db.prepare(`SELECT ${columns} FROM ${joins} WHERE o.workspace_id=? AND o.order_id=?`).get(workspaceId,orderId);
-    if(!row) throw new RegistryError(404,'Order not found'); return decode(row);
+    if(!row) throw new RegistryError(404,'Order not found'); return this.withPhotoStates(workspaceId,decode(row));
+  }
+  private withPhotoStates(workspaceId: string, order: Order): Order {
+    for(const row of this.db.prepare('SELECT photo_index,status FROM order_photo_deletions WHERE workspace_id=? AND order_id=?').all(workspaceId,order.orderId)) order.photoStates[Number(row.photo_index)]=row.status as 'pending'|'deleted';
+    return order;
+  }
+  photo(workspaceId: string,orderId: string,index: number,allowDeleted=false) {
+    const order=this.get(workspaceId,orderId),key=order.photos[index];
+    if(!Number.isInteger(index)||index<0||!key) throw new RegistryError(404,'Photo not found');
+    if(!key.startsWith(`${workspaceId}/${order.deviceId}/${orderId}/`)) throw new RegistryError(403,'Photo does not belong to this order');
+    if(!allowDeleted && order.photoStates[index]) throw new RegistryError(410,'Photo removed or awaiting deletion');
+    return {key,status:order.photoStates[index]};
+  }
+  beginDelete(actor: User,orderId: string,index: number) {
+    if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required');
+    const photo=this.photo(actor.workspaceId,orderId,index,true);
+    if(photo.status) return photo;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare("INSERT INTO order_photo_deletions(workspace_id,order_id,photo_index,status,actor_id,requested_at) VALUES (?,?,?,'pending',?,?)").run(actor.workspaceId,orderId,index,actor.id,Date.now());
+      this.audit(actor,'order.photo.delete.requested',`${orderId}:${index}`,'pending');
+      this.db.exec('COMMIT');return {...photo,status:'pending' as const};
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
+  }
+  finishDelete(actor: User,orderId: string,index: number) {
+    if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const changed=this.db.prepare("UPDATE order_photo_deletions SET status='deleted',deleted_at=? WHERE workspace_id=? AND order_id=? AND photo_index=? AND status='pending'").run(Date.now(),actor.workspaceId,orderId,index);
+      if(changed.changes) this.audit(actor,'order.photo.deleted',`${orderId}:${index}`,'succeeded');
+      this.db.exec('COMMIT');
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
   }
   list(workspaceId: string, input: Record<string,unknown>, now=Date.now()) {
     const filters=analyticsFilters({...input,source:input.source||'device'},now);
@@ -41,7 +73,7 @@ export class OrderStore {
     const args=[workspaceId,filters.source,filters.currency,filters.start,filters.end,filters.deviceId,filters.deviceId,q,q,Number(photosOnly)];
     const total=Number(this.db.prepare(`SELECT COUNT(*) AS total FROM ${joins} WHERE ${where}`).get(...args)!.total);
     const pages=Math.max(1,Math.ceil(total/50)); if(page>pages) throw new RegistryError(422,'Order page out of range');
-    const rows=this.db.prepare(`SELECT ${columns} FROM ${joins} WHERE ${where} ORDER BY p.occurred_at DESC,o.order_id LIMIT 50 OFFSET ?`).all(...args,(page-1)*50).map(decode);
+    const rows=this.db.prepare(`SELECT ${columns} FROM ${joins} WHERE ${where} ORDER BY p.occurred_at DESC,o.order_id LIMIT 50 OFFSET ?`).all(...args,(page-1)*50).map(row=>this.withPhotoStates(workspaceId,decode(row)));
     return {rows,total,pages,page,filters,q};
   }
 }

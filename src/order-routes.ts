@@ -2,8 +2,9 @@ import type { Express } from 'express';
 import { currentUser, requireAdmin } from './auth.js';
 import type { PlatformStore } from './store.js';
 import { RegistryError } from './devices/types.js';
-import type { PhotoSigner } from './order-photos.js';
-export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?: PhotoSigner) {
+import type { PhotoSigner, PhotoReader, PhotoDeleter } from './order-photos.js';
+export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?: PhotoSigner, readPhoto?: PhotoReader, deletePhoto?: PhotoDeleter) {
+  const deleting=new Set<string>();
   app.get('/booths',(_req,res)=>res.redirect(303,'/photos'));
   app.post('/bookings',requireAdmin,(_req,res)=>res.status(405).set('Allow','GET').send('Orders are reported through MQTT.'));
   app.get(['/bookings','/photos','/bookings/:orderId'],(req,res,next)=>{
@@ -14,22 +15,53 @@ export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?:
       const result=store.orders.list(workspaceId,{...req.query,photosOnly:mode==='photos'});
       const pageUrl=(page:number)=>`${mode==='photos'?'/photos':'/bookings'}?${new URLSearchParams({from:result.filters.from,to:result.filters.to,source:result.filters.source,currency:result.filters.currency,deviceId:result.filters.deviceId,q:result.q,page:String(page)})}`;
       const returnUrl=pageUrl(result.page);
-      res.render(req.query.fragment==='1'?'orders/table':'orders/page',{result,selected,mode,pageUrl,photosConfigured:!!signPhoto,returnUrl});
+      res.render(req.query.fragment==='1'?'orders/table':'orders/page',{result,selected,mode,pageUrl,photosConfigured:!!signPhoto,previewConfigured:!!readPhoto,deleteConfigured:!!deletePhoto,returnUrl});
     } catch(error) { if(error instanceof RegistryError) res.status(error.status).send(error.message);else next(error); }
   });
   app.get('/bookings/:orderId/photos/:index',async(req,res,next)=>{
     try {
-      const order=store.orders.get(currentUser(res).workspaceId,req.params.orderId);
-      if(!/^(0|[1-9][0-9]?)$/.test(req.params.index)||!order.photos[Number(req.params.index)]) throw new RegistryError(404,'Photo not found');
+      if(!/^(0|[1-9][0-9]?)$/.test(String(req.params.index))) throw new RegistryError(404,'Photo not found');
+      const {key}=store.orders.photo(currentUser(res).workspaceId,req.params.orderId,Number(req.params.index));
       if(!signPhoto) throw new RegistryError(503,'Photo access is not configured.');
-      const prefix=`${currentUser(res).workspaceId}/${order.deviceId}/${order.orderId}/`;
-      const key=order.photos[Number(req.params.index)];
-      if(!key.startsWith(prefix)) throw new RegistryError(403,'Photo does not belong to this order');
       let url: string;
       try { url=await signPhoto(key); } catch { throw new RegistryError(503,'Photo access is temporarily unavailable.'); }
+      store.orders.photo(currentUser(res).workspaceId,req.params.orderId,Number(req.params.index));
       if(new URL(url).protocol!=='https:') throw new RegistryError(503,'Photo access is temporarily unavailable.');
       res.set('Referrer-Policy','no-referrer').redirect(303,url);
     } catch(error) { if(error instanceof RegistryError) res.status(error.status).send(error.message);else next(error); }
+  });
+  app.get('/bookings/:orderId/photos/:index/preview',async(req,res,next)=>{
+    try {
+      if(!/^(0|[1-9][0-9]?)$/.test(String(req.params.index))) throw new RegistryError(404,'Photo not found');
+      const {key}=store.orders.photo(currentUser(res).workspaceId,req.params.orderId,Number(req.params.index));
+      if(!readPhoto) throw new RegistryError(503,'Photo preview is not configured.');
+      if(!store.consumeLimit(`photo-preview:${currentUser(res).id}`,120,60000)) throw new RegistryError(429,'Too many photo previews');
+      let photo;
+      try{photo=await readPhoto(key);}catch{throw new RegistryError(503,'Photo preview unavailable. Try downloading the photo.');}
+      // A deletion may have started while storage was being read.
+      store.orders.photo(currentUser(res).workspaceId,req.params.orderId,Number(req.params.index));
+      res.set({'Content-Type':photo.contentType,'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'",'Referrer-Policy':'no-referrer','Content-Disposition':'inline'}).send(Buffer.from(photo.body));
+    } catch(error) { if(error instanceof RegistryError) res.status(error.status).send(error.message);else next(error); }
+  });
+  app.post('/bookings/:orderId/photos/:index/delete',requireAdmin,async(req,res,next)=>{
+    const lock=`${currentUser(res).workspaceId}:${req.params.orderId}:${req.params.index}`;
+    if(deleting.has(lock)) {res.status(409).send('Photo deletion is already in progress');return;}
+    deleting.add(lock);
+    try {
+      if(req.body.confirm!=='delete') throw new RegistryError(422,'Confirm photo deletion');
+      if(!/^(0|[1-9][0-9]?)$/.test(String(req.params.index))) throw new RegistryError(404,'Photo not found');
+      if(!deletePhoto) throw new RegistryError(503,'Photo deletion is not configured.');
+      const actor=currentUser(res),index=Number(req.params.index);
+      const photo=store.orders.beginDelete(actor,String(req.params.orderId),index);
+      if(photo.status!=='deleted') {
+        try{await deletePhoto(photo.key);store.orders.finishDelete(actor,String(req.params.orderId),index);}
+        catch { /* Pending tombstone blocks access and permits a safe retry after storage or DB failure. */ }
+      }
+      const query=new URLSearchParams();
+      for(const name of ['from','to','source','currency','deviceId','q','page','origin']) if(typeof req.body[name]==='string')query.set(name,req.body[name]);
+      res.redirect(303,`/bookings/${encodeURIComponent(String(req.params.orderId))}?${query}`);
+    } catch(error) { if(error instanceof RegistryError) res.status(error.status).send(error.message);else next(error); }
+    finally{deleting.delete(lock);}
   });
   app.get('/export.csv',(req,res,next)=>{
     try {

@@ -109,3 +109,42 @@ test('order demo rejects remote plaintext MQTT before database or credential cha
   assert.notEqual(result.status,0);assert.match(result.stderr,/Use WSS/);assert.equal(existsSync(file),false);
  }finally{await rm(directory,{recursive:true,force:true});}
 });
+
+test('gallery previews and deletion enforce roles, confirmation and durable replay-safe state',async()=>{
+ const {store,actor,device,event,key}=setup();store.telemetry.ingest(device,{...event,photos:[key('1'),key('2')]});
+ let fail=true,calls=0,signHook=()=>{};
+ const app=createApp({store,photoSigner:async()=>{signHook();return 'https://example.com/photo';},photoReader:async()=>({body:Buffer.from('<svg/>'),contentType:'image/svg+xml'}),photoDeleter:async()=>{calls++;if(fail)throw new Error('Storage unavailable');}});
+ const server=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+ const admin=store.createSession(actor.id);const viewer=store.createUser({email:'photo-viewer@example.com',passwordHash:'test',role:'viewer',workspaceId:actor.workspaceId});const read=store.createSession(viewer.id);
+ const path=`/bookings/${event.orderId}/photos/0`;
+ const request=(url:string,session:typeof admin,body?:Record<string,string>)=>fetch(base+url,{headers:{Cookie:`frame_session=${session.token}`},redirect:'manual',...(body?{method:'POST',body:new URLSearchParams(body)}:{})});
+ try {
+  const gallery=await(await request('/photos',read)).text();assert.match(gallery,/booth-grid photo-gallery/);assert.match(gallery,/class="card booth-card"/);assert.match(gallery,/\/preview/);
+  const preview=await request(path+'/preview',read);assert.equal(preview.status,200);assert.match(preview.headers.get('content-security-policy')!,/sandbox/);assert.equal(preview.headers.get('cache-control'),'no-store');
+  const view=await(await request(`/bookings/${event.orderId}`,read)).text();assert.doesNotMatch(view,/Confirm delete/);
+  assert.equal((await request(path+'/delete',read,{_csrf:read.csrf,confirm:'delete'})).status,403);
+  assert.equal((await request(path+'/delete',admin,{confirm:'delete'})).status,403);
+  assert.equal((await request(path+'/delete',admin,{_csrf:admin.csrf})).status,422);assert.equal(calls,0);
+  assert.equal((await request(path+'/delete',admin,{_csrf:admin.csrf,confirm:'delete',origin:'photos'})).status,303);
+  assert.equal(store.orders.get(actor.workspaceId,event.orderId).photoStates[0],'pending');assert.equal((await request(path,read)).status,410);assert.equal((await request(path+'/preview',read)).status,410);
+  fail=false;assert.equal((await request(path+'/delete',admin,{_csrf:admin.csrf,confirm:'delete'})).status,303);
+  assert.equal(store.orders.get(actor.workspaceId,event.orderId).photoStates[0],'deleted');assert.equal(calls,2);
+  await request(path+'/delete',admin,{_csrf:admin.csrf,confirm:'delete'});assert.equal(calls,2);
+  store.telemetry.ingest(device,{...event,id:randomUUID(),photos:[key('1'),key('2')]});assert.equal(store.orders.get(actor.workspaceId,event.orderId).photoStates[0],'deleted');
+  assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).revenueMinor,event.amountMinor);assert.equal(store.orders.get(actor.workspaceId,event.orderId).photoCount,2);
+  assert.equal(store.audit(actor.workspaceId).filter(e=>e.action==='order.photo.deleted').length,1);
+  signHook=()=>{store.orders.beginDelete(actor,event.orderId,1);};assert.equal((await request(`/bookings/${event.orderId}/photos/1`,read)).status,410);
+  const foreign=store.createUser({email:'photo-foreign@example.com',passwordHash:'test',role:'admin',workspaceId:store.createWorkspace('Photo foreign').id});const other=store.createSession(foreign.id);
+  assert.equal((await request(path+'/delete',other,{_csrf:other.csrf,confirm:'delete'})).status,404);
+ }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
+});
+test('pending photo deletion survives restart and failed audit blocks external deletion admission',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'photo-state-'));const file=join(directory,'db.sqlite');const {store,actor,device,event,key}=setup(file);
+ try {
+  store.telemetry.ingest(device,{...event,photos:[key('1'),key('2')]});
+  const audit=store.recordAudit.bind(store);store.recordAudit=()=>{throw new Error('Audit unavailable');};
+  assert.throws(()=>store.orders.beginDelete(actor,event.orderId,0),/Audit unavailable/);assert.equal(store.orders.photo(actor.workspaceId,event.orderId,0).status,undefined);
+  store.recordAudit=audit;store.orders.beginDelete(actor,event.orderId,0);store.close();
+  const restarted=new PlatformStore(file);try {assert.equal(restarted.orders.get(actor.workspaceId,event.orderId).photoStates[0],'pending');restarted.orders.finishDelete(actor,event.orderId,0);assert.throws(()=>restarted.orders.photo(actor.workspaceId,event.orderId,0),/removed/);}finally{restarted.close();}
+ }finally{await rm(directory,{recursive:true,force:true});}
+});

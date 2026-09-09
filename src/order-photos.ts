@@ -1,7 +1,9 @@
-import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 export type PhotoSigner = (key: string) => Promise<string>;
-export function configuredPhotoSigner(): PhotoSigner | undefined {
+export type PhotoReader = (key: string) => Promise<{body: Uint8Array; contentType: string}>;
+export type PhotoDeleter = (key: string) => Promise<void>;
+function configuredClient(deleting=false) {
   const bucket=process.env.FRAME_PHOTO_BUCKET,region=process.env.AWS_REGION;
   if(!bucket || !region) return undefined;
   const endpoint=process.env.FRAME_S3_ENDPOINT;
@@ -9,6 +11,33 @@ export function configuredPhotoSigner(): PhotoSigner | undefined {
     const url=new URL(endpoint);
     if(url.protocol!=='https:' || url.username || url.password || url.search || url.hash || url.pathname!=='/') throw new Error('FRAME_S3_ENDPOINT must be an HTTPS origin');
   }
-  const client=new S3Client({region,endpoint,forcePathStyle:process.env.FRAME_S3_FORCE_PATH_STYLE==='true'});
-  return key=>getSignedUrl(client,new GetObjectCommand({Bucket:bucket,Key:key,ResponseContentDisposition:'attachment'}),{expiresIn:60});
+  if(deleting && (!process.env.FRAME_S3_DELETE_ACCESS_KEY || !process.env.FRAME_S3_DELETE_SECRET_KEY)) return undefined;
+  const client=new S3Client({region,endpoint,credentials:deleting ? {accessKeyId:process.env.FRAME_S3_DELETE_ACCESS_KEY!,secretAccessKey:process.env.FRAME_S3_DELETE_SECRET_KEY!}:undefined,forcePathStyle:process.env.FRAME_S3_FORCE_PATH_STYLE==='true'});
+  return {client,bucket};
+}
+
+export function configuredPhotoSigner(): PhotoSigner | undefined {
+ const config=configuredClient();if(!config)return undefined;
+ return key=>getSignedUrl(config.client,new GetObjectCommand({Bucket:config.bucket,Key:key,ResponseContentDisposition:'attachment'}),{expiresIn:60});
+}
+export function configuredPhotoReader(): PhotoReader | undefined {
+ const config=configuredClient();if(!config)return undefined;
+ return async key=>{
+  const object=await config.client.send(new GetObjectCommand({Bucket:config.bucket,Key:key}),{abortSignal:AbortSignal.timeout(15000)});
+  const type=object.ContentType?.split(';')[0].trim();
+  if(!object.Body) throw new Error('Preview unavailable');
+  // Read bounded chunks before sending a response; no arbitrary HTML or script content types.
+  const stream=object.Body as import('node:stream').Readable;
+  const timer=setTimeout(()=>stream.destroy(new Error('Preview timed out')),15000);
+  try {
+   if(!type || !['image/jpeg','image/png','image/webp','image/gif','image/avif','image/svg+xml'].includes(type) || Number(object.ContentLength)>10*1024*1024) throw new Error('Preview unavailable');
+   let size=0;const chunks:Buffer[]=[];
+   for await(const chunk of stream) { const bytes=Buffer.from(chunk);size+=bytes.length;if(size>10*1024*1024)throw new Error('Preview unavailable');chunks.push(bytes); }
+   return {body:Buffer.concat(chunks),contentType:type};
+  }finally{clearTimeout(timer);stream.destroy();}
+ };
+}
+export function configuredPhotoDeleter(): PhotoDeleter | undefined {
+ const config=configuredClient(true);if(!config)return undefined;
+ return async key=>{await config.client.send(new DeleteObjectCommand({Bucket:config.bucket,Key:key}),{abortSignal:AbortSignal.timeout(15000)});};
 }

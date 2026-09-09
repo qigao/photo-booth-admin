@@ -38,3 +38,5 @@ Payment/refund comparison: [#26](https://github.com/qigao/photo-booth-admin/issu
 Device data pages: [#28](https://github.com/qigao/photo-booth-admin/issues/28), stacked on #27. Device history moves out of Analytics into a dedicated page with scoped transaction pagination, period summaries and navigation from device management.
 
 MQTT orders and S3 photos: [#30](https://github.com/qigao/photo-booth-admin/issues/30), stacked on #29. Replaces Bookings/Booth models UI with reported machine orders and per-order photo modals. Private RustFS signing with restricted backend credentials. [Protocol and configuration](orders.md).
+
+Photo gallery management: [#32](https://github.com/qigao/photo-booth-admin/issues/32), stacked on #31. Booth-style photo cards, authenticated image previews, administrator-confirmed S3 deletion and durable audited tombstones with retry.

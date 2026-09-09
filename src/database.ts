@@ -108,6 +108,13 @@ const migrations = [
     FOREIGN KEY(workspace_id,transaction_id) REFERENCES reported_payments(workspace_id,transaction_id)
    ) STRICT;
    CREATE INDEX IF NOT EXISTS orders_device ON device_orders(workspace_id,device_id,received_at);`,
+  `CREATE TABLE IF NOT EXISTS order_photo_deletions (
+    workspace_id TEXT NOT NULL, order_id TEXT NOT NULL, photo_index INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending','deleted')), actor_id TEXT NOT NULL,
+    requested_at INTEGER NOT NULL, deleted_at INTEGER,
+    PRIMARY KEY(workspace_id,order_id,photo_index),
+    FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)
+   ) STRICT;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

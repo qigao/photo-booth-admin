@@ -1,5 +1,5 @@
 import { installOrderRoutes } from './order-routes.js';
-import { configuredPhotoSigner, type PhotoSigner } from './order-photos.js';
+import { configuredPhotoSigner, configuredPhotoReader, configuredPhotoDeleter, type PhotoSigner, type PhotoReader, type PhotoDeleter } from './order-photos.js';
 import { RegistryError } from './devices/types.js';
 import type { SimulationService } from './devices/simulation.js';
 import express from 'express';
@@ -11,9 +11,9 @@ import { installAuth, currentUser, requireAdmin } from './auth.js';
 import { root } from './paths.js';
 import { installDeviceRoutes } from './devices/routes.js';
 
-export interface AppOptions { store: PlatformStore; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; }
+export interface AppOptions { store: PlatformStore; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
 
-export function createApp({ store, secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner() }: AppOptions) {
+export function createApp({ store, secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
   app.set('view engine', 'ejs'); app.set('views', join(root, 'views'));
@@ -71,7 +71,7 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     }
   });
   app.get('/mqtt/activity', (_req, res) => res.json({ entries: store.telemetry.traffic(currentUser(res).workspaceId) }));
-  installOrderRoutes(app, store, photoSigner);
+  installOrderRoutes(app, store, photoSigner, photoReader, photoDeleter);
   app.get('/', (_req,res)=> {
     const workspaceId=currentUser(res).workspaceId;
     res.render('index',{deviceCount:store.devices.list(workspaceId).length,locationCount:store.devices.locations(workspaceId).length});

@@ -1,6 +1,6 @@
 # MQTT orders and S3 photos
 
-Orders replaces the old event Bookings UI. Order photos replaces Booth models and groups photo references by order. The list includes order ID, authenticated machine ID/serial, expected/available photo counts, reported payment amount/currency and paid time. Open **Order & photos** for modal details. Device Data links to its filtered orders. Lists default to real device data; simulation stays separate. Dates use Asia/Shanghai. CSV exports the current filtered page (50 rows maximum).
+Orders replaces the old event Bookings UI. Order photos reuses the Booth models card grid, with a photo cover and machine/order information on each card. Open a card for full-size previews and photo actions. The list includes order ID, authenticated machine ID/serial, expected/available photo counts, reported payment amount/currency and paid time. Open **Order & photos** for modal details. Device Data links to its filtered orders. Lists default to real device data; simulation stays separate. Dates use Asia/Shanghai. CSV exports the current filtered page (50 rows maximum).
 
 Legacy bookings remain in SQLite for explicit legacy import/history compatibility; they are not converted into machine orders. Browser order creation is disabled (POST /bookings returns 405). Registered device model choices remain available to device management.
 
@@ -44,7 +44,7 @@ AWS_SECRET_ACCESS_KEY=<restricted secret>
 
 For AWS S3, omit the endpoint and force-path-style setting. Production credentials belong in the deployment secret manager or standard AWS credential provider. This workspace uses ignored `data/s3.env` with user-only filesystem access; run `node --env-file=data/s3.env dist/server.js` after building. It contains a dedicated read-only credential scoped to the local workspace's photo prefix, not the storage administrator key. Additional workspaces require appropriate scoped storage permissions.
 
-The authenticated `/bookings/:orderId/photos/:index` route verifies workspace membership and order ownership, then creates a 60-second signed GetObject URL with attachment disposition. Photo URLs are generated on demand, not stored in records or traffic logs. Responses use no-store and no-referrer. Without S3 configuration, the modal shows object references and an explicit unavailable message. Signing does not prove an object exists; missing/removed objects still return S3 errors.
+The authenticated download `/bookings/:orderId/photos/:index` route verifies workspace membership and order ownership, then creates a 60-second signed GetObject URL with attachment disposition. Photo URLs are generated on demand, not stored in records or traffic logs. Responses use no-store and no-referrer. Without S3 configuration, the modal shows object references and an explicit unavailable message. Signing does not prove an object exists; missing/removed objects still return S3 errors.
 
 Implementation follows [AWS SDK presigning](https://docs.aws.amazon.com/AWSJavaScriptSDK/v3/latest/Package/-aws-sdk-s3-request-presigner/) and [RustFS S3 compatibility](https://docs.rustfs.com/en/developer/sdk).
 
@@ -53,3 +53,20 @@ Implementation follows [AWS SDK presigning](https://docs.aws.amazon.com/AWSJavaS
 With the local broker running, `npm run orders:simulate -- admin@example.com` provisions a dedicated demo machine and sends three repeatable order snapshots over MQTT, including late photo completion. Open `/bookings?source=simulation` or `/photos?source=simulation`. The command generates photo references; it does not grant upload permission or upload objects. Six labeled SVG demo objects were separately uploaded under those order-owned paths in the configured bucket for this integration check.
 
 Automated coverage includes MQTT ingestion, payment dedupe, conflicting/late photo snapshots, malformed keys, tenant isolation, modal navigation, photo-only CSV, pagination, persistence and path-style signing. Live checks confirmed signed download 200, unsigned photo access 403, scoped credential writes 403 and foreign-prefix reads 403. Browser visual/keyboard verification remains pending because no browser is connected.
+
+## Preview and deletion
+
+Cards use the first available photo as a cover; the order modal shows larger previews and downloads. Previews pass through an authenticated backend endpoint, use no-store/no-referrer, and limit content to image MIME types and 10 MiB. SVGs are served with a sandbox CSP that prevents active scripts. Read/delete storage calls have 15-second abort deadlines. Viewer accounts can view and download; only administrators see deletion controls.
+
+Within the order modal, expand **Delete photo**, check the named-photo confirmation and submit. The operation removes the current S3 object and persists a deletion marker in SQLite. Order IDs, original expected photo counts and payment totals are preserved. Removed photo indices are never reused. MQTT retries/late snapshots do not restore deleted photos in the UI. Pending deletion immediately blocks new previews/downloads; if storage or final audit persistence fails, the pending state remains with a retry control. Requests and completed deletions are audited transactionally. Existing signed links expire within 60 seconds or stop working when storage deletion succeeds.
+
+Deletion uses a separate credential with only `s3:DeleteObject` under the authorized workspace prefix:
+
+```text
+FRAME_S3_DELETE_ACCESS_KEY=<restricted delete access key>
+FRAME_S3_DELETE_SECRET_KEY=<restricted delete secret>
+```
+
+The read-only credentials remain unchanged. No bucket deletion, upload, policy management or version-purge rights are granted. For versioned buckets, [S3 DeleteObject creates a delete marker](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html); historical versions follow the bucket retention policy. The UI does not offer undo or purge historical versions.
+
+Live verification deleted one synthetic demo photo: preview was 200 before deletion, S3 read became 404, and backend preview/download became 410. Its order/payment records were unchanged. Remaining demo photos remain available for the gallery.
