@@ -74,3 +74,5 @@ The process retains at most 1,000 recent records across workspaces in memory. Ea
 ## Payment analytics extension
 
 The v1 uplink also accepts validated `payment` events. See [analytics.md](analytics.md) for its UUID transaction ID, integer minor-unit amount, currency, timestamp, dedupe and trust contract. Device/command events retain their existing behavior. The activity monitor displays a payment summary without customer or payment secrets. Analytics history is persisted separately from the short-lived activity buffer.
+
+Payment and refund report schemas, retry requirements and analytics behavior are documented in [Analytics](analytics.md#payment-uplink-contract).

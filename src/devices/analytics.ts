@@ -5,6 +5,7 @@ import { RegistryError } from './types.js';
 
 export type DataSource = 'device' | 'simulation';
 export interface PaymentReport { transactionId: string; amountMinor: number; currency: string; occurredAt: number; }
+export interface RefundReport extends PaymentReport { paymentTransactionId: string; }
 const day = 86_400_000, offset = 8 * 3_600_000;
 const localDate = (at: number) => new Date(at + offset).toISOString().slice(0, 10);
 type Span = { start: number; end: number };
@@ -47,6 +48,21 @@ export class AnalyticsStore {
     }
     this.db.prepare('INSERT INTO reported_payments(workspace_id,transaction_id,device_id,amount_minor,currency,occurred_at,received_at,source) VALUES (?,?,?,?,?,?,?,?)')
       .run(device.workspaceId, report.transactionId, device.id, report.amountMinor, report.currency, report.occurredAt, now, source);
+    return true;
+  }
+  refund(device: Pick<Device, 'id' | 'workspaceId'>, report: RefundReport, source: DataSource, now: number): boolean {
+    const old = this.db.prepare('SELECT * FROM reported_refunds WHERE workspace_id=? AND transaction_id=?').get(device.workspaceId, report.transactionId);
+    if (old) {
+      if (old.device_id !== device.id || old.payment_transaction_id !== report.paymentTransactionId || old.amount_minor !== report.amountMinor || old.currency !== report.currency || old.occurred_at !== report.occurredAt || old.source !== source) throw new Error('Conflicting refund report');
+      return false;
+    }
+    const payment = this.db.prepare('SELECT * FROM reported_payments WHERE workspace_id=? AND transaction_id=?').get(device.workspaceId, report.paymentTransactionId);
+    if (!payment) throw new Error('Report the original payment before its refund');
+    if (payment.device_id !== device.id || payment.currency !== report.currency || payment.source !== source || report.occurredAt < Number(payment.occurred_at)) throw new Error('Refund does not match original payment');
+    const refunded = Number(this.db.prepare('SELECT COALESCE(SUM(amount_minor),0) AS total FROM reported_refunds WHERE workspace_id=? AND payment_transaction_id=?').get(device.workspaceId, report.paymentTransactionId)!.total);
+    if (refunded + report.amountMinor > Number(payment.amount_minor)) throw new Error('Refund exceeds original payment');
+    this.db.prepare('INSERT INTO reported_refunds(workspace_id,transaction_id,payment_transaction_id,device_id,amount_minor,currency,occurred_at,received_at,source) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(device.workspaceId, report.transactionId, report.paymentTransactionId, device.id, report.amountMinor, report.currency, report.occurredAt, now, source);
     return true;
   }
   heartbeat(device: Pick<Device, 'id' | 'workspaceId'>, health: string, source: DataSource, now: number) {
@@ -103,6 +119,22 @@ export class AnalyticsStore {
   devices(workspaceId: string) {
     return this.db.prepare('SELECT id,name,deleted_at AS deletedAt FROM devices WHERE workspace_id=? ORDER BY name').all(workspaceId);
   }
+  seedDemoRefunds(workspaceId: string, now = Date.now()): number {
+    const payments = this.db.prepare("SELECT * FROM reported_payments WHERE workspace_id=? AND source='simulation' AND device_id IN (SELECT device_id FROM analytics_demo_devices) ORDER BY occurred_at,transaction_id").all(workspaceId);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      let added = 0;
+      for (const payment of payments) {
+        const hash = createHash('sha256').update(`refund:${payment.transaction_id}`).digest('hex');
+        if (parseInt(hash.slice(0,2),16) % 5 !== 0) continue;
+        const occurredAt = Number(payment.occurred_at) + 25 * 3600000;
+        if (occurredAt >= now) continue;
+        const transactionId = `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-a${hash.slice(17,20)}-${hash.slice(20,32)}`;
+        if (this.refund({ id: String(payment.device_id), workspaceId }, { transactionId, paymentTransactionId: String(payment.transaction_id), amountMinor: Math.floor(Number(payment.amount_minor)/2), currency: String(payment.currency), occurredAt }, 'simulation', now)) added++;
+      }
+      this.db.exec('COMMIT'); return added;
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+  }
   report(workspaceId: string, input: Record<string, unknown>, now = Date.now()) {
     const filters = analyticsFilters(input, now);
     const devices = this.db.prepare('SELECT id,name,created_at AS createdAt,deleted_at AS deletedAt FROM devices WHERE workspace_id=? AND (?=\'\' OR id=?) AND (?=\'simulation\' OR id NOT IN (SELECT device_id FROM analytics_demo_devices)) ORDER BY name LIMIT 501').all(workspaceId, filters.deviceId, filters.deviceId, filters.source) as unknown as { id: string; name: string; createdAt: number; deletedAt: number | null }[];
@@ -115,10 +147,14 @@ export class AnalyticsStore {
     if (rawPayments.length > 100000 || online.length > 100000) throw new RegistryError(422, 'Choose a shorter date range or one device');
     const deviceIds = new Set(devices.map(device => device.id));
     const payments = rawPayments.filter(payment => deviceIds.has(payment.deviceId));
+    const rawRefunds = this.db.prepare('SELECT device_id AS deviceId,amount_minor AS amount,occurred_at AS at FROM reported_refunds WHERE workspace_id=? AND source=? AND currency=? AND occurred_at>=? AND occurred_at<? AND (?=\'\' OR device_id=?) LIMIT 100001')
+      .all(workspaceId, filters.source, filters.currency, filters.start, filters.end, filters.deviceId, filters.deviceId) as unknown as { deviceId: string; amount: number; at: number }[];
+    if (rawRefunds.length > 100000) throw new RegistryError(422, 'Choose a shorter date range or one device');
+    const refunds = rawRefunds.filter(refund => deviceIds.has(refund.deviceId));
     const rawCoverage = this.db.prepare("SELECT start_at AS start,end_at AS end FROM analytics_coverage WHERE (source='runtime' OR (?='simulation' AND workspace_id=?)) AND start_at<? AND end_at>? LIMIT 10001").all(filters.source, workspaceId, filters.end, filters.start) as unknown as Span[];
     if (rawCoverage.length > 10000) throw new RegistryError(422, 'Choose a shorter date range');
     const coverage = merge(rawCoverage);
-    const buckets: { label: string; start: number; end: number; revenueMinor: number; payments: number; onlineMs: number; offlineMs: number; unknownMs: number; faultMs: number }[] = [];
+    const buckets: { label: string; start: number; end: number; revenueMinor: number; refundMinor: number; netMinor: number; refunds: number; payments: number; onlineMs: number; offlineMs: number; unknownMs: number; faultMs: number }[] = [];
     for (let cursor = filters.start; cursor < filters.end;) {
       const date = new Date(cursor + offset);
       if (filters.period === 'month') date.setUTCDate(1);
@@ -126,7 +162,7 @@ export class AnalyticsStore {
       const label = date.toISOString().slice(0, filters.period === 'month' ? 7 : 10);
       if (filters.period === 'month') date.setUTCMonth(date.getUTCMonth() + 1); else date.setUTCDate(date.getUTCDate() + (filters.period === 'week' ? 7 : 1));
       const end = Math.min(filters.end, date.getTime() - offset);
-      buckets.push({ label, start: cursor, end, revenueMinor: 0, payments: 0, onlineMs: 0, offlineMs: 0, unknownMs: 0, faultMs: 0 }); cursor = end;
+      buckets.push({ label, start: cursor, end, revenueMinor: 0, refundMinor: 0, netMinor: 0, refunds: 0, payments: 0, onlineMs: 0, offlineMs: 0, unknownMs: 0, faultMs: 0 }); cursor = end;
     }
     const rows = devices.map(device => {
       const spans = online.filter(span => span.deviceId === device.id);
@@ -143,13 +179,18 @@ export class AnalyticsStore {
       };
       const up = intersect(spans), faults = intersect(spans.filter(span => span.health === 'fault'));
       const ownPayments = payments.filter(payment => payment.deviceId === device.id);
-      const row = { id: device.id, name: device.name + (device.deletedAt ? ' (archived)' : ''), revenueMinor: 0, payments: ownPayments.length, onlineMs: 0, offlineMs: 0, unknownMs: 0, faultMs: 0, faultPeriods: spans.filter(s => s.health === 'fault' && s.start >= filters.start).length };
+      const ownRefunds = refunds.filter(refund => refund.deviceId === device.id);
+      const row = { id: device.id, name: device.name + (device.deletedAt ? ' (archived)' : ''), revenueMinor: 0, refundMinor: 0, netMinor: 0, refunds: ownRefunds.length, payments: ownPayments.length, onlineMs: 0, offlineMs: 0, unknownMs: 0, faultMs: 0, faultPeriods: spans.filter(s => s.health === 'fault' && s.start >= filters.start).length };
       for (const bucket of buckets) {
         const start = Math.max(bucket.start, device.createdAt), end = Math.min(bucket.end, device.deletedAt ?? now);
         const eligible = Math.max(0, end - start), observedMs = duration(covered, start, end), onlineMs = duration(up, start, end), faultMs = duration(faults, start, end);
         const revenue = ownPayments.filter(p => p.at >= bucket.start && p.at < bucket.end);
         const amount = revenue.reduce((sum, p) => sum + p.amount, 0);
         bucket.revenueMinor += amount; bucket.payments += revenue.length; row.revenueMinor += amount;
+        const returned = ownRefunds.filter(refund => refund.at >= bucket.start && refund.at < bucket.end);
+        const refundAmount = returned.reduce((sum, refund) => sum + refund.amount, 0);
+        bucket.refundMinor += refundAmount; bucket.refunds += returned.length; bucket.netMinor += amount-refundAmount;
+        row.refundMinor += refundAmount; row.netMinor += amount-refundAmount;
         for (const [key, value] of Object.entries({ onlineMs, offlineMs: Math.max(0, observedMs - onlineMs), unknownMs: Math.max(0, eligible - observedMs), faultMs })) {
           bucket[key as 'onlineMs'] += value; row[key as 'onlineMs'] += value;
         }
@@ -157,7 +198,8 @@ export class AnalyticsStore {
       return row;
     });
     const revenueMinor = rows.reduce((sum, row) => sum + row.revenueMinor, 0);
-    if (!Number.isSafeInteger(revenueMinor)) throw new RegistryError(422, 'Revenue exceeds the supported calculation range');
-    return { filters, timezone: 'Asia/Shanghai', generatedAt: now, revenueMinor, payments: payments.length, rows: rows.sort((a,b) => b.revenueMinor-a.revenueMinor), buckets };
+    const refundMinor = rows.reduce((sum, row) => sum + row.refundMinor, 0), netMinor = revenueMinor-refundMinor;
+    if (![revenueMinor,refundMinor,netMinor].every(Number.isSafeInteger)) throw new RegistryError(422, 'Revenue exceeds the supported calculation range');
+    return { filters, timezone: 'Asia/Shanghai', generatedAt: now, revenueMinor, refundMinor, netMinor, refunds: refunds.length, payments: payments.length, rows: rows.sort((a,b) => b.revenueMinor-a.revenueMinor), buckets };
   }
 }

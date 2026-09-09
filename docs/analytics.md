@@ -1,10 +1,10 @@
 # Revenue and reliability analytics
 
-Open **Analytics** in the shared sidebar. ECharts is pinned to 6.1.0 and served locally. Filters select dates (up to 366 days), one/all devices, day/week/month, simulation/device-reported data and CNY/USD/EUR. The calendar is Asia/Shanghai (UTC+8); weeks begin Monday and partial first/last periods are clipped. Charts include revenue trend, top-20 device revenue, online/offline/unknown device-hours, and top-20 fault hours. Expand the tables to inspect all values, including currency-formatted revenue and fault-period counts.
+Open **Analytics** in the shared sidebar. ECharts is pinned to 6.1.0 and served locally. Filters select dates (up to 366 days), one/all devices, day/week/month, simulation/device-reported data and CNY/USD/EUR. The calendar is Asia/Shanghai (UTC+8); weeks begin Monday and partial first/last periods are clipped. The 日 / 周 / 月 segmented buttons immediately regroup all charts and tables, preserve other filters and highlight the active period. Charts include grouped payment/refund bars with a net-income line, top-20 device payment/refund bars, online/offline/unknown device-hours, and top-20 fault hours. Expand the tables to inspect all values, including currency-formatted revenue and fault-period counts.
 
 ## Simulated data
 
-Run `npm run analytics:demo -- admin@example.com` with an existing administrator email. This creates an explicitly synthetic venue and three demo devices, then adds 45 days of varied CNY payments, online spans and fault spans. Repeating it does not duplicate payments. Synthetic history is generated directly and clearly marked; it is not presented as real MQTT traffic or hardware observations. Demo coverage is workspace-scoped. Demo devices never enter device-reported analysis, even if later provisioned.
+Run `npm run analytics:demo -- admin@example.com` with an existing administrator email. This creates an explicitly synthetic venue and three demo devices, then adds 45 days of varied CNY payments, partial refunds, online spans and fault spans. Repeating it does not duplicate payments or refunds. Synthetic history is generated directly and clearly marked; it is not presented as real MQTT traffic or hardware observations. Demo coverage is workspace-scoped. Demo devices never enter device-reported analysis, even if later provisioned.
 
 The default source is Simulation, matching the requested demonstration. The existing backend MQTT simulator uses temporary simulation identities; the legacy CLI uses reserved `sim-*` firmware and is conservatively classified as simulated. A non-sim heartbeat clears the legacy marker, but cannot override a managed simulation identity or demo-device classification. Source labels do not replace payment-provider verification.
 
@@ -20,7 +20,9 @@ Only successful gross payments are reported through this event. `id` and `transa
 
 Both message ID and workspace transaction ID deduplicate retries. An identical transaction with a new event ID is ignored; conflicting device/amount/currency/time/source is rejected atomically. Values persist in SQLite and survive restarts. Each query keeps currencies separate and checks safe integer totals.
 
-Revenue is **device-reported gross receipts before refunds/fees**, not settled/net revenue, an order ledger or a reconciled accounting statement. Booking amounts are excluded. Refunds, channel-signed callbacks, reconciliation, settlement, tax and fraud checks remain outside this increment. Confirm real device/payment-channel contracts before production integration.
+Refund events use the same envelope with `type: "refund"`, a unique refund `transactionId`, and `paymentTransactionId` referencing an already reported payment. The device, currency and source must match that payment; the refund cannot predate it, and cumulative refunds cannot exceed its amount. An out-of-order refund must be retried after the original payment. Retries deduplicate atomically.
+
+Payment and refund bars use each event's own occurrence date. Reported net equals payments minus refunds within the selected period and can be negative. Gross payments and reported net remain before fees and provider reconciliation. Booking amounts are excluded. This feature records refund reports; it does not execute refunds. Channel-signed callbacks, reconciliation, settlement and tax remain outside this increment.
 
 ## Availability methodology
 

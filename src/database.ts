@@ -88,6 +88,17 @@ const migrations = [
     id INTEGER PRIMARY KEY, start_at INTEGER NOT NULL, end_at INTEGER NOT NULL, workspace_id TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL CHECK(source IN ('runtime','simulation'))
    ) STRICT;`,
+  `CREATE TABLE IF NOT EXISTS reported_refunds (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id), transaction_id TEXT NOT NULL,
+    payment_transaction_id TEXT NOT NULL, device_id TEXT NOT NULL REFERENCES devices(id),
+    amount_minor INTEGER NOT NULL CHECK(amount_minor>0), currency TEXT NOT NULL,
+    occurred_at INTEGER NOT NULL, received_at INTEGER NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('device','simulation')),
+    PRIMARY KEY(workspace_id,transaction_id),
+    FOREIGN KEY(workspace_id,payment_transaction_id) REFERENCES reported_payments(workspace_id,transaction_id)
+   ) STRICT;
+   CREATE INDEX IF NOT EXISTS refunds_period ON reported_refunds(workspace_id,source,currency,occurred_at);
+   CREATE INDEX IF NOT EXISTS refunds_payment ON reported_refunds(workspace_id,payment_transaction_id);`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

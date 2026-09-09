@@ -32,6 +32,10 @@ test('operator CLI provisions users without exposing passwords and explicitly im
       assert.equal(store.bookings(user.workspaceId).length, 1);
       assert.equal(store.bookings(user.workspaceId)[0].amount, 125.5);
     } finally { store.close(); }
+    const demo = () => spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('../src/analytics-demo.ts', import.meta.url)), 'admin@example.com'], {env:{...process.env,FRAME_DATABASE:database},encoding:'utf8'});
+    const firstDemo=demo();assert.equal(firstDemo.status,0,firstDemo.stderr);
+    const secondDemo=demo();assert.equal(secondDemo.status,0,secondDemo.stderr);
+    assert.match(secondDemo.stdout,/Added 0 simulated payments and 0 refunds/);
     assert.match(await readFile(legacy, 'utf8'), /legacy-cli/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

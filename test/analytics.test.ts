@@ -27,6 +27,8 @@ test('45-day simulated analytics conserves totals across device/day/week/month a
   try {
     assert.ok(store.analytics.seedDemo(actor.workspaceId, devices, now) > 500);
     assert.equal(store.analytics.seedDemo(actor.workspaceId, devices, now), 0);
+    assert.ok(store.analytics.seedDemoRefunds(actor.workspaceId, now) > 0);
+    assert.equal(store.analytics.seedDemoRefunds(actor.workspaceId, now), 0);
     const query = { from: date(now-44*86400000), to: date(now), source: 'simulation', currency: 'CNY' };
     const daily = store.analytics.report(actor.workspaceId, query, now);
     assert.equal(daily.rows.length, 3); assert.equal(daily.buckets.length,45);
@@ -35,6 +37,8 @@ test('45-day simulated analytics conserves totals across device/day/week/month a
       const report = store.analytics.report(actor.workspaceId, {...query,period}, now);
       assert.equal(report.revenueMinor,daily.revenueMinor);
       assert.equal(report.payments,daily.payments);
+      assert.equal(report.refundMinor,daily.refundMinor); assert.equal(report.netMinor,daily.revenueMinor-daily.refundMinor);
+      assert.equal(report.buckets.reduce((sum,b)=>sum+b.netMinor,0),report.netMinor);
       for (const key of ['onlineMs','offlineMs','unknownMs','faultMs'] as const) assert.equal(report.buckets.reduce((sum,b)=>sum+b[key],0),daily.buckets.reduce((sum,b)=>sum+b[key],0));
     }
     assert.equal(store.analytics.report(actor.workspaceId,{...query,source:'device'},now).revenueMinor,0);
@@ -55,7 +59,7 @@ test('analytics migration preserves registrations and persists reports across re
     const workspace=store.createWorkspace('Persist');const actor=store.createUser({email:'a@example.com',passwordHash:'test',role:'admin',workspaceId:workspace.id});
     const site=store.devices.addLocation(actor,{name:'Site'});const device=store.devices.register(actor,{name:'Device',serial:'PERSIST',model:'Mini',locationId:site.id});
     const credential=store.devices.issueCredential(actor,device.id);store.close();
-    const previous=new DatabaseSync(file);previous.exec('DROP TABLE reported_payments; DROP TABLE device_online_spans; DROP TABLE analytics_coverage; DROP TABLE analytics_demo_devices; DELETE FROM schema_migrations WHERE version=6;');previous.close();
+    const previous=new DatabaseSync(file);previous.exec('DROP TABLE reported_refunds; DROP TABLE reported_payments; DROP TABLE device_online_spans; DROP TABLE analytics_coverage; DROP TABLE analytics_demo_devices; DELETE FROM schema_migrations WHERE version>=6;');previous.close();
     store=new PlatformStore(file);assert.ok(store.devices.authenticate(device.id,credential));
     store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:999,currency:'CNY',occurredAt:Date.now()-1000});
     store.close();store=new PlatformStore(file);
@@ -112,7 +116,14 @@ test('analytics HTTP access is workspace-scoped, supports viewers and escapes em
     assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
     const html=await response.text();assert.doesNotMatch(html,/<script>alert\(1\)<\/script>/);
     const embedded=html.match(/id="analytics-data">([\s\S]*?)<\/script>/)![1];
-    assert.equal(JSON.parse(embedded).rows.length,3);assert.match(html,/aria-current="page"[^>]*>.*?<svg/s);
+    assert.equal(JSON.parse(embedded).rows.length,3);
+    for (const period of ['day','week','month']) {
+      const page=await (await fetch(base+'/analytics?period='+period,{headers:{Cookie:`frame_session=${session.token}`}})).text();
+      const radios=page.match(/<input[^>]*data-period[^>]*>/g)!;
+      assert.equal(radios.length,3);assert.equal(radios.filter(r=>/checked/.test(r)).length,1);
+      assert.ok(radios.some(r=>r.includes(`value="${period}"`) && r.includes('checked') && r.includes('form="analytics-filters"')));
+      assert.doesNotMatch(page,/<select[^>]*name="period"/);
+    }assert.match(html,/aria-current="page"[^>]*>.*?<svg/s);
     assert.equal((await fetch(base+'/analytics/data?deviceId='+devices[0].id,{headers:{Cookie:`frame_session=${other.token}`}})).status,404);
     const report=await(await fetch(base+'/analytics/data?workspaceId='+actor.workspaceId,{headers:{Cookie:`frame_session=${other.token}`}})).json() as {rows:unknown[]};assert.equal(report.rows.length,0);
   }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
@@ -131,8 +142,56 @@ test('real MQTT payment uploads persist and legacy CLI simulation stays separate
     assert.equal(store.analytics.report(actor.workspaceId,{source:'simulation'}).revenueMinor,2500);
     assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).revenueMinor,0);
     await publish({v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'device-1',config:'1'});
-    await publish({v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:3900,currency:'CNY',occurredAt:Date.now()});
+    const transactionId=randomUUID();
+    await publish({v:1,id:randomUUID(),type:'payment',transactionId,amountMinor:3900,currency:'CNY',occurredAt:Date.now()-1000});
+    await publish({v:1,id:randomUUID(),type:'refund',transactionId:randomUUID(),paymentTransactionId:transactionId,amountMinor:900,currency:'CNY',occurredAt:Date.now()-500});
+    assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).refundMinor,900);
+    assert.ok(store.telemetry.traffic(actor.workspaceId).some(entry=>entry.type==='refund'));
     assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).revenueMinor,3900);
     assert.ok(store.telemetry.traffic(actor.workspaceId).some(entry=>entry.type==='payment'));
   }finally{await client.endAsync(true);await runtime.close();await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
+});
+
+
+test('refund uplinks enforce original payment, retry atomically and cap cumulative refunds',()=>{
+  const {store,actor,devices}=fixture(); const now=Date.now();
+  const payment={v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:1000,currency:'CNY',occurredAt:now-2000};
+  const refund={v:1,id:randomUUID(),type:'refund',transactionId:randomUUID(),paymentTransactionId:payment.transactionId,amountMinor:400,currency:'CNY',occurredAt:now-1000};
+  try {
+    assert.throws(()=>store.telemetry.ingest(devices[0],refund,now),/original payment/);
+    store.telemetry.ingest(devices[0],payment,now);
+    assert.equal(store.telemetry.ingest(devices[0],refund,now),true);
+    assert.equal(store.telemetry.ingest(devices[0],refund,now),false);
+    assert.equal(store.telemetry.ingest(devices[0],{...refund,id:randomUUID()},now),false);
+    assert.throws(()=>store.telemetry.ingest(devices[0],{...refund,id:randomUUID(),amountMinor:401},now),/Conflicting/);
+    for(const patch of [{currency:'USD'},{occurredAt:now-3000}]) assert.throws(()=>store.telemetry.ingest(devices[0],{...refund,...patch,id:randomUUID(),transactionId:randomUUID()},now),/match/);
+    assert.throws(()=>store.telemetry.ingest(devices[1],{...refund,id:randomUUID(),transactionId:randomUUID()},now),/match/);
+    assert.throws(()=>store.analytics.refund(devices[0],{...refund,transactionId:randomUUID()},'simulation',now),/match/);
+    const foreign={...devices[0],workspaceId:store.createWorkspace('Foreign').id};
+    assert.throws(()=>store.analytics.refund(foreign,refund,'device',now),/original payment/);
+    for(const amountMinor of [0,-1,1.5]) assert.throws(()=>store.telemetry.ingest(devices[0],{...refund,id:randomUUID(),amountMinor},now),/Invalid/);
+    assert.throws(()=>store.telemetry.ingest(devices[0],{...refund,id:randomUUID(),occurredAt:now+300001},now),/future/);
+    const remaining={...refund,id:randomUUID(),transactionId:randomUUID(),amountMinor:601};
+    assert.throws(()=>store.telemetry.ingest(devices[0],remaining,now),/exceeds/);
+    assert.equal(store.telemetry.ingest(devices[0],{...remaining,amountMinor:600},now),true);
+    const report=store.analytics.report(actor.workspaceId,{source:'device'},now);
+    assert.equal(report.refundMinor,1000);assert.equal(report.refunds,2);assert.equal(report.netMinor,0);
+  }finally{store.close();}
+});
+
+test('refunds use their own Shanghai date and can produce a negative net period',()=>{
+  const {store,actor,devices}=fixture(); const now=Date.parse('2026-09-08T12:00:00+08:00');
+  const payment={v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:1000,currency:'CNY',occurredAt:Date.parse('2026-08-31T23:59:00+08:00')};
+  try {
+    store.telemetry.ingest(devices[0],payment,now);
+    store.telemetry.ingest(devices[0],{...payment,id:randomUUID(),type:'refund',transactionId:randomUUID(),paymentTransactionId:payment.transactionId,amountMinor:250,occurredAt:Date.parse('2026-09-07T00:00:00+08:00')},now);
+    for(const period of ['day','week','month']) {
+      const report=store.analytics.report(actor.workspaceId,{source:'device',from:'2026-09-01',to:'2026-09-08',period},now);
+      assert.equal(report.revenueMinor,0);assert.equal(report.refundMinor,250);assert.equal(report.netMinor,-250);
+      assert.equal(report.buckets.reduce((sum,b)=>sum+b.netMinor,0),-250);
+      assert.equal(report.rows.find(r=>r.id===devices[0].id)!.netMinor,-250);
+    }
+    assert.equal(store.analytics.report(actor.workspaceId,{source:'device',currency:'USD'},now).refundMinor,0);
+    assert.equal(store.analytics.report(actor.workspaceId,{source:'simulation'},now).refundMinor,0);
+  }finally{store.close();}
 });
