@@ -70,6 +70,16 @@ export interface SettlementBill {
         reason: string;
         actorId: string;
         at: number;
+        amountMinor?: number;
+        currency?: string;
+        receivedAt?: number;
+        verifiedBy?: string;
+        verifiedAt?: number;
+        verificationReason?: string;
+        rejectedBy?: string;
+        rejectedAt?: number;
+        rejectionReason?: string;
+        history?: NonNullable<SettlementBill['payment']>[];
     };
     entries: SettlementEntry[];
     totals: SettlementTotals;
@@ -257,6 +267,8 @@ export class SettlementStore {
         return this.transaction(() => {
             const b = this.bill(actor.workspaceId, id, null);
             this.location(actor, b.locationId);
+            if (b.creatorId === actor.id)
+                fail('Bill creator cannot review their own bill', 409);
             if (b.reviewerId === actor.id)
                 return b;
             if (b.status !== 'draft')
@@ -277,6 +289,7 @@ export class SettlementStore {
                 return b;
             if (b.status !== 'reviewed')
                 fail('Bill must be reviewed first', 409);
+            this.assertReconciled(b);
             b.status = 'payable';
             this.save(b);
             this.audit(actor, 'settlement.bill.payable', id, 'payable');
@@ -291,17 +304,60 @@ export class SettlementStore {
             const direction = b.totals.dueMinor > 0 ? 'platform_to_dealer' : b.totals.dueMinor < 0 ? 'dealer_to_platform' : 'none';
             if (input.direction !== undefined && input.direction !== direction)
                 fail('Invalid payment direction');
-            if (b.payment) {
-                if (b.payment.requestKey !== requestKey || b.payment.reference !== reference || b.payment.reason !== reason || b.payment.actorId !== actor.id)
+            const amountMinor = integer(input.amountMinor, 'receipt amount');
+            const receiptCurrency = currency(input.currency), receivedAt = date(input.receivedAt);
+            if (amountMinor !== Math.abs(b.totals.dueMinor)) fail('Receipt amount must equal the full bill balance');
+            if (receiptCurrency !== b.currency) fail('Receipt currency must match bill currency');
+            if (receivedAt > now) fail('Receipt date cannot be in the future');
+            if (b.payment && !b.payment.rejectedBy) {
+                if (b.payment.requestKey !== requestKey || b.payment.reference !== reference || b.payment.reason !== reason || b.payment.actorId !== actor.id || b.payment.amountMinor !== amountMinor || b.payment.currency !== receiptCurrency || b.payment.receivedAt !== receivedAt)
                     fail('Conflicting payment record', 409);
                 return b;
             }
             if (b.status !== 'payable')
                 fail('Bill must be payable first', 409);
-            b.status = b.totals.dueMinor === 0 ? 'settled_zero' : b.source === 'channel' ? 'paid' : 'simulated_paid';
-            b.payment = { direction, requestKey, reference, reason, actorId: actor.id, at: now };
+            this.assertReconciled(b);
+            const otherBills = this.db.prepare('SELECT payload FROM settlement_bills WHERE workspace_id=? AND source=?').all(b.workspaceId, b.source).map(r => parse<SettlementBill>(r));
+            if (otherBills.some(other => [other.payment, ...(other.payment?.history ?? [])].some(p => p && (p.reference === reference || p.requestKey === requestKey))))
+                fail('Receipt reference or request key already used, including rejected evidence', 409);
+            const history = b.payment ? [...(b.payment.history ?? []), { ...b.payment, history: undefined }] : [];
+            b.payment = { direction, requestKey, reference, reason, actorId: actor.id, at: now, amountMinor, currency: receiptCurrency, receivedAt, history };
             this.save(b);
             this.audit(actor, 'settlement.bill.payment_recorded', id, b.status);
+            return b;
+        });
+    }
+    private assertReconciled(b: SettlementBill): void {
+        const differences = this.reconciliation(b.workspaceId, { locationId: b.locationId, source: b.source, currency: b.currency, from: b.from, to: b.to }, [b.locationId]);
+        if (differences.total) fail(`Resolve ${differences.total} reconciliation differences before progressing this bill`, 409);
+    }
+    verifyPayment(actor: User, id: string, input: Record<string, unknown>, now = Date.now()): SettlementBill {
+        return this.decidePayment(actor, id, input, true, now);
+    }
+    rejectPayment(actor: User, id: string, input: Record<string, unknown>, now = Date.now()): SettlementBill {
+        return this.decidePayment(actor, id, input, false, now);
+    }
+    private decidePayment(actor: User, id: string, input: Record<string, unknown>, verify: boolean, now: number): SettlementBill {
+        return this.transaction(() => {
+            const b = this.bill(actor.workspaceId, id, null);
+            this.location(actor, b.locationId);
+            const key = text(input.receiptRequestKey, 'receipt request key'), reason = text(input.reason, 'review reason', 500), p = b.payment;
+            if (!p || p.requestKey !== key) fail('Receipt changed; reopen the current receipt', 409);
+            if (p!.actorId === actor.id) fail('Receipt recorder cannot verify or reject their own receipt', 409);
+            if (verify && p!.verifiedBy === actor.id && p!.verificationReason === reason) return b;
+            if (!verify && p!.rejectedBy === actor.id && p!.rejectionReason === reason) return b;
+            if (b.status !== 'payable' || p!.verifiedBy || p!.rejectedBy) fail('Receipt is not awaiting independent review', 409);
+            if (verify) {
+                if (p!.amountMinor !== Math.abs(b.totals.dueMinor) || p!.currency !== b.currency || !Number.isSafeInteger(p!.receivedAt) || p!.receivedAt! > now)
+                    fail('Receipt evidence is incomplete', 409);
+                this.assertReconciled(b);
+                p!.verifiedBy = actor.id; p!.verifiedAt = now; p!.verificationReason = reason;
+                b.status = b.totals.dueMinor === 0 ? 'settled_zero' : b.source === 'channel' ? 'paid' : 'simulated_paid';
+            } else {
+                p!.rejectedBy = actor.id; p!.rejectedAt = now; p!.rejectionReason = reason;
+            }
+            this.save(b);
+            this.audit(actor, verify ? 'settlement.bill.payment_verified' : 'settlement.bill.payment_rejected', id, reason);
             return b;
         });
     }

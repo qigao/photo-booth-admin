@@ -42,7 +42,13 @@ test('settlement pages isolate scopes, require CSRF and review rights, and label
     assert.equal((await request(`/settlements/${id}/review`,{_csrf:'invalid'})).status,403);
     assert.equal((await request(`/settlements/${id}/review`,{})).status,303);
     assert.equal((await request(`/settlements/${id}/payable`,{})).status,303);
-    assert.equal((await request(`/settlements/${id}/payment`,{reference:'SIM-REF',reason:'Demo receipt',requestKey:randomUUID()})).status,303);
+    const receiptKey=randomUUID();
+    assert.equal((await request(`/settlements/${id}/payment`,{reference:'BAD-DATE',reason:'Invalid receipt date',requestKey:randomUUID(),amountMinor:String(bills[0]!.totals.dueMinor),currency:'CNY',receivedAt:'2026-02-30T12:00'})).status,422);
+    assert.equal((await request(`/settlements/${id}/payment`,{reference:'SIM-REF',reason:'Demo receipt',requestKey:receiptKey,amountMinor:String(bills[0]!.totals.dueMinor),currency:'CNY',receivedAt:String(at)})).status,303);
+    assert.equal(store.settlements.bill(workspace.id,id,[a.id]).status,'payable');
+    assert.equal((await request(`/settlements/${id}/verify`,{receiptRequestKey:receiptKey,reason:'Checked'})).status,409);
+    const ownerSession=store.createSession(owner.id);
+    assert.equal((await fetch(base+`/settlements/${id}/verify`,{redirect:'manual',method:'POST',headers:{Cookie:`frame_session=${ownerSession.token}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({_csrf:ownerSession.csrf,receiptRequestKey:receiptKey,reason:'Checked independently'})})).status,303);
     assert.equal(store.settlements.bill(workspace.id,id,[a.id]).status,'simulated_paid');
     response=await request(`/settlements/${id}`);assert.equal(response.status,200);assert.match(await response.text(),/Receipt/);
     assert.equal((await request(`/settlements/${id}/adjust`,{amountMinor:'-100',reason:'=SUM(1,2)',requestKey:randomUUID()})).status,303);

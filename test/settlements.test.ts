@@ -22,6 +22,91 @@ function setup() {
     return { db, store, pay, refund, rule, revoke: () => { allowed = false; } };
 }
 const input = { locationId: 'loc', currency: 'CNY', source: 'simulation', from: '2026-01-01', to: '2026-01-31', requestKey: 'jan' };
+const reviewer: User = { ...actor, id: 'reviewer' };
+const receipt = { requestKey: 'receipt', reference: 'BANK-REF', reason: 'Statement checked', amountMinor: 8914, currency: 'CNY', receivedAt: day('2026-02-01') };
+test('creator cannot approve own bill and receipt recording does not settle money', () => {
+    const { db, store, pay, rule } = setup();
+    try {
+        rule(); pay(); store.sync(actor, 'loc'); const b = store.createBill(actor, input);
+        assert.throws(() => store.reviewBill(actor, b.id), /creator/i);
+        store.reviewBill(reviewer, b.id); store.makePayable(actor, b.id);
+        const pending = store.recordPayment(actor, b.id, receipt);
+        assert.equal(pending.status, 'payable');
+        assert.equal(pending.totals.pendingMinor, 8914);
+        assert.equal(pending.totals.simulatedPaidMinor, 0);
+    } finally { db.close(); }
+});
+test('live reconciliation differences block payable bills', () => {
+    const { db, store, pay, rule } = setup();
+    try {
+        rule(); pay(); store.sync(actor, 'loc'); const b = store.createBill(actor, input);
+        store.reviewBill(reviewer, b.id); pay('duplicate');
+        assert.throws(() => store.makePayable(actor, b.id), /reconciliation/i);
+        assert.equal(store.bill('ws', b.id, null).status, 'reviewed');
+    } finally { db.close(); }
+});
+test('receipt evidence requires exact money and independent verification with stale request protection', () => {
+    const { db, store, pay, rule, revoke } = setup();
+    try {
+        rule(); pay(); store.sync(actor, 'loc'); const b = store.createBill(actor, input);
+        store.reviewBill(reviewer, b.id); store.makePayable(actor, b.id);
+        for (const bad of [{ amountMinor: 8913 }, { amountMinor: 8915 }, { currency: 'USD' }, { receivedAt: Date.now() + 86400000 }])
+            assert.throws(() => store.recordPayment(actor, b.id, { ...receipt, ...bad }), /amount|currency|date/i);
+        const pending = store.recordPayment(actor, b.id, receipt);
+        assert.deepEqual(store.recordPayment(actor, b.id, receipt), pending);
+        const check = { receiptRequestKey: receipt.requestKey, reason: 'Matched bank statement' };
+        assert.throws(() => store.verifyPayment(actor, b.id, check), /recorder/i);
+        assert.throws(() => store.verifyPayment(reviewer, b.id, { ...check, receiptRequestKey: 'stale' }), /receipt/i);
+        const paid = store.verifyPayment(reviewer, b.id, check);
+        assert.equal(paid.status, 'simulated_paid');
+        assert.equal(paid.payment?.verifiedBy, reviewer.id);
+        assert.equal(paid.totals.simulatedPaidMinor, 8914);
+        assert.deepEqual(store.verifyPayment(reviewer, b.id, check), paid);
+        revoke(); assert.throws(() => store.verifyPayment(reviewer, b.id, check), /revoked/);
+    } finally { db.close(); }
+});
+test('rejected receipts retain evidence and cannot be reused; new discrepancies block verification', () => {
+    const { db, store, pay, rule } = setup();
+    try {
+        rule(); pay(); store.sync(actor, 'loc'); const b = store.createBill(actor, input);
+        store.reviewBill(reviewer, b.id); store.makePayable(actor, b.id); store.recordPayment(actor, b.id, receipt);
+        const check = { receiptRequestKey: receipt.requestKey, reason: 'Wrong statement reference' };
+        assert.throws(() => store.rejectPayment(actor, b.id, check), /recorder/i);
+        const rejected = store.rejectPayment(reviewer, b.id, check);
+        assert.equal(rejected.payment?.reference, receipt.reference);
+        assert.equal(rejected.payment?.rejectedBy, reviewer.id);
+        assert.deepEqual(store.rejectPayment(reviewer, b.id, check), rejected);
+        assert.throws(() => store.recordPayment(actor, b.id, receipt), /used|rejected/i);
+        store.recordPayment(actor, b.id, { ...receipt, requestKey: 'replacement', reference: 'BANK-NEW' });
+        assert.equal(store.bill('ws', b.id, null).payment?.history?.[0].reference, receipt.reference);
+        assert.throws(() => store.verifyPayment(reviewer, b.id, check), /receipt/i);
+        pay('late-duplicate');
+        assert.throws(() => store.verifyPayment(reviewer, b.id, { ...check, receiptRequestKey: 'replacement' }), /reconciliation/i);
+        assert.equal(store.bill('ws', b.id, null).totals.pendingMinor, 8914);
+    } finally { db.close(); }
+});
+function settle(store: SettlementStore, recorder: User, id: string, input: Record<string, unknown>) {
+    const bill = store.bill(recorder.workspaceId, id, null);
+    store.recordPayment(recorder, id, { amountMinor: Math.abs(bill.totals.dueMinor), currency: bill.currency, receivedAt: day('2026-03-01'), ...input });
+    return store.verifyPayment(reviewer, id, { receiptRequestKey: input.requestKey, reason: 'Independently matched' });
+}
+test('receipt references cannot fund two bills, and historical finalized receipts remain unchanged', () => {
+    const { db, store, pay, refund, rule } = setup();
+    try {
+        rule(); pay(); refund(); store.sync(actor, 'loc');
+        const first = store.createBill(actor, input);
+        store.reviewBill(reviewer, first.id); store.makePayable(actor, first.id); store.recordPayment(actor, first.id, receipt);
+        const second = store.createBill(actor, { ...input, requestKey: 'feb-duplicate-proof', from: '2026-02-01', to: '2026-02-28' });
+        store.reviewBill(reviewer, second.id); store.makePayable(actor, second.id);
+        assert.throws(() => store.recordPayment(actor, second.id, { ...receipt, requestKey: 'new-key', amountMinor: Math.abs(second.totals.dueMinor) }), /already used/);
+        // Preserve the pre-control payload shape and terminal state on an upgraded database.
+        const legacy = { ...store.bill('ws', second.id, null), status: 'simulated_paid', payment: { direction: 'dealer_to_platform', requestKey: 'legacy', reference: 'OLD', reason: 'Imported historical record', actorId: actor.id, at: 1 } };
+        db.prepare("UPDATE settlement_bills SET status='simulated_paid',payload=? WHERE id=?").run(JSON.stringify(legacy), second.id);
+        const before = store.bill('ws', second.id, null);
+        assert.throws(() => store.verifyPayment(reviewer, second.id, { receiptRequestKey: 'legacy', reason: 'Invent review' }), /not awaiting/);
+        assert.deepEqual(store.bill('ws', second.id, null), before);
+    } finally { db.close(); }
+});
 test('settlement confirms only real evidence, snapshots rounding, partial refund in actual later period with original rule', () => {
     const { db, store, pay, refund, rule } = setup();
     try {
@@ -34,7 +119,7 @@ test('settlement confirms only real evidence, snapshots rounding, partial refund
         assert.equal(jan.totals.feesMinor, 101);
         assert.equal(jan.totals.platformMinor, 990);
         assert.equal(jan.totals.dueMinor, 8914);
-        store.reviewBill(actor, jan.id);
+        store.reviewBill(reviewer, jan.id);
         store.addRule(actor, { locationId: 'loc', currency: 'CNY', effectiveAt: day('2026-02-01'), feeBps: 500, fixedFeeMinor: 50, platformBps: 5000 }, day('2026-01-20'));
         refund();
         store.sync(actor, 'loc');
@@ -59,14 +144,14 @@ test('bill transition idempotency, payment evidence and simulation separation', 
         assert.deepEqual(store.createBill(actor, input), bill);
         assert.throws(() => store.createBill(actor, { ...input, to: '2026-01-30' }), /Conflicting/);
         assert.throws(() => store.createBill(actor, { ...input, requestKey: 'overlap' }), /already|empty/i);
-        store.reviewBill(actor, bill.id);
+        store.reviewBill(reviewer, bill.id);
         store.makePayable(actor, bill.id);
-        const paid = store.recordPayment(actor, bill.id, { requestKey: 'paid', reference: 'simulation proof', reason: 'checked' });
+        const paid = settle(store, actor, bill.id, { requestKey: 'paid', reference: 'simulation proof', reason: 'checked' });
         assert.equal(paid.status, 'simulated_paid');
         assert.equal(paid.totals.paidMinor, 0);
         assert.equal(paid.totals.simulatedPaidMinor, 8914);
-        assert.deepEqual(store.recordPayment(actor, bill.id, { requestKey: 'paid', reference: 'simulation proof', reason: 'checked' }), paid);
-        assert.throws(() => store.recordPayment(actor, bill.id, { requestKey: 'paid', reference: 'different', reason: 'checked' }), /Conflicting/);
+        assert.deepEqual(settle(store, actor, bill.id, { requestKey: 'paid', reference: 'simulation proof', reason: 'checked' }), paid);
+        assert.throws(() => settle(store, actor, bill.id, { requestKey: 'paid', reference: 'different', reason: 'checked' }), /Conflicting/);
     }
     finally {
         db.close();
@@ -88,7 +173,7 @@ test('scope precedes counts, stale mutation authorization, ambiguous refunds and
         assert.throws(() => store.sync(actor, 'loc'), /ambiguous/i);
         assert.ok(store.reconciliation('ws', {}, null).rows.some(r => r.type === 'ambiguous_refund'));
         revoke();
-        assert.throws(() => store.reviewBill(actor, bill.id), /revoked/);
+        assert.throws(() => store.reviewBill(reviewer, bill.id), /revoked/);
     }
     finally {
         db.close();
@@ -120,7 +205,7 @@ test('append corrections leave reviewed snapshots intact and real paid requires 
         pay('real', 10005, day('2026-01-10'), 'channel');
         store.sync(actor, 'loc');
         const b = store.createBill(actor, { ...input, source: 'channel' });
-        store.reviewBill(actor, b.id);
+        store.reviewBill(reviewer, b.id);
         const frozen = store.bill('ws', b.id, null);
         const adjustment = store.addAdjustment(actor, b.id, { amountMinor: -50, requestKey: 'correct', reason: 'Fee correction' }, day('2026-02-03'));
         assert.deepEqual(store.addAdjustment(actor, b.id, { amountMinor: -50, requestKey: 'correct', reason: 'Fee correction' }, day('2026-02-04')), adjustment);
@@ -133,8 +218,8 @@ test('append corrections leave reviewed snapshots intact and real paid requires 
         assert.equal(feb.totals.dueMinor, -50);
         assert.equal(feb.entries[0].referenceBillId, b.id);
         store.makePayable(actor, b.id);
-        assert.throws(() => store.recordPayment(actor, b.id, { requestKey: 'p', reason: 'bank checked' }), /reference/);
-        const paid = store.recordPayment(actor, b.id, { requestKey: 'p', reason: 'bank checked', reference: 'BANK-100' });
+        assert.throws(() => settle(store, actor, b.id, { requestKey: 'p', reason: 'bank checked' }), /reference/);
+        const paid = settle(store, actor, b.id, { requestKey: 'p', reason: 'bank checked', reference: 'BANK-100' });
         assert.equal(paid.status, 'paid');
         assert.equal(paid.totals.paidMinor, 8914);
         assert.equal(store.report('ws', {}, null).rows[0].paidMinor, 8914);
@@ -149,14 +234,14 @@ test('rule boundaries and minor-unit ties are exact and rules cannot be rewritte
     try {
         store.addRule(actor, { locationId: 'loc', currency: 'CNY', effectiveAt: 0, feeBps: 0, fixedFeeMinor: 0, platformBps: 5000 }, 1);
         assert.throws(() => store.addRule(actor, { locationId: 'loc', currency: 'CNY', effectiveAt: 1, feeBps: 0, fixedFeeMinor: 0, platformBps: 0 }, 2), /future/);
-        pay('tiny', 1);
+        pay('tiny', 1); db.exec('UPDATE reported_payments SET amount_minor=1');
         store.sync(actor, 'loc');
         const bill = store.createBill(actor, input);
         assert.equal(bill.totals.platformMinor, 1);
         assert.equal(bill.totals.dueMinor, 0);
-        store.reviewBill(actor, bill.id);
+        store.reviewBill(reviewer, bill.id);
         store.makePayable(actor, bill.id);
-        const zero = store.recordPayment(actor, bill.id, { requestKey: 'zero', reference: 'zero review', reason: 'No balance' });
+        const zero = settle(store, actor, bill.id, { requestKey: 'zero', reference: 'zero review', reason: 'No balance' });
         assert.equal(zero.status, 'settled_zero');
         assert.equal(zero.payment?.direction, 'none');
         assert.equal(zero.totals.paidMinor, 0);
@@ -192,10 +277,10 @@ test('negative refund bill records dealer repayment and zero bill settles withou
         refund();
         store.sync(actor, 'loc');
         const b = store.createBill(actor, { ...input, requestKey: 'negative', from: '2026-02-01', to: '2026-02-28' });
-        store.reviewBill(actor, b.id);
+        store.reviewBill(reviewer, b.id);
         store.makePayable(actor, b.id);
-        assert.throws(() => store.recordPayment(actor, b.id, { requestKey: 'repay', reference: 'proof', reason: 'repayment', direction: 'platform_to_dealer' }), /direction/);
-        const paid = store.recordPayment(actor, b.id, { requestKey: 'repay', reference: 'proof', reason: 'repayment', direction: 'dealer_to_platform' });
+        assert.throws(() => settle(store, actor, b.id, { requestKey: 'repay', reference: 'proof', reason: 'repayment', direction: 'platform_to_dealer' }), /direction/);
+        const paid = settle(store, actor, b.id, { requestKey: 'repay', reference: 'proof', reason: 'repayment', direction: 'dealer_to_platform' });
         assert.equal(paid.status, 'simulated_paid');
         assert.equal(paid.payment?.direction, 'dealer_to_platform');
         assert.equal(paid.totals.paidMinor, 0);
@@ -224,7 +309,7 @@ finally {
 } });
 test('partial refunds allocate cumulative rounding across periods without retaining a phantom balance', () => { const { db, store, pay, refund } = setup(); try {
     store.addRule(actor, { locationId: 'loc', currency: 'CNY', effectiveAt: 0, feeBps: 0, fixedFeeMinor: 0, platformBps: 5000 }, 1);
-    pay('tiny', 2);
+    pay('tiny', 2); db.exec('UPDATE reported_payments SET amount_minor=2');
     store.sync(actor, 'loc');
     const jan = store.createBill(actor, input);
     assert.equal(jan.totals.dueMinor, 1);
@@ -233,7 +318,7 @@ test('partial refunds allocate cumulative rounding across periods without retain
     const feb = store.createBill(actor, { ...input, requestKey: 'feb', from: '2026-02-01', to: '2026-02-28' });
     assert.equal(feb.totals.platformMinor, -1);
     assert.equal(feb.totals.dueMinor, 0);
-    store.reviewBill(actor, feb.id);
+    store.reviewBill(reviewer, feb.id);
     refund('second', 1);
     db.exec("UPDATE refund_requests SET updated_at=" + day('2026-03-01') + " WHERE id='second'");
     store.sync(actor, 'loc');
@@ -254,11 +339,11 @@ test('database prevents rollback of reviewed status, source forgery and replacem
     store.sync(actor, 'loc');
     const b = store.createBill(actor, input);
     assert.throws(() => db.prepare("UPDATE settlement_bills SET status='paid',payload=json_set(payload,'$.status','paid') WHERE id=?").run(b.id), /transition/);
-    store.reviewBill(actor, b.id);
+    store.reviewBill(reviewer, b.id);
     assert.throws(() => db.prepare("UPDATE settlement_bills SET status='draft',payload=json_set(payload,'$.status','draft') WHERE id=?").run(b.id), /transition/);
     store.makePayable(actor, b.id);
     assert.throws(() => db.prepare("UPDATE settlement_bills SET status='paid',payload=json_set(payload,'$.status','paid') WHERE id=?").run(b.id), /source|transition/);
-    store.recordPayment(actor, b.id, { requestKey: 'p', reason: 'Checked', reference: 'Original receipt' });
+    settle(store, actor, b.id, { requestKey: 'p', reason: 'Checked', reference: 'Original receipt' });
     assert.throws(() => db.prepare("UPDATE settlement_bills SET payload=json_set(payload,'$.payment.reference','Replacement') WHERE id=?").run(b.id), /immutable/);
     assert.throws(() => db.prepare("UPDATE settlement_bills SET payload=json_set(payload,'$.id','forged') WHERE id=?").run(b.id), /immutable|consistent/);
 }
@@ -280,11 +365,11 @@ finally {
 } });
 test('late refund evidence keeps frozen rounding allocation and zero settled bills have no pending entries', () => { const { db, store, pay, refund } = setup(); try {
     store.addRule(actor, { locationId: 'loc', currency: 'CNY', effectiveAt: 0, feeBps: 0, fixedFeeMinor: 0, platformBps: 5000 }, 1);
-    pay('tiny', 2);
+    pay('tiny', 2); db.exec('UPDATE reported_payments SET amount_minor=2');
     refund('first', 1);
     store.sync(actor, 'loc');
     const feb = store.createBill(actor, { ...input, requestKey: 'feb', from: '2026-02-01', to: '2026-02-28' });
-    store.reviewBill(actor, feb.id);
+    store.reviewBill(reviewer, feb.id);
     refund('late', 1);
     db.exec("UPDATE refund_requests SET updated_at=" + day('2026-01-20') + " WHERE id='late'");
     store.sync(actor, 'loc');
@@ -292,9 +377,9 @@ test('late refund evidence keeps frozen rounding allocation and zero settled bil
     const jan = store.createBill(actor, input);
     assert.equal(jan.entries.find(e => e.kind === 'refund')?.platformMinor, 0);
     assert.equal(jan.totals.dueMinor, 0);
-    store.reviewBill(actor, jan.id);
+    store.reviewBill(reviewer, jan.id);
     store.makePayable(actor, jan.id);
-    store.recordPayment(actor, jan.id, { requestKey: 'zero', reference: 'Offset reviewed', reason: 'No net balance' });
+    settle(store, actor, jan.id, { requestKey: 'zero', reference: 'Offset reviewed', reason: 'No net balance' });
     assert.equal(store.report('ws', { from: '2026-01-10', to: '2026-01-10' }, null).rows[0].pendingMinor, 0);
 }
 finally {

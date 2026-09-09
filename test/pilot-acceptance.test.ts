@@ -156,8 +156,11 @@ test('two-dealer pilot covers direct accounts, every role, MQTT replay, separate
       assert.equal(bill.entries.length,2);assert.equal(bill.totals.grossMinor,2500);assert.equal(bill.totals.refundMinor,1000);assert.equal(bill.totals.feesMinor,25);assert.equal(bill.totals.dueMinor,1475);
       assert.equal((await request(roster[1].finance.session,`/settlements/${billId}`)).status,404);
       assert.equal((await request(roster[0].manager.session,`/settlements/${billId}/review`,{})).status,403);
-      for(const action of ['review','payable'])assert.equal((await request(finance.session,`/settlements/${billId}/${action}`,{})).status,303);
-      assert.equal((await request(finance.session,`/settlements/${billId}/payment`,{requestKey:'pilot-receipt',reference:'SIM-PILOT-ONLY',reason:'Simulation receipt'})).status,303);
+      assert.equal((await request(finance.session,`/settlements/${billId}/review`,{})).status,409);
+      for(const action of ['review','payable'])assert.equal((await request(owner.session,`/settlements/${billId}/${action}`,{})).status,303);
+      assert.equal((await request(finance.session,`/settlements/${billId}/payment`,{requestKey:'pilot-receipt',reference:'SIM-PILOT-ONLY',reason:'Simulation receipt',amountMinor:'1475',currency:'CNY',receivedAt:String(Date.now())})).status,303);
+      assert.equal(store.settlements.bill(owner.user.workspaceId,billId,null).totals.pendingMinor,1475);
+      assert.equal((await request(owner.session,`/settlements/${billId}/verify`,{receiptRequestKey:'pilot-receipt',reason:'Independent receipt review'})).status,303);
       const settled=store.settlements.bill(owner.user.workspaceId,billId,null);
       assert.equal(settled.status,'simulated_paid');assert.equal(settled.totals.paidMinor,0);assert.equal(settled.totals.simulatedPaidMinor,1475);
       const exportResponse=await request(finance.session,`/settlements/${billId}/export.csv`);assert.equal(exportResponse.status,200);assert.match(await exportResponse.text(),/SIM-PILOT-ONLY/);

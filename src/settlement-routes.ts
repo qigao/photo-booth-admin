@@ -38,7 +38,12 @@ export function installSettlementRoutes(app:Express,store:PlatformStore):void {
       const rows:unknown[][]=[['Bill',bill.id],['Status',bill.status],['Source',bill.source],['Currency',bill.currency],['From',new Date(bill.from).toISOString()],['To (exclusive)',new Date(bill.to).toISOString()],
         ['Gross minor units',bill.totals.grossMinor],['Refund minor units',bill.totals.refundMinor],['Net minor units',bill.totals.netMinor],['Fees minor units',bill.totals.feesMinor],['Due minor units',bill.totals.dueMinor],
         ['Payment reference',bill.payment?.reference],['Payment direction',bill.payment?.direction],['Payment reason',bill.payment?.reason],['Payment recorded by',bill.payment?.actorId],['Payment recorded at',bill.payment?new Date(bill.payment.at).toISOString():''],
-        [],['Evidence snapshot']];
+        ['Receipt amount minor units',bill.payment?.amountMinor],['Receipt currency',bill.payment?.currency],['Received at',bill.payment?.receivedAt===undefined?'':new Date(bill.payment.receivedAt).toISOString()],
+        ['Verified by',bill.payment?.verifiedBy],['Verified at',bill.payment?.verifiedAt===undefined?'':new Date(bill.payment.verifiedAt).toISOString()],['Verification reason',bill.payment?.verificationReason],
+        ['Receipt verification',bill.payment?.verifiedBy?'Independently verified':bill.payment?.rejectedBy?'Rejected':bill.status==='payable'?'Pending':'Historical record without independent verification'],
+        [],['Receipt evidence history'],['Reference','Amount minor units','Currency','Received at','Recorded by','Recorded at','Rejected by','Rejected at','Rejection reason']];
+      for(const receipt of [...(bill.payment?.history??[]),...(bill.payment?[bill.payment]:[])])rows.push([receipt.reference,receipt.amountMinor,receipt.currency,receipt.receivedAt,receipt.actorId,receipt.at,receipt.rejectedBy,receipt.rejectedAt,receipt.rejectionReason]);
+      rows.push([],['Evidence snapshot']);
       const columns=['id','orderId','source','evidenceId','kind','amountMinor','currency','occurredAt','originalPaymentId','cumulativeRefundBeforeMinor','referenceBillId','reason','actorId','rule','feeMinor','platformMinor','dueMinor'] as const;
       const entryRow=(entry:Record<string,unknown>)=>columns.map(column=>typeof entry[column]==='object'?JSON.stringify(entry[column]):entry[column]??'');
       rows.push([...columns]);
@@ -69,7 +74,15 @@ export function installSettlementRoutes(app:Express,store:PlatformStore):void {
           case 'refresh':store.settlements.refreshBill(actor,selectedId);break;
           case 'review':store.settlements.reviewBill(actor,selectedId);break;
           case 'payable':store.settlements.makePayable(actor,selectedId);break;
-          case 'payment':store.settlements.recordPayment(actor,selectedId,req.body);break;
+          case 'payment': {
+            const raw=req.body.receivedAt;
+            const receivedAt=typeof raw==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)?Date.parse(raw+':00+08:00'):typeof raw==='string'&&/^\d+$/.test(raw)?Number(raw):NaN;
+            if(typeof raw==='string'&&raw.includes('T')&&(!Number.isFinite(receivedAt)||new Date(receivedAt+28800000).toISOString().slice(0,16)!==raw))throw new RegistryError(422,'Invalid receipt date');
+            const amountMinor=typeof req.body.amountMinor==='string'&&/^\d+$/.test(req.body.amountMinor)?Number(req.body.amountMinor):NaN;
+            store.settlements.recordPayment(actor,selectedId,{...req.body,amountMinor,receivedAt});break;
+          }
+          case 'verify':store.settlements.verifyPayment(actor,selectedId,req.body);break;
+          case 'reject':store.settlements.rejectPayment(actor,selectedId,req.body);break;
           case 'adjust':store.settlements.addAdjustment(actor,selectedId,{...req.body,amountMinor:Number(req.body.amountMinor)});break;
           default:throw new RegistryError(404,'Settlement action not found');
         }
