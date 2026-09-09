@@ -113,7 +113,7 @@ test('map migration preserves existing locations, devices and credentials; audit
     const token = store.devices.issueCredential(actor, device.id);
     store.close();
     const old = new DatabaseSync(file);
-    old.exec('ALTER TABLE locations DROP COLUMN longitude; ALTER TABLE locations DROP COLUMN latitude; ALTER TABLE locations DROP COLUMN operating_status; DELETE FROM schema_migrations WHERE version=4;'); old.close();
+    old.exec('ALTER TABLE locations DROP COLUMN deleted_at; ALTER TABLE devices DROP COLUMN deleted_at; ALTER TABLE locations DROP COLUMN longitude; ALTER TABLE locations DROP COLUMN latitude; ALTER TABLE locations DROP COLUMN operating_status; DELETE FROM schema_migrations WHERE version>=4;'); old.close();
     store = new PlatformStore(file);
     assert.equal(store.devices.locations(ws.id)[0].address, 'Main street');
     assert.equal(store.devices.locations(ws.id)[0].latitude, null);

@@ -26,6 +26,7 @@ export function createApp({ store, secureCookies = false, publicOrigin }: AppOpt
   app.use('/vendor/leaflet', express.static(join(root, 'node_modules/leaflet/dist')));
   installAuth(app, store, { secureCookies, publicOrigin });
   app.use((_req, res, next) => {
+    res.locals.mapModels = booths.map(booth => booth.name);
     res.locals.mapTileUrl = process.env.FRAME_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     res.locals.mapAttribution = process.env.FRAME_MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     next();

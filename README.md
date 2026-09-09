@@ -74,7 +74,7 @@ The detail page separates connectivity, availability and hardware health. These 
 
 Administrators can issue a random device credential displayed only in that POST response. Only its SHA-256 hash is stored; subsequent GETs and audit events never return it. Rotation invalidates the old credential, and revocation clears the hash. Do not refresh the issuance POST unless you intend to rotate again. Registration, updates, issuance and revocation share a transaction with their audit event.
 
-The server now runs an authenticated MQTT-over-WebSocket broker at `/mqtt`, with device topic ACLs, 30-second heartbeat expiry and read-only diagnostic commands. Device detail pages receive authenticated live updates at `/live`; the registry refreshes every 10 seconds. See [MQTT protocol and simulator](docs/mqtt.md) for provisioning and deployment. Device/venue deletion, retirement and moving devices between workspaces are not implemented.
+The server now runs an authenticated MQTT-over-WebSocket broker at `/mqtt`, with device topic ACLs, 30-second heartbeat expiry and read-only diagnostic commands. Device detail pages receive authenticated live updates at `/live`; the registry refreshes every 10 seconds. See [MQTT protocol and simulator](docs/mqtt.md) for provisioning and deployment. Map actions support device deletion and empty-location deletion with retained history; cross-workspace transfer and restoration are not implemented.
 
 Booth availability/session counts remain illustrative. The chart covers September 2026; the top revenue card covers all confirmed/completed bookings. New bookings start Pending. CSV export includes only the signed-in workspace's bookings.
 
@@ -87,3 +87,5 @@ References: [HTMX documentation](https://htmx.org/docs/), [Alpine state](https:/
 All authenticated pages share `views/partials/sidebar.ejs`, `topbar.ejs` and `icons.ejs`, including Devices, Locations and Audit. Navigation consistently shows icons, active-page markers and the mobile menu.
 
 Locations and Overview now share Leaflet maps and fleet status cards. Admins can search addresses, place/drag pins, edit WGS84 coordinates and set venue operating status. See [location maps and provider configuration](docs/location-maps.md).
+
+Left-click the location map for contextual address/device actions. The editor opens on demand; save/delete updates the map in place. Empty locations can be deleted after their devices are moved or deleted. Deleting a device revokes its credential and preserves diagnostic/audit history.

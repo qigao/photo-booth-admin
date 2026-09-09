@@ -43,7 +43,7 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   locations(workspaceId: string): Location[] {
-    return this.db.prepare('SELECT id,workspace_id AS workspaceId,name,address,latitude,longitude,operating_status AS operatingStatus FROM locations WHERE workspace_id=? ORDER BY name,id')
+    return this.db.prepare('SELECT id,workspace_id AS workspaceId,name,address,latitude,longitude,operating_status AS operatingStatus FROM locations WHERE workspace_id=? AND deleted_at IS NULL ORDER BY name,id')
       .all(workspaceId) as unknown as Location[];
   }
 
@@ -86,13 +86,34 @@ export class DeviceRegistry extends EventEmitter {
     return summaries;
   }
 
+  deleteLocation(actor: User, id: string): void {
+    adminOnly(actor);
+    this.transaction(() => {
+      if (!this.locations(actor.workspaceId).some(location => location.id === id)) throw new RegistryError(404, 'Location not found');
+      if (this.db.prepare('SELECT 1 FROM devices WHERE location_id=? AND deleted_at IS NULL').get(id)) throw new RegistryError(409, 'Move or delete the devices at this location first');
+      this.db.prepare('UPDATE locations SET deleted_at=? WHERE workspace_id=? AND id=?').run(Date.now(), actor.workspaceId, id);
+      this.audit(actor, 'location.deleted', id, 'succeeded');
+    });
+  }
+
+  deleteDevice(actor: User, id: string): void {
+    adminOnly(actor);
+    this.transaction(() => {
+      if (!this.get(actor.workspaceId, id)) throw new RegistryError(404, 'Device not found');
+      this.db.prepare("UPDATE devices SET deleted_at=?,credential_hash=NULL,credential_status='revoked',connection_state='offline',availability='unknown',health='unknown' WHERE workspace_id=? AND id=?").run(Date.now(), actor.workspaceId, id);
+      this.audit(actor, 'device.deleted', id, 'succeeded');
+    });
+    this.emit('credential', id);
+    this.emit('change', actor.workspaceId);
+  }
+
   private location(workspaceId: string, value: unknown): string {
-    if (typeof value !== 'string' || !this.db.prepare('SELECT 1 FROM locations WHERE workspace_id=? AND id=?').get(workspaceId, value)) throw new RegistryError(422, 'Location must belong to your workspace');
+    if (typeof value !== 'string' || !this.db.prepare('SELECT 1 FROM locations WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(workspaceId, value)) throw new RegistryError(422, 'Location must belong to your workspace');
     return value;
   }
 
   list(workspaceId: string, filters: { q?: string; locationId?: string; credentialStatus?: string } = {}): Device[] {
-    const rows = this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? ORDER BY d.created_at DESC,d.rowid DESC`)
+    const rows = this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.deleted_at IS NULL ORDER BY d.created_at DESC,d.rowid DESC`)
       .all(workspaceId) as unknown as Device[];
     const q = (filters.q ?? '').toLowerCase();
     return rows.filter(device => `${device.name} ${device.serial} ${device.model} ${device.locationName}`.toLowerCase().includes(q)
@@ -101,7 +122,7 @@ export class DeviceRegistry extends EventEmitter {
   }
 
   get(workspaceId: string, id: string): Device | null {
-    return this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.id=?`)
+    return this.db.prepare(`SELECT ${columns} FROM devices d JOIN locations l ON l.id=d.location_id WHERE d.workspace_id=? AND d.id=? AND d.deleted_at IS NULL`)
       .get(workspaceId, id) as unknown as Device ?? null;
   }
 

@@ -126,6 +126,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     for (const [socket, identity] of browsers) if (identity.workspaceId === workspaceId) snapshot(socket);
   };
   store.telemetry.on('change', changed);
+  store.devices.on('change', changed);
   const credentialChanged = (deviceId: string) => {
     const client = active.get(deviceId);
     if (client && !current(client)) client.close();
@@ -180,7 +181,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   timer.unref();
   return { async close() {
     stopping = true; clearInterval(timer); server.off('upgrade', upgrade);
-    store.telemetry.off('change', changed); store.telemetry.off('command', dispatch); store.devices.off('credential', credentialChanged);
+    store.telemetry.off('change', changed); store.devices.off('change', changed); store.telemetry.off('command', dispatch); store.devices.off('credential', credentialChanged);
     for (const socket of live.clients) socket.terminate();
     for (const socket of mqtt.clients) socket.terminate();
     await new Promise<void>(resolve => broker.close(resolve));

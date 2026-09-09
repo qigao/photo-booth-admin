@@ -273,3 +273,24 @@ h1{font-size:25px}
 .address-result:hover{background:#f3f7ed}
 @media(max-width:1000px){.fleet-layout{grid-template-columns:1fr}.location-cards{max-height:330px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}}
 @media(max-width:680px){.fleet-panel{padding:16px}.location-map{height:320px}.fleet-panel .section-heading{align-items:flex-start;gap:14px;flex-wrap:wrap}}
+
+.fleet-panel{position:relative}
+.map-manager{position:fixed;inset:0;width:min(540px,calc(100% - 32px));max-height:calc(100dvh - 48px);overflow:auto;overscroll-behavior:contain;margin:auto;padding:24px;border:1px solid var(--line);border-radius:16px;background:white;color:var(--ink);box-shadow:0 12px 40px #14210d26}
+.map-manager::backdrop{background:#17221166}
+.map-position-picker{height:210px;border-radius:10px;isolation:isolate;background:#edf0e9}
+.registration-modal .modal-box{margin:0;max-width:620px}
+.registration-modal fieldset{min-width:0;border:0;padding:0}
+.map-manager .leaflet-control-attribution{font-size:10px}
+.map-manager:not([open]){display:none}
+.map-manager form{display:grid;gap:14px}.map-manager [hidden]{display:none!important}
+.map-manager label{display:grid;gap:6px;font-size:13px;font-weight:600}
+.map-manager small,.map-manager p{font-size:12px;line-height:1.6}
+.map-manager [data-map-error]:empty{display:none}
+.map-manager [data-map-error]{color:#a12c23}
+.map-manager .dialog-heading{margin-bottom:16px;gap:10px}.map-manager h2{font-size:18px;overflow-wrap:anywhere}
+.map-popup-actions{display:grid;gap:6px;min-width:180px}.map-popup-actions p{margin:4px 0!important}
+.map-popup-actions .btn{justify-content:flex-start;font-size:12px}
+.map-device-row{display:grid;gap:6px;padding-block:14px;border-bottom:1px solid var(--line)}
+.map-location-list{margin-top:16px}.map-location-list summary,.map-manager summary{cursor:pointer;padding-block:10px;font-size:13px;font-weight:600}
+.map-location-list .location-cards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));max-height:330px}
+@media(max-width:680px){.map-manager{padding:18px;max-height:calc(100dvh - 24px)}.location-map{height:350px}}

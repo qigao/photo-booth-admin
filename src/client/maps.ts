@@ -3,6 +3,8 @@ interface MappedLocation {
   operatingStatus: 'active' | 'maintenance' | 'inactive'; total: number; online: number; offline: number; attention: number; unknown: number;
 }
 
+interface MappedDevice { id: string; name: string; serial: string; model: string; locationId: string; connectionState: string; }
+
 const mapElement = document.querySelector<HTMLElement>('[data-location-map]');
 if (mapElement && typeof L !== 'undefined') {
   const map = L.map(mapElement, { scrollWheelZoom: false }).setView([20, 0], 2);
@@ -11,8 +13,18 @@ if (mapElement && typeof L !== 'undefined') {
   tiles.on('tileerror', () => { message.textContent = 'Map tiles are unavailable. The location list and coordinate fields still work.'; });
   const markers = L.layerGroup().addTo(map);
   const editor = document.querySelector<HTMLFormElement>('[data-location-editor]');
+  const manager = document.querySelector<HTMLDialogElement>('[data-map-manager]');
+  const deviceEditor = document.querySelector<HTMLFormElement>('[data-device-editor]');
+  const deviceList = document.querySelector<HTMLElement>('[data-map-device-list]');
+  const errorBox = document.querySelector<HTMLElement>('[data-map-error]');
+  let devices: MappedDevice[] = [];
+  let dirty = false, busy = false, popupOpen = false, generation = 0;
+  let returnFocus: HTMLElement | null = null;
+  const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
+  const button = (label: string, run: () => void) => { const node = document.createElement('button'); node.type = 'button'; node.className = 'btn btn-ghost btn-sm'; node.textContent = label; node.onclick = run; return node; };
   const input = (name: string) => editor?.elements.namedItem(name) as HTMLInputElement | null;
   let pin: import('leaflet').Marker | undefined;
+  let picker: import('leaflet').Map | undefined, pickerPin: import('leaflet').Marker | undefined;
   let fitted = false;
   let locations: MappedLocation[] = [];
   let disposed = false;
@@ -30,16 +42,17 @@ if (mapElement && typeof L !== 'undefined') {
     for (const site of locations) {
       const content = document.createElement('article'); content.className = `location-card status-${state(site)}`; content.dataset.locationId = site.id;
       const link = document.createElement('a'); link.href = `/locations/${site.id}`; link.textContent = site.name; link.className = 'device-link';
+      if (manager) link.onclick = event => { event.preventDefault(); editLocation(site); };
       content.append(link, text('small', site.address || 'Address not specified'), text('strong', site.operatingStatus), text('p', statusText(site)));
-      const devices = document.createElement('a'); devices.href = `/devices?locationId=${site.id}`; devices.textContent = 'View devices →'; content.append(devices);
+      const devices = document.createElement('a'); devices.href = `/devices?locationId=${site.id}`; devices.textContent = 'View devices →'; if (manager) devices.onclick = event => { event.preventDefault(); manageDevices(site); }; content.append(devices);
       if (site.latitude !== null && site.longitude !== null) {
         const point: import('leaflet').LatLngTuple = [site.latitude, site.longitude]; bounds.push(point);
         const symbol = state(site) === 'attention' ? '▲' : state(site) === 'paused' ? '■' : state(site) === 'online' ? '●' : '○';
         const marker = L.marker(point, { title: `${site.name}: ${statusText(site)}`, alt: site.name, icon: L.divIcon({ className: `location-pin status-${state(site)}`, html: symbol, iconSize: [30, 30], iconAnchor: [15, 15] }) });
-        const popup = document.createElement('div'); popup.append(text('strong', site.name), text('p', site.address), text('p', statusText(site)), devices.cloneNode(true));
+        const popup = siteActions(site);
         marker.bindPopup(popup).addTo(markers);
         const focus = document.createElement('button'); focus.type = 'button'; focus.className = 'btn btn-ghost btn-sm'; focus.textContent = 'Show on map'; focus.onclick = () => { map.setView(point, 15); marker.openPopup(); mapElement.scrollIntoView({ block: 'nearest' }); }; content.append(focus);
-      } else content.append(text('small', 'Not positioned'));
+      } else content.append(text('small', 'Not positioned'), button('Location actions', () => { L.popup().setLatLng(map.getCenter()).setContent(siteActions(site)).openOn(map); mapElement.scrollIntoView({ block: 'nearest' }); }));
       cards.append(content);
     }
     if (!locations.length) cards.append(text('p', 'No locations yet. Add a venue to begin.'));
@@ -49,68 +62,192 @@ if (mapElement && typeof L !== 'undefined') {
     const sum = (key: 'total' | 'online' | 'offline' | 'attention') => locations.reduce((total, site) => total + site[key], 0);
     document.querySelector('[data-fleet-summary]')!.textContent = `${locations.length} locations · ${sum('total')} devices · ${sum('online')} online · ${sum('offline')} offline/stale · ${sum('attention')} hardware alerts`;
   };
+  const setupPicker = () => {
+    if (!picker) {
+      const element = document.querySelector<HTMLElement>('[data-location-picker]')!;
+      picker = L.map(element, { scrollWheelZoom: false }).setView(map.getCenter(), map.getZoom());
+      L.tileLayer(mapElement.dataset.tileUrl!, { maxZoom: 19, attribution: mapElement.dataset.attribution! }).addTo(picker).on('tileerror', () => { if (manager?.open) errorBox!.textContent = 'Map tiles unavailable. Use address search or enter coordinates.'; });
+      picker.on('click', event => { if (!busy) { place(event.latlng.lat, event.latlng.lng, false); dirty = true; } });
+    }
+    requestAnimationFrame(() => { if (!disposed && manager?.open && !editor!.hidden) picker?.invalidateSize({ pan: false }); });
+  };
   const place = (lat: number, lng: number, zoom = true) => {
-    if (!editor) return;
+    if (!editor || busy) return;
     lng = L.latLng(lat, lng).wrap().lng;
     input('latitude')!.value = lat.toFixed(6); input('longitude')!.value = lng.toFixed(6);
     if (!pin) {
       pin = L.marker([lat, lng], { draggable: true, title: 'Selected location: drag to adjust', alt: 'Selected location' }).addTo(map);
-      pin.on('dragend', () => { const position = pin!.getLatLng(); place(position.lat, position.lng, false); });
+      pin.on('dragend', () => { const position = pin!.getLatLng(); place(position.lat, position.lng, false); dirty = true; });
     } else pin.setLatLng([lat, lng]);
-    if (zoom) map.setView([lat, lng], 15);
+    setupPicker();
+    if (!pickerPin) {
+      pickerPin = L.marker([lat, lng], { draggable: true, title: 'Drag to adjust address position', alt: 'Selected address' }).addTo(picker!);
+      pickerPin.on('dragend', () => { const position = pickerPin!.getLatLng(); place(position.lat, position.lng, false); dirty = true; });
+    } else pickerPin.setLatLng([lat, lng]);
+    if (zoom) { map.setView([lat, lng], 15); picker!.setView([lat, lng], 15); }
+
     fitted = true; message.textContent = 'Pin selected. Review the address, then save the location.';
+    document.querySelector('[data-location-feedback]')!.textContent = 'Position selected. Review the address before saving.';
   };
+  const setBusy = (value: boolean) => {
+    busy = value;
+    if (manager) { manager.inert = value; manager.setAttribute('aria-busy', String(value)); }
+    if (value) { pin?.dragging?.disable(); pickerPin?.dragging?.disable(); } else { pin?.dragging?.enable(); pickerPin?.dragging?.enable(); }
+  };
+  const canSwitch = () => !busy && (!dirty || window.confirm('Discard unsaved changes?'));
+  const clearPin = () => { if (pin) map.removeLayer(pin); pin = undefined; if (pickerPin) picker?.removeLayer(pickerPin); pickerPin = undefined; };
+  const show = (title: string, mode: 'location' | 'device' | 'list') => {
+    if (!manager || !canSwitch()) return false;
+    generation++; dirty = false; errorBox!.textContent = '';
+    if (!manager.open) returnFocus = document.activeElement as HTMLElement;
+    map.closePopup(); clearPin();
+    editor!.hidden = mode !== 'location'; deviceEditor!.hidden = mode !== 'device'; deviceList!.hidden = mode !== 'list';
+    document.getElementById('map-manager-title')!.textContent = title;
+    if (!manager.open) manager.showModal();
+    return true;
+  };
+  const close = () => {
+    if (!manager || !canSwitch()) return;
+    generation++; dirty = false; manager.close(); clearPin(); map.closePopup();
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); else mapElement.focus({ preventScroll: true });
+    void refresh();
+  };
+  const editLocation = (site: MappedLocation | null, point?: import('leaflet').LatLng) => {
+    if (!show(site ? `Edit ${site.name}` : 'Add location', 'location')) return;
+    editor!.reset(); editor!.action = site ? `/locations/${site.id}` : '/locations';
+    input('name')!.value = site?.name ?? ''; input('address')!.value = site?.address ?? ''; input('operatingStatus')!.value = site?.operatingStatus ?? 'active';
+    document.querySelector('[data-address-results]')!.replaceChildren();
+    document.querySelector('[data-location-feedback]')!.textContent = '';
+    setupPicker();
+    picker!.setView(map.getCenter(), Math.min(map.getZoom(), 15));
+    if (point) { place(point.lat, point.lng, false); picker!.setView(point, Math.max(13, map.getZoom())); }
+    else if (site?.latitude !== null && site?.latitude !== undefined && site.longitude !== null) place(site.latitude, site.longitude);
+    input('name')!.focus();
+  };
+  const editDevice = (site: MappedLocation, device?: MappedDevice) => {
+    if (!show(device ? `Edit ${device.name}` : `Add device at ${site.name}`, 'device')) return;
+    deviceEditor!.reset(); deviceEditor!.action = device ? `/devices/${device.id}` : '/devices';
+    field(deviceEditor!, 'name').value = device?.name ?? '';
+    field(deviceEditor!, 'serial').value = device?.serial ?? ''; field(deviceEditor!, 'serial').disabled = !!device;
+    field(deviceEditor!, 'model').disabled = !!device; if (device) field(deviceEditor!, 'model').value = device.model;
+    const select = field(deviceEditor!, 'locationId') as HTMLSelectElement; select.replaceChildren();
+    for (const location of locations) select.add(new Option(location.name, location.id));
+    select.value = device?.locationId ?? site.id; field(deviceEditor!, 'name').focus();
+  };
+  const post = async (url: string, data: URLSearchParams) => {
+    const response = await fetch(url, { method: 'POST', headers: { Accept: 'application/json' }, body: data, signal: AbortSignal.timeout(10000) });
+    if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Session expired or action not permitted. Reload and try again.');
+    const result = await response.json() as { ok?: boolean; error?: string };
+    if (!response.ok || !result.ok) throw new Error(result.error || 'Unable to save changes');
+  };
+  const deleteItem = async (kind: 'locations' | 'devices', id: string, name: string) => {
+    if (!canSwitch() || !window.confirm(`Delete ${name}? ${kind === 'devices' ? 'Its credential will stop working. History will be preserved.' : 'Move or delete its devices first. History will be preserved.'}`)) return;
+    setBusy(true);
+    try {
+      await post(`/${kind}/${id}/delete`, new URLSearchParams({ _csrf: input('_csrf')!.value }));
+      dirty = false; setBusy(false); close(); message.textContent = 'Deleted.';
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Unable to delete';
+      if (manager?.open) errorBox!.textContent = detail; else message.textContent = detail;
+    } finally { setBusy(false); }
+  };
+  const manageDevices = (site: MappedLocation) => {
+    if (!show(`Devices at ${site.name}`, 'list')) return;
+    deviceList!.replaceChildren(button('Add device', () => editDevice(site)));
+    for (const device of devices.filter(device => device.locationId === site.id)) {
+      const row = document.createElement('article'); row.className = 'map-device-row';
+      row.append(text('strong', device.name), text('small', `${device.serial} · ${device.connectionState}`));
+      const actions = document.createElement('div'); actions.className = 'map-actions';
+      const details = document.createElement('a'); details.href = `/devices/${device.id}`; details.textContent = 'Details';
+      actions.append(button('Edit / move', () => editDevice(site, device)), button('Delete device', () => void deleteItem('devices', device.id, device.name)), details);
+      row.append(actions); deviceList!.append(row);
+    }
+    if (!devices.some(device => device.locationId === site.id)) deviceList!.append(text('p', 'No devices at this location.'));
+    deviceList!.querySelector('button')?.focus();
+  };
+  const siteActions = (site: MappedLocation) => {
+    const popup = document.createElement('div'); popup.className = 'map-popup-actions';
+    popup.append(text('strong', site.name), text('p', site.address || 'Address not specified'), text('p', statusText(site)));
+    if (manager) popup.append(button('Edit address / status', () => editLocation(site)), button('Add device here', () => editDevice(site)), button('Manage devices', () => manageDevices(site)), button('Delete location', () => void deleteItem('locations', site.id, site.name)));
+    else { const link = document.createElement('a'); link.href = `/devices?locationId=${site.id}`; link.textContent = 'View devices'; popup.append(link); }
+    return popup;
+  };
+  map.on('popupopen', event => { popupOpen = true; event.popup.getElement()?.querySelector<HTMLElement>('button,a')?.focus(); });
+  map.on('popupclose', () => { popupOpen = false; });
   if (editor) {
     const readCoordinates = () => {
       const lat = input('latitude')!.value, lng = input('longitude')!.value;
-      if (lat !== '' && lng !== '' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180) place(Number(lat), Number(lng));
+      if (lat !== '' && lng !== '' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180) place(Number(lat), Number(lng)); else clearPin();
     };
-    readCoordinates();
+    document.querySelector('[data-map-add]')!.addEventListener('click', () => editLocation(null));
+    document.querySelector('[data-map-close]')!.addEventListener('click', close);
+    manager!.addEventListener('cancel', event => { event.preventDefault(); close(); });
+    manager!.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); close(); } });
+    for (const form of [editor, deviceEditor!]) {
+      form.addEventListener('input', () => { dirty = true; }); form.addEventListener('change', () => { dirty = true; });
+      form.addEventListener('submit', async event => {
+        event.preventDefault(); if (busy) return; setBusy(true); errorBox!.textContent = '';
+        const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]')!; submit.disabled = true;
+        try {
+          const data = new URLSearchParams(); new FormData(form).forEach((value, key) => { if (typeof value === 'string') data.set(key, value); });
+          await post(form.action, data); dirty = false; setBusy(false); close(); message.textContent = 'Saved.';
+        } catch (error) { errorBox!.textContent = error instanceof Error ? error.message : 'Unable to save'; }
+        finally { setBusy(false); submit.disabled = false; }
+      });
+    }
     for (const name of ['latitude', 'longitude']) input(name)!.addEventListener('change', readCoordinates);
-    map.on('click', event => place(event.latlng.lat, Math.max(-180, Math.min(180, event.latlng.wrap().lng)), false));
-    document.querySelector('[data-clear-position]')!.addEventListener('click', () => { if (pin) map.removeLayer(pin); pin = undefined; input('latitude')!.value = ''; input('longitude')!.value = ''; message.textContent = 'Pin cleared. Save to remove the stored position.'; });
+    map.on('click', event => {
+      const menu = document.createElement('div'); menu.className = 'map-popup-actions';
+      menu.append(button('Add location here', () => editLocation(null, event.latlng)));
+      L.popup().setLatLng(event.latlng).setContent(menu).openOn(map);
+    });
+    document.querySelector('[data-clear-position]')!.addEventListener('click', () => { if (busy) return; clearPin(); input('latitude')!.value = ''; input('longitude')!.value = ''; dirty = true; message.textContent = 'Pin cleared. Save to remove the stored position.'; document.querySelector('[data-location-feedback]')!.textContent = 'Pin cleared. Save to remove the stored position.'; });
     document.querySelector('[data-current-position]')!.addEventListener('click', () => {
-      if (!navigator.geolocation) { message.textContent = 'Position is unavailable; choose a point on the map.'; return; }
-      navigator.geolocation.getCurrentPosition(position => place(position.coords.latitude, position.coords.longitude), () => { message.textContent = 'Position unavailable or permission denied. Choose a point on the map.'; }, { timeout: 10000 });
+      if (!navigator.geolocation) { errorBox!.textContent = 'Position is unavailable; choose a point on the map.'; return; }
+      const requested = generation;
+      navigator.geolocation.getCurrentPosition(position => { if (requested === generation && manager!.open && !busy) { place(position.coords.latitude, position.coords.longitude); dirty = true; } }, () => { if (requested === generation && manager!.open && !busy) errorBox!.textContent = 'Position unavailable or permission denied. Choose a point on the map.'; }, { timeout: 10000 });
     });
     document.querySelector<HTMLButtonElement>('[data-address-search]')!.addEventListener('click', async event => {
       const button = event.currentTarget as HTMLButtonElement;
       const results = document.querySelector<HTMLElement>('[data-address-results]')!;
-      const address = input('address')!.value.trim();
+      const address = input('address')!.value.trim(), requested = generation;
       if (!address) { results.textContent = 'Enter an address to search.'; return; }
       button.disabled = true; results.textContent = 'Searching…';
       try {
         const response = await fetch('/locations/search', { method: 'POST', body: new URLSearchParams({ q: address, _csrf: input('_csrf')!.value }), signal: AbortSignal.timeout(10000) });
         const data = await response.json() as { results?: { label: string; latitude: number; longitude: number }[]; error?: string };
+        if (requested !== generation || busy) return;
         if (!response.ok) throw new Error(data.error || 'Address search unavailable');
         results.replaceChildren();
         for (const result of data.results ?? []) {
           const choice = document.createElement('button'); choice.type = 'button'; choice.className = 'address-result'; choice.textContent = result.label;
-          choice.onclick = () => { input('address')!.value = result.label.slice(0, 250); place(result.latitude, result.longitude); results.replaceChildren(text('p', 'Address selected. Review and save.')); };
+          choice.onclick = () => { input('address')!.value = result.label.slice(0, 250); place(result.latitude, result.longitude); dirty = true; results.replaceChildren(text('p', 'Address selected. Review and save.')); };
           results.append(choice);
         }
         if (!data.results?.length) results.textContent = 'No matches. Try a city and street, or choose a point on the map.';
-      } catch (error) { results.textContent = error instanceof Error ? error.message : 'Address search unavailable'; }
+      } catch (error) { if (requested === generation && !busy) results.textContent = error instanceof Error ? error.message : 'Address search unavailable'; }
       finally { button.disabled = false; }
     });
   }
-  let lastData = '';
+  let lastData = '', initial = mapElement.dataset.initialLocation;
   const refresh = async () => {
-    if (disposed || document.hidden) return;
+    if (disposed || document.hidden || manager?.open || popupOpen) return;
     try {
       const response = await fetch('/locations/map', { signal: AbortSignal.timeout(8000) });
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Session expired');
-      const data = await response.json() as { locations: MappedLocation[] };
-      if (disposed) return;
+      const data = await response.json() as { locations: MappedLocation[]; devices: MappedDevice[] };
+      if (disposed || manager?.open || popupOpen) return;
+      devices = data.devices;
       const serialized = JSON.stringify(data);
       if (serialized !== lastData) { locations = data.locations; render(); lastData = serialized; }
-      if (!pin) message.textContent = `Status updated ${new Date().toLocaleTimeString()}. Select a location to view its devices.`;
+      if (initial) { const site = locations.find(site => site.id === initial); initial = ''; if (site && manager) editLocation(site); }
+      if (!pin && !manager?.open) message.textContent = `Status updated ${new Date().toLocaleTimeString()}. Select a location to view its devices.`;
     } catch { if (!disposed) message.textContent = 'Status could not refresh; displayed counts may be out of date. Reload to retry or sign in.'; }
   };
   const resize = new ResizeObserver(() => map.invalidateSize({ pan: false })); resize.observe(mapElement);
   void refresh();
   const timer = window.setInterval(() => void refresh(), 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
-  window.addEventListener('pagehide', () => { disposed = true; clearInterval(timer); resize.disconnect(); map.remove(); });
+  window.addEventListener('pagehide', () => { disposed = true; clearInterval(timer); resize.disconnect(); picker?.remove(); map.remove(); });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 }

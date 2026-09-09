@@ -54,7 +54,7 @@ export class TelemetryStore extends EventEmitter {
     if (actor.role !== 'admin') throw new RegistryError(403, 'Administrator role required');
     if (!uuid(requestKey)) throw new RegistryError(422, 'Invalid command request key');
     const result = this.transaction(() => {
-      const device = this.db.prepare('SELECT credential_status FROM devices WHERE workspace_id=? AND id=?').get(actor.workspaceId, deviceId);
+      const device = this.db.prepare('SELECT credential_status FROM devices WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(actor.workspaceId, deviceId);
       if (!device) throw new RegistryError(404, 'Device not found');
       const existing = this.db.prepare(`SELECT ${columns} FROM device_commands WHERE workspace_id=? AND device_id=? AND request_key=?`).get(actor.workspaceId, deviceId, requestKey) as unknown as Command | undefined;
       if (existing) return existing;
@@ -72,7 +72,9 @@ export class TelemetryStore extends EventEmitter {
   ingest(device: Pick<Device, 'id' | 'workspaceId'>, value: unknown, now = Date.now()): boolean {
     const event = parseEvent(value);
     const changed = this.transaction(() => {
-      if (!this.db.prepare('SELECT 1 FROM devices WHERE id=? AND workspace_id=?').get(device.id, device.workspaceId)) throw new Error('Invalid device');
+      const registered = this.db.prepare('SELECT deleted_at FROM devices WHERE id=? AND workspace_id=?').get(device.id, device.workspaceId);
+      if (!registered) throw new Error('Invalid device');
+      if (registered.deleted_at !== null) return false;
       const inserted = this.db.prepare('INSERT OR IGNORE INTO device_events(device_id,event_id,received_at) VALUES (?,?,?)').run(device.id, event.id, now);
       if (!inserted.changes) return false;
       if (event.type === 'heartbeat') {

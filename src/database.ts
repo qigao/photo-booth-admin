@@ -68,6 +68,8 @@ const migrations = [
   `ALTER TABLE locations ADD COLUMN latitude REAL CHECK(latitude BETWEEN -90 AND 90);
    ALTER TABLE locations ADD COLUMN longitude REAL CHECK(longitude BETWEEN -180 AND 180 AND ((latitude IS NULL AND longitude IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL)));
    ALTER TABLE locations ADD COLUMN operating_status TEXT NOT NULL DEFAULT 'active' CHECK(operating_status IN ('active','maintenance','inactive'));`,
+  `ALTER TABLE locations ADD COLUMN deleted_at INTEGER;
+   ALTER TABLE devices ADD COLUMN deleted_at INTEGER;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

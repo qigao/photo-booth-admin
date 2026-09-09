@@ -24,12 +24,14 @@ export function installDeviceRoutes(app: Express, store: PlatformStore): void {
     catch (error) {
       if (!(error instanceof RegistryError)) throw error;
       res.status(error.status);
-      if (req.get('HX-Request')) res.render('devices/error-message', { message: error.message });
+      if (req.get('Accept')?.includes('application/json')) res.json({ error: error.message });
+      else if (req.get('HX-Request')) res.render('devices/error-message', { message: error.message });
       else render(res, 'error', { message: error.message });
     }
   };
   const redirect = (req: Request, res: Response, path: string) => {
-    if (req.get('HX-Request')) res.set('HX-Redirect', path).send('Saved');
+    if (req.get('Accept')?.includes('application/json')) res.json({ ok: true, redirect: path });
+    else if (req.get('HX-Request')) res.set('HX-Redirect', path).send('Saved');
     else res.redirect(303, path);
   };
 
@@ -44,7 +46,7 @@ export function installDeviceRoutes(app: Express, store: PlatformStore): void {
     redirect(req, res, `/devices/${device.id}`);
   }));
   app.get('/locations', (_req, res) => render(res, 'locations', { editing: null }));
-  app.get('/locations/map', (_req, res) => res.json({ locations: registry.locationSummaries(currentUser(res).workspaceId) }));
+  app.get('/locations/map', (_req, res) => res.json({ locations: registry.locationSummaries(currentUser(res).workspaceId), devices: registry.list(currentUser(res).workspaceId) }));
   app.get('/locations/:id', action((req, res) => {
     const location = registry.locations(currentUser(res).workspaceId).find(location => location.id === req.params.id);
     if (!location) throw new RegistryError(404, 'Location not found');
@@ -60,6 +62,14 @@ export function installDeviceRoutes(app: Express, store: PlatformStore): void {
   app.post('/locations/:id', requireAdmin, action((req, res) => {
     registry.updateLocation(currentUser(res), String(req.params.id), req.body ?? {});
     redirect(req, res, `/locations/${String(req.params.id)}`);
+  }));
+  app.post('/locations/:id/delete', requireAdmin, action((req, res) => {
+    registry.deleteLocation(currentUser(res), String(req.params.id));
+    redirect(req, res, '/locations');
+  }));
+  app.post('/devices/:id/delete', requireAdmin, action((req, res) => {
+    registry.deleteDevice(currentUser(res), String(req.params.id));
+    redirect(req, res, '/locations');
   }));
   app.post('/locations', requireAdmin, action((req, res) => {
     registry.addLocation(currentUser(res), req.body ?? {});

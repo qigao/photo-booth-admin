@@ -67,7 +67,7 @@ if (liveStatus) {
     socket.onclose = event => {
       if (stopped) return;
       if (event.code === 1008) {
-        liveStatus.textContent = 'Live session ended. Reload this page to sign in again.';
+        liveStatus.textContent = 'Live access ended. The device may have been removed or your session expired. Reload to continue.';
         return;
       }
       liveStatus.textContent = 'Live updates disconnected. Reconnecting… Displayed status may be out of date.';
