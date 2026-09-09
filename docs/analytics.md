@@ -1,6 +1,6 @@
 # Revenue and reliability analytics
 
-Open **Analytics** in the shared sidebar. ECharts is pinned to 6.1.0 and served locally. Filters select dates (up to 366 days), one/all devices, day/week/month, simulation/device-reported data and CNY/USD/EUR. The calendar is Asia/Shanghai (UTC+8); weeks begin Monday and partial first/last periods are clipped. The 日 / 周 / 月 segmented buttons immediately regroup all charts and tables, preserve other filters and highlight the active period. Charts include grouped payment/refund bars with a net-income line, top-20 device payment/refund bars, online/offline/unknown device-hours, and top-20 fault hours. Expand the tables to inspect all values, including currency-formatted revenue and fault-period counts.
+Open **Analytics** in the shared sidebar. ECharts is pinned to 6.1.0 and served locally. Filters select dates (up to 366 days), one/all devices, day/week/month, simulation/device-reported data and CNY/USD/EUR. The calendar is Asia/Shanghai (UTC+8); weeks begin Monday and partial first/last periods are clipped. The 日 / 周 / 月 segmented buttons immediately regroup all charts and tables, preserve other filters and highlight the active period. Charts include grouped payment/refund bars with a net-income line, top-20 device payment/refund bars, online/offline/unknown device-hours, and top-20 fault hours. Use the device buttons below the charts to open device-specific history. Analytics contains aggregate comparisons; individual transaction and period tables live on Device Data.
 
 ## Simulated data
 
@@ -37,3 +37,9 @@ Historical demo coverage is independent from runtime coverage and available only
 Tests cover source/currency/workspace isolation, real MQTT payment uploads, transaction retries/conflicts, timezone day/week/month boundaries, totals conservation, exact online/fault clipping and unknown gaps, migration/persistence, viewer access, and embedded JSON escaping. Browser click/visual verification remains pending because no browser is connected.
 
 Charts follow [ECharts import](https://echarts.apache.org/handbook/en/basics/import/) and [resize/disposal guidance](https://echarts.apache.org/handbook/en/concepts/chart-size/). Tooltips use rich-text rendering; data tables use escaped text.
+
+## Device data
+
+Open **View device data** from device management, or a device button on Analytics. `/devices/:id/data` defaults to device-reported data; navigation from Analytics preserves its source, date, currency and period filters. Simulation is explicitly labeled and never substituted for an empty real-data view.
+
+The page shows persisted payment/refund reports, original payment references, and device-only period totals/availability. Transaction history is paginated in stable batches of 50. This is not raw MQTT payload retention; the Overview MQTT activity monitor remains separate. Archived devices retain history access through Analytics. Viewers have read access within their own workspace. Large histories remain pageable even if the period summary exceeds aggregation limits.

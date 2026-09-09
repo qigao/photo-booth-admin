@@ -34,3 +34,5 @@ Overview monitoring: [#22](https://github.com/qigao/photo-booth-admin/issues/22)
 Uplink analytics: [#24](https://github.com/qigao/photo-booth-admin/issues/24), stacked on #23. ECharts revenue and reliability analysis, separate 45-day simulated dataset, persisted payment/observation protocol and daily/weekly/monthly aggregation. Gross reported revenue only; refund/settlement reconciliation remains in the ledger roadmap. [Details](analytics.md).
 
 Payment/refund comparison: [#26](https://github.com/qigao/photo-booth-admin/issues/26), stacked on #25. Grouped payment/refund bars, net income, immediate 日/周/月 buttons, validated refund uplinks and idempotent simulated refunds.
+
+Device data pages: [#28](https://github.com/qigao/photo-booth-admin/issues/28), stacked on #27. Device history moves out of Analytics into a dedicated page with scoped transaction pagination, period summaries and navigation from device management.

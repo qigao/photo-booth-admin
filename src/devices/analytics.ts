@@ -119,6 +119,22 @@ export class AnalyticsStore {
   devices(workspaceId: string) {
     return this.db.prepare('SELECT id,name,deleted_at AS deletedAt FROM devices WHERE workspace_id=? ORDER BY name').all(workspaceId);
   }
+  history(workspaceId: string, deviceId: string, input: Record<string, unknown>, now = Date.now()) {
+    const device = this.db.prepare('SELECT id,name,deleted_at AS deletedAt FROM devices WHERE workspace_id=? AND id=?').get(workspaceId, deviceId);
+    if (!device) throw new RegistryError(404, 'Device not found');
+    const filters = analyticsFilters({ ...input, deviceId, source: input.source || 'device' }, now);
+    const pageText = input.page === undefined ? '1' : input.page;
+    if (typeof pageText !== 'string' || !/^[1-9][0-9]{0,5}$/.test(pageText)) throw new RegistryError(422, 'Invalid history page');
+    const page = Number(pageText), pageSize = 50;
+    const union = `SELECT 'payment' AS kind,transaction_id AS transactionId,NULL AS paymentTransactionId,amount_minor AS amountMinor,occurred_at AS occurredAt,received_at AS receivedAt FROM reported_payments WHERE workspace_id=? AND device_id=? AND source=? AND currency=? AND occurred_at>=? AND occurred_at<?
+      UNION ALL SELECT 'refund',transaction_id,payment_transaction_id,amount_minor,occurred_at,received_at FROM reported_refunds WHERE workspace_id=? AND device_id=? AND source=? AND currency=? AND occurred_at>=? AND occurred_at<?`;
+    const scope = [workspaceId, deviceId, filters.source, filters.currency, filters.start, filters.end];
+    const total = Number(this.db.prepare(`SELECT COUNT(*) AS total FROM (${union})`).get(...scope, ...scope)!.total);
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    if (page > pages) throw new RegistryError(422, 'History page is out of range');
+    const entries = this.db.prepare(`SELECT * FROM (${union}) ORDER BY occurredAt DESC,kind,transactionId LIMIT ? OFFSET ?`).all(...scope, ...scope, pageSize, (page - 1) * pageSize);
+    return { device, filters, entries, total, page, pages };
+  }
   seedDemoRefunds(workspaceId: string, now = Date.now()): number {
     const payments = this.db.prepare("SELECT * FROM reported_payments WHERE workspace_id=? AND source='simulation' AND device_id IN (SELECT device_id FROM analytics_demo_devices) ORDER BY occurred_at,transaction_id").all(workspaceId);
     this.db.exec('BEGIN IMMEDIATE');

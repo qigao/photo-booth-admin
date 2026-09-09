@@ -45,6 +45,30 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
       else next(error);
     }
   });
+  app.get('/devices/:id/data', (req, res, next) => {
+    try {
+      const workspaceId = currentUser(res).workspaceId;
+      const history = store.analytics.history(workspaceId, req.params.id, req.query);
+      // Explicit device pages also show an empty real-data view for demo devices.
+      let report: ReturnType<typeof store.analytics.report> | null = null;
+      let summaryNotice = 'No device-reported observations for this demo device. Choose Simulated to inspect its demo history.';
+      if (!(history.filters.source === 'device' && store.analytics.isDemo(req.params.id))) {
+        try { report = store.analytics.report(workspaceId, history.filters); }
+        catch (error) {
+          if (!(error instanceof RegistryError) || error.status !== 422) throw error;
+          summaryNotice = 'Period summary unavailable for this range. Choose a shorter date range; transaction history remains available below.';
+        }
+      }
+      const pageUrl = (page: number) => {
+        const query = new URLSearchParams({ from: history.filters.from, to: history.filters.to, source: history.filters.source, currency: history.filters.currency, period: history.filters.period, page: String(page) });
+        return `/devices/${encodeURIComponent(req.params.id)}/data?${query}`;
+      };
+      res.render('devices/data', { history, report, pageUrl, summaryNotice });
+    } catch (error) {
+      if (error instanceof RegistryError) res.status(error.status).send(error.message);
+      else next(error);
+    }
+  });
   app.get('/mqtt/activity', (_req, res) => res.json({ entries: store.telemetry.traffic(currentUser(res).workspaceId) }));
   const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
   const date = (value: string) => new Date(value + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });

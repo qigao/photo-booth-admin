@@ -47,13 +47,15 @@ if (analysisRoot) {
     ] });
     const faulty = [...data.rows].sort((a,b) => b.faultMs-a.faultMs).slice(0,20);
     draw('faults', { xAxis: { type: 'category', data: faulty.map(row => row.name), axisLabel: { rotate: 25, width: 110, overflow: 'truncate' } }, yAxis: { type: 'value', name: 'Fault hours' }, series: [{ name: 'Fault hours', type: 'bar', itemStyle: { color: '#b65757' }, data: faulty.map(row => hours(row.faultMs)) }] });
-    const table = (selector: string, rows: (string | number)[][]) => {
-      const body = analysisRoot.querySelector<HTMLElement>(selector)!; body.replaceChildren();
-      for (const cells of rows) { const row = document.createElement('tr'); for (const value of cells) { const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell); } body.append(row); }
-    };
-    table('[data-analysis-rows]', data.rows.map(row => [row.name, (row.revenueMinor / 100).toFixed(2), (row.refundMinor / 100).toFixed(2), (row.netMinor / 100).toFixed(2), row.payments, row.refunds, hours(row.onlineMs), hours(row.offlineMs), hours(row.unknownMs), hours(row.faultMs), row.faultPeriods]));
-    table('[data-analysis-periods]', data.buckets.map(row => [row.label, (row.revenueMinor / 100).toFixed(2), (row.refundMinor / 100).toFixed(2), (row.netMinor / 100).toFixed(2), row.payments, row.refunds, hours(row.onlineMs), hours(row.offlineMs), hours(row.unknownMs), hours(row.faultMs)]));
-    status.textContent = typeof echarts === 'undefined' ? 'Charts unavailable. Use the data tables below.' : data.payments || data.refunds || sum('onlineMs') ? 'Analysis updated.' : 'No payment or online observations for these filters. Unknown time is not treated as downtime.';
+    const links = analysisRoot.querySelector<HTMLElement>('[data-device-data-links]')!;
+    links.replaceChildren();
+    const query = new URLSearchParams({from:data.filters.from,to:data.filters.to,source:data.filters.source,currency,period:data.filters.period});
+    for (const device of data.rows) {
+      const link = document.createElement('a'); link.className = 'btn btn-outline';
+      link.href = `/devices/${encodeURIComponent(device.id)}/data?${query}`;
+      link.textContent = `${device.name} · View data`; links.append(link);
+    }
+    status.textContent = typeof echarts === 'undefined' ? 'Charts unavailable. Open a device data page to inspect its history.' : data.payments || data.refunds || sum('onlineMs') ? 'Analysis updated.' : 'No payment or online observations for these filters. Unknown time is not treated as downtime.';
   };
   const periodButtons = analysisRoot.querySelectorAll<HTMLInputElement>('[data-period]');
   periodButtons.forEach(input => input.addEventListener('change', () => {

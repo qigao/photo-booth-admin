@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { PlatformStore } from '../src/store.js';
+import { RegistryError } from '../src/devices/types.js';
 import { analyticsFilters } from '../src/devices/analytics.js';
 import { createApp } from '../src/app.js';
 import type { AddressInfo } from 'node:net';
@@ -194,4 +195,54 @@ test('refunds use their own Shanghai date and can produce a negative net period'
     assert.equal(store.analytics.report(actor.workspaceId,{source:'device',currency:'USD'},now).refundMinor,0);
     assert.equal(store.analytics.report(actor.workspaceId,{source:'simulation'},now).refundMinor,0);
   }finally{store.close();}
+});
+
+
+test('device history paginates stable transaction rows and isolates source, device and workspace',()=>{
+  const {store,actor,devices}=fixture(); const now=Date.now();
+  try {
+    const ids=[];
+    for(let i=0;i<55;i++) {const transactionId=randomUUID();ids.push(transactionId);store.telemetry.ingest(devices[0],{v:1,id:randomUUID(),type:'payment',transactionId,amountMinor:100,currency:'CNY',occurredAt:now-1000},now);}
+    store.telemetry.ingest(devices[1],{v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:777,currency:'CNY',occurredAt:now-1000},now);
+    store.telemetry.ingest(devices[0],{v:1,id:randomUUID(),type:'refund',transactionId:randomUUID(),paymentTransactionId:ids[0],amountMinor:50,currency:'CNY',occurredAt:now-500},now);
+    const first=store.analytics.history(actor.workspaceId,devices[0].id,{},now);
+    const next=store.analytics.history(actor.workspaceId,devices[0].id,{page:'2'},now);
+    assert.equal(first.filters.source,'device');assert.equal(first.total,56);assert.equal(first.entries.length,50);assert.equal(next.entries.length,6);
+    assert.equal(first.entries[0].kind,'refund');assert.equal(first.entries[0].paymentTransactionId,ids[0]);
+    assert.equal(new Set([...first.entries,...next.entries].map(e=>e.transactionId)).size,56);
+    assert.equal(store.analytics.history(actor.workspaceId,devices[0].id,{source:'simulation'},now).total,0);
+    assert.equal(store.analytics.history(actor.workspaceId,devices[0].id,{currency:'USD'},now).total,0);
+    assert.throws(()=>store.analytics.history('foreign',devices[0].id,{},now),/not found/);
+    for(const page of ['0','-1','3','1.2', ['1']]) assert.throws(()=>store.analytics.history(actor.workspaceId,devices[0].id,{page},now),/page/);
+  }finally{store.close();}
+});
+
+test('device data page defaults to real reports and links from aggregate analysis and management',async()=>{
+  const {store,actor,devices}=fixture();store.analytics.seedDemo(actor.workspaceId,[devices[2]]);store.analytics.seedDemoRefunds(actor.workspaceId);
+  const viewer=store.createUser({email:'reader@example.com',passwordHash:'test',role:'viewer',workspaceId:actor.workspaceId});
+  const session=store.createSession(viewer.id);
+  const server=createApp({store}).listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
+  const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;const headers={Cookie:`frame_session=${session.token}`};
+  try {
+    const path=`/devices/${devices[2].id}/data`;
+    assert.equal((await fetch(base+path,{redirect:'manual'})).status,303);
+    const response=await fetch(base+path,{headers});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+    const html=await response.text();assert.match(html,/DEVICE-REPORTED DATA/);assert.match(html,/No device-reported transactions/);assert.doesNotMatch(html,/<script>alert/);
+    const simulated=await (await fetch(base+path+'?source=simulation&period=week',{headers})).text();
+    assert.match(simulated,/SIMULATED DATA/);assert.match(simulated,/Transaction history/);assert.match(simulated,/rel="next"/);assert.match(simulated,/href="\/devices" aria-current="page"/);
+    const analysis=await(await fetch(base+'/analytics',{headers})).text();assert.doesNotMatch(analysis,/data-analysis-rows|data-analysis-periods|View period data/);assert.ok(analysis.includes(path+'?'));
+    const manage=await(await fetch(base+`/devices/${devices[2].id}`,{headers})).text();assert.ok(manage.includes(`href="${path}"`));
+    const other=store.createUser({email:'foreign@example.com',passwordHash:'test',role:'viewer',workspaceId:store.createWorkspace('Other').id});const foreign=store.createSession(other.id);
+    assert.equal((await fetch(base+path,{headers:{Cookie:`frame_session=${foreign.token}`}})).status,404);
+    assert.equal((await fetch(base+'/devices/missing/data',{headers})).status,404);
+    store.devices.deleteDevice(actor,devices[2].id);
+    const archived=await(await fetch(base+path+'?source=simulation',{headers})).text();
+    assert.match(archived,/ARCHIVED/);assert.match(archived,/Transaction history/);assert.doesNotMatch(archived,/>Manage device</);
+    const originalReport=store.analytics.report.bind(store.analytics);
+    store.analytics.report=()=>{throw new RegistryError(422,'Choose a shorter date range or one device');};
+    const limited=await fetch(base+path+'?source=simulation',{headers});assert.equal(limited.status,200);
+    const limitedHtml=await limited.text();assert.match(limitedHtml,/Period summary unavailable/);assert.match(limitedHtml,/rel="next"/);
+    assert.doesNotMatch(limitedHtml,/aria-label="Device totals"/);
+    store.analytics.report=originalReport;
+  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
 });
