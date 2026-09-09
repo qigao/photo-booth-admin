@@ -54,6 +54,12 @@ Continue browser coverage for the other role matrices and scope combinations, de
 
 The test opens a replenishment modal at 390px, checks page overflow, navigates to instructions, verifies hidden-location names are absent, and verifies a revoked operator receives 403. This proves these specific interactions and assertions, not every visual detail, all roles, manufacturer warranty validity or physical supplier delivery. The test uses synthetic records in a disposable store; existing local stock is untouched. Procurement-to-ticket linking, additional permission combinations and physical acceptance remain open.
 
+## Supplies browser evidence (2026-09-10)
+
+`test/browser/supplies.test.ts` uses isolated synthetic records. Chrome configures all five model capacity/consumption/threshold fields as owner, then switches to a location-scoped operator. The operator records 200/160 stock, installs 100 paper sheets and 80 ribbon cycles, and inspects 30/15 remaining with exactly 15 available copies and a low-supplies status. Stock remains 100/80 after inspection. The test checks both visible history reasons, expands recorded values, and verifies the inspection actor and before/after quantities. It checks stock-dialog Escape/focus restoration, a 390px inspection modal, hidden-location names and rejection of an already-open inspection form after revocation without changing quantities.
+
+This does not establish manual-operation replay safety. Isolated reproduction showed two identical stock adjustments doubled quantities; #76 tracks persistent operation keys and stale state protection for stock/replacement/inspection. Service receipt retry protection does not cover these manual operations. Physical printer/consumable behavior remains open.
+
 ## Unified Overview update
 
 Issue #65 replaces the duplicate Dealer home landing with Overview. The browser suite now has ten behavior scenarios plus its parent (eleven reported tests). Date-filter and day/week/month checks run on Analytics. It additionally verifies icon-only Alpine AJAX windows, message-detail dialogs, hide/reopen controls and cancellation of delayed responses after closing. Existing location CRUD checks use the new list dialog. See `docs/overview-events.md` for the current architecture and backend daemon configuration.
