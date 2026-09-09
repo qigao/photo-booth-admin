@@ -95,3 +95,9 @@ After completion, the former owner's device lifecycle URL returns 404. Both part
 Chrome creation exposed a real failure: the admin page's `no-referrer` policy produced `Origin: null` on a native form POST, despite a matching CSRF token. Admin response/header policy is now `same-origin`; CSRF validation remains unchanged and the public claim page retains `no-referrer`.
 
 `test/browser/photo-claim.test.ts` creates a 120-second view-only link as a location-scoped clerk, checks persisted access/lifetime and that the secret is absent after Done. A separate anonymous browser loads two thumbnails, opens the collection modal, advances to photo 2 and receives exact injected PNG bytes. The test checks no download control and rejected download access, Escape/opener focus, 390px overflow, revocation through its modal, and subsequent claim/preview 404. A hidden-location collection URL is rejected. The test uses an injected image reader and touches no existing S3 objects. Expiry over elapsed time, retention cleanup, real downloads and production storage remain separate gates.
+
+## Retention cleanup browser evidence (2026-09-10)
+
+`test/browser/photo-retention.test.ts` saves a 3600-second claim /30-second signed URL /1-day retention policy through its modal. It opens cleanup in another tab, applies a retention hold and proves the stale cleanup returns409 without invoking deletion or setting a deletion state. After releasing the hold, an injected second-object failure leaves the collection pending with the first object deleted. The retry modal finishes deletion; the call sequence is first,second,second, so the completed object is not deleted twice. Final UI reports the collection deleted and removes the retry action.
+
+This is isolated browser evidence using an injected deleter; no existing S3 objects are touched. It does not establish production version/backup deletion, physical storage recovery, elapsed-time claim expiry or additional role combinations.
