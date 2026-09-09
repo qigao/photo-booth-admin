@@ -153,3 +153,7 @@
 现有授权允许继续实现和提交草稿 PR；此清单不意味着已获准向外发送通知、合并或切换生产部署。
 
 补充部署证据：通过已有 SSH 访问完成 [S3核查、应用凭证轮换及演示照片恢复](storage-acceptance.md)，确认分离动作和经销商前缀范围，实测越权拒绝、旧凭证停用，以及切换后的缩略图和照片预览。3张演示照片跨主机备份后恢复到独立目录，逐张校验并清理恢复副本；生产备份范围、计划和永久删除仍待验收。
+
+### Additional browser evidence (2026-09-09)
+
+The isolated Playwright suite now verifies location modal create/edit/discard/delete and immediate table freshness, device registration/detail modal edit/discard/delete, and member role replacement/deactivation against an already signed-in browser. Nine behavior checks plus the parent pass locally on installed Chrome. Two location defects were reproduced before their fixes: stale All locations rows and a repeated discard prompt after closing a focused dirty input. These are partial #39/#40/#49 evidence, not acceptance of the entire role/scope matrix or hardware workflows. See `docs/browser-acceptance.md`.

@@ -53,6 +53,77 @@ test('dealer browser navigation and responsive filter layout', {timeout:60000}, 
     assert.equal((await memberPage.goto(base+'/members'))?.status(),403);
    }finally{await context.close();}
   });
+  await t.test('location modal saves refresh the table and discard leaves data unchanged',async()=>{
+   await page.goto(base+'/locations');
+   await page.getByRole('button',{name:'Add location',exact:true}).click();
+   const modal=page.getByRole('dialog',{name:'Add location',exact:true});
+   await modal.getByLabel('Location name',{exact:true}).fill('Browser venue');
+   await modal.getByLabel('Address',{exact:true}).fill('123 Demo Street');
+   await modal.getByRole('button',{name:'Save location',exact:true}).click();
+   await modal.waitFor({state:'hidden'});
+   const row=page.getByRole('row').filter({hasText:'Browser venue'});
+   await row.waitFor({state:'visible'});
+   await page.getByText('Browse locations as a list',{exact:true}).click();
+   await page.locator('[data-location-cards]').getByRole('link',{name:'Browser venue',exact:true}).click();
+   const edit=page.getByRole('dialog',{name:'Edit Browser venue',exact:true});
+   await edit.getByLabel('Address',{exact:true}).fill('Discard this address');
+   page.once('dialog',dialog=>dialog.accept());
+   const refreshed=page.waitForResponse(response=>response.url()===base+'/locations/map');
+   await page.keyboard.press('Escape');await edit.waitFor({state:'hidden'});await (await refreshed).finished();
+   await page.locator('[data-location-cards]').getByRole('link',{name:'Browser venue',exact:true}).waitFor({state:'visible'});
+   assert.ok((await row.textContent())?.includes('123 Demo Street'));
+   await page.locator('[data-location-cards]').getByRole('link',{name:'Browser venue',exact:true}).click();
+   assert.equal(await edit.getByLabel('Address',{exact:true}).inputValue(),'123 Demo Street');
+   await edit.getByLabel('Address',{exact:true}).fill('456 Updated Street');
+   await edit.getByRole('combobox',{name:/^Operating status/}).selectOption('maintenance');
+   await edit.getByRole('button',{name:'Save location',exact:true}).click();await edit.waitFor({state:'hidden'});
+   await row.filter({hasText:'456 Updated Street'}).waitFor({state:'visible'});
+   assert.ok((await row.textContent())?.includes('maintenance'));
+   const card=page.locator('[data-location-cards] article').filter({hasText:'Browser venue'});
+   await card.getByRole('button',{name:'Location actions',exact:true}).click();
+   page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Delete location',exact:true}).click();
+   await row.waitFor({state:'hidden'});
+  });
+  await t.test('register, discard edits, save and delete device through modals',async()=>{
+   await page.goto(base+'/devices');await page.getByRole('button',{name:'Register device',exact:true}).click();
+   const registration=page.getByRole('dialog',{name:'Register device',exact:true});
+   await registration.getByLabel('Device name',{exact:true}).fill('Browser booth');
+   await registration.getByLabel('Serial number',{exact:true}).fill('BROWSER-CRUD-01');
+   await Promise.all([page.waitForURL(/\/devices\/[^/]+$/),registration.getByRole('button',{name:'Register device',exact:true}).click()]);
+   const detailUrl=page.url();await page.getByRole('heading',{name:'Browser booth',exact:true}).waitFor();
+   await page.getByRole('link',{name:'Edit device',exact:true}).click();
+   const editor=page.getByRole('dialog',{name:'Edit device',exact:true});
+   await editor.getByLabel('Device name',{exact:true}).fill('Discarded booth');
+   page.once('dialog',dialog=>dialog.accept());await page.keyboard.press('Escape');await editor.waitFor({state:'hidden'});
+   assert.equal(page.url(),detailUrl);
+   await page.getByRole('link',{name:'Edit device',exact:true}).click();
+   assert.equal(await editor.getByLabel('Device name',{exact:true}).inputValue(),'Browser booth');
+   await editor.getByLabel('Device name',{exact:true}).fill('Updated browser booth');
+   await Promise.all([page.waitForNavigation(),editor.getByRole('button',{name:'Save changes',exact:true}).click()]);
+   await page.getByRole('heading',{name:'Updated browser booth',exact:true}).waitFor();
+   await page.getByText('More options',{exact:true}).click();await page.getByRole('link',{name:'Delete device',exact:true}).click();
+   await Promise.all([page.waitForURL(base+'/devices'),page.getByRole('dialog',{name:'Delete device',exact:true}).getByRole('button',{name:'Delete device',exact:true}).click()]);
+   assert.equal(await page.getByRole('link',{name:'Updated browser booth',exact:true}).count(),0);
+  });
+  await t.test('member access changes and deactivation affect an already signed-in browser',async()=>{
+   const context=await browser!.newContext();const memberPage=await context.newPage();memberPage.setDefaultTimeout(5000);
+   try{
+    await memberPage.goto(base+'/login');await memberPage.getByLabel('Email',{exact:true}).fill('ui-clerk@example.test');await memberPage.getByLabel('Password',{exact:true}).fill('Changed-'+password);
+    await Promise.all([memberPage.waitForURL(base+'/'),memberPage.getByRole('button',{name:'Sign in',exact:true}).click()]);
+    await page.goto(base+'/members');const row=page.getByRole('row').filter({hasText:'ui-clerk@example.test'});
+    await row.getByRole('button',{name:'Manage',exact:true}).click();const editor=page.getByRole('dialog',{name:'Edit member',exact:true});
+    await editor.getByRole('combobox',{name:/^Role/}).selectOption('viewer');await editor.getByLabel('Central shop',{exact:true}).check();
+    await Promise.all([page.waitForNavigation(),editor.getByRole('button',{name:'Save access',exact:true}).click()]);
+    assert.ok((await row.textContent())?.includes('Read only'));
+    assert.equal((await memberPage.goto(base+'/devices'))?.status(),200);
+    assert.equal(await memberPage.getByRole('button',{name:'Register device',exact:true}).count(),0);
+    await row.getByRole('button',{name:'Manage',exact:true}).click();await editor.getByText('Deactivate member',{exact:true}).click();
+    await editor.getByLabel("Revoke this dealer's access immediately",{exact:true}).check();
+    await Promise.all([page.waitForNavigation(),editor.getByRole('button',{name:'Deactivate',exact:true}).click()]);
+    const response=await memberPage.goto(base+'/devices');
+    assert.ok(response?.status()===403||new URL(memberPage.url()).pathname==='/login','disabled member must lose access in the existing session');
+   }finally{await context.close();}
+  });
   await t.test('all navigation entries can be reached on a short desktop viewport',async()=>{
    await page.goto(base+'/');await page.setViewportSize({width:1440,height:720});
    const audit=page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Audit history',exact:true});

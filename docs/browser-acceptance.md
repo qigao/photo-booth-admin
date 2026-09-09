@@ -22,10 +22,13 @@ npm run test:browser
 
 ## Verified scope
 
-The local run used Chrome152.0.7977.76. The committed suite has six behavior checks plus its parent test (seven reported tests):
+The local run used Chrome152.0.7977.76. The committed suite has nine behavior checks plus its parent test (ten reported tests):
 
 - Password login; create an independent clerk using the account modal; Tab does not focus background controls, Escape dismisses the modal and restores the opener's focus.
 - First-login password replacement; mismatched confirmation is rejected, matching replacement succeeds, and the clerk receives403 at the member-management URL.
+- Location creation, address/status updates and deletion refresh the visible All locations table without navigation; Escape discards a focused address edit and reopening shows the stored value without another discard prompt.
+- Device registration opens its detail page; edit/discard/save and deletion use management dialogs.
+- Member role replacement to Read only removes registration controls; deactivation denies an already signed-in browser access on its next request.
 - The last navigation entry can be scrolled into a720px-high desktop viewport and actually clicked.
 - At1440px width, the date filters share a row and the filter panel stays below320px high.
 - At390px width, the mobile navigation can reach its last entry and close with Escape; dealer filter controls remain within the viewport.
@@ -39,6 +42,8 @@ The original fixed sidebar had no vertical overflow handling. Its longer role-de
 
 The dealer filter form inherited daisyUI card's column direction. Every filter appeared in a narrow column at the right of a tall empty panel. It now explicitly lays out a wrapping row with padding. Before the fix, real browser assertions failed for desktop navigation, mobile navigation and same-row date controls; afterward they passed.
 
+Location mutations previously refreshed map cards but left the server-rendered table stale. A successful map mutation now triggers an HTMX refresh of that authorized table. The browser creation assertion failed before the fix and creation/update/deletion pass afterward. Closing a dirty address input also emitted a final change event during focus restoration, incorrectly marking a discarded form dirty again. Clearing the flag after focus restoration fixes the repeated discard prompt; the reopen regression failed before this change and passes afterward.
+
 ## Still open
 
-Continue browser coverage for the other role matrices, edit/deactivation modals, device delivery/transfers, order/refund and settlement actions, operations/supplies/configuration, photo delivery/collection management and service-center workflows. The entire58-requirement ledger is not accepted by this initial suite. Physical hardware, actual payment providers, public HTTPS/WSS deployment, external alert delivery and agreed production capacity/recovery/retention targets remain separate gates under #38/#49.
+Continue browser coverage for the other role matrices and scope combinations, device delivery/transfers, order/refund and settlement actions, operations/supplies/configuration, photo delivery/collection management and service-center workflows. The entire58-requirement ledger is not accepted by this initial suite. Physical hardware, actual payment providers, public HTTPS/WSS deployment, external alert delivery and agreed production capacity/recovery/retention targets remain separate gates under #38/#49.

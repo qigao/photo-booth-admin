@@ -110,8 +110,10 @@ if (mapElement && typeof L !== 'undefined') {
   };
   const close = () => {
     if (!manager || !canSwitch()) return;
-    generation++; dirty = false; manager.close(); clearPin(); map.closePopup();
+    generation++; manager.close(); clearPin(); map.closePopup();
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); else mapElement.focus({ preventScroll: true });
+    // Closing and restoring focus can emit the input's final change event.
+    dirty = false;
     void refresh();
   };
   const editLocation = (site: MappedLocation | null, point?: import('leaflet').LatLng) => {
@@ -141,6 +143,7 @@ if (mapElement && typeof L !== 'undefined') {
     if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Session expired or action not permitted. Reload and try again.');
     const result = await response.json() as { ok?: boolean; error?: string };
     if (!response.ok || !result.ok) throw new Error(result.error || 'Unable to save changes');
+    document.body.dispatchEvent(new CustomEvent('locationschanged'));
   };
   const deleteItem = async (kind: 'locations' | 'devices', id: string, name: string) => {
     if (!canSwitch() || !window.confirm(`Delete ${name}? ${kind === 'devices' ? 'Its credential will stop working. History will be preserved.' : 'Move or delete its devices first. History will be preserved.'}`)) return;
