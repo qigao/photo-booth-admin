@@ -64,6 +64,8 @@ export interface OperationSettings {
     silenceUntil: number;
 }
 export interface OperationFilter {
+    id?: string;
+    alertId?: string;
     locationId?: string;
     deviceId?: string;
     source?: string;
@@ -212,7 +214,7 @@ export class OperationsStore {
         }
     }
     private list<T extends Snapshot>(table: string, ws: string, input: OperationFilter, scope: Scope): T[] {
-        const keys = ['locationId', 'deviceId', 'source', 'status', 'kind'] as const;
+        const keys = ['locationId', 'deviceId', 'source', 'status', 'kind', 'id', 'alertId'] as const;
         const filters = keys.map(key => `(? IS NULL OR json_extract(payload,'$.${key}')=?)`).join(' AND ');
         const values = keys.flatMap(key => [input[key] || null, input[key] || null]);
         const rows = this.db.prepare(`SELECT payload FROM ${table} WHERE workspace_id=? AND (? IS NULL OR location_id IN (SELECT value FROM json_each(?))) AND ${filters} ORDER BY rowid DESC LIMIT 1000`).all(ws, scopeJson(scope), scopeJson(scope), ...values);
@@ -299,6 +301,16 @@ export class OperationsStore {
         const fresh = allowedLocations(new MembershipStore(this.db, this.audit).grants(actor.id, actor.workspaceId), 'ticket.read', actor.workspaceId);
         const effective = scope === null ? fresh : fresh === null ? scope : scope.filter(id => fresh.includes(id));
         return this.db.prepare(`SELECT n.payload,r.read_at AS readAt FROM operations_notifications n LEFT JOIN operations_notification_reads r ON r.notification_id=n.id AND r.user_id=? WHERE n.workspace_id=? AND (? IS NULL OR n.location_id IN (SELECT value FROM json_each(?))) ORDER BY n.rowid DESC LIMIT 500`).all(actor.id, actor.workspaceId, scopeJson(effective), scopeJson(effective)).map(r => ({ ...decode<OperationNotification>(r)!, readAt: r.readAt as number | null }));
+    }
+    notificationPage(actor: User, scope: Scope, page=1) {
+        if(!Number.isSafeInteger(page)||page<1||page>100000)fail('Invalid notification page');
+        const fresh=allowedLocations(new MembershipStore(this.db,this.audit).grants(actor.id,actor.workspaceId),'ticket.read',actor.workspaceId);
+        const effective=scope===null?fresh:fresh===null?scope:scope.filter(id=>fresh.includes(id));
+        const from=`FROM operations_notifications n LEFT JOIN operations_notification_reads r ON r.notification_id=n.id AND r.user_id=? WHERE n.workspace_id=? AND (? IS NULL OR n.location_id IN (SELECT value FROM json_each(?)))`;
+        const args=[actor.id,actor.workspaceId,scopeJson(effective),scopeJson(effective)];
+        const totals=this.db.prepare(`SELECT COUNT(*) total,COALESCE(SUM(r.read_at IS NULL),0) unread ${from}`).get(...args)!;
+        const rows=this.db.prepare(`SELECT n.payload,r.read_at AS readAt ${from} ORDER BY n.rowid DESC LIMIT 100 OFFSET ?`).all(...args,(page-1)*100).map(r=>({...decode<OperationNotification>(r)!,readAt:r.readAt as number|null}));
+        return {rows,total:Number(totals.total),unread:Number(totals.unread),page,pages:Math.max(1,Math.ceil(Number(totals.total)/100))};
     }
     readNotification(actor: User, id: string, now = Date.now()): void { this.transaction(() => { const row = this.db.prepare('SELECT location_id FROM operations_notifications WHERE id=? AND workspace_id=?').get(id, actor.workspaceId); if (!row)
         fail('Notification not found', 404); this.authorize(actor, 'ticket.read', String(row!.location_id)); this.db.prepare('INSERT OR IGNORE INTO operations_notification_reads VALUES (?,?,?)').run(id, actor.id, now); }); }

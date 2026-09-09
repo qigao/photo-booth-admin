@@ -114,12 +114,21 @@ test('silence suppresses notifications, delivery retries, escalation and reads a
         assert.equal(store.notifications(actor, null).length, 2);
         store.evaluate(5000);
         assert.equal(store.notifications(actor, null).length, 2);
+        assert.equal(store.notificationPage(actor,null).unread,2);
         const n = store.notifications(actor, null)[0];
         store.readNotification(actor, n.id, 5001);
         assert.equal(store.notifications(actor, null)[0].readAt, 5001);
+        assert.equal(store.notificationPage(actor,null).unread,1);
+        assert.equal(store.notificationPage(actor,[]).unread,0);
+        const template=store.notifications(actor,null)[0];
+        for(let i=0;i<605;i++){const id='more-'+i;db.prepare('INSERT INTO operations_notifications VALUES (?,?,?,?,?,?)').run(id,template.alertId,'ws','loc',id,JSON.stringify({...template,id}));}
+        assert.equal(store.notificationPage(actor,null).unread,606);
+        assert.equal(store.notificationPage(actor,null).rows.length,100);
+        assert.equal(store.notificationPage(actor,null,7).rows.length,7);
         assert.equal(store.notifications(actor, []).length, 0);
         db.exec("UPDATE memberships SET status='disabled'");
         assert.equal(store.notifications(actor, null).length, 0);
+        assert.equal(store.notificationPage(actor,null).unread,0);
     }
     finally {
         db.close();

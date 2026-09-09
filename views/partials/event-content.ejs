@@ -2,9 +2,9 @@
 <% if(denied){ %><p role="alert">Access is no longer available.</p><% } else { %>
 <div class="event-list" data-event-list="<%= kind %>">
 <% items.forEach(item=>{ %><article class="event-item">
-<% if(kind==='mqtt'||kind==='notifications'){ %><button class="event-message-link" type="button" data-message-title="<%= item.title %>" data-message-body="<%= item.message %>" data-message-time="<%= new Date(item.at).toISOString() %>"><%= item.title %></button><time><%= new Date(item.at).toISOString() %></time>
+<% if(kind==='mqtt'||kind==='notifications'){ %><button class="event-message-link" type="button" <% if(kind==='notifications') { %>data-notification-id="<%= item.id %>" data-unread="<%= item.unread %>" data-message-href="<%= item.href %>"<% } %> data-message-title="<%= item.title %>" data-message-body="<%= item.message %>" data-message-time="<%= new Date(item.at).toISOString() %>"><%= item.title %><%= kind==='notifications'&&item.unread?' · Unread':'' %></button><time><%= new Date(item.at).toISOString() %></time>
 <% } else if(kind==='devices'){ %><a href="/devices/<%= item.id %>"><%= item.name %></a><small><%= item.locationName %> · <%= item.state %> · <%= item.health %></small>
 <% } else { %><a href="/locations/<%= item.id %>"><%= item.name %></a><small><%= item.address || 'Address not specified' %> · <%= item.status %></small><% } %>
 </article><% }); %>
 <% if(!items.length){ %><p>No records yet.</p><% } %>
-</div><% } %></div>
+</div><% if(kind==='notifications') { %><nav aria-label="Notification pages" data-notification-pages data-pages="<%= pages %>"><% for(const n of [page-1,page+1].filter(n=>n>0&&n<=pages)) { %><a class="btn btn-ghost" href="/events/panel/notifications?page=<%= n %>" data-event-kind="notifications" aria-label="Operations notifications" @click.prevent="$dispatch('notification-page',{link:$el})"><%= n<page?'Newer notifications':'Older notifications' %></a><% } %><span>Page <%= page %> of <%= pages %></span></nav><% } %><% } %></div>

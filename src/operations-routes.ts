@@ -9,10 +9,11 @@ export function installOperationsRoutes(app:Express,store:PlatformStore):void {
   const errors=(error:unknown,res:Response,next:NextFunction)=>{if(error instanceof RegistryError)res.status(error.status).send(error.message);else next(error);};
   const render=(req:Request,res:Response)=>{
     const actor=currentUser(res),scope=store.scope(actor,'ticket.read');
+    const alertId=req.query.id;if(alertId!==undefined&&typeof alertId!=='string')throw new RegistryError(422,'Invalid alert reference');
     const selected=req.params.id?store.operations.ticket(actor.workspaceId,String(req.params.id),scope):null;
     if(req.params.id&&!selected)throw new RegistryError(404,'Ticket not found');
     res.render('operations/page',{selected,filters:req.query,
-      alerts:store.operations.alerts(actor.workspaceId,req.query,scope),tickets:store.operations.tickets(actor.workspaceId,req.query,scope),
+      alerts:store.operations.alerts(actor.workspaceId,req.query,scope),tickets:store.operations.tickets(actor.workspaceId,alertId?{...req.query,id:undefined,alertId}:req.query,scope),
       settings:store.operations.settings(actor.workspaceId,scope),
       devices:store.devices.list(actor.workspaceId,{},scope),locations:store.devices.locations(actor.workspaceId,scope),
       assignees:selected&&store.can(actor,'ticket.assign',selected.locationId)?store.operations.eligibleAssignees(actor,selected.id):[],

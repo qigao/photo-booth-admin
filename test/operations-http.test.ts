@@ -50,8 +50,15 @@ test('operations HTTP scopes tickets, escapes input, enforces CSRF and privately
     const until=new Date(Date.now()+8*3600000+3600000).toISOString().slice(0,16);
     assert.equal((await request(`/operations/alerts/${alert.id}/silence`,{until,reason:'Scheduled maintenance'})).status,303);
     const notification=store.operations.notifications(staff,[a.id])[0];assert.ok(notification);
+    const notificationPanel=await(await request('/events/panel/notifications')).text();assert.match(notificationPanel,new RegExp('data-notification-id="'+notification.id+'"'));assert.match(notificationPanel,/data-message-href="\/operations\?id=/);
+    assert.equal((await request(`/events/notifications/${notification.id}/read`,{_csrf:'invalid'})).status,403);
+    const read=await request(`/events/notifications/${notification.id}/read`,{});assert.equal(read.status,200);assert.match(await read.text(),/Marked as read/);
+    assert.equal(store.operations.notificationPage(staff,[a.id]).unread,0);
+    assert.ok(store.operations.notificationPage(owner,[a.id]).unread>0);
+    assert.equal((await request('/events/panel/notifications?page=-1')).status,422);
     assert.equal((await request(`/operations/notifications/${notification.id}/read`,{})).status,303);
     assert.ok(store.audit(workspace.id).some(entry=>entry.action==='ticket.attachment.read'));
     store.memberships.setMember(owner,staff.id,'operations',[b.id]);assert.equal((await request(downloadPath)).status,404);assert.equal((await request(path+'/notes',{text:'revoked'})).status,404);
+    assert.equal((await request(`/events/notifications/${notification.id}/read`,{})).status,403);
   }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
 });
