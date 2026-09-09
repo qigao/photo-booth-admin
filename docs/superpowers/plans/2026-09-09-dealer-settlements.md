@@ -50,7 +50,7 @@ Files: `test/schema-fixtures.ts`, `docs/settlements.md`, `docs/tracking.md`.
 - [x] Extend old-schema test fixtures to remove migration 15 tables in dependency order.
 - [x] Build and run the full suite; fix reviewer findings with regressions.
 - [x] Back up the live v14 database, rehearse migration on an isolated copy and compare existing business facts before updating the local service.
-- [ ] Commit and push an isolated branch, open a draft PR based on #52 and update #42/#38. Do not merge or close incomplete acceptance gates.
+- [x] Commit and push an isolated branch, open a draft PR based on #52 and update #42/#38. Do not merge or close incomplete acceptance gates.
 
 ## Open integration evidence
 
@@ -58,3 +58,5 @@ Payment provider, merchant ownership and contract fee/split terms have not been 
 
 
 Verification checkpoint: root build passed and 115/115 full tests passed; independent settlement re-review passed 15 focused tests with no blockers. v14→v15 isolated upgrade preserved 14 prior business tables. Local service upgraded; six authenticated pages and CSV passed. Browser discovery returned no available browser, so keyboard/visual acceptance remains open.
+
+Delivery: draft [PR #53](https://github.com/qigao/photo-booth-admin/pull/53), based on #52; #42 and #38 updated. No merge or issue closure.
