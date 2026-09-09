@@ -161,3 +161,7 @@ The isolated Playwright suite now verifies location modal create/edit/discard/de
 ### Overview design revision (Issue #65)
 
 Per user direction, the duplicate Dealer home landing is merged into Overview, detailed records remain on their own pages, and shared icon launchers open message/list dialogs. New window HTTP uses Alpine AJAX; MQTT/operations updates use scoped native WebSocket. Backend daemon owns test generation; visible source selectors and simulator buttons are removed. Financial source isolation remains an internal requirement. Prior browser evidence is superseded by `docs/overview-events.md` and the updated browser suite. External deployment/hardware/payment and full workflow acceptance gates remain open.
+
+### Order and settlement keyboard correction (2026-09-10)
+
+Print remaining copies and Verify receipt now restore their triggering button focus after Escape reopens detail. Both focused regressions failed before the fix and passed afterwards; full Chrome26/26 and build/typecheck pass. This does not close the complete keyboard, hardware or payment acceptance gates.

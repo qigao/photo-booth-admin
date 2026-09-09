@@ -115,3 +115,7 @@ The notification Chrome scenario continues from the specific alert link through 
 This uses the isolated simulated printer-fault fixture and local WebSocket runtime. It does not establish hardware recovery, external delivery, location silence expiration or permission revocation during these particular dialogs.
 
 Validation note: focused notification flow/typecheck passed. The first concurrent run timed out waiting for the unrelated retention Edit policy button; isolated retention and full rerun passed (26/26). This does not establish that the intermittent actionability timeout is resolved.
+
+## Order and settlement action focus (2026-09-10)
+
+Adding condition-based opener-focus assertions to the existing Print remaining copies and Verify receipt Escape paths reproduced both failures: detail reopened but focus did not return to the action button. Both template action helpers now capture the actual trigger before closing detail, and restore it after reopening detail. The two regression paths pass with their existing print/receipt behavior checks retained. This is evidence for those two Escape paths, not a complete keyboard or screen-reader audit.

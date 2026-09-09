@@ -37,7 +37,7 @@ test('settlement receipt modals preserve pending balance until an independent us
   assert.equal(await page.getByRole('button',{name:'Verify receipt',exact:true}).count(),0);
   const reviewSession=store.createSession(reviewer.id);await context.addCookies([{name:'frame_session',value:reviewSession.token,url:base,httpOnly:true,sameSite:'Lax'}]);await page.reload();
   await page.getByRole('button',{name:'Verify receipt',exact:true}).click();const verify=page.getByRole('dialog',{name:'Verify receipt',exact:true});
-  await page.keyboard.press('Escape');await verify.waitFor({state:'hidden'});assert.ok(await page.getByRole('dialog',{name:'Settlement bill',exact:true}).isVisible());
+  await page.keyboard.press('Escape');await verify.waitFor({state:'hidden'});await page.getByRole('dialog',{name:'Settlement bill',exact:true}).waitFor({state:'visible'});await page.getByRole('dialog',{name:'Settlement bill',exact:true}).getByRole('button',{name:'Verify receipt',exact:true}).locator(':scope:focus').waitFor({state:'visible'});
   await page.getByRole('button',{name:'Verify receipt',exact:true}).click();await verify.getByLabel('Reason',{exact:true}).fill('Independently matched statement');
   await Promise.all([page.waitForNavigation(),verify.getByRole('button',{name:'Confirm',exact:true}).click()]);
   assert.equal(store.settlements.bill(ws.id,bill.id,null).totals.pendingMinor,0);
