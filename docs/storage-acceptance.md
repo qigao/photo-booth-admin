@@ -8,7 +8,7 @@ For the configured `picimpact-test` bucket, `GetBucketVersioning` returned200 wi
 
 Earlier application-credential probes returned403 because those credentials lack bucket-administration permissions. That restriction remains correct. The operator result supplies additional evidence; application403 did not establish the bucket's configuration.
 
-These observations do not prove off-host backups, snapshots, replicas, historical copied photos or permanent erasure. No bucket-wide deletion, lifecycle change, versioning change or backup restore was performed. The production deletion/backup boundary remains open under #46/#49.
+These metadata observations do not prove off-host backups, snapshots, replicas, historical copied photos or permanent erasure. A subsequent demonstration backup/restore is recorded below. No bucket-wide deletion, lifecycle change or versioning change was performed. The production deletion/backup boundary remains open under #46/#49.
 
 ## Application credential scope
 
@@ -44,4 +44,23 @@ Before switching the local server, SQLite backup verification passed at schema23
 
 The local service was restarted using the replacement configuration. Public health remained alive/ready and the ordinary dealer owner remained forbidden from platform diagnostics. After successful photo checks, both original application accounts were reversibly disabled and their rejection verified. Replacement access was checked again afterward. Temporary probe objects were removed; existing photos and collections were not modified. Old-account recovery state is protected and retained for operator rollback; no root secret is present in it.
 
-The root RustFS credential, global bucket lifecycle/versioning and unrelated services are outside this application-key rotation. Actual independent photo-backup restore/erasure and confirmed production retention remain separate acceptance requirements.
+The root RustFS credential, global bucket lifecycle/versioning and unrelated services are outside this application-key rotation. Production photo-backup coverage, erasure and confirmed retention remain separate acceptance requirements.
+
+## Demonstration photo backup and restore
+
+On 2026-09-09, all three photos in the existing demonstration order were read through the limited application read credential and backed up on the Windows operator host, separate from the RustFS host. The protected backup includes the original object mapping, content types, byte counts and per-file SHA256 manifest. Only SYSTEM and the current operator can access this directory and its files. Photos, the object mapping and credentials are not committed to source or posted to GitHub.
+
+| Rehearsal measurement | Observed result |
+|---|---|
+| Photos / total size | 3 / 7,181,627 bytes |
+| Download, local write and checksum verification | 11,585 ms |
+| Restore through SSH to unique S3 probe keys, read/check/delete | 1,328 ms |
+| Restored content verification | All three byte counts and SHA256 values match |
+| Restore cleanup | Limited application delete credential succeeded; subsequent root HEAD returned404 for each probe |
+| Original objects after rehearsal | All three reread; content types, byte counts and SHA256 values unchanged |
+
+The restore wrote only fresh keys in a dedicated `.backup-rehearsal` directory under the existing approved demo dealer prefix. Root authentication was used remotely to upload these owned probes because application credentials intentionally have no PutObject permission. Restored bytes were read using the limited application read credential and deleted using the limited delete credential. No original object, order mapping, claim, account policy or bucket configuration was changed.
+
+The protected local backup remains available at `data/backups/demo-photos-20260909` under the original local admin data directory. Deleting a collection in the application **does not erase this backup**. Its removal is a separate operator action; do not claim permanent photo erasure while it or other historical copies remain. Recovery must reconcile subsequent deletion/revocation evidence before restoring any original object mapping or public access.
+
+This proves a manual cross-host backup/restore for this demonstration order. It does not establish an automatic production backup schedule, full-bucket coverage, independent backup-service availability, retention/erasure policy, disaster cutover, or agreed RPO/RTO. The measured elapsed times are observations for this small rehearsal, not recovery commitments.
