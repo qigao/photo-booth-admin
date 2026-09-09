@@ -1,0 +1,138 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { PlatformStore } from '../src/store.js';
+import { analyticsFilters } from '../src/devices/analytics.js';
+import { createApp } from '../src/app.js';
+import type { AddressInfo } from 'node:net';
+import { createServer } from 'node:http';
+import { connectAsync } from 'mqtt';
+import { attachRuntime } from '../src/devices/runtime.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+const date = (at: number) => new Date(at + 8 * 3600000).toISOString().slice(0,10);
+function fixture() {
+  const store = new PlatformStore(':memory:');
+  const workspace = store.createWorkspace('Analytics');
+  const actor = store.createUser({ email: 'a@example.com', passwordHash: 'test', role: 'admin', workspaceId: workspace.id });
+  const site = store.devices.addLocation(actor, { name: 'Site' });
+  const devices = ['First', 'Second', '</script><script>alert(1)</script>'].map((name,i) => store.devices.register(actor, { name, serial: `ANALYTICS-${i}`, model: 'Mini', locationId: site.id }));
+  return { store, actor, devices };
+}
+
+test('45-day simulated analytics conserves totals across device/day/week/month and isolates source/currency', () => {
+  const { store, actor, devices } = fixture(); const now = Date.now();
+  try {
+    assert.ok(store.analytics.seedDemo(actor.workspaceId, devices, now) > 500);
+    assert.equal(store.analytics.seedDemo(actor.workspaceId, devices, now), 0);
+    const query = { from: date(now-44*86400000), to: date(now), source: 'simulation', currency: 'CNY' };
+    const daily = store.analytics.report(actor.workspaceId, query, now);
+    assert.equal(daily.rows.length, 3); assert.equal(daily.buckets.length,45);
+    assert.ok(daily.rows.every(row => row.revenueMinor > 0 && row.faultMs > 0 && row.offlineMs > 0));
+    for (const period of ['week','month']) {
+      const report = store.analytics.report(actor.workspaceId, {...query,period}, now);
+      assert.equal(report.revenueMinor,daily.revenueMinor);
+      assert.equal(report.payments,daily.payments);
+      for (const key of ['onlineMs','offlineMs','unknownMs','faultMs'] as const) assert.equal(report.buckets.reduce((sum,b)=>sum+b[key],0),daily.buckets.reduce((sum,b)=>sum+b[key],0));
+    }
+    assert.equal(store.analytics.report(actor.workspaceId,{...query,source:'device'},now).revenueMinor,0);
+    assert.equal(store.analytics.report(actor.workspaceId,{...query,source:'device'},now).rows.length,0);
+    assert.equal(store.analytics.report(actor.workspaceId,{...query,currency:'USD'},now).revenueMinor,0);
+    const one = store.analytics.report(actor.workspaceId,{...query,deviceId:devices[0].id},now);
+    assert.equal(one.rows.length,1);assert.equal(one.revenueMinor,daily.rows.find(row=>row.id===devices[0].id)!.revenueMinor);
+    assert.equal(store.analytics.report('foreign',query,now).revenueMinor,0);
+    assert.throws(()=>store.analytics.report('foreign',{...query,deviceId:devices[0].id},now),/not found/);
+    assert.throws(()=>analyticsFilters({from:'2026-02-30'},now),/valid dates/);
+    assert.throws(()=>analyticsFilters({from:'2020-01-01',to:date(now)},now),/366 days/);
+  } finally { store.close(); }
+});
+
+test('analytics migration preserves registrations and persists reports across restart',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'analytics-'));const file=join(directory,'admin.sqlite');let store=new PlatformStore(file);
+  try{
+    const workspace=store.createWorkspace('Persist');const actor=store.createUser({email:'a@example.com',passwordHash:'test',role:'admin',workspaceId:workspace.id});
+    const site=store.devices.addLocation(actor,{name:'Site'});const device=store.devices.register(actor,{name:'Device',serial:'PERSIST',model:'Mini',locationId:site.id});
+    const credential=store.devices.issueCredential(actor,device.id);store.close();
+    const previous=new DatabaseSync(file);previous.exec('DROP TABLE reported_payments; DROP TABLE device_online_spans; DROP TABLE analytics_coverage; DROP TABLE analytics_demo_devices; DELETE FROM schema_migrations WHERE version=6;');previous.close();
+    store=new PlatformStore(file);assert.ok(store.devices.authenticate(device.id,credential));
+    store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:999,currency:'CNY',occurredAt:Date.now()-1000});
+    store.close();store=new PlatformStore(file);
+    assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).revenueMinor,999);assert.ok(store.devices.authenticate(device.id,credential));
+  }finally{store.close();await rm(directory,{recursive:true,force:true});}
+});
+
+test('payment uplinks deduplicate transaction IDs, reject conflicts and respect Shanghai day/week/month boundaries', () => {
+  const {store,actor,devices}=fixture();
+  const now=Date.parse('2026-09-08T12:00:00+08:00');
+  const payment={v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:1234,currency:'CNY',occurredAt:Date.parse('2026-09-07T00:00:00+08:00')};
+  try {
+    assert.equal(store.telemetry.ingest(devices[0],payment,now),true);
+    assert.equal(store.telemetry.ingest(devices[0],payment,now),false);
+    assert.equal(store.telemetry.ingest(devices[0],{...payment,id:randomUUID()},now),false);
+    const retryId=randomUUID();
+    assert.throws(()=>store.telemetry.ingest(devices[0],{...payment,id:retryId,amountMinor:9999},now),/Conflicting/);
+    assert.equal(store.telemetry.ingest(devices[0],{...payment,id:retryId},now),false);
+    assert.throws(()=>store.telemetry.ingest(devices[1],{...payment,id:randomUUID()},now),/Conflicting/);
+    for(const amountMinor of [-1,0,1.1,Number.MAX_SAFE_INTEGER]) assert.throws(()=>store.telemetry.ingest(devices[0],{...payment,id:randomUUID(),amountMinor},now),/Invalid/);
+    assert.throws(()=>store.telemetry.ingest(devices[0],{...payment,id:randomUUID(),occurredAt:now+300001},now),/future/);
+    assert.throws(()=>store.telemetry.ingest(devices[0],{...payment,id:randomUUID(),cardNumber:'secret'},now),/Invalid/);
+    const report=store.analytics.report(actor.workspaceId,{from:'2026-09-06',to:'2026-09-08',source:'device'},now);
+    assert.deepEqual(report.buckets.map(b=>b.revenueMinor),[0,1234,0]);
+    const weekly=store.analytics.report(actor.workspaceId,{from:'2026-09-06',to:'2026-09-08',source:'device',period:'week'},now);
+    assert.deepEqual(weekly.buckets.map(b=>[b.label,b.revenueMinor]),[['2026-08-31',0],['2026-09-07',1234]]);
+    assert.equal(store.analytics.report(actor.workspaceId,{from:'2026-09-01',to:'2026-09-08',source:'device',period:'month'},now).buckets[0].label,'2026-09');
+  }finally{store.close();}
+});
+
+test('online/fault duration is clipped to heartbeats and observed server time, with gaps unknown',()=>{
+  const {store,actor,devices}=fixture();const start=Date.now()+1000;
+  const beat=(health:string,at:number)=>store.telemetry.ingest(devices[0],{v:1,id:randomUUID(),type:'heartbeat',availability:'available',health,firmware:'1',config:'1'},at);
+  try{
+    for(let at=start;at<=start+60000;at+=4000)store.analytics.observe(at);
+    beat('healthy',start);beat('fault',start+20000);
+    store.telemetry.ingest(devices[0],{v:1,id:randomUUID(),type:'offline'},start+35000);
+    const report=store.analytics.report(actor.workspaceId,{from:date(start),to:date(start+120000),source:'device',deviceId:devices[0].id},start+120000);
+    assert.equal(report.rows[0].onlineMs,35000);assert.equal(report.rows[0].offlineMs,25000);
+    assert.equal(report.rows[0].faultMs,15000);assert.equal(report.rows[0].faultPeriods,1);assert.ok(report.rows[0].unknownMs>=60000);
+  }finally{store.close();}
+});
+
+test('analytics HTTP access is workspace-scoped, supports viewers and escapes embedded chart data',async()=>{
+  const {store,actor,devices}=fixture();store.analytics.seedDemo(actor.workspaceId,devices);
+  const viewer=store.createUser({email:'v@example.com',passwordHash:'test',role:'viewer',workspaceId:actor.workspaceId});
+  const foreign=store.createUser({email:'o@example.com',passwordHash:'test',role:'admin',workspaceId:store.createWorkspace('Other').id});
+  const session=store.createSession(viewer.id),other=store.createSession(foreign.id);
+  const server=createApp({store}).listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
+  const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try{
+    assert.equal((await fetch(base+'/analytics/data',{redirect:'manual'})).status,303);
+    const response=await fetch(base+'/analytics',{headers:{Cookie:`frame_session=${session.token}`}});
+    assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+    const html=await response.text();assert.doesNotMatch(html,/<script>alert\(1\)<\/script>/);
+    const embedded=html.match(/id="analytics-data">([\s\S]*?)<\/script>/)![1];
+    assert.equal(JSON.parse(embedded).rows.length,3);assert.match(html,/aria-current="page"[^>]*>.*?<svg/s);
+    assert.equal((await fetch(base+'/analytics/data?deviceId='+devices[0].id,{headers:{Cookie:`frame_session=${other.token}`}})).status,404);
+    const report=await(await fetch(base+'/analytics/data?workspaceId='+actor.workspaceId,{headers:{Cookie:`frame_session=${other.token}`}})).json() as {rows:unknown[]};assert.equal(report.rows.length,0);
+  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
+});
+
+test('real MQTT payment uploads persist and legacy CLI simulation stays separate from device data', {timeout:10000}, async()=>{
+  const {store,actor,devices}=fixture();const credential=store.devices.issueCredential(actor,devices[0].id);
+  const server=createServer(createApp({store}));const runtime=await attachRuntime(server,store,{tickMs:20});
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const client=await connectAsync(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/mqtt`,{username:devices[0].id,clientId:devices[0].id,password:credential,protocolVersion:4,clean:true,keepalive:10,reconnectPeriod:0});
+  const topic=`v1/${actor.workspaceId}/devices/${devices[0].id}/events`;
+  const publish=(value:object)=>client.publishAsync(topic,JSON.stringify(value),{qos:1});
+  try{
+    await publish({v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'sim-1',config:'1'});
+    await publish({v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:2500,currency:'CNY',occurredAt:Date.now()});
+    assert.equal(store.analytics.report(actor.workspaceId,{source:'simulation'}).revenueMinor,2500);
+    assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).revenueMinor,0);
+    await publish({v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'device-1',config:'1'});
+    await publish({v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:3900,currency:'CNY',occurredAt:Date.now()});
+    assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).revenueMinor,3900);
+    assert.ok(store.telemetry.traffic(actor.workspaceId).some(entry=>entry.type==='payment'));
+  }finally{await client.endAsync(true);await runtime.close();await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
+});

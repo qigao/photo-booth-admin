@@ -70,3 +70,7 @@ Overview places a read-only map beside MQTT activity. The feed polls authenticat
 RX entries represent validated application events accepted from an authenticated device, including duplicate attempts (labelled ignored). TX entries represent diagnostic command forwarding attempts after topic/expiry checks, not confirmed delivery or execution. Device acknowledgement/results appear as separate RX entries. Server-generated disconnect state is not labelled as a received MQTT message.
 
 The process retains at most 1,000 recent records across workspaces in memory. Each response contains the latest 100 available entries for the signed-in workspace; no client-supplied workspace selector is accepted. The buffer is empty after restart and is a live monitor, not durable audit history. Entries contain receive/forward time, device identity, direction, type and allowlisted status/command identifiers. CONNECT packets, raw payloads, firmware/config strings and arbitrary result messages are excluded. Provisioning passwords never enter this buffer. Existing persisted command and audit history remain available separately.
+
+## Payment analytics extension
+
+The v1 uplink also accepts validated `payment` events. See [analytics.md](analytics.md) for its UUID transaction ID, integer minor-unit amount, currency, timestamp, dedupe and trust contract. Device/command events retain their existing behavior. The activity monitor displays a payment summary without customer or payment secrets. Analytics history is persisted separately from the short-lived activity buffer.

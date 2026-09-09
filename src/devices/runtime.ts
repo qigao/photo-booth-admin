@@ -75,8 +75,11 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     if (!device || active.get(device.id) !== client || packet.topic !== `${prefix(device)}/events` || packet.retain || packet.qos > 1 || packet.payload.length > 4096) { done(new Error('Publish denied')); return; }
     try {
       if (!store.consumeLimit(`mqtt-events:${device.id}`, 120, 60_000)) throw new Error('Event rate exceeded');
-      const value: unknown = JSON.parse(packet.payload.toString());
-      const applied = store.telemetry.ingest(device, value);
+      const value = parseEvent(JSON.parse(packet.payload.toString()));
+      // The legacy CLI identifies itself with reserved sim-* firmware. Keep its
+      // data out of device-reported analytics even when it uses a provisioned credential.
+      const simulated = simulationIds.has(client) || store.analytics.isDemo(device.id) || (value.type === 'heartbeat' ? value.firmware.startsWith('sim-') : device.firmwareVersion?.startsWith('sim-'));
+      const applied = store.telemetry.ingest(device, value, Date.now(), simulated ? 'simulation' : 'device');
       store.telemetry.received(device, value, applied);
       done();
     } catch { done(new Error('Invalid device event')); }
@@ -183,8 +186,10 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   };
   server.on('upgrade', upgrade);
   store.telemetry.recover();
+  store.analytics.beginObservation(Date.now());
   let ticks = 0;
   const timer = setInterval(() => {
+    store.analytics.observe(Date.now());
     store.telemetry.sweep();
     ticks++;
     for (const [id, client] of active) { credentialChanged(id); if (ticks % 5 === 0) sendPending(client); }

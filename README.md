@@ -89,3 +89,5 @@ All authenticated pages share `views/partials/sidebar.ejs`, `topbar.ejs` and `ic
 Locations and Overview now share Leaflet maps and fleet status cards. Admins can search addresses, place/drag pins, edit WGS84 coordinates and set venue operating status. See [location maps and provider configuration](docs/location-maps.md).
 
 Left-click the location map for contextual address/device actions. The editor opens on demand; save/delete updates the map in place. Empty locations can be deleted after their devices are moved or deleted. Deleting a device revokes its credential and preserves diagnostic/audit history.
+
+Analytics: open `/analytics` for ECharts revenue/device/reliability comparisons. Generate the explicitly simulated 45-day dataset with `npm run analytics:demo -- <admin-email>`. [Data contract and calculation boundaries](docs/analytics.md).

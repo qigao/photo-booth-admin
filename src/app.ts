@@ -1,3 +1,4 @@
+import { RegistryError } from './devices/types.js';
 import type { SimulationService } from './devices/simulation.js';
 import express from 'express';
 import type { ErrorRequestHandler, Request, Response, RequestHandler } from 'express';
@@ -22,6 +23,7 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     next();
   });
   app.use('/assets', express.static(join(root, 'public')));
+  app.get('/vendor/echarts.js', (_, res) => res.sendFile(join(root, 'node_modules/echarts/dist/echarts.min.js')));
   app.get('/vendor/htmx.js', (_, res) => res.sendFile(join(root, 'node_modules/htmx.org/dist/htmx.min.js')));
   app.get('/vendor/alpine.js', (_, res) => res.sendFile(join(root, 'node_modules/alpinejs/dist/cdn.min.js')));
   app.use('/vendor/leaflet', express.static(join(root, 'node_modules/leaflet/dist')));
@@ -33,6 +35,16 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     next();
   });
   installDeviceRoutes(app, store, simulation);
+  app.get(['/analytics', '/analytics/data'], (req, res, next) => {
+    try {
+      const report = store.analytics.report(currentUser(res).workspaceId, req.query);
+      if (req.path.endsWith('/data')) res.json(report);
+      else res.render('analytics', { report, devices: store.analytics.devices(currentUser(res).workspaceId) });
+    } catch (error) {
+      if (error instanceof RegistryError) res.status(error.status).json({ error: error.message });
+      else next(error);
+    }
+  });
   app.get('/mqtt/activity', (_req, res) => res.json({ entries: store.telemetry.traffic(currentUser(res).workspaceId) }));
   const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
   const date = (value: string) => new Date(value + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });

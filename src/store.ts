@@ -1,3 +1,4 @@
+import { AnalyticsStore } from './devices/analytics.js';
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import type { Booking, BookingInput, AuditEntry, Role, Session, User, UserCredential, Workspace } from './types.js';
 import { openDatabase } from './database.js';
@@ -12,9 +13,11 @@ export class PlatformStore {
   private readonly db;
   readonly devices: DeviceRegistry;
   readonly telemetry: TelemetryStore;
+  readonly analytics: AnalyticsStore;
   constructor(file: string) {
     this.db = openDatabase(file);
-    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
+    this.analytics = new AnalyticsStore(this.db);
+    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics);
     this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
   }
   close(): void { this.db.close(); }

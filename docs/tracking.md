@@ -30,3 +30,5 @@ Modal management: [#18](https://github.com/qigao/photo-booth-admin/issues/18), s
 Device workspace redesign and backend simulation: [#20](https://github.com/qigao/photo-booth-admin/issues/20), stacked on #19. Detail subpage with individual action modals; real MQTT simulation uses temporary backend-only credentials and is visible in device/map status. Supersedes the all-detail-in-one-modal design of #18.
 
 Overview monitoring: [#22](https://github.com/qigao/photo-booth-admin/issues/22), stacked on #21. Read-only Overview map with MQTT RX/TX activity on the right, workspace-scoped bounded records and pause/resume. Locations keeps CRUD controls.
+
+Uplink analytics: [#24](https://github.com/qigao/photo-booth-admin/issues/24), stacked on #23. ECharts revenue and reliability analysis, separate 45-day simulated dataset, persisted payment/observation protocol and daily/weekly/monthly aggregation. Gross reported revenue only; refund/settlement reconciliation remains in the ledger roadmap. [Details](analytics.md).

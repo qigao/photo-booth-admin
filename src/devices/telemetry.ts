@@ -1,3 +1,4 @@
+import type { AnalyticsStore, DataSource, PaymentReport } from './analytics.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -19,6 +20,7 @@ const columns = `id,device_id AS deviceId,workspace_id AS workspaceId,actor_id A
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 type Event = { v: 1; id: string } & (
   { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string }
+  | ({ type: 'payment' } & PaymentReport)
   | { type: 'offline' }
   | { type: 'ack'; commandId: string }
   | { type: 'result'; commandId: string; outcome: 'succeeded' | 'failed'; message: string }
@@ -33,6 +35,10 @@ export function parseEvent(value: unknown): Event {
     valid &&= typeof e.availability === 'string' && ['available', 'busy', 'maintenance'].includes(e.availability)
       && typeof e.health === 'string' && ['healthy', 'warning', 'fault'].includes(e.health)
       && [e.firmware, e.config].every(v => typeof v === 'string' && v.length > 0 && v.length <= 64);
+  } else if (e.type === 'payment') {
+    keys = keys.concat(['transactionId', 'amountMinor', 'currency', 'occurredAt']);
+    valid &&= uuid(e.transactionId) && typeof e.amountMinor === 'number' && Number.isSafeInteger(e.amountMinor) && e.amountMinor > 0 && e.amountMinor <= 100000000
+      && typeof e.currency === 'string' && ['CNY','USD','EUR'].includes(e.currency) && typeof e.occurredAt === 'number' && Number.isSafeInteger(e.occurredAt) && e.occurredAt >= 0;
   } else if (e.type === 'ack' || e.type === 'result') {
     keys.push('commandId'); valid &&= uuid(e.commandId);
     if (e.type === 'result') {
@@ -47,7 +53,7 @@ export function parseEvent(value: unknown): Event {
 export class TelemetryStore extends EventEmitter {
   private readonly trafficEntries: TrafficEntry[] = [];
   private trafficSequence = 0;
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void) { super(); }
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore) { super(); }
   traffic(workspaceId: string): TrafficEntry[] {
     return this.trafficEntries.filter(entry => entry.workspaceId === workspaceId).slice(-100).reverse().map(entry => ({ ...entry }));
   }
@@ -59,7 +65,7 @@ export class TelemetryStore extends EventEmitter {
   received(device: Device, value: unknown, applied: boolean): void {
     const event = parseEvent(value);
     // Only controlled protocol fields. Never retain CONNECT, raw payloads, firmware or free-text results.
-    const summary = event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
+    const summary = event.type === 'payment' ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · reported payment` : event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
       : event.type === 'offline' ? 'Offline message accepted'
       : `${event.commandId} · ${event.type === 'ack' ? 'acknowledged' : event.outcome}`;
     this.appendTraffic(device, 'RX', event.type, `${summary}${applied ? '' : ' · duplicate ignored'}`);
@@ -94,17 +100,21 @@ export class TelemetryStore extends EventEmitter {
     this.emit('command', result);
     return result;
   }
-  ingest(device: Pick<Device, 'id' | 'workspaceId'>, value: unknown, now = Date.now()): boolean {
+  ingest(device: Pick<Device, 'id' | 'workspaceId'>, value: unknown, now = Date.now(), source: DataSource = 'device'): boolean {
     const event = parseEvent(value);
+    if (event.type === 'payment' && event.occurredAt > now + 300000) throw new Error('Payment time is in the future');
     const changed = this.transaction(() => {
       const registered = this.db.prepare('SELECT deleted_at FROM devices WHERE id=? AND workspace_id=?').get(device.id, device.workspaceId);
       if (!registered) throw new Error('Invalid device');
       if (registered.deleted_at !== null) return false;
       const inserted = this.db.prepare('INSERT OR IGNORE INTO device_events(device_id,event_id,received_at) VALUES (?,?,?)').run(device.id, event.id, now);
       if (!inserted.changes) return false;
+      if (event.type === 'payment') return this.analytics.payment(device, event, source, now);
       if (event.type === 'heartbeat') {
+        this.analytics.heartbeat(device, event.health, source, now);
         this.db.prepare("UPDATE devices SET last_seen_at=?,connection_state='online',availability=?,health=?,firmware_version=?,config_version=? WHERE id=?").run(now, event.availability, event.health, event.firmware, event.config, device.id);
       } else if (event.type === 'offline') {
+        this.analytics.offline(device.id, now);
         this.db.prepare("UPDATE devices SET connection_state='offline',availability='unknown',health='unknown' WHERE id=?").run(device.id);
       } else {
         const command = this.db.prepare(`SELECT ${columns} FROM device_commands WHERE id=? AND device_id=? AND workspace_id=?`).get(event.commandId, device.id, device.workspaceId) as unknown as Command | undefined;
@@ -136,6 +146,8 @@ export class TelemetryStore extends EventEmitter {
     for (const workspaceId of changed) this.emit('change', workspaceId);
   }
   recover(): void {
+    // A restart ends prior heartbeat validity; downtime is unobserved.
+    this.db.prepare('UPDATE device_online_spans SET end_at=MAX(start_at,?) WHERE end_at>?').run(Date.now(), Date.now());
     this.db.prepare("UPDATE devices SET connection_state='stale',availability='unknown',health='unknown' WHERE connection_state='online'").run();
     this.sweep();
   }

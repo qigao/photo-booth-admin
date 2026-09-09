@@ -70,6 +70,24 @@ const migrations = [
    ALTER TABLE locations ADD COLUMN operating_status TEXT NOT NULL DEFAULT 'active' CHECK(operating_status IN ('active','maintenance','inactive'));`,
   `ALTER TABLE locations ADD COLUMN deleted_at INTEGER;
    ALTER TABLE devices ADD COLUMN deleted_at INTEGER;`,
+  `CREATE TABLE IF NOT EXISTS analytics_demo_devices (device_id TEXT PRIMARY KEY REFERENCES devices(id)) STRICT;
+   CREATE TABLE IF NOT EXISTS reported_payments (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id), transaction_id TEXT NOT NULL,
+    device_id TEXT NOT NULL REFERENCES devices(id), amount_minor INTEGER NOT NULL CHECK(amount_minor>0),
+    currency TEXT NOT NULL, occurred_at INTEGER NOT NULL, received_at INTEGER NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('device','simulation')), PRIMARY KEY(workspace_id,transaction_id)
+   ) STRICT;
+   CREATE INDEX IF NOT EXISTS payments_period ON reported_payments(workspace_id,source,currency,occurred_at);
+   CREATE TABLE IF NOT EXISTS device_online_spans (
+    id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL, device_id TEXT NOT NULL REFERENCES devices(id),
+    start_at INTEGER NOT NULL, end_at INTEGER NOT NULL, health TEXT NOT NULL,
+    source TEXT NOT NULL CHECK(source IN ('device','simulation'))
+   ) STRICT;
+   CREATE INDEX IF NOT EXISTS online_device ON device_online_spans(workspace_id,device_id,source,start_at);
+   CREATE TABLE IF NOT EXISTS analytics_coverage (
+    id INTEGER PRIMARY KEY, start_at INTEGER NOT NULL, end_at INTEGER NOT NULL, workspace_id TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL CHECK(source IN ('runtime','simulation'))
+   ) STRICT;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

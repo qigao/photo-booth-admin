@@ -3,7 +3,7 @@
   <div class="workspace"><span class="workspace-icon">F</span><div><strong><%= user.workspaceName %></strong><small>Workspace</small></div><span class="workspace-tag">PRO</span></div>
   <span class="nav-label">WORKSPACE</span>
   <nav aria-label="Main navigation">
-  <% [['overview','/','grid','Overview'],['bookings','/bookings','calendar','Bookings'],['devices','/devices','device','Devices'],['locations','/locations','location','Locations'],['booths','/booths','camera','Booth models'],...(user.role === 'admin' ? [['audit','/audit','audit','Audit history']] : [])].forEach(([key,url,icon,label]) => { %>
+  <% [['overview','/','grid','Overview'],['analytics','/analytics','grid','Analytics'],['bookings','/bookings','calendar','Bookings'],['devices','/devices','device','Devices'],['locations','/locations','location','Locations'],['booths','/booths','camera','Booth models'],...(user.role === 'admin' ? [['audit','/audit','audit','Audit history']] : [])].forEach(([key,url,icon,label]) => { %>
     <a class="nav-link <%= activePage === key ? 'active' : '' %>" href="<%= url %>" <%- activePage === key ? 'aria-current="page"' : '' %>><svg aria-hidden="true"><use href="#<%= icon %>"/></svg><%= label %></a>
   <% }); %>
   </nav>

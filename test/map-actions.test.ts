@@ -127,7 +127,7 @@ test('archive migration preserves existing registrations and deletion rolls back
     const credential = store.devices.issueCredential(actor, device.id);
     store.close();
     const previous = new DatabaseSync(file);
-    previous.exec('ALTER TABLE locations DROP COLUMN deleted_at; ALTER TABLE devices DROP COLUMN deleted_at; DELETE FROM schema_migrations WHERE version=5;'); previous.close();
+    previous.exec('ALTER TABLE locations DROP COLUMN deleted_at; ALTER TABLE devices DROP COLUMN deleted_at; DELETE FROM schema_migrations WHERE version>=5;'); previous.close();
     store = new PlatformStore(file);
     assert.equal(store.devices.locations(ws.id)[0].latitude, 31);
     assert.equal(store.devices.authenticate(device.id, credential)?.id, device.id);

@@ -334,3 +334,10 @@ h1{font-size:25px}
 .mqtt-entry strong{font-size:13px}.mqtt-entry p{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6}
 .mqtt-empty{color:var(--muted);font-size:13px;line-height:1.7;padding:24px 0}.mqtt-retention{font-size:11px;color:var(--muted);margin-top:16px;line-height:1.6}
 @media(max-width:1100px){.overview-monitor{grid-template-columns:1fr}.mqtt-panel{height:520px;max-height:520px}}
+.analytics-filters{padding:20px}.analytics-filters fieldset{border:0;padding:0;display:flex;flex-wrap:wrap;align-items:end;gap:14px}.analytics-filters label{display:flex;flex-direction:column;gap:8px;font-size:12px}.analytics-filters .input,.analytics-filters .select{max-width:220px;font-size:14px}
+.analytics-context{font-size:13px;font-weight:600;margin:20px 0 10px;color:#48613b}.analytics-note{font-size:12px;line-height:1.7;color:var(--muted);max-width:100ch;margin:16px 0}
+.analytics-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:24px 0}.analytics-kpis article{padding:24px;background:white;gap:12px}.analytics-kpis span{font-size:12px;color:var(--muted)}.analytics-kpis strong{font-size:26px;overflow-wrap:anywhere}
+.analytics-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}.analytics-charts .panel{min-width:0;padding:24px}.analytics-charts h2{font-size:18px}.analytics-charts p{font-size:12px;color:var(--muted);margin-top:8px}.analytics-chart{height:340px;width:100%;margin-top:16px}
+.analytics-data{margin-top:24px;padding:20px}.analytics-data summary{cursor:pointer;font-weight:600;padding:8px 0}.analytics-data th{white-space:nowrap}
+@media(max-width:1000px){.analytics-charts{grid-template-columns:1fr}.analytics-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:500px){.analytics-filters label{width:100%}.analytics-filters .input,.analytics-filters .select{max-width:none;font-size:16px}.analytics-kpis{gap:10px}.analytics-kpis article{padding:16px}.analytics-kpis strong{font-size:20px}.analytics-chart{height:300px}.analytics-charts .panel{padding:16px}}
