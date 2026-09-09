@@ -68,6 +68,12 @@ Chrome also verifies draft Escape/focus restoration, hidden-location exclusion, 
 
 The follow-up rollback-submission scenario publishes a second version through Chrome, opens its comparison modal (3000 current versus 2500 previous minor units), selects the first immutable version and submits rollback. The stored deployment targets the first version, retains the second published binding, is queued and has no confirmed applied version. An older retry form left open in another tab then returns 409; deployment count and latest rollback intent remain unchanged. This supersedes the earlier browser-submission gap above, while physical application remains unverified.
 
+## Work order browser evidence (2026-09-10)
+
+`test/browser/operations.test.ts` creates a work order as a location-scoped operator, assigns that operator, adds a note, uploads a PDF-labelled byte fixture through the file control and downloads it through the ticket link with identical bytes. It transitions through in progress, resolved, closed and reopened, asserting each persisted status and the exact ordered history actions, reasons and actor. Closing the Add note modal with Escape returns to ticket detail and restores the original button focus. A 390px note modal stays within the page width. The focus assertion reproduced a failure even with a condition-based wait; action dialogs now retain their triggering button and explicitly restore focus after reopening detail. The byte fixture is not a complete readable PDF.
+
+After the operator loses the original location, a pre-opened note POST and the attachment URL return 404; the note count is unchanged. A seeded hidden-location ticket is absent from the initial listing while a visible-location ticket is present. This is isolated synthetic repair evidence, not a physical fault/recovery or external notification delivery test. Other role combinations, alert settings/acknowledgement/silence browser flows and hardware acceptance remain open.
+
 ## Unified Overview update
 
 Issue #65 replaces the duplicate Dealer home landing with Overview. The browser suite now has ten behavior scenarios plus its parent (eleven reported tests). Date-filter and day/week/month checks run on Analytics. It additionally verifies icon-only Alpine AJAX windows, message-detail dialogs, hide/reopen controls and cancellation of delayed responses after closing. Existing location CRUD checks use the new list dialog. See `docs/overview-events.md` for the current architecture and backend daemon configuration.
