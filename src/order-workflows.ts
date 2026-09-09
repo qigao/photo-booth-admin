@@ -17,7 +17,7 @@ interface RefundRow { id:string; requestKey:string; requesterId:string; amountMi
 interface StageRow { id:string; operationId:string; stage:FulfillmentStage; status:FulfillmentStatus; sequence:number; occurredAt:number; receivedAt:number; message:string }
 export type WorkflowException = 'unconfirmed_payment'|'payment_mismatch'|'stage_failed'|'paid_no_photos'|'print_partial'|'print_unknown'|'print_pending'|'print_plan';
 export interface TimelineItem { kind:'payment'|'refund'|'fulfillment'; id:string; status:string; at:number; source?:string; message?:string; actorId?:string; accepted?:number; sequence?:number }
-export interface WorkflowSummary extends OrderRow { confirmedAmountMinor:number; stages:StageRow[]; channelPayments:PaymentRow[]; refunds:RefundRow[]; exceptions:WorkflowException[]; timeline:TimelineItem[]; print:PrintSummary|null }
+export interface WorkflowSummary extends OrderRow { confirmedAmountMinor:number; remainingRefundableMinor:number; stages:StageRow[]; channelPayments:PaymentRow[]; refunds:RefundRow[]; exceptions:WorkflowException[]; timeline:TimelineItem[]; print:PrintSummary|null }
 
 const orderColumns=`o.order_id orderId,o.device_id deviceId,o.device_name deviceName,o.location_id locationId,p.amount_minor reportedAmountMinor,p.currency,p.occurred_at paidAt,p.source,o.photo_count photoCount,json_array_length(o.photos_json) actualPhotoCount,o.received_at receivedAt`;
 const orderJoins=`device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id`;
@@ -65,7 +65,8 @@ export class OrderWorkflowStore {
     const refundTimeline=this.db.prepare("SELECT e.refund_id id,e.status,e.created_at at,'refund' source,e.reason message,e.actor_id actorId,e.id sequence FROM refund_events e JOIN refund_requests r ON r.id=e.refund_id WHERE r.workspace_id=? AND r.order_id=? ORDER BY e.id").all(workspaceId,orderId) as unknown as TimelineItem[];
     const fulfillmentTimeline=this.db.prepare("SELECT id,status,occurred_at at,stage source,message,accepted FROM order_fulfillment_events WHERE workspace_id=? AND order_id=?").all(workspaceId,orderId) as unknown as TimelineItem[];
     const timeline=[...paymentTimeline.map(item=>({...item,kind:'payment' as const})),...refundTimeline.map(item=>({...item,kind:'refund' as const})),...fulfillmentTimeline.map(item=>({...item,kind:'fulfillment' as const}))].sort((a,b)=>a.at-b.at||(a.sequence??0)-(b.sequence??0)||a.id.localeCompare(b.id));
-    return {...order,confirmedAmountMinor,stages,channelPayments,refunds,exceptions,timeline,print};
+    const remainingRefundableMinor=Math.max(0,confirmedAmountMinor-sumMoney(refunds.filter(r=>['requested','approved','processing','succeeded'].includes(r.status)),r=>r.amountMinor));
+    return {...order,confirmedAmountMinor,remainingRefundableMinor,stages,channelPayments,refunds,exceptions,timeline,print};
   }
   simulatePayment(actor:User,orderId:string,input:{requestKey:unknown;amountMinor?:unknown},now=Date.now()):PaymentRow {
     return this.transaction(()=>{const order=this.order(actor.workspaceId,orderId);this.authorize(actor,'order.manage',order.locationId);const requestKey=textValue(input.requestKey,'request key',128),amount=money(input.amountMinor??order.reportedAmountMinor);

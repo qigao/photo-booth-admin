@@ -101,3 +101,9 @@ Chrome creation exposed a real failure: the admin page's `no-referrer` policy pr
 `test/browser/photo-retention.test.ts` saves a 3600-second claim /30-second signed URL /1-day retention policy through its modal. It opens cleanup in another tab, applies a retention hold and proves the stale cleanup returns409 without invoking deletion or setting a deletion state. After releasing the hold, an injected second-object failure leaves the collection pending with the first object deleted. The retry modal finishes deletion; the call sequence is first,second,second, so the completed object is not deleted twice. Final UI reports the collection deleted and removes the retry action.
 
 This is isolated browser evidence using an injected deleter; no existing S3 objects are touched. It does not establish production version/backup deletion, physical storage recovery, elapsed-time claim expiry or additional role combinations.
+
+## Refund remaining balance (2026-09-10)
+
+Refund request dialogs now show and cap the remaining refundable amount, subtracting requested, approved, processing and succeeded refunds from confirmed payments. At zero remaining balance the request action disappears. Rejected/failed requests release capacity as in backend authorization; concurrent submissions still recheck on the server.
+
+Chrome uses simulated payment evidence prepared in the backend, then separate owner/approver sessions request1000 of2500, replay the exact request without duplicating it, verify a1500 input maximum, approve independently, and reserve the remaining1500 so the action disappears. The requester has no self-review button. HTTP regression additionally proves rejection releases the reserved balance. No payment-provider refund is executed or claimed.
