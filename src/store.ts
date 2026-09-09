@@ -1,3 +1,4 @@
+import {queryAudit} from './audit-query.js';
 import { PrintJobStore } from './print-jobs.js';
 import { DealerHomeStore } from './dealer-home.js';
 import { ServiceCenterStore } from './service-center.js';
@@ -203,6 +204,9 @@ export class PlatformStore {
   audit(workspaceId: string): AuditEntry[] {
     return this.db.prepare('SELECT id,actor_id AS actorId,action,target,outcome,created_at AS createdAt FROM audit WHERE workspace_id=? ORDER BY id DESC LIMIT 200')
       .all(workspaceId) as unknown as AuditEntry[];
+  }
+  queryAudit(actor:User,input:Record<string,unknown>,limit=100){
+    return this.transaction(()=>{this.authorize(actor,'audit.read');return queryAudit(this.db,actor.workspaceId,input,limit);});
   }
 
   createVerifiedSession(userId: string, verifiedHash: string): { token: string; csrf: string; expiresAt: number } | null {

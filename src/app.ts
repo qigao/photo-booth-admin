@@ -1,4 +1,5 @@
 import { installEventRoutes, eventSnapshot } from './event-center.js';
+import {installAuditRoutes} from './audit-routes.js';
 import { validatePublicOrigin } from './deployment.js';
 import { installDealerHomeRoutes } from './dealer-home-routes.js';
 import { HealthMonitor } from './health.js';
@@ -157,7 +158,7 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
     const actor=currentUser(res), snapshot=eventSnapshot(store,actor);
     res.render('index',{snapshot,todayRevenue:snapshot.income===null?null:new Intl.NumberFormat('en',{style:'currency',currency:'CNY'}).format(snapshot.income/100)});
   });
-  app.get('/audit', requirePermission(store,'audit.read','workspace'), (_req, res) => res.render('audit', { entries: store.audit(currentUser(res).workspaceId) }));
+  installAuditRoutes(app,store);
   app.use((_, res) => res.status(404).send('Page not found. <a href="/">Return to dashboard</a>'));
   const onError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
     console.error(error instanceof Error ? error.message : String(error));
