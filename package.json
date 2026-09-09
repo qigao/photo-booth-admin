@@ -1,0 +1,39 @@
+{
+  "name": "frame-admin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node dist/server.js",
+    "dev": "tsx watch src/server.ts",
+    "test": "tsx --test test/*.test.ts",
+    "build:css": "tailwindcss -i ./src/styles.css -o ./public/components.css --minify",
+    "watch:css": "tailwindcss -i ./src/styles.css -o ./public/components.css --watch",
+    "prestart": "npm run build",
+    "predev": "npm run build:client && npm run build:css",
+    "build": "npm run typecheck && npm run build:server && npm run build:client && npm run build:css",
+    "build:server": "tsc -p tsconfig.json",
+    "build:client": "tsc -p tsconfig.client.json",
+    "watch:client": "tsc -p tsconfig.client.json --watch",
+    "typecheck": "tsc -p tsconfig.test.json && tsc -p tsconfig.client.json --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "alpinejs": "3.14.9",
+    "ejs": "3.1.10",
+    "express": "5.1.0",
+    "htmx.org": "2.0.10"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.3",
+    "@types/alpinejs": "3.13.11",
+    "@types/express": "5.0.6",
+    "@types/node": "22.20.1",
+    "daisyui": "5.7.32",
+    "tailwindcss": "4.3.3",
+    "tsx": "4.23.13",
+    "typescript": "5.9.3"
+  }
+}

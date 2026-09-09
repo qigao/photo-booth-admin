@@ -1,0 +1,10 @@
+node_modules/
+data/
+*.log
+public/components.css
+dist/
+public/app.js
+public/app.js.map
+.env
+.env.*
+!.env.example
