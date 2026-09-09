@@ -1,3 +1,4 @@
+import { PhotoDeliveryStore } from './photo-delivery.js';
 import { ConfigurationStore } from './configuration.js';
 import { SuppliesStore } from './supplies.js';
 import { DeviceLifecycleStore } from './device-lifecycle.js';
@@ -31,6 +32,7 @@ export class PlatformStore {
   readonly settlements: SettlementStore;
   readonly operations: OperationsStore;
   readonly lifecycle: DeviceLifecycleStore;
+  readonly photoDelivery: PhotoDeliveryStore;
   readonly configuration: ConfigurationStore;
   readonly supplies: SuppliesStore;
   readonly memberships: MembershipStore;
@@ -47,6 +49,7 @@ export class PlatformStore {
     this.settlements = new SettlementStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.configuration = new ConfigurationStore(this.db,(actor,permission,locationId)=>this.authorize(actor,permission,locationId),(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome));
     this.orders = new OrderStore(this.db, this.analytics, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId),this.configuration);
+    this.photoDelivery=new PhotoDeliveryStore(this.db,this.orders,(actor,permission,locationId)=>this.authorize(actor,permission,locationId),(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome));
     this.workflows = new OrderWorkflowStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders, (actor, permission, locationId) => this.authorize(actor, permission, locationId), this.workflows, this.supplies, this.configuration);
     this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));

@@ -5,9 +5,8 @@ import { currentUser, requireAdmin } from './auth.js';
 import type { PlatformStore } from './store.js';
 import { RegistryError } from './devices/types.js';
 import type { PhotoSigner, PhotoReader, PhotoDeleter } from './order-photos.js';
-export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?: PhotoSigner, readPhoto?: PhotoReader, deletePhoto?: PhotoDeleter) {
-  const deleting=new Set<string>();
-  const thumbnails=readPhoto?new Thumbnails(readPhoto):undefined;
+export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?: PhotoSigner, readPhoto?: PhotoReader, deletePhoto?: PhotoDeleter,cache?:Thumbnails,deleting=new Set<string>()) {
+  const thumbnails=cache??(readPhoto?new Thumbnails(readPhoto):undefined);
   app.get('/booths',(_req,res)=>res.redirect(303,'/photos'));
   app.post('/bookings',requireAdmin,(_req,res)=>res.status(405).set('Allow','GET').send('Orders are reported through MQTT.'));
   app.get(['/bookings','/photos','/bookings/:orderId'],(req,res,next)=>{
@@ -32,10 +31,11 @@ export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?:
       const {key}=store.orders.photo(currentUser(res).workspaceId,req.params.orderId,Number(req.params.index),false,store.scope(currentUser(res),req.path.endsWith('/preview')?'photo.view':'photo.download'));
       if(!signPhoto) throw new RegistryError(503,'Photo access is not configured.');
       let url: string;
-      try { url=await signPhoto(key); } catch { throw new RegistryError(503,'Photo access is temporarily unavailable.'); }
+      try { url=await signPhoto(key,store.photoDelivery.policy(currentUser(res).workspaceId).signedTTLSeconds); } catch { throw new RegistryError(503,'Photo access is temporarily unavailable.'); }
       store.orders.photo(currentUser(res).workspaceId,req.params.orderId,Number(req.params.index),false,store.scope(currentUser(res),req.path.endsWith('/preview')?'photo.view':'photo.download'));
       if(new URL(url).protocol!=='https:') throw new RegistryError(503,'Photo access is temporarily unavailable.');
-      res.set('Referrer-Policy','no-referrer').redirect(303,url);
+      store.recordAudit(currentUser(res),'photo.download',`${req.params.orderId}:${req.params.index}`,'signed');
+      res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer').redirect(303,url);
     } catch(error) { if(error instanceof RegistryError) res.status(error.status).send(error.message);else next(error); }
   });
   app.get('/bookings/:orderId/photos/:index/thumbnail',async(req,res)=>{
@@ -47,7 +47,8 @@ export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?:
       if(!store.consumeLimit(`photo-thumbnail:${user.id}`,240,60000))throw new RegistryError(429,'Too many thumbnail requests');
       const body=await thumbnails.get(key);
       store.orders.photo(user.workspaceId,req.params.orderId,index,false,store.scope(user,'photo.view'));
-      res.set({'Content-Type':'image/webp','Referrer-Policy':'no-referrer'}).send(body);
+      store.recordAudit(user,'photo.view',`${req.params.orderId}:${index}`,'thumbnail');
+      res.set({'Cache-Control':'no-store','Content-Type':'image/webp','Referrer-Policy':'no-referrer'}).send(body);
     }catch(error){res.status(error instanceof RegistryError?error.status:503).send(error instanceof RegistryError?error.message:'Thumbnail unavailable. Open the collection to view the original.');}
   });
   app.get('/bookings/:orderId/photos/:index/preview',async(req,res,next)=>{
@@ -60,7 +61,8 @@ export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?:
       try{photo=await readPhoto(key);}catch{throw new RegistryError(503,'Photo preview unavailable. Try downloading the photo.');}
       // A deletion may have started while storage was being read.
       store.orders.photo(currentUser(res).workspaceId,req.params.orderId,Number(req.params.index),false,store.scope(currentUser(res),req.path.endsWith('/preview')?'photo.view':'photo.download'));
-      res.set({'Content-Type':photo.contentType,'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'",'Referrer-Policy':'no-referrer','Content-Disposition':'inline'}).send(Buffer.from(photo.body));
+      store.recordAudit(currentUser(res),'photo.view',`${req.params.orderId}:${req.params.index}`,'preview');
+      res.set({'Cache-Control':'no-store','Content-Type':photo.contentType,'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'",'Referrer-Policy':'no-referrer','Content-Disposition':'inline'}).send(Buffer.from(photo.body));
     } catch(error) { if(error instanceof RegistryError) res.status(error.status).send(error.message);else next(error); }
   });
   app.post('/bookings/:orderId/collection/delete',requirePermission(store,'photo.delete'),async(req,res,next)=>{

@@ -1,3 +1,6 @@
+import { installPhotoClaimRoutes } from './photo-claim-routes.js';
+import { installPhotoDeliveryAdminRoutes } from './photo-delivery-admin-routes.js';
+import { Thumbnails } from './thumbnails.js';
 import { installConfigurationRoutes } from './configuration-routes.js';
 import { installSuppliesRoutes } from './supplies-routes.js';
 import { installDeviceLifecycleRoutes } from './device-lifecycle-routes.js';
@@ -24,6 +27,9 @@ export interface AppOptions { store: PlatformStore; secureCookies?: boolean; pub
 
 export function createApp({ store, secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
   const app = express();
+  const thumbnails=photoReader?new Thumbnails(photoReader):undefined;
+  const deleting=new Set<string>();
+  store.orders.setPhotoInvalidator(key=>thumbnails?.invalidate(key));
   app.disable('x-powered-by');
   app.set('view engine', 'ejs'); app.set('views', join(root, 'views'));
   // Authenticate and scope-check before accepting a larger private ticket attachment.
@@ -54,7 +60,27 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
   app.get('/vendor/htmx.js', (_, res) => res.sendFile(join(root, 'node_modules/htmx.org/dist/htmx.min.js')));
   app.get('/vendor/alpine.js', (_, res) => res.sendFile(join(root, 'node_modules/alpinejs/dist/cdn.min.js')));
   app.use('/vendor/leaflet', express.static(join(root, 'node_modules/leaflet/dist')));
+  installPhotoClaimRoutes(app,store,photoSigner,photoReader,thumbnails);
   installAuth(app, store, { secureCookies, publicOrigin });
+  installPhotoDeliveryAdminRoutes(app,store,async(actor,orderId,revision)=>{
+    if(!photoDeleter)throw new RegistryError(503,'Photo deletion is not configured');
+    const lock=`${actor.workspaceId}:${orderId}`;if(deleting.has(lock))throw new RegistryError(409,'Collection deletion is in progress');deleting.add(lock);
+    try{
+      const order=store.photoDelivery.beginCleanup(actor,orderId,revision);
+      for(let index=0;index<order.photos.length;index++) {
+        if(order.photoStates[index]==='deleted')continue;
+        store.authorize(actor,'photo.delete',order.locationId);
+        const {key}=store.orders.photo(actor.workspaceId,orderId,index,true);
+        await photoDeleter(key);store.orders.finishDelete(actor,orderId,index);
+      }
+      store.orders.finishCollectionDelete(actor,orderId);
+      return store.orders.get(actor.workspaceId,orderId);
+    }catch(error){
+      if(error instanceof RegistryError)throw error;
+      store.recordAudit(actor,'photo.retention.cleanup_failed',orderId,'pending retry');
+      throw new RegistryError(503,'Cleanup interrupted. Deleted photos stay unavailable; retry the pending collection.');
+    }finally{deleting.delete(lock);}
+  });
   installMemberRoutes(app, store);
   installPlatformRoutes(app, store);
   app.use((_req, res, next) => {
@@ -105,7 +131,7 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
   installOperationsRoutes(app, store);
   installSettlementRoutes(app, store);
   installWorkflowRoutes(app, store, simulation);
-  installOrderRoutes(app, store, photoSigner, photoReader, photoDeleter);
+  installOrderRoutes(app, store, photoSigner, photoReader, photoDeleter,thumbnails,deleting);
   app.get('/', (_req,res)=> {
     const workspaceId=currentUser(res).workspaceId;
     res.render('index',{deviceCount:store.devices.list(workspaceId, {}, store.scope(currentUser(res),'device.read')).length,locationCount:store.devices.locations(workspaceId, store.scope(currentUser(res),'location.read')).length});

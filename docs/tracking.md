@@ -54,3 +54,5 @@ Order operations: [#41](https://github.com/qigao/photo-booth-admin/issues/41), s
 
 
 Dealer settlements: [#42](https://github.com/qigao/photo-booth-admin/issues/42), stacked on order operations PR #52. Confirmed immutable ledger, effective rules, cumulative partial-refund rounding, reviewed bill snapshots, audited adjustments and verified/simulated settlement records. [Accounting and operations](settlements.md). Actual payment integration and browser acceptance remain open.
+
+Customer photo delivery and retention increment #46: [behavior, expiry, storage boundaries and recovery](photo-delivery.md). Public claim links use digest-only bearer tokens and current issuer authorization; cleanup is explicitly confirmed and reuses collection tombstones. Production/browser acceptance remains open.

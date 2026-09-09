@@ -12,6 +12,8 @@ const columns = `o.order_id AS orderId,o.device_id AS deviceId,o.device_name AS 
 const joins = `device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id`;
 function decode(row: unknown): Order { const value = row as Order & { photos: string;pricingSnapshot:string;pricing:string }; return {...value, photoStates:{}, pricingSnapshot:JSON.parse(value.pricingSnapshot),pricing:JSON.parse(value.pricing)??undefined, photos: JSON.parse(value.photos) as string[]}; }
 export class OrderStore {
+  private invalidatePhoto: (key:string)=>void=()=>{};
+  setPhotoInvalidator(invalidate:(key:string)=>void):void {this.invalidatePhoto=invalidate;}
   constructor(private readonly db: DatabaseSync, private readonly analytics: AnalyticsStore, private readonly audit: (actor: User, action: string, target: string, outcome: string)=>void, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly configuration?:ConfigurationStore) {}
   // Caller supplies the telemetry transaction, so order, payment and message dedupe commit together.
   ingest(device: Pick<Device,'id'|'workspaceId'>, event: OrderReport, source: DataSource, now: number): boolean {
@@ -67,6 +69,7 @@ export class OrderStore {
       const photo=this.photo(actor.workspaceId,orderId,index,true);
       if(photo.status)return photo;
       this.db.prepare("INSERT INTO order_photo_deletions(workspace_id,order_id,photo_index,status,actor_id,requested_at) VALUES (?,?,?,'pending',?,?)").run(actor.workspaceId,orderId,index,actor.id,Date.now());
+      this.invalidatePhoto(photo.key);
       this.audit(actor,'order.photo.delete.requested',`${orderId}:${index}`,'pending');
       return {...photo,status:'pending' as const};
     });
@@ -79,16 +82,19 @@ export class OrderStore {
     });
   }
   beginCollectionDelete(actor: User,orderId: string) {
-    return this.transaction(()=>{
+    return this.transaction(()=>this.beginCollectionDeleteInTransaction(actor,orderId));
+  }
+  /** Caller must own the SQLite transaction (retention checks and tombstone commit together). */
+  beginCollectionDeleteInTransaction(actor:User,orderId:string) {
       const order=this.get(actor.workspaceId,orderId);
       this.authorize(actor,'photo.delete',order.locationId);
       if(order.collectionState)return order;
       const now=Date.now();
       this.db.prepare("INSERT INTO order_collection_deletions(workspace_id,order_id,status,actor_id,requested_at) VALUES (?,?,'pending',?,?)").run(actor.workspaceId,orderId,actor.id,now);
       order.photos.forEach((_,index)=>this.db.prepare("INSERT OR IGNORE INTO order_photo_deletions(workspace_id,order_id,photo_index,status,actor_id,requested_at) VALUES (?,?,?,'pending',?,?)").run(actor.workspaceId,orderId,index,actor.id,now));
+      for(const key of order.photos)this.invalidatePhoto(key);
       this.audit(actor,'order.collection.delete.requested',orderId,'pending');
       return this.get(actor.workspaceId,orderId);
-    });
   }
   finishCollectionDelete(actor: User,orderId: string) {
     this.transaction(()=>{

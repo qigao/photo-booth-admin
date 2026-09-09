@@ -347,6 +347,11 @@ const migrations = [
    CREATE TABLE configuration_deployments(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,device_id TEXT NOT NULL REFERENCES devices(id),source TEXT NOT NULL,payload TEXT NOT NULL) STRICT;
    CREATE INDEX configuration_deployment_scope ON configuration_deployments(workspace_id,location_id,device_id,source);`,
 
+  `CREATE TABLE photo_delivery_policies(workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id),revision INTEGER NOT NULL CHECK(revision>=1),claim_ttl_seconds INTEGER NOT NULL CHECK(claim_ttl_seconds BETWEEN 60 AND 2592000),signed_ttl_seconds INTEGER NOT NULL CHECK(signed_ttl_seconds BETWEEN 15 AND 900),retention_days INTEGER CHECK(retention_days BETWEEN 1 AND 3650)) STRICT;
+   CREATE TABLE photo_claims(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE CHECK(length(token_hash)=64),workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,location_id TEXT NOT NULL,source TEXT NOT NULL CHECK(source IN ('device','simulation')),issuer_id TEXT NOT NULL REFERENCES users(id),download INTEGER NOT NULL CHECK(download IN (0,1)),created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,revoked_at INTEGER,FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;
+   CREATE INDEX photo_claim_order ON photo_claims(workspace_id,order_id,created_at);
+   CREATE TRIGGER photo_claim_scope_immutable BEFORE UPDATE ON photo_claims WHEN NEW.id<>OLD.id OR NEW.token_hash<>OLD.token_hash OR NEW.workspace_id<>OLD.workspace_id OR NEW.order_id<>OLD.order_id OR NEW.location_id<>OLD.location_id OR NEW.source<>OLD.source OR NEW.issuer_id<>OLD.issuer_id OR NEW.download<>OLD.download OR NEW.created_at<>OLD.created_at OR NEW.expires_at<>OLD.expires_at OR (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NOT OLD.revoked_at) BEGIN SELECT RAISE(ABORT,'Claim scope is immutable'); END;
+   CREATE TABLE photo_retention_holds(workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,held INTEGER NOT NULL CHECK(held IN (0,1)),reason TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES users(id),updated_at INTEGER NOT NULL,PRIMARY KEY(workspace_id,order_id),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

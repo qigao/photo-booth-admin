@@ -1,6 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+export function removePhotoDeliveryMigration(db: DatabaseSync): void {
+  db.exec('DROP TABLE IF EXISTS photo_retention_holds; DROP TABLE IF EXISTS photo_claims; DROP TABLE IF EXISTS photo_delivery_policies; DELETE FROM schema_migrations WHERE version>=21');
+}
+
 export function removeConfigurationMigration(db: DatabaseSync): void {
+  removePhotoDeliveryMigration(db);
   db.exec('DROP TABLE IF EXISTS configuration_deployments; DROP TABLE IF EXISTS configuration_bindings; DROP TABLE IF EXISTS configuration_versions; DROP TABLE IF EXISTS configuration_drafts;');
   for(const [table,columns] of Object.entries({devices:['config_capabilities_json'],device_orders:['pricing_snapshot_json','pricing_report_json']}))for(const column of columns) {
     if(db.prepare(`PRAGMA table_info(${table})`).all().some(item=>item.name===column))db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
