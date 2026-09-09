@@ -17,6 +17,7 @@ export function installDeviceLifecycleRoutes(app: Express, store: PlatformStore)
       canUpdate: !!detail && store.can(actor, 'device.update', detail.locationId),
       canTransfer: !!detail && store.can(actor, 'device.transfer', detail.locationId),
       sourceTransfer, targetTransfer,
+      relocationLocations: detail ? store.devices.locations(actor.workspaceId, store.scope(actor, 'device.transfer')).filter(location => location.id !== detail.locationId) : [],
     });
   };
   const failure = (error: unknown, req: Request, res: Response, next: (error: unknown) => void, mode: 'device' | 'transfer', action: string) => {

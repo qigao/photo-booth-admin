@@ -77,3 +77,9 @@ After the operator loses the original location, a pre-opened note POST and the a
 ## Unified Overview update
 
 Issue #65 replaces the duplicate Dealer home landing with Overview. The browser suite now has ten behavior scenarios plus its parent (eleven reported tests). Date-filter and day/week/month checks run on Analytics. It additionally verifies icon-only Alpine AJAX windows, message-detail dialogs, hide/reopen controls and cancellation of delayed responses after closing. Existing location CRUD checks use the new list dialog. See `docs/overview-events.md` for the current architecture and backend daemon configuration.
+
+## Scoped relocation picker (2026-09-10)
+
+Same-dealer relocation now selects a location name instead of asking for an internal ID. Options use current `device.transfer` scope and exclude the current location; no destination shows an explanatory message and disabled submit. Cross-dealer transfer still requires explicit destination IDs.
+
+`test/browser/device-lifecycle.test.ts` exercises a manager with two permitted locations and a third hidden location. It verifies exact options, successful movement to delivered state and the stored lifecycle reason, Escape/opener focus, a 390px dialog, revoked-destination submission returning 403 with unchanged lifecycle details, and the empty state. This does not verify physical activation or cross-dealer handover. Build/typecheck, 22 Chrome tests and 9 lifecycle domain/HTTP tests pass. The updated local service returned authenticated lifecycle GET 200 with the picker.
