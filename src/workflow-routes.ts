@@ -35,6 +35,10 @@ export function installWorkflowRoutes(app: Express, store: PlatformStore, simula
       const refundId = typeof req.body.refundId === 'string' ? req.body.refundId : '';
       if (['approve', 'reject', 'simulate-refund'].includes(String(req.params.action)) && !summary.refunds.some(refund => refund.id === refundId)) throw new RegistryError(404, 'Refund not found');
       switch (req.params.action) {
+        case 'print-plan':
+          store.printJobs.plan(actor,id,Number(req.body.copies),req.body.reason);break;
+        case 'print-remaining':
+          store.printJobs.retry(actor,id,req.body.requestKey,req.body.reason);break;
         case 'retry-upload': case 'reprint':
           store.telemetry.fulfillmentCommand(actor, id, req.params.action, req.body.requestKey, req.body.reason, Date.now(), simulation?.status(summary.deviceId).running === true); break;
         case 'request-refund':

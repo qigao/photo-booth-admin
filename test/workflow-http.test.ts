@@ -43,6 +43,10 @@ test('order operations render scoped modals and enforce refund separation, CSRF 
     assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID(),_csrf:'invalid'})).status,403);
     assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID()},true)).status,403);
     assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID()})).status,303);
+    assert.match(await (await request(`/orders/operations/${simulated}`)).text(),/Set print quantity/);
+    assert.equal((await request(`/orders/operations/${simulated}/print-plan`,{copies:'2',reason:'Two-copy package'})).status,303);
+    assert.equal(store.workflows.summary(workspace.id,simulated).print?.expectedCopies,2);
+    assert.match(await (await request(`/orders/operations/${simulated}`)).text(),/Remaining copies/);
     const refundKey = randomUUID();
     assert.equal((await request(`/orders/operations/${simulated}/request-refund`,{requestKey:refundKey,amountMinor:'1000',reason:'Missing print'})).status,303);
     const refund = store.workflows.summary(workspace.id,simulated).refunds[0]!;

@@ -1,3 +1,4 @@
+import type { PrintEnvelope } from '../print-jobs.js';
 import { eventSnapshot } from '../event-center.js';
 import { validatePublicOrigin } from '../deployment.js';
 import { EventEmitter } from 'node:events';
@@ -110,6 +111,11 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     try {
       const value = JSON.parse(packet.payload.toString()) as { expiresAt?: number; id?: string; type?: unknown; orderId?: unknown; reason?: unknown };
       if (typeof value.expiresAt !== 'number' || value.expiresAt <= Date.now()) return null;
+      if(value.type==='print.execute'||value.type==='print.query'){
+        const input=JSON.parse(packet.payload.toString()) as PrintEnvelope;
+        if(Object.keys(input).some(k=>!['v','type','id','jobId','orderId','copies','expiresAt'].includes(k))||!store.printJobs.forwarded(device,configurationSource(client,device),input))return null;
+        return packet;
+      }
       if(value.type==='configuration.apply') {
         const input=JSON.parse(packet.payload.toString()) as Record<string,unknown>;
         const expected=typeof input.deploymentId==='string'?store.configuration.command(device,configurationSource(client,device),input.deploymentId):null;
@@ -119,6 +125,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
       }
       const command=store.telemetry.commands(device.workspaceId,device.id).find(c=>c.id===value.id);
       if(!command || command.expiresAt!==value.expiresAt || value.type!==command.type || value.orderId!==(command.orderId ?? undefined) || value.reason!==(command.reason ?? undefined) || !['pending','acknowledged'].includes(command.status))return null;
+      if(command.type==='reprint'&&command.orderId)store.printJobs.assertLegacyReprintSafe(command.workspaceId,command.orderId);
       const author=store.user(command.actorId);
       if(!author)return null;
       if(command.type==='diagnostic') { if(!store.can({...author,workspaceId:command.workspaceId},'device.diagnose',device.locationId))return null; }
@@ -154,6 +161,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const client = active.get(command.deviceId);
     if (!client || !current(client) || command.expiresAt <= Date.now() || !['pending', 'acknowledged'].includes(command.status)) return;
     const device = current(client)!;
+    if(command.type==='reprint'&&command.orderId){try{store.printJobs.assertLegacyReprintSafe(command.workspaceId,command.orderId);}catch{return;}}
     const author=store.user(command.actorId);
     if(!author)return;
     if(command.type==='diagnostic') { if(!store.can({...author,workspaceId:command.workspaceId},'device.diagnose',device.locationId))return; }
@@ -171,6 +179,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   const sendPending = (client: Client) => {
     const device = current(client);
     if (device) {
+      for(const command of store.printJobs.commands(device,configurationSource(client,device)))broker.publish({cmd:'publish',dup:false,topic:`${prefix(device)}/commands`,qos:1,retain:false,payload:Buffer.from(JSON.stringify(command))},()=>{});
       for (const command of store.telemetry.commands(device.workspaceId, device.id)) dispatch(command);
       for(const deployment of store.configuration.pending(device,configurationSource(client,device))) {
         const command=store.configuration.command(device,configurationSource(client,device),deployment.id);

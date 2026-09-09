@@ -28,6 +28,7 @@ test('backend daemon sends orders over MQTT and scoped event WebSocket; no brows
   await once(socket,'open');
   daemon=startSimulationDaemon(store,simulation,{actorEmail:actor.email,deviceIds:[device.id],intervalMs:1000});
   await until(()=>messages.some(m=>m.traffic.some(t=>t.title.includes('order'))));
+  await until(()=>store.orders.list(actor.workspaceId,{source:'simulation'}).rows.some(order=>store.printJobs.summary(actor.workspaceId,order.orderId)?.state==='completed'));
   assert.ok(messages.some(m=>m.online===1&&m.total===1));
   const report=store.analytics.report;store.analytics.report=()=>{throw new Error('Report capacity exceeded');};assert.equal(eventSnapshot(store,actor).income,null);store.analytics.report=report;
   assert.deepEqual(eventSnapshot(store,other).traffic,[]);assert.deepEqual(eventSnapshot(store,other).devices,[]);

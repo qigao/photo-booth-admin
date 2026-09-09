@@ -1,4 +1,5 @@
 import { SimulatorConfiguration } from './simulator-configuration.js';
+import { SimulatorPrint } from './simulator-print.js';
 import { connect } from 'mqtt';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 type Mode = 'success' | 'failure' | 'timeout' | 'duplicate';
 interface SimulatorOptions {
   url: string; deviceId: string; workspaceId: string; credential: string;
-  transactionIntervalMs?: number; mode?: Mode; stateFile: string; signal?: AbortSignal;
+  transactionIntervalMs?: number; mode?: Mode; printMode?:Mode|'partial'; stateFile: string; signal?: AbortSignal;
 }
 export async function startSimulator(options: SimulatorOptions) {
   const url = new URL(options.url);
@@ -21,6 +22,7 @@ export async function startSimulator(options: SimulatorOptions) {
   if (!cache.prepare("SELECT 1 FROM pragma_table_info('receipts') WHERE name='fulfillment_json'").get()) cache.exec("ALTER TABLE receipts ADD COLUMN fulfillment_json TEXT NOT NULL DEFAULT '[]'");
   cache.prepare('DELETE FROM receipts WHERE expires_at<?').run(Date.now() - 86_400_000);
   const configuration=new SimulatorConfiguration(cache,options.workspaceId,options.deviceId);
+  const printer=new SimulatorPrint(cache);
   const topic = `v1/${options.workspaceId}/devices/${options.deviceId}`;
   const client = connect(options.url, {
       username: options.deviceId, clientId: options.deviceId, password: options.credential,
@@ -42,7 +44,7 @@ export async function startSimulator(options: SimulatorOptions) {
   const publish = (payload: string) => client.publish(`${topic}/events`, payload, { qos: 1, retain: false }, () => {});
   const heartbeat = () => {
     if (!client.connected) return;
-    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: options.mode === 'failure' ? 'fault' : 'healthy', firmware: 'sim-1', config: configuration.version(), configCapabilities:['config-apply','config-rollback'], capabilities: ['retry-upload', 'reprint'], components: {printer:'healthy',camera:options.mode==='failure'?'fault':'healthy',paper:'ready',upload:'healthy'} });
+    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: options.mode === 'failure' ? 'fault' : 'healthy', firmware: 'sim-1', config: configuration.version(), printProtocol:1, configCapabilities:['config-apply','config-rollback'], capabilities: ['retry-upload', 'reprint'], components: {printer:'healthy',camera:options.mode==='failure'?'fault':'healthy',paper:'ready',upload:'healthy'} });
     publish(payload);
     if (options.mode === 'duplicate') publish(payload);
   };
@@ -50,6 +52,10 @@ export async function startSimulator(options: SimulatorOptions) {
     if (receivedTopic !== `${topic}/commands` || payload.length > 4096) return;
     let command: { v?: unknown; type?: unknown; id?: unknown; expiresAt?: unknown; orderId?: unknown; reason?: unknown };
     try { command = JSON.parse(payload.toString()); } catch { return; }
+    if(command?.type==='print.execute'||command?.type==='print.query') {
+      for(const receipt of printer.receive(command,options.printMode??options.mode)??[])publish(receipt);
+      return;
+    }
     if(command?.type==='configuration.apply') {
       const replies=configuration.receive(command,options.mode);
       for(const reply of replies??[])publish(reply);

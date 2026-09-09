@@ -1,3 +1,4 @@
+import type { PrintJobStore, PrintSummary } from './print-jobs.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Permission } from './permissions.js';
@@ -14,9 +15,9 @@ interface OrderRow { orderId:string; deviceId:string; deviceName:string; locatio
 interface PaymentRow { id:string; requestKey:string; amountMinor:number; currency:string; actorId:string|null; status:'pending'|'confirmed'|'failed'; source:PaymentSource; createdAt:number; updatedAt:number }
 interface RefundRow { id:string; requestKey:string; requesterId:string; amountMinor:number; currency:string; reason:string; status:RefundStatus; approverId:string|null; approvalReason:string|null; processorSource:string|null; attempts:number; createdAt:number; updatedAt:number }
 interface StageRow { id:string; operationId:string; stage:FulfillmentStage; status:FulfillmentStatus; sequence:number; occurredAt:number; receivedAt:number; message:string }
-export type WorkflowException = 'unconfirmed_payment'|'payment_mismatch'|'stage_failed'|'paid_no_photos';
+export type WorkflowException = 'unconfirmed_payment'|'payment_mismatch'|'stage_failed'|'paid_no_photos'|'print_partial'|'print_unknown'|'print_pending'|'print_plan';
 export interface TimelineItem { kind:'payment'|'refund'|'fulfillment'; id:string; status:string; at:number; source?:string; message?:string; actorId?:string; accepted?:number; sequence?:number }
-export interface WorkflowSummary extends OrderRow { confirmedAmountMinor:number; stages:StageRow[]; channelPayments:PaymentRow[]; refunds:RefundRow[]; exceptions:WorkflowException[]; timeline:TimelineItem[] }
+export interface WorkflowSummary extends OrderRow { confirmedAmountMinor:number; stages:StageRow[]; channelPayments:PaymentRow[]; refunds:RefundRow[]; exceptions:WorkflowException[]; timeline:TimelineItem[]; print:PrintSummary|null }
 
 const orderColumns=`o.order_id orderId,o.device_id deviceId,o.device_name deviceName,o.location_id locationId,p.amount_minor reportedAmountMinor,p.currency,p.occurred_at paidAt,p.source,o.photo_count photoCount,json_array_length(o.photos_json) actualPhotoCount,o.received_at receivedAt`;
 const orderJoins=`device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id`;
@@ -29,7 +30,7 @@ const money=(value:unknown)=>{if(!Number.isSafeInteger(value)||Number(value)<=0)
 const sumMoney=<T>(rows:T[],value:(row:T)=>number)=>{let total=0;for(const row of rows){total+=value(row);if(!Number.isSafeInteger(total))throw new RegistryError(422,'Currency total exceeds the supported range');}return total;};
 
 export class OrderWorkflowStore {
-  constructor(private readonly db:DatabaseSync, private readonly authorize:(actor:User,permission:Permission,locationId?:string)=>void, private readonly audit:(actor:User,action:string,target:string,outcome:string)=>void) {}
+  constructor(private readonly db:DatabaseSync, private readonly authorize:(actor:User,permission:Permission,locationId?:string)=>void, private readonly audit:(actor:User,action:string,target:string,outcome:string)=>void, private readonly printJobs?:PrintJobStore) {}
 
   private transaction<T>(operation:()=>T):T { this.db.exec('BEGIN IMMEDIATE');try{const result=operation();this.db.exec('COMMIT');return result;}catch(error){this.db.exec('ROLLBACK');throw error;} }
   private order(workspaceId:string,orderId:string):OrderRow {
@@ -58,11 +59,13 @@ export class OrderWorkflowStore {
     if(stages.some(stage=>stage.status==='failed'))exceptions.push('stage_failed');
     const confirmedAt=channelPayments.filter(p=>p.status==='confirmed').reduce((latest,p)=>Math.max(latest,p.updatedAt),order.paidAt);
     if(confirmedAmountMinor>0&&order.actualPhotoCount===0&&now-confirmedAt>=120_000)exceptions.push('paid_no_photos');
+    const print=this.printJobs?.summary(workspaceId,orderId,now)??null;
+    if(print){if(print.state==='partial')exceptions.push('print_partial');else if(print.state==='unknown')exceptions.push('print_unknown');else if(print.state==='awaiting_plan')exceptions.push('print_plan');else if(['queued','sent','running','needs_print'].includes(print.state)&&now-print.createdAt>=120000)exceptions.push('print_pending');}
     const paymentTimeline=this.db.prepare("SELECT id,status,created_at at,source FROM payment_attempts WHERE workspace_id=? AND order_id=?").all(workspaceId,orderId) as unknown as TimelineItem[];
     const refundTimeline=this.db.prepare("SELECT e.refund_id id,e.status,e.created_at at,'refund' source,e.reason message,e.actor_id actorId,e.id sequence FROM refund_events e JOIN refund_requests r ON r.id=e.refund_id WHERE r.workspace_id=? AND r.order_id=? ORDER BY e.id").all(workspaceId,orderId) as unknown as TimelineItem[];
     const fulfillmentTimeline=this.db.prepare("SELECT id,status,occurred_at at,stage source,message,accepted FROM order_fulfillment_events WHERE workspace_id=? AND order_id=?").all(workspaceId,orderId) as unknown as TimelineItem[];
     const timeline=[...paymentTimeline.map(item=>({...item,kind:'payment' as const})),...refundTimeline.map(item=>({...item,kind:'refund' as const})),...fulfillmentTimeline.map(item=>({...item,kind:'fulfillment' as const}))].sort((a,b)=>a.at-b.at||(a.sequence??0)-(b.sequence??0)||a.id.localeCompare(b.id));
-    return {...order,confirmedAmountMinor,stages,channelPayments,refunds,exceptions,timeline};
+    return {...order,confirmedAmountMinor,stages,channelPayments,refunds,exceptions,timeline,print};
   }
   simulatePayment(actor:User,orderId:string,input:{requestKey:unknown;amountMinor?:unknown},now=Date.now()):PaymentRow {
     return this.transaction(()=>{const order=this.order(actor.workspaceId,orderId);this.authorize(actor,'order.manage',order.locationId);const requestKey=textValue(input.requestKey,'request key',128),amount=money(input.amountMinor??order.reportedAmountMinor);
@@ -71,7 +74,7 @@ export class OrderWorkflowStore {
       if(order.source!=='simulation')throw new RegistryError(409,'Payment simulation is limited to simulation orders');const id=randomUUID();
       this.db.prepare("INSERT INTO payment_attempts(id,workspace_id,order_id,request_key,amount_minor,currency,actor_id,source,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'simulation','confirmed',?,?)").run(id,actor.workspaceId,orderId,requestKey,amount,order.currency,actor.id,now,now);
       this.db.prepare("INSERT INTO channel_payments(id,workspace_id,order_id,request_key,amount_minor,currency,actor_id,source,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'simulation','confirmed',?,?)").run(id,actor.workspaceId,orderId,requestKey,amount,order.currency,actor.id,now,now);
-      this.audit(actor,'order.payment.simulated',id,'succeeded');return this.payments(actor.workspaceId,orderId).find(p=>p.id===id)!;});
+      this.printJobs?.ensurePaidOrder(actor,orderId,now);this.audit(actor,'order.payment.simulated',id,'succeeded');return this.payments(actor.workspaceId,orderId).find(p=>p.id===id)!;});
   }
   requestRefund(actor:User,orderId:string,input:{requestKey:unknown;amountMinor:unknown;reason:unknown},now=Date.now()):RefundRow {
     return this.transaction(()=>{const order=this.order(actor.workspaceId,orderId);this.authorize(actor,'refund.request',order.locationId);const requestKey=textValue(input.requestKey,'request key',128),amount=money(input.amountMinor),reason=textValue(input.reason,'reason',500);
@@ -80,7 +83,7 @@ export class OrderWorkflowStore {
       const confirmed=sumMoney(this.payments(actor.workspaceId,orderId).filter(p=>p.status==='confirmed'),p=>p.amountMinor),reserved=sumMoney(this.refunds(actor.workspaceId,orderId).filter(r=>['requested','approved','processing','succeeded'].includes(r.status)),r=>r.amountMinor);
       if(amount>confirmed-reserved)throw new RegistryError(409,'Refund exceeds remaining confirmed payment');const id=randomUUID();
       this.db.prepare("INSERT INTO refund_requests(id,workspace_id,order_id,request_key,requester_id,amount_minor,currency,reason,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,'requested',?,?)").run(id,actor.workspaceId,orderId,requestKey,actor.id,amount,order.currency,reason,now,now);
-      this.db.prepare("INSERT INTO refund_events(refund_id,status,actor_id,reason,created_at) VALUES (?,'requested',?,?,?)").run(id,actor.id,reason,now);this.audit(actor,'order.refund.requested',id,'requested');return this.refund(actor.workspaceId,id);});
+      this.db.prepare("INSERT INTO refund_events(refund_id,status,actor_id,reason,created_at) VALUES (?,'requested',?,?,?)").run(id,actor.id,reason,now);this.printJobs?.holdForRefund(actor.workspaceId,orderId,now);this.audit(actor,'order.refund.requested',id,'requested');return this.refund(actor.workspaceId,id);});
   }
   approveRefund(actor:User,refundId:string,approve:boolean,reasonInput:unknown,now=Date.now()):RefundRow {
     return this.transaction(()=>{const refund=this.refund(actor.workspaceId,refundId),orderId=String(this.db.prepare('SELECT order_id FROM refund_requests WHERE id=? AND workspace_id=?').get(refundId,actor.workspaceId)!.order_id),order=this.order(actor.workspaceId,orderId);this.authorize(actor,'refund.approve',order.locationId);const reason=textValue(reasonInput,'approval reason',500);
@@ -90,8 +93,14 @@ export class OrderWorkflowStore {
   processSimulatedRefund(actor:User,refundId:string,mode:'success'|'failure',now=Date.now()):RefundRow {
     if(mode!=='success'&&mode!=='failure')throw new RegistryError(422,'Choose a refund simulation result');return this.transaction(()=>{const refund=this.refund(actor.workspaceId,refundId),orderId=String(this.db.prepare('SELECT order_id FROM refund_requests WHERE id=? AND workspace_id=?').get(refundId,actor.workspaceId)!.order_id),order=this.order(actor.workspaceId,orderId);this.authorize(actor,'order.manage',order.locationId);
       if(refund.status!=='approved'&&refund.status!=='failed')throw new RegistryError(409,'Refund must be approved before processing');if(!this.payments(actor.workspaceId,orderId).some(p=>p.status==='confirmed'&&p.source==='simulation'))throw new RegistryError(409,'Real refunds require a configured payment adapter');
+      this.printJobs?.assertRefundSafe(actor.workspaceId,orderId);
       if(refund.status==='failed'){const confirmed=sumMoney(this.payments(actor.workspaceId,orderId).filter(p=>p.status==='confirmed'),p=>p.amountMinor),reserved=sumMoney(this.refunds(actor.workspaceId,orderId).filter(r=>r.id!==refund.id&&['requested','approved','processing','succeeded'].includes(r.status)),r=>r.amountMinor);if(refund.amountMinor>confirmed-reserved)throw new RegistryError(409,'Refund exceeds remaining confirmed payment');}
       const status:RefundStatus=mode==='success'?'succeeded':'failed',attempt=refund.attempts+1;this.db.prepare("UPDATE refund_requests SET status='processing',processor_source='simulation',attempt_count=?,updated_at=? WHERE id=?").run(attempt,now,refundId);this.db.prepare("INSERT INTO refund_events(refund_id,status,actor_id,reason,created_at) VALUES (?,'processing',?,'simulation',?)").run(refundId,actor.id,now);this.db.prepare('UPDATE refund_requests SET status=?,updated_at=? WHERE id=?').run(status,now,refundId);this.db.prepare('INSERT INTO refund_events(refund_id,status,actor_id,reason,created_at) VALUES (?,?,?,?,?)').run(refundId,status,actor.id,mode,now);this.audit(actor,`order.refund.${status}`,refundId,status);return this.refund(actor.workspaceId,refundId);});
+  }
+  pendingSimulationRefunds(actor:User,deviceIds:readonly string[]):string[] {
+    if(!deviceIds.length)return [];
+    const rows=this.db.prepare("SELECT r.id,o.location_id,o.device_id FROM refund_requests r JOIN device_orders o ON o.workspace_id=r.workspace_id AND o.order_id=r.order_id JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id WHERE r.workspace_id=? AND r.status='approved' AND p.source='simulation' AND o.device_id IN (SELECT value FROM json_each(?)) ORDER BY r.created_at,r.id LIMIT 500").all(actor.workspaceId,JSON.stringify(deviceIds));
+    return rows.filter(row=>{try{this.authorize(actor,'order.manage',String(row.location_id));this.authorize(actor,'device.simulate',String(row.location_id));return true;}catch{return false;}}).map(row=>String(row.id));
   }
   ingestFulfillment(device:Pick<Device,'id'|'workspaceId'>,input:FulfillmentInput,now=Date.now()):boolean {
     for(const value of [input.id,input.orderId,input.operationId])textValue(value,'fulfillment identifier',128);textValue(input.message,'fulfillment message',1000);
@@ -106,7 +115,7 @@ export class OrderWorkflowStore {
   }
   list(workspaceId:string,input:Record<string,unknown>,locationIds:readonly string[]|null,now=Date.now()) {
     const pageText=input.page??'1';if(typeof pageText!=='string'||!/^[1-9][0-9]{0,5}$/.test(pageText))throw new RegistryError(422,'Invalid exception page');const page=Number(pageText),type=input.type===undefined?'':String(input.type),locationId=input.locationId===undefined?'':String(input.locationId),deviceId=input.deviceId===undefined?'':String(input.deviceId),source=input.source===undefined?'':String(input.source);
-    if(type&&!['unconfirmed_payment','payment_mismatch','stage_failed','paid_no_photos'].includes(type))throw new RegistryError(422,'Invalid exception type');if(source&&!['simulation','channel','device_report'].includes(source))throw new RegistryError(422,'Invalid evidence source');
+    if(type&&!['unconfirmed_payment','payment_mismatch','stage_failed','paid_no_photos','print_partial','print_unknown','print_pending','print_plan'].includes(type))throw new RegistryError(422,'Invalid exception type');if(source&&!['simulation','channel','device_report'].includes(source))throw new RegistryError(422,'Invalid evidence source');
     const from=input.from===undefined?0:Number(input.from),to=input.to===undefined?now:Number(input.to);if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<from)throw new RegistryError(422,'Invalid exception period');
     const locations=locationIds===null?null:JSON.stringify(locationIds),orders=this.db.prepare(`SELECT ${orderColumns} FROM ${orderJoins} WHERE o.workspace_id=? AND (? IS NULL OR o.location_id IN (SELECT value FROM json_each(?))) AND p.occurred_at>=? AND p.occurred_at<=? ORDER BY p.occurred_at DESC,o.order_id`).all(workspaceId,locations,locations,from,to) as unknown as OrderRow[];
     const rows:{type:WorkflowException;order:WorkflowSummary;orderId:string;deviceId:string;deviceName:string;locationId:string;source:PaymentSource;reportedAmountMinor:number;confirmedAmountMinor:number;currency:string;paidAt:number}[]=[];

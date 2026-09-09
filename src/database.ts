@@ -367,6 +367,10 @@ const migrations = [
    CREATE TRIGGER service_ticket_no_update BEFORE UPDATE ON service_ticket_links BEGIN SELECT RAISE(ABORT,'Service ticket association is immutable'); END;
    CREATE TRIGGER service_ticket_no_delete BEFORE DELETE ON service_ticket_links BEGIN SELECT RAISE(ABORT,'Service ticket association is immutable'); END;
    CREATE TABLE service_idempotency(workspace_id TEXT NOT NULL,request_key TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(workspace_id,request_key)) STRICT;`,
+  `CREATE TABLE print_jobs(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(workspace_id,order_id),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;
+   CREATE TABLE print_attempts(id TEXT PRIMARY KEY,job_id TEXT NOT NULL REFERENCES print_jobs(id),payload TEXT NOT NULL) STRICT;
+   CREATE INDEX print_attempt_job ON print_attempts(job_id);
+   ALTER TABLE devices ADD COLUMN print_protocol INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

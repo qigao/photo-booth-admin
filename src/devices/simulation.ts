@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { startSimulator } from '../simulator.js';
+import { join } from 'node:path';
 import type { PlatformStore } from '../store.js';
 import type { User } from '../types.js';
 import { RegistryError } from './types.js';
@@ -9,7 +10,7 @@ type Lease = { actorId: string; controller: AbortController; id: string; workspa
 export class SimulationService extends EventEmitter {
   private readonly leases = new Map<string, Lease>();
   private stopping = false;
-  constructor(private readonly store: PlatformStore, private readonly url: () => string, private readonly ttlMs = 15 * 60_000) { super(); }
+  constructor(private readonly store: PlatformStore, private readonly url: () => string, private readonly ttlMs = 15 * 60_000,private readonly stateDirectory?:string) { super(); }
   status(deviceId: string) {
     const lease = this.leases.get(deviceId);
     return lease ? { running: true, expiresAt: lease.expiresAt } : { running: false, expiresAt: null };
@@ -32,7 +33,7 @@ export class SimulationService extends EventEmitter {
     this.store.authorize(actor,'device.simulate',device.locationId);
     return device;
   }
-  async start(actor: User, deviceId: string, mode: unknown, transactionIntervalMs?: number) {
+  async start(actor: User, deviceId: string, mode: unknown, transactionIntervalMs?: number,printMode?:'success'|'partial'|'failure'|'timeout') {
     const device = this.check(actor, deviceId);
     if (this.stopping) throw new RegistryError(503, 'Simulation is shutting down');
     if (device.credentialStatus === 'active') throw new RegistryError(409, 'Use an unprovisioned test device for simulation. This device has a physical-device credential.');
@@ -45,7 +46,7 @@ export class SimulationService extends EventEmitter {
       timer: setTimeout(() => { void this.stopInternal(deviceId); }, this.ttlMs) };
     lease.timer.unref(); this.leases.set(deviceId, lease);
     try {
-      const client = await startSimulator({ url: this.url(), deviceId, workspaceId: device.workspaceId, credential, mode, transactionIntervalMs, stateFile: ':memory:', signal: lease.controller.signal });
+      const client = await startSimulator({ url: this.url(), deviceId, workspaceId: device.workspaceId, credential, mode, transactionIntervalMs,printMode, stateFile: this.stateDirectory?join(this.stateDirectory,`${device.workspaceId}-${deviceId}.sqlite`):':memory:', signal: lease.controller.signal });
       if (this.leases.get(deviceId) !== lease) { await client.close(); throw new RegistryError(409, 'Simulation stopped while connecting'); }
       lease.client = client;
     } catch {

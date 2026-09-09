@@ -3,6 +3,7 @@ import type { SuppliesStore } from '../supplies.js';
 import type { OrderStore, OrderReport } from '../orders.js';
 import type { AnalyticsStore, DataSource, PaymentReport, RefundReport } from './analytics.js';
 import type { DatabaseSync } from 'node:sqlite';
+import type { PrintJobStore } from '../print-jobs.js';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Permission } from '../permissions.js';
@@ -25,7 +26,7 @@ const columns = `id,device_id AS deviceId,workspace_id AS workspaceId,actor_id A
  created_at AS createdAt,expires_at AS expiresAt,status,acknowledged_at AS acknowledgedAt,completed_at AS completedAt,message,type,order_id AS orderId,reason`;
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 type Event = { v: 1; id: string } & (
-  { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string; capabilities?: DeviceCapability[]; components?: DeviceComponents; configCapabilities?: string[] }
+  { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string; capabilities?: DeviceCapability[]; components?: DeviceComponents; printProtocol?:1; configCapabilities?: string[] }
   | ({ type: 'order' } & OrderReport)
   | ({ type: 'payment' } & PaymentReport)
   | ({ type: 'refund' } & RefundReport)
@@ -51,6 +52,7 @@ export function parseEvent(value: unknown): Event {
       valid &&= !!e.components && typeof e.components==='object' && !Array.isArray(e.components)
         && Object.entries(e.components).every(([key,value])=>['printer','camera','paper','upload'].includes(key) && (key==='paper'?['ready','empty','unknown']:['healthy','fault','unknown']).includes(String(value)) && typeof value==='string');
     }
+    if(e.printProtocol!==undefined){keys.push('printProtocol');valid &&= e.printProtocol===1;}
     if(e.configCapabilities!==undefined) {
       keys.push('configCapabilities');valid &&= Array.isArray(e.configCapabilities) && e.configCapabilities.length<=2 && e.configCapabilities.every(v=>v==='config-apply'||v==='config-rollback') && new Set(e.configCapabilities).size===e.configCapabilities.length;
     }
@@ -103,7 +105,7 @@ export function parseEvent(value: unknown): Event {
 export class TelemetryStore extends EventEmitter {
   private readonly trafficEntries: TrafficEntry[] = [];
   private trafficSequence = 0;
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly workflow?: OrderWorkflowStore, private readonly supplies?: SuppliesStore, private readonly configuration?: ConfigurationStore) { super(); }
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly workflow?: OrderWorkflowStore, private readonly supplies?: SuppliesStore, private readonly configuration?: ConfigurationStore, private readonly printJobs?:PrintJobStore) { super(); }
   traffic(workspaceId: string): TrafficEntry[] {
     return this.trafficEntries.filter(entry => entry.workspaceId === workspaceId).slice(-100).reverse().map(entry => ({ ...entry }));
   }
@@ -165,6 +167,8 @@ export class TelemetryStore extends EventEmitter {
     const normalizedReason = reason.trim();
     const result = this.transaction(() => {
       const order = this.orders.get(actor.workspaceId, orderId);
+      if(type==='reprint'&&this.printJobs?.summary(actor.workspaceId,orderId))throw new RegistryError(409,'Use the managed print job to print remaining copies');
+      if(type==='reprint'&&this.db.prepare("SELECT 1 FROM refund_requests WHERE workspace_id=? AND order_id=? AND status IN ('requested','approved','processing','succeeded')").get(actor.workspaceId,orderId))throw new RegistryError(409,'Printing is on refund hold');
       this.authorize(actor, 'order.manage', order.locationId);
       const device = this.db.prepare('SELECT credential_status,location_id,capabilities_json FROM devices WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(actor.workspaceId, order.deviceId);
       if (!device) throw new RegistryError(409, 'Order device is no longer available');
@@ -245,6 +249,7 @@ export class TelemetryStore extends EventEmitter {
         if (!this.workflow) throw new Error('Fulfillment workflow unavailable');
         if (this.orders.get(device.workspaceId, event.orderId).source !== source) throw new Error('Fulfillment source does not match order');
         const accepted=this.workflow.ingestFulfillment(device, event, now);
+        if(accepted&&event.stage==='print')this.printJobs?.ingest(device,event,source,now);
         if(event.stage==='print' && this.supplies) {
           // Rejected older states still prove when the operation began.
           const started=Number(this.db.prepare('SELECT MIN(occurred_at) AS started FROM order_fulfillment_events WHERE workspace_id=? AND device_id=? AND order_id=? AND operation_id=?').get(device.workspaceId,device.id,event.orderId,event.operationId)!.started);
@@ -254,6 +259,7 @@ export class TelemetryStore extends EventEmitter {
         return accepted;
       }
       if (event.type === 'heartbeat') {
+        this.db.prepare('UPDATE devices SET print_protocol=? WHERE id=?').run(event.printProtocol??0,device.id);
         this.analytics.heartbeat(device, event.health, source, now);
         this.db.prepare('UPDATE devices SET config_capabilities_json=? WHERE id=?').run(JSON.stringify(event.configCapabilities??[]),device.id);
         this.db.prepare('UPDATE devices SET components_json=?,components_seen_at=?,observation_source=? WHERE id=?').run(JSON.stringify(event.components??{}),now,source,device.id);

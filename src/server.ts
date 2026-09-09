@@ -19,7 +19,7 @@ const simulation: SimulationService = new SimulationService(store, (): string =>
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Server unavailable');
   return `ws://127.0.0.1:${address.port}/mqtt`;
-});
+},15*60_000,databaseFile()+'.simulators');
 let runtime:Awaited<ReturnType<typeof attachRuntime>>|undefined;
 const s3Probe=configuredPhotoHealthProbe();
 const health=new HealthMonitor({database:()=>store.databaseHealth(),broker:()=>runtime?.health()??'unknown',s3:s3Probe??(()=> 'unknown'),payment:()=> 'unconfigured'},{history:new HealthHistory(databaseFile()+'.health.json')});
@@ -30,7 +30,9 @@ health.start();
 server.listen(port, '127.0.0.1', () => {
   if(process.env.FRAME_SIMULATOR_ACTOR && process.env.FRAME_SIMULATOR_DEVICES){
     if(process.env.FRAME_DATA_SOURCE!=='simulation')throw new Error('Background simulator requires FRAME_DATA_SOURCE=simulation');
-    daemon=startSimulationDaemon(store,simulation,{actorEmail:process.env.FRAME_SIMULATOR_ACTOR,deviceIds:process.env.FRAME_SIMULATOR_DEVICES.split(',').map(id=>id.trim()).filter(Boolean)});
+    const printMode=process.env.FRAME_SIM_PRINT_MODE??'success';
+    if(!['success','partial','failure','timeout'].includes(printMode))throw new Error('Invalid backend print scenario');
+    daemon=startSimulationDaemon(store,simulation,{actorEmail:process.env.FRAME_SIMULATOR_ACTOR,deviceIds:process.env.FRAME_SIMULATOR_DEVICES.split(',').map(id=>id.trim()).filter(Boolean),printMode:printMode as 'success'|'partial'|'failure'|'timeout'});
   }
   console.log(`Frame admin: http://127.0.0.1:${port}/login`);
 });
