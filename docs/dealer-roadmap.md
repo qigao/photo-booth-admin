@@ -1,18 +1,18 @@
 # 经销商运营设计与交付路线图
 
-状态：设计待实现。现有代码截至 collection viewer PR #37，相关 PR 仍为草稿；本设计不表示功能已上线。
+状态：各业务阶段已提交草稿 PR #51–#61，试点工具与综合模拟验收持续补齐。相关 PR 未合并；浏览器、真实支付、硬件及部署验收仍开放，不表示功能已上线。
 
 权限实现进展：[#39 的实现与恢复说明](dealer-access.md)。固定角色模板首版在代码中版本管理，数据库保存成员及成对的角色/范围授权；暂不引入可编辑的角色权限表。平台角色单独保存。后续业务项和真实浏览器/试点验收仍按下面清单跟踪。
 
 ## 现状与目标
 
-已有 TypeScript/HTMX/Alpine/daisyUI 后台、workspace 隔离、admin/viewer、设备注册和 MQTT 模拟、日周月收入分析、MQTT 订单与私有 S3 collection 查看/删除。尚缺多经销商成员关系、门店级权限、渠道对账、退款审批、告警工单和经营闭环。设备上报金额不能证明渠道实收或到账。
+已有 TypeScript/HTMX/Alpine/daisyUI 后台、workspace 隔离、admin/viewer、设备注册和 MQTT 模拟、日周月收入分析、MQTT 订单与私有 S3 collection 查看/删除。本路线图补齐经销商独立账号、门店级权限、渠道对账、退款审批、告警工单和经营闭环；实际证据与剩余门槛见各 issue/PR 和 [综合试点验收](pilot-acceptance.md)。设备上报金额不能证明渠道实收或到账。
 
 继续使用现有技术栈与 SQLite 单主机部署。先完成权限基础，再分步交付异常处理、结算和运维。实际支付与硬件能力接入独立验收。
 
 ## 权限与数据模型
 
-workspace 对应经销商，location 对应门店。users 为全局身份；memberships(user_id, workspace_id, status) 表示成员；member_grants 关联固定 role 与 scope_kind，grant_locations 约束该项授权的门店范围；roles/permissions/role_permissions 保存业务权限。平台角色单独绑定，不通过普通成员创建授予。
+workspace 对应经销商，location 对应门店。users 为全局身份；memberships(user_id, workspace_id, status) 表示成员；member_grants 关联固定 role 与 scope_kind，grant_locations 约束该项授权的门店范围；固定角色权限模板保存在代码中，数据库保存角色与范围的成对授权。平台角色单独绑定，不通过普通成员创建授予。
 
 一次访问必须存在一项同时满足动作与资源范围的有效授权，禁止将财务角色的动作与运维角色的更大范围交叉组合。资源查询首先限制 workspace，再限制门店；客户端传入的 workspace/location 只是请求条件，不能作为授权依据。无门店归属的资源仅允许明确 workspace 级授权。跨经销商对象返回统一不可见结果，列表、计数、图表与导出使用同一范围条件。
 
@@ -60,7 +60,7 @@ workspace 对应经销商，location 对应门店。users 为全局身份；memb
 
 关联 #3；其他经销商业务的前置依赖。
 
-沿用 workspace 作为经销商边界，账号通过 memberships 加入多个经销商。角色绑定在成员授权上，每项授权包含 workspace 全域或指定门店范围；权限与范围成对判断，不能把不同角色的范围交叉放大。首版提供固定模板，保留只读角色，不开放自定义角色编辑器。
+沿用 workspace 作为经销商边界，所有新账号由管理员直接独立创建；重复邮箱拒绝，不邀请或绑定已有身份。memberships 保留旧账号已有的经销商关系。角色绑定在成员授权上，每项授权包含 workspace 全域或指定门店范围；权限与范围成对判断，不能把不同角色的范围交叉放大。首版提供固定模板，保留只读角色，不开放自定义角色编辑器。
 
 - [ ] 直接创建独立用户账号、停用及门店范围管理，所有编辑操作使用模态窗口；禁止移除最后一位负责人
 - [ ] 实现平台管理员、经销商负责人、门店管理员、运维、财务、店员、只读模板及明确权限矩阵

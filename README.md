@@ -101,3 +101,5 @@ Bookings now displays MQTT machine orders; Order photos replaces the illustrativ
 See [deployment acceptance](docs/deployment.md) for canonical HTTPS origin configuration, proxy limitations and the remaining external verification gates.
 
 Use the [isolated MQTT load rehearsal](docs/pilot-load.md) to generate parameterized simulation and recovery evidence (`npm run pilot:load -- ...`).
+
+Run the [integrated dealer pilot suite](docs/pilot-acceptance.md) with `npm run pilot:acceptance` for isolated role, refund, reconciliation and recovery evidence.
