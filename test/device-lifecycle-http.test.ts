@@ -34,7 +34,9 @@ test('device lifecycle renders scoped native dialogs and enforces CSRF and requi
     assert.equal((await request(`/devices/${device.id}/lifecycle/delivery`,{reason:''})).status,422);
     assert.equal((await request(`/devices/${device.id}/lifecycle/delivery`,{reason:'Received'},true)).status,403);
     assert.equal((await request(`/devices/${device.id}/lifecycle/delivery`,{reason:'Received'})).status,303);
-    assert.equal((await request('/device-transfers')).status,200);
+    assert.equal((await request('/device-transfers')).status,404);
+    assert.equal((await request('/device-transfers/')).status,404);
+    assert.doesNotMatch(html,/href="\/device-transfers"|Transfer inbox/);
   } finally { await new Promise<void>(resolve=>server.close(()=>resolve())); store.close(); }
 });
 
@@ -58,7 +60,7 @@ test('transfer HTTP keeps participant history after cutover and requires an expl
     assert.equal(response.status,303);
     const path = response.headers.get('location')!;
     assert.equal((await request(2,path)).status,404);
-    response = await request(2,'/device-transfers'); assert.doesNotMatch(await response.text(),/Transfer booth/);
+    response = await request(2,'/device-transfers'); assert.equal(response.status,404); assert.doesNotMatch(await response.text(),/Transfer booth/);
     response = await request(1,path); assert.equal(response.status,200); assert.match(await response.text(),/<dialog id="lifecycle-accept"/);
     assert.equal((await request(0,path+'/complete',{reason:'Forged override',platformOverride:'yes'})).status,403);
     assert.equal((await request(1,path+'/accept',{reason:'Accepted'})).status,303);

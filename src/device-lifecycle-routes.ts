@@ -4,17 +4,16 @@ import { RegistryError } from './devices/types.js';
 import type { PlatformStore } from './store.js';
 
 export function installDeviceLifecycleRoutes(app: Express, store: PlatformStore): void {
-  const render = (req: Request, res: Response, mode: 'device' | 'inbox' | 'transfer', error: string | null = null, failedAction: string | null = null) => {
+  const render = (req: Request, res: Response, mode: 'device' | 'transfer', error: string | null = null, failedAction: string | null = null) => {
     const actor = currentUser(res);
     // Transfer visibility belongs to the recorded participants, including former owners.
     const platformAdmin = store.platform.isAdmin(actor.id);
     const detail = mode === 'device' ? store.lifecycle.details(actor, String(req.params.id)) : null;
     const transfer = mode === 'transfer' ? store.lifecycle.transfer(actor, String(req.params.id), platformAdmin) : null;
-    const transfers = mode === 'inbox' ? store.lifecycle.transfers(actor, platformAdmin) : [];
     const sourceTransfer = !!transfer && actor.workspaceId === transfer.sourceWorkspaceId && store.can(actor, 'device.transfer', transfer.sourceLocationId);
     const targetTransfer = !!transfer && actor.workspaceId === transfer.targetWorkspaceId && store.can(actor, 'device.transfer', transfer.targetLocationId);
     res.render('devices/lifecycle', {
-      mode, detail, transfer, transfers, error, failedAction, platformAdmin,
+      mode, detail, transfer, error, failedAction, platformAdmin,
       canUpdate: !!detail && store.can(actor, 'device.update', detail.locationId),
       canTransfer: !!detail && store.can(actor, 'device.transfer', detail.locationId),
       sourceTransfer, targetTransfer,
@@ -33,8 +32,8 @@ export function installDeviceLifecycleRoutes(app: Express, store: PlatformStore)
     try { render(req, res, 'device'); }
     catch (error) { if (error instanceof RegistryError) res.status(error.status).send(error.message); else next(error); }
   });
-  app.get(['/device-transfers', '/device-transfers/:id'], (req, res, next) => {
-    try { render(req, res, req.params.id ? 'transfer' : 'inbox'); }
+  app.get('/device-transfers/:id', (req, res, next) => {
+    try { render(req, res, 'transfer'); }
     catch (error) { if (error instanceof RegistryError) res.status(error.status).send(error.message); else next(error); }
   });
   app.post('/devices/:id/lifecycle/:action', (req, res, next) => {
