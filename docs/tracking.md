@@ -24,3 +24,5 @@ MQTT increment (#5): embedded Aedes over WS, credential topic ACLs, persisted te
 Location maps increment: [#14](https://github.com/qigao/photo-booth-admin/issues/14), stacked on MQTT #13. Leaflet maps on Locations/Overview, editable address/WGS84 position/operating state, explicit Photon search, actual fleet counts and migration/authorization coverage. [Provider and usage details](location-maps.md).
 
 Map actions and modal editors: [#16](https://github.com/qigao/photo-booth-admin/issues/16), stacked on #15. Left-click CRUD for locations/devices, Register Device/Add Location modal windows, in-dialog position picker, guarded save/delete and history-preserving archive deletion.
+
+Modal management: [#18](https://github.com/qigao/photo-booth-admin/issues/18), stacked on #17. Device detail and all device actions use a shared dialog from fleet and map links; direct URLs open the dialog above the fleet list.

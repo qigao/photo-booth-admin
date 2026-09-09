@@ -294,3 +294,15 @@ h1{font-size:25px}
 .map-location-list{margin-top:16px}.map-location-list summary,.map-manager summary{cursor:pointer;padding-block:10px;font-size:13px;font-weight:600}
 .map-location-list .location-cards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));max-height:330px}
 @media(max-width:680px){.map-manager{padding:18px;max-height:calc(100dvh - 24px)}.location-map{height:350px}}
+.device-management-modal .modal-box{width:min(860px,calc(100vw - 32px));max-width:860px;max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;padding:24px}
+.device-management-modal::backdrop{background:#17221166}
+.device-management-modal .page-heading{margin:20px 0;gap:16px;flex-wrap:wrap}
+.device-management-modal .page-heading h2{font-size:22px;overflow-wrap:anywhere}
+.device-management-modal .device-detail{margin:16px 0;padding:20px}
+.device-management-modal [data-device-error]{color:#a32924;margin:16px 0}
+.device-manage-section{margin-top:18px;padding:16px;background:var(--surface,#fff);border:1px solid var(--border,#e5e7eb);border-radius:12px}
+.device-manage-section summary{cursor:pointer;font-weight:600;padding:6px 0}
+.device-manage-section p,.device-manage-section form{margin-top:16px}
+.device-manage-section .input,.device-manage-section .select{margin-top:8px;font-size:16px}
+.device-management-modal .device-secret{overflow-wrap:anywhere;white-space:normal}
+@media(max-width:600px){.device-management-modal .modal-box{padding:16px}.device-management-modal .device-facts{grid-template-columns:1fr}.device-management-modal .credential-actions{flex-wrap:wrap}}

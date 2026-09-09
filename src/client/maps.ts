@@ -245,6 +245,11 @@ if (mapElement && typeof L !== 'undefined') {
     } catch { if (!disposed) message.textContent = 'Status could not refresh; displayed counts may be out of date. Reload to retry or sign in.'; }
   };
   const resize = new ResizeObserver(() => map.invalidateSize({ pan: false })); resize.observe(mapElement);
+  document.addEventListener('device-management-changed', () => {
+    // A detail dialog can open above the location's device list. Close that stale list.
+    if (manager?.open && deviceList && !deviceList.hidden) close();
+    void refresh();
+  });
   void refresh();
   const timer = window.setInterval(() => void refresh(), 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });

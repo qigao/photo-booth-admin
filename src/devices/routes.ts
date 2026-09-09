@@ -12,7 +12,7 @@ export function installDeviceRoutes(app: Express, store: PlatformStore): void {
   const registry = store.devices;
   const geocoder = new Geocoder(store);
   const render = (res: Response, view: string, values: Record<string, unknown> = {}) => res.render('devices/page', {
-    view, locations: registry.locations(currentUser(res).workspaceId), models: booths.map(booth => booth.name), ...values,
+    view, initialView: null, locations: registry.locations(currentUser(res).workspaceId), models: booths.map(booth => booth.name), ...values,
   });
   const deviceFor = (req: Request, res: Response) => {
     const device = registry.get(currentUser(res).workspaceId, String(req.params.id));
@@ -75,7 +75,15 @@ export function installDeviceRoutes(app: Express, store: PlatformStore): void {
     registry.addLocation(currentUser(res), req.body ?? {});
     redirect(req, res, '/locations');
   }));
-  app.get('/devices/:id', action((req, res) => render(res, 'detail', { device: deviceFor(req, res), commands: store.telemetry.commands(currentUser(res).workspaceId, String(req.params.id)), requestKey: randomUUID() })));
+  const detailValues = (req: Request, res: Response) => ({ device: deviceFor(req, res), commands: store.telemetry.commands(currentUser(res).workspaceId, String(req.params.id)), requestKey: randomUUID() });
+  const modalPage = (res: Response, initialView: string, values: Record<string, unknown>) => render(res, 'list', {
+    devices: registry.list(currentUser(res).workspaceId), filters: { q: '', locationId: '', credentialStatus: '' }, initialView, ...values,
+  });
+  app.get('/devices/:id', action((req, res) => {
+    const values = detailValues(req, res);
+    if (req.query.fragment === '1') res.render('devices/detail', { ...values, locations: registry.locations(currentUser(res).workspaceId) });
+    else modalPage(res, 'detail', values);
+  }));
   app.get('/devices/:id/status', action((req, res) => {
     const device = deviceFor(req, res);
     res.render('devices/status', { device, commands: store.telemetry.commands(currentUser(res).workspaceId, device.id) });
@@ -94,7 +102,9 @@ export function installDeviceRoutes(app: Express, store: PlatformStore): void {
     const secret = registry.issueCredential(currentUser(res), device.id);
     // Secret appears in this POST response only; never put it in a URL or audit payload.
     res.set('Referrer-Policy', 'no-referrer');
-    render(res, 'credential', { device: registry.get(currentUser(res).workspaceId, device.id), secret });
+    const values = { device: registry.get(currentUser(res).workspaceId, device.id), secret };
+    if (req.get('X-Device-Modal') === '1') res.render('devices/credential', values);
+    else modalPage(res, 'credential', values);
   }));
   app.post('/devices/:id/credential/revoke', requireAdmin, action((req, res) => {
     const device = deviceFor(req, res);

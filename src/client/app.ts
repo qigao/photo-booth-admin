@@ -39,8 +39,9 @@ for (const name of ['htmx:responseError', 'htmx:sendError']) {
 }
 document.addEventListener('htmx:beforeRequest', () => showRequestError(false));
 
-const liveStatus = document.querySelector<HTMLElement>('[data-live-device]');
-if (liveStatus) {
+function startDeviceLive(root: ParentNode): () => void {
+  const liveStatus = root.querySelector<HTMLElement>('[data-live-device]');
+  if (!liveStatus) return () => {};
   let retryMs = 1000;
   let retryTimer: number | undefined;
   let refreshTimer: number | undefined;
@@ -52,8 +53,9 @@ if (liveStatus) {
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('device', liveStatus.dataset.liveDevice!);
     socket = new WebSocket(url);
-    socket.onopen = () => { retryMs = 1000; liveStatus.textContent = 'Live updates connected'; };
+    socket.onopen = () => { if (stopped) return; retryMs = 1000; liveStatus.textContent = 'Live updates connected'; };
     socket.onmessage = event => {
+      if (stopped) return;
       try {
         if (JSON.parse(String(event.data)).type !== 'snapshot') return;
         // Refresh only the status/history fragment; leave editable forms and focus intact.
@@ -75,9 +77,109 @@ if (liveStatus) {
       retryMs = Math.min(retryMs * 2, 30_000);
     };
   };
-  window.addEventListener('pagehide', () => {
-    stopped = true; clearTimeout(retryTimer); clearTimeout(refreshTimer); socket?.close();
-  });
-  window.addEventListener('pageshow', event => { if (event.persisted) { stopped = false; connect(); } });
   connect();
+  return () => { stopped = true; clearTimeout(retryTimer); clearTimeout(refreshTimer); socket?.close(); };
+}
+
+// One device dialog shared by table links, map links and direct URLs.
+const deviceModal = document.querySelector<HTMLDialogElement>('[data-device-modal]');
+if (deviceModal) {
+  const dialog = deviceModal;
+  const content = dialog.querySelector<HTMLElement>('[data-device-body]')!;
+  const error = dialog.querySelector<HTMLElement>('[data-device-error]')!;
+  const closeButton = dialog.querySelector<HTMLButtonElement>('[data-device-close]')!;
+  const htmx = (window as unknown as { htmx: { process(element: HTMLElement): void; remove(element: Element): void; trigger(element: Element, name: string): void } }).htmx;
+  let busy = false, dirty = false, changed = false;
+  let returnFocus: HTMLElement | null = null;
+  let stopLive = () => {};
+  const setBusy = (value: boolean) => {
+    busy = value; content.inert = value; closeButton.disabled = value;
+    dialog.setAttribute('aria-busy', String(value));
+  };
+  const canLeave = () => !busy && (!dirty || window.confirm('Discard unsaved device changes?')) &&
+    (!content.querySelector('[data-device-secret]') || window.confirm('Have you saved this credential? It will not be shown again.'));
+  const showError = (message: string) => { error.textContent = message; error.hidden = false; };
+  const clearContent = () => {
+    stopLive();
+    content.querySelectorAll('[hx-get]').forEach(element => htmx.trigger(element, 'htmx:abort'));
+    // Let HTMX release body listeners before removing a status fragment.
+    Array.from(content.children).forEach(element => htmx.remove(element));
+  };
+  const mount = () => {
+    stopLive();
+    htmx.process(content);
+    stopLive = startDeviceLive(content);
+    closeButton.focus();
+  };
+  const readFragment = async (response: Response) => {
+    if (response.redirected || !response.ok || !response.headers.get('content-type')?.includes('text/html')) {
+      throw new Error('Unable to load device management. Check your session and access, then try again.');
+    }
+    const html = await response.text();
+    if (!html.includes('data-device-content')) throw new Error('Device management is unavailable. Reload to sign in again.');
+    return html;
+  };
+  const load = async (path: string) => readFragment(await fetch(`${path}?fragment=1`, { signal: AbortSignal.timeout(10_000) }));
+  const open = async (path: string, trigger: HTMLElement) => {
+    if (!canLeave()) return;
+    if (!dialog.open) { returnFocus = trigger; dialog.showModal(); }
+    error.hidden = true; setBusy(true);
+    try { const html = await load(path); clearContent(); content.innerHTML = html; dirty = false; mount(); }
+    catch (cause) { showError(cause instanceof Error ? cause.message : 'Unable to load device.'); }
+    finally { setBusy(false); closeButton.focus(); }
+  };
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+    if (!link || link.target === '_blank') return;
+    const url = new URL(link.href);
+    if (url.origin !== location.origin || !/^\/devices\/[^/]+$/.test(url.pathname)) return;
+    event.preventDefault(); void open(url.pathname, link);
+  });
+  const close = () => { if (canLeave()) dialog.close(); };
+  closeButton.addEventListener('click', close);
+  dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  content.addEventListener('input', () => { dirty = true; });
+  content.addEventListener('change', () => { dirty = true; });
+  content.addEventListener('submit', async event => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-device-action')) return;
+    event.preventDefault();
+    if (busy || (form.dataset.confirm && !window.confirm(form.dataset.confirm))) return;
+    // A different operation must not silently discard an edited registration.
+    if (dirty && !form.querySelector('[name="name"]') && !window.confirm('Discard unsaved registration changes and continue?')) return;
+    const body = new URLSearchParams();
+    new FormData(form).forEach((value, key) => { if (typeof value === 'string') body.append(key, value); });
+    error.hidden = true; setBusy(true);
+    try {
+      const response = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json', 'X-Device-Modal': '1' }, body, signal: AbortSignal.timeout(10_000) });
+      if (response.redirected) throw new Error('Your session expired. Reload to sign in again.');
+      if (!response.ok) {
+        const result = response.headers.get('content-type')?.includes('application/json') ? await response.json() as { error?: string } : null;
+        throw new Error(result?.error ?? 'Unable to save. Check your access and try again.');
+      }
+      changed = true; dirty = false;
+      if (new URL(form.action).pathname.endsWith('/delete')) { setBusy(false); dialog.close(); return; }
+      const id = content.querySelector<HTMLElement>('[data-device-id]')!.dataset.deviceId!;
+      // Credential secrets remain only in this response and are cleared on close.
+      const html = response.headers.get('content-type')?.includes('text/html') ? await readFragment(response) : await load(`/devices/${id}`);
+      clearContent(); content.innerHTML = html; mount();
+    } catch (cause) { showError(cause instanceof Error ? cause.message : 'Request failed. Check the device before retrying.'); }
+    finally { setBusy(false); closeButton.focus(); }
+  });
+  dialog.addEventListener('close', () => {
+    clearContent(); content.replaceChildren(); dirty = false; error.hidden = true;
+    if (changed) {
+      document.dispatchEvent(new CustomEvent('device-management-changed'));
+      const filters = document.querySelector('.device-filters');
+      if (filters) htmx.trigger(filters, 'submit');
+      changed = false;
+    }
+    const parentDialog = returnFocus?.closest('dialog');
+    if (returnFocus?.isConnected && (!parentDialog || parentDialog.open)) returnFocus.focus();
+    else { const main = document.querySelector<HTMLElement>('#main'); main?.setAttribute('tabindex', '-1'); main?.focus(); }
+  });
+  window.addEventListener('pagehide', () => { stopLive(); content.querySelector('[data-device-secret]')?.remove(); });
+  window.addEventListener('pageshow', event => { if (event.persisted && dialog.open) { stopLive(); stopLive = startDeviceLive(content); } });
+  if (content.querySelector('[data-device-content]')) { dialog.showModal(); mount(); }
 }
