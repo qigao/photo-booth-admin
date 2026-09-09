@@ -22,6 +22,7 @@ export interface Device {
   lifecycleState: 'legacy' | 'delivered' | 'active' | 'disabled';
   ownershipStartedAt: number;
   capabilities: DeviceCapability[];
+  configCapabilities: ('config-apply'|'config-rollback')[];
   components: DeviceComponents;
   componentsSeenAt: number | null;
   observationSource: 'device' | 'simulation';

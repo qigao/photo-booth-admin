@@ -11,8 +11,8 @@ import { RegistryError } from './types.js';
 const columns = `d.id,d.workspace_id AS workspaceId,d.name,d.serial,d.model,
   d.location_id AS locationId,l.name AS locationName,d.firmware_version AS firmwareVersion,
   d.config_version AS configVersion,d.last_seen_at AS lastSeenAt,d.connection_state AS connectionState,
-  d.availability,d.health,d.credential_status AS credentialStatus,d.credential_version AS credentialVersion,d.capabilities_json AS capabilitiesJson,d.components_json AS componentsJson,d.components_seen_at AS componentsSeenAt,d.observation_source AS observationSource,d.lifecycle_state AS lifecycleState,d.ownership_started_at AS ownershipStartedAt`;
-type DeviceRow = Omit<Device, 'capabilities'|'components'> & { capabilitiesJson: string; componentsJson:string };
+  d.availability,d.health,d.credential_status AS credentialStatus,d.credential_version AS credentialVersion,d.config_capabilities_json AS configCapabilitiesJson,d.capabilities_json AS capabilitiesJson,d.components_json AS componentsJson,d.components_seen_at AS componentsSeenAt,d.observation_source AS observationSource,d.lifecycle_state AS lifecycleState,d.ownership_started_at AS ownershipStartedAt`;
+type DeviceRow = Omit<Device, 'capabilities'|'components'|'configCapabilities'> & { configCapabilitiesJson:string; capabilitiesJson: string; componentsJson:string };
 function decodeDevice(row: unknown): Device {
   const value = row as DeviceRow;
   let capabilities: DeviceCapability[] = [];
@@ -20,13 +20,15 @@ function decodeDevice(row: unknown): Device {
     const parsed = JSON.parse(value.capabilitiesJson);
     if (Array.isArray(parsed) && parsed.length <= 2 && parsed.every((entry): entry is DeviceCapability => entry === 'retry-upload' || entry === 'reprint') && new Set(parsed).size === parsed.length) capabilities = parsed;
   } catch { /* Legacy or corrupt data advertises no commands. */ }
+  let configCapabilities:Device['configCapabilities']=[];
+  try {const parsed=JSON.parse(value.configCapabilitiesJson);if(Array.isArray(parsed)&&parsed.length<=2&&parsed.every(v=>v==='config-apply'||v==='config-rollback'))configCapabilities=parsed;}catch{/* Unknown capability is not supported. */}
   let components:DeviceComponents={};
   try {
     const parsed=JSON.parse(value.componentsJson) as Record<string,unknown>;
     if(parsed && !Array.isArray(parsed))for(const key of ['printer','camera','paper','upload'] as const){const state=parsed[key];if(typeof state==='string'&&(key==='paper'?['ready','empty','unknown']:['healthy','fault','unknown']).includes(state))Object.assign(components,{[key]:state});}
   }catch{/* Corrupt or absent observations remain unknown. */}
-  const { capabilitiesJson: _, componentsJson: _components, ...device } = value;
-  return { ...device, capabilities, components };
+  const { configCapabilitiesJson:_config, capabilitiesJson: _, componentsJson: _components, ...device } = value;
+  return { ...device, capabilities, configCapabilities, components };
 
 }
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');

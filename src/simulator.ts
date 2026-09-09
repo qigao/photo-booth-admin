@@ -1,3 +1,4 @@
+import { SimulatorConfiguration } from './simulator-configuration.js';
 import { connect } from 'mqtt';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -19,6 +20,7 @@ export async function startSimulator(options: SimulatorOptions) {
   cache.exec('CREATE TABLE IF NOT EXISTS receipts (device_id TEXT NOT NULL, command_id TEXT NOT NULL, ack TEXT NOT NULL, result TEXT, expires_at INTEGER NOT NULL, fulfillment_json TEXT NOT NULL DEFAULT \'[]\', PRIMARY KEY(device_id,command_id)) STRICT;');
   if (!cache.prepare("SELECT 1 FROM pragma_table_info('receipts') WHERE name='fulfillment_json'").get()) cache.exec("ALTER TABLE receipts ADD COLUMN fulfillment_json TEXT NOT NULL DEFAULT '[]'");
   cache.prepare('DELETE FROM receipts WHERE expires_at<?').run(Date.now() - 86_400_000);
+  const configuration=new SimulatorConfiguration(cache,options.workspaceId,options.deviceId);
   const topic = `v1/${options.workspaceId}/devices/${options.deviceId}`;
   const client = connect(options.url, {
       username: options.deviceId, clientId: options.deviceId, password: options.credential,
@@ -40,7 +42,7 @@ export async function startSimulator(options: SimulatorOptions) {
   const publish = (payload: string) => client.publish(`${topic}/events`, payload, { qos: 1, retain: false }, () => {});
   const heartbeat = () => {
     if (!client.connected) return;
-    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: options.mode === 'failure' ? 'fault' : 'healthy', firmware: 'sim-1', config: '1', capabilities: ['retry-upload', 'reprint'], components: {printer:'healthy',camera:options.mode==='failure'?'fault':'healthy',paper:'ready',upload:'healthy'} });
+    const payload = JSON.stringify({ v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: options.mode === 'failure' ? 'fault' : 'healthy', firmware: 'sim-1', config: configuration.version(), configCapabilities:['config-apply','config-rollback'], capabilities: ['retry-upload', 'reprint'], components: {printer:'healthy',camera:options.mode==='failure'?'fault':'healthy',paper:'ready',upload:'healthy'} });
     publish(payload);
     if (options.mode === 'duplicate') publish(payload);
   };
@@ -48,6 +50,13 @@ export async function startSimulator(options: SimulatorOptions) {
     if (receivedTopic !== `${topic}/commands` || payload.length > 4096) return;
     let command: { v?: unknown; type?: unknown; id?: unknown; expiresAt?: unknown; orderId?: unknown; reason?: unknown };
     try { command = JSON.parse(payload.toString()); } catch { return; }
+    if(command?.type==='configuration.apply') {
+      const replies=configuration.receive(command,options.mode);
+      for(const reply of replies??[])publish(reply);
+      if(options.mode==='duplicate')for(const reply of replies??[])publish(reply);
+      if(replies)heartbeat();
+      return;
+    }
     const retry = command.type === 'retry-upload' || command.type === 'reprint';
     const expected = retry ? ['v', 'type', 'id', 'expiresAt', 'orderId', 'reason'] : ['v', 'type', 'id', 'expiresAt'];
     if (!command || command.v !== 1 || (command.type !== 'diagnostic' && !retry) || typeof command.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(command.id)

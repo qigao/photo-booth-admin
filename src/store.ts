@@ -1,3 +1,4 @@
+import { ConfigurationStore } from './configuration.js';
 import { SuppliesStore } from './supplies.js';
 import { DeviceLifecycleStore } from './device-lifecycle.js';
 import { OperationsStore } from './operations.js';
@@ -30,6 +31,7 @@ export class PlatformStore {
   readonly settlements: SettlementStore;
   readonly operations: OperationsStore;
   readonly lifecycle: DeviceLifecycleStore;
+  readonly configuration: ConfigurationStore;
   readonly supplies: SuppliesStore;
   readonly memberships: MembershipStore;
   readonly invitations: InvitationStore;
@@ -43,9 +45,10 @@ export class PlatformStore {
     this.supplies = new SuppliesStore(this.db,(actor,permission,locationId)=>this.authorize(actor,permission,locationId),(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome));
     this.operations = new OperationsStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.settlements = new SettlementStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
-    this.orders = new OrderStore(this.db, this.analytics, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));
+    this.configuration = new ConfigurationStore(this.db,(actor,permission,locationId)=>this.authorize(actor,permission,locationId),(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome));
+    this.orders = new OrderStore(this.db, this.analytics, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId),this.configuration);
     this.workflows = new OrderWorkflowStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
-    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders, (actor, permission, locationId) => this.authorize(actor, permission, locationId), this.workflows, this.supplies);
+    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders, (actor, permission, locationId) => this.authorize(actor, permission, locationId), this.workflows, this.supplies, this.configuration);
     this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));
     this.lifecycle = new DeviceLifecycleStore(this.db,(actor,permission,locationId)=>this.authorize(actor,permission,locationId),(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome),id=>this.platform.isAdmin(id),(id,from,to)=>{this.devices.emit('credential',id);this.devices.emit('change',from);if(to!==from)this.devices.emit('change',to);});
   }

@@ -55,6 +55,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     if (leaseId) return device && options.simulation?.authorized(device.id, leaseId) ? device : null;
     return device?.credentialStatus === 'active' && device.credentialVersion === identity.credentialVersion ? device : null;
   };
+  store.configuration.setSimulationAuthorizer(deviceId=>{const client=active.get(deviceId);return !!client && simulationIds.has(client) && !!current(client);});
   broker.preConnect = (client, packet, done) => {
     let valid = packet.clean === true && packet.clientId === packet.username && typeof packet.keepalive === 'number' && packet.keepalive > 0 && packet.keepalive <= 30;
     if (packet.will) {
@@ -96,12 +97,20 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const device = current(client);
     done(null, device && subscription.topic === `${prefix(device)}/commands` && subscription.qos <= 1 ? subscription : null);
   };
+  const configurationSource=(client:Client,device:Device):'device'|'simulation'=>simulationIds.has(client)||store.analytics.isDemo(device.id)||device.firmwareVersion?.startsWith('sim-')?'simulation':'device';
   broker.authorizeForward = (client, packet) => {
     const device = current(client);
     if (!device || packet.topic !== `${prefix(device)}/commands` || packet.retain) return null;
     try {
       const value = JSON.parse(packet.payload.toString()) as { expiresAt?: number; id?: string; type?: unknown; orderId?: unknown; reason?: unknown };
       if (typeof value.expiresAt !== 'number' || value.expiresAt <= Date.now()) return null;
+      if(value.type==='configuration.apply') {
+        const input=JSON.parse(packet.payload.toString()) as Record<string,unknown>;
+        const expected=typeof input.deploymentId==='string'?store.configuration.command(device,configurationSource(client,device),input.deploymentId):null;
+        if(!expected || JSON.stringify(input)!==JSON.stringify({v:1,id:expected.deploymentId,...expected}))return null;
+        if(!store.configuration.forward(device,configurationSource(client,device),expected.deploymentId))return null;
+        return packet;
+      }
       const command=store.telemetry.commands(device.workspaceId,device.id).find(c=>c.id===value.id);
       if(!command || command.expiresAt!==value.expiresAt || value.type!==command.type || value.orderId!==(command.orderId ?? undefined) || value.reason!==(command.reason ?? undefined) || !['pending','acknowledged'].includes(command.status))return null;
       const author=store.user(command.actorId);
@@ -155,7 +164,13 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   };
   const sendPending = (client: Client) => {
     const device = current(client);
-    if (device) for (const command of store.telemetry.commands(device.workspaceId, device.id)) dispatch(command);
+    if (device) {
+      for (const command of store.telemetry.commands(device.workspaceId, device.id)) dispatch(command);
+      for(const deployment of store.configuration.pending(device,configurationSource(client,device))) {
+        const command=store.configuration.command(device,configurationSource(client,device),deployment.id);
+        if(command)broker.publish({cmd:'publish',dup:false,topic:`${prefix(device)}/commands`,qos:1,retain:false,payload:Buffer.from(JSON.stringify({v:1,id:command.deploymentId,...command}))},()=>{});
+      }
+    }
   };
   broker.on('subscribe', (_subscriptions, client) => sendPending(client));
   store.telemetry.on('command', dispatch);
@@ -237,6 +252,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     evaluateOperations();
     store.analytics.observe(Date.now());
     store.telemetry.sweep();
+    store.configuration.expire();
     ticks++;
     for (const [id, client] of active) { credentialChanged(id); if (ticks % 5 === 0) sendPending(client); }
     for (const [socket, identity] of browsers) {
@@ -249,6 +265,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     brokerHealthy=false;store.operations.observeRuntime(false);
     await options.simulation?.close();
     options.simulation?.off('credential', credentialChanged);
+    store.configuration.setSimulationAuthorizer(()=>false);
     stopping = true; clearInterval(timer); server.off('upgrade', upgrade);
     store.memberships.off('change',membershipChanged);
     store.telemetry.off('change', changed); store.devices.off('change', changed); store.telemetry.off('command', dispatch); store.devices.off('credential', credentialChanged);

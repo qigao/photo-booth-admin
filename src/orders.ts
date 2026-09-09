@@ -1,3 +1,4 @@
+import type { ConfigurationStore } from './configuration.js';
 import type { Permission } from './permissions.js';
 import type { User } from './types.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -5,13 +6,13 @@ import type { AnalyticsStore, DataSource } from './devices/analytics.js';
 import type { Device } from './devices/types.js';
 import { RegistryError } from './devices/types.js';
 import { analyticsFilters } from './devices/analytics.js';
-export interface OrderReport { orderId: string; transactionId: string; amountMinor: number; currency: string; paidAt: number; photoCount: number; photos: string[]; }
-export interface Order extends OrderReport { deviceId: string; deviceName: string; serial: string; locationId: string; source: DataSource; receivedAt: number; photoStates: Record<number,'pending'|'deleted'>; collectionState?: 'pending'|'deleted'; }
-const columns = `o.order_id AS orderId,o.device_id AS deviceId,o.device_name AS deviceName,o.device_serial AS serial,o.location_id AS locationId,o.transaction_id AS transactionId,o.photo_count AS photoCount,o.photos_json AS photos,p.amount_minor AS amountMinor,p.currency,p.occurred_at AS paidAt,p.source,o.received_at AS receivedAt`;
+export interface OrderReport { orderId: string; transactionId: string; amountMinor: number; currency: string; paidAt: number; photoCount: number; photos: string[]; pricing?: {versionId:string;packageId:string}; }
+export interface Order extends OrderReport { pricingSnapshot: {versionId:string;packageId:string;packageName:string;copies:number;priceMinor:number;currency:string;reportedAmountMinor:number}|null; deviceId: string; deviceName: string; serial: string; locationId: string; source: DataSource; receivedAt: number; photoStates: Record<number,'pending'|'deleted'>; collectionState?: 'pending'|'deleted'; }
+const columns = `o.order_id AS orderId,o.device_id AS deviceId,o.device_name AS deviceName,o.device_serial AS serial,o.location_id AS locationId,o.transaction_id AS transactionId,o.photo_count AS photoCount,o.photos_json AS photos,p.amount_minor AS amountMinor,p.currency,p.occurred_at AS paidAt,p.source,o.received_at AS receivedAt,o.pricing_snapshot_json AS pricingSnapshot,o.pricing_report_json AS pricing`;
 const joins = `device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id`;
-function decode(row: unknown): Order { const value = row as Order & { photos: string }; return {...value, photoStates:{}, photos: JSON.parse(value.photos) as string[]}; }
+function decode(row: unknown): Order { const value = row as Order & { photos: string;pricingSnapshot:string;pricing:string }; return {...value, photoStates:{}, pricingSnapshot:JSON.parse(value.pricingSnapshot),pricing:JSON.parse(value.pricing)??undefined, photos: JSON.parse(value.photos) as string[]}; }
 export class OrderStore {
-  constructor(private readonly db: DatabaseSync, private readonly analytics: AnalyticsStore, private readonly audit: (actor: User, action: string, target: string, outcome: string)=>void, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }) {}
+  constructor(private readonly db: DatabaseSync, private readonly analytics: AnalyticsStore, private readonly audit: (actor: User, action: string, target: string, outcome: string)=>void, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly configuration?:ConfigurationStore) {}
   // Caller supplies the telemetry transaction, so order, payment and message dedupe commit together.
   ingest(device: Pick<Device,'id'|'workspaceId'>, event: OrderReport, source: DataSource, now: number): boolean {
     const prefix = `${device.workspaceId}/${device.id}/${event.orderId}/`;
@@ -20,19 +21,21 @@ export class OrderStore {
     if (old) {
       const order = decode(old);
       if (order.deviceId!==device.id || order.transactionId!==event.transactionId || order.amountMinor!==event.amountMinor || order.currency!==event.currency || order.paidAt!==event.paidAt || order.source!==source || order.photoCount!==event.photoCount) throw new Error('Conflicting order report');
+      if(order.pricing?.versionId!==event.pricing?.versionId||order.pricing?.packageId!==event.pricing?.packageId)throw new Error('Conflicting order pricing');
       if(this.db.prepare('SELECT 1 FROM order_collection_deletions WHERE workspace_id=? AND order_id=?').get(device.workspaceId,event.orderId)) return false;
       if (event.photos.some((key,index)=>index<order.photos.length && key!==order.photos[index])) throw new Error('Conflicting order photos');
       if (event.photos.length<=order.photos.length) return false;
       this.db.prepare('UPDATE device_orders SET photos_json=?,updated_at=? WHERE workspace_id=? AND order_id=?').run(JSON.stringify(event.photos),now,device.workspaceId,event.orderId);
       return true;
     }
+    const pricing=this.configuration?.snapshotForOrder(device,source,event.pricing,event.paidAt)??null;
     this.analytics.payment(device,{transactionId:event.transactionId,amountMinor:event.amountMinor,currency:event.currency,occurredAt:event.paidAt},source,now);
     const locationId=this.db.prepare('SELECT location_id FROM reported_payments WHERE workspace_id=? AND transaction_id=?').get(device.workspaceId,event.transactionId)?.location_id;
     if(typeof locationId!=='string') throw new Error('Invalid order payment');
     const identity=this.db.prepare('SELECT name,serial FROM devices WHERE workspace_id=? AND id=? AND location_id=?').get(device.workspaceId,device.id,locationId)
       ?? this.db.prepare('SELECT device_name AS name,device_serial AS serial FROM device_ownership_history WHERE workspace_id=? AND device_id=? AND location_id=? ORDER BY CASE WHEN start_at<=? THEN 0 ELSE 1 END,start_at DESC LIMIT 1').get(device.workspaceId,device.id,locationId,event.paidAt);
     if(!identity) throw new Error('Invalid order device');
-    this.db.prepare('INSERT INTO device_orders(workspace_id,order_id,device_id,transaction_id,photo_count,photos_json,received_at,updated_at,location_id,device_name,device_serial) VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(device.workspaceId,event.orderId,device.id,event.transactionId,event.photoCount,JSON.stringify(event.photos),now,now,locationId,identity.name,identity.serial);
+    this.db.prepare('INSERT INTO device_orders(workspace_id,order_id,device_id,transaction_id,photo_count,photos_json,received_at,updated_at,location_id,device_name,device_serial,pricing_snapshot_json,pricing_report_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').run(device.workspaceId,event.orderId,device.id,event.transactionId,event.photoCount,JSON.stringify(event.photos),now,now,locationId,identity.name,identity.serial,JSON.stringify(pricing?{...pricing,reportedAmountMinor:event.amountMinor}:null),JSON.stringify(event.pricing??null));
     return true;
   }
   get(workspaceId: string, orderId: string, locationIds: readonly string[] | null = null): Order {

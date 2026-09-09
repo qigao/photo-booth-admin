@@ -336,6 +336,17 @@ const migrations = [
    CREATE TABLE supplies_alerts(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,load_id TEXT NOT NULL UNIQUE REFERENCES supplies_loads(id),payload TEXT NOT NULL) STRICT;
    CREATE TABLE supplies_evidence(device_id TEXT NOT NULL,source TEXT NOT NULL,event_id TEXT NOT NULL,PRIMARY KEY(device_id,source,event_id)) STRICT;
    CREATE TABLE supplies_prints(device_id TEXT NOT NULL,source TEXT NOT NULL,operation_id TEXT NOT NULL,order_id TEXT NOT NULL,load_id TEXT REFERENCES supplies_loads(id),occurred_at INTEGER NOT NULL,explicit_load INTEGER NOT NULL CHECK(explicit_load IN (0,1)),counted INTEGER NOT NULL DEFAULT 0 CHECK(counted IN (0,1)),PRIMARY KEY(device_id,source,operation_id)) STRICT;`,
+  `ALTER TABLE devices ADD COLUMN config_capabilities_json TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE device_orders ADD COLUMN pricing_snapshot_json TEXT NOT NULL DEFAULT 'null';
+   ALTER TABLE device_orders ADD COLUMN pricing_report_json TEXT NOT NULL DEFAULT 'null';
+   CREATE TABLE configuration_drafts(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,payload TEXT NOT NULL) STRICT;
+   CREATE TABLE configuration_versions(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,payload TEXT NOT NULL) STRICT;
+   CREATE TRIGGER configuration_versions_no_update BEFORE UPDATE ON configuration_versions BEGIN SELECT RAISE(ABORT,'Configuration version is immutable'); END;
+   CREATE TRIGGER configuration_versions_no_delete BEFORE DELETE ON configuration_versions BEGIN SELECT RAISE(ABORT,'Configuration version is immutable'); END;
+   CREATE TABLE configuration_bindings(workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,source TEXT NOT NULL,version_id TEXT NOT NULL REFERENCES configuration_versions(id),payload TEXT NOT NULL,PRIMARY KEY(workspace_id,location_id,source)) STRICT;
+   CREATE TABLE configuration_deployments(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,device_id TEXT NOT NULL REFERENCES devices(id),source TEXT NOT NULL,payload TEXT NOT NULL) STRICT;
+   CREATE INDEX configuration_deployment_scope ON configuration_deployments(workspace_id,location_id,device_id,source);`,
+
 ];
 
 export function openDatabase(file: string): DatabaseSync {

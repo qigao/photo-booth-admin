@@ -42,7 +42,7 @@ const transferColumns = `id,device_id AS deviceId,device_name AS deviceName,devi
 function reasonText(reason: string) { if (typeof reason !== 'string' || !reason.trim() || reason.length > 1000)
     throw new RegistryError(422, 'Reason must contain 1–1000 characters'); return reason.trim(); }
 function clearRuntime(db: DatabaseSync, id: string, now: number) {
-    db.prepare("UPDATE devices SET credential_hash=NULL,credential_status='revoked',credential_version=credential_version+1,last_seen_at=NULL,connection_state='not-connected',availability='unknown',health='unknown',components_json='{}',components_seen_at=NULL,capabilities_json='[]',firmware_version=NULL,config_version=NULL,observation_source='device' WHERE id=?").run(id);
+    db.prepare("UPDATE devices SET credential_hash=NULL,credential_status='revoked',credential_version=credential_version+1,last_seen_at=NULL,connection_state='not-connected',availability='unknown',health='unknown',components_json='{}',components_seen_at=NULL,capabilities_json='[]',config_capabilities_json='[]',firmware_version=NULL,config_version=NULL,observation_source='device' WHERE id=?").run(id);
     db.prepare("UPDATE device_commands SET status='failed',completed_at=?,message='Cancelled by device custody or lifecycle change' WHERE device_id=? AND status IN ('pending','acknowledged')").run(now, id);
     db.prepare('UPDATE device_online_spans SET end_at=MAX(start_at,?) WHERE device_id=? AND end_at>?').run(now, id, now);
     db.prepare('DELETE FROM analytics_demo_devices WHERE device_id=?').run(id);

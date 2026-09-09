@@ -1,3 +1,4 @@
+import type { ConfigurationStore, ConfigurationReceipt } from '../configuration.js';
 import type { SuppliesStore } from '../supplies.js';
 import type { OrderStore, OrderReport } from '../orders.js';
 import type { AnalyticsStore, DataSource, PaymentReport, RefundReport } from './analytics.js';
@@ -24,11 +25,12 @@ const columns = `id,device_id AS deviceId,workspace_id AS workspaceId,actor_id A
  created_at AS createdAt,expires_at AS expiresAt,status,acknowledged_at AS acknowledgedAt,completed_at AS completedAt,message,type,order_id AS orderId,reason`;
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 type Event = { v: 1; id: string } & (
-  { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string; capabilities?: DeviceCapability[]; components?: DeviceComponents }
+  { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string; capabilities?: DeviceCapability[]; components?: DeviceComponents; configCapabilities?: string[] }
   | ({ type: 'order' } & OrderReport)
   | ({ type: 'payment' } & PaymentReport)
   | ({ type: 'refund' } & RefundReport)
   | { type:'supplies';loadId:string;sequence:number;paperRemaining:number;ribbonRemaining:number;printCounter:number;occurredAt:number }
+  | ({ type:'configuration' } & ConfigurationReceipt)
   | { type: 'offline' }
   | { type: 'ack'; commandId: string }
   | { type: 'result'; commandId: string; outcome: 'succeeded' | 'failed'; message: string }
@@ -49,6 +51,9 @@ export function parseEvent(value: unknown): Event {
       valid &&= !!e.components && typeof e.components==='object' && !Array.isArray(e.components)
         && Object.entries(e.components).every(([key,value])=>['printer','camera','paper','upload'].includes(key) && (key==='paper'?['ready','empty','unknown']:['healthy','fault','unknown']).includes(String(value)) && typeof value==='string');
     }
+    if(e.configCapabilities!==undefined) {
+      keys.push('configCapabilities');valid &&= Array.isArray(e.configCapabilities) && e.configCapabilities.length<=2 && e.configCapabilities.every(v=>v==='config-apply'||v==='config-rollback') && new Set(e.configCapabilities).size===e.configCapabilities.length;
+    }
     if (e.capabilities !== undefined) {
       keys.push('capabilities');
       valid &&= Array.isArray(e.capabilities) && e.capabilities.length <= 2 && e.capabilities.every(capability => capability === 'retry-upload' || capability === 'reprint') && new Set(e.capabilities).size === e.capabilities.length;
@@ -64,6 +69,12 @@ export function parseEvent(value: unknown): Event {
       && typeof e.currency==='string' && ['CNY','USD','EUR'].includes(e.currency) && Number.isSafeInteger(e.paidAt) && Number(e.paidAt)>=0
       && Number.isInteger(e.photoCount) && Number(e.photoCount)>=0 && Number(e.photoCount)<=20 && Array.isArray(e.photos) && e.photos.length<=Number(e.photoCount)
       && e.photos.every(key=>typeof key==='string' && key.length<=512 && /^[a-zA-Z0-9/_ .-]+$/.test(key) && !key.split('/').some(part=>!part || part==='.' || part==='..')) && new Set(e.photos).size===e.photos.length;
+    if(e.pricing!==undefined) {
+      keys.push('pricing');const pricing=e.pricing as Record<string,unknown>;valid &&= !!pricing && typeof pricing==='object' && !Array.isArray(pricing) && uuid(pricing.versionId) && typeof pricing.packageId==='string' && /^[a-zA-Z0-9_-]{1,64}$/.test(pricing.packageId) && Object.keys(pricing).length===2;
+    }
+  } else if(e.type==='configuration') {
+    keys=keys.concat(['deploymentId','versionId','expectedVersionId','sequence','status','occurredAt','message']);
+    valid &&= uuid(e.deploymentId) && uuid(e.versionId) && (e.expectedVersionId===null || (typeof e.expectedVersionId==='string' && e.expectedVersionId.length>0 && e.expectedVersionId.length<=64)) && Number.isSafeInteger(e.sequence) && Number(e.sequence)>=0 && Number(e.sequence)<=1000000000 && ['acknowledged','applied','failed'].includes(String(e.status)) && Number.isSafeInteger(e.occurredAt) && Number(e.occurredAt)>=0 && typeof e.message==='string' && e.message.length<=500;
   } else if (e.type === 'supplies') {
     keys=keys.concat(['loadId','sequence','paperRemaining','ribbonRemaining','printCounter','occurredAt']);
     valid &&= uuid(e.loadId) && ['sequence','paperRemaining','ribbonRemaining','printCounter','occurredAt'].every(key=>typeof e[key]==='number'&&Number.isSafeInteger(e[key])&&Number(e[key])>=0)
@@ -92,7 +103,7 @@ export function parseEvent(value: unknown): Event {
 export class TelemetryStore extends EventEmitter {
   private readonly trafficEntries: TrafficEntry[] = [];
   private trafficSequence = 0;
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly workflow?: OrderWorkflowStore, private readonly supplies?: SuppliesStore) { super(); }
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly workflow?: OrderWorkflowStore, private readonly supplies?: SuppliesStore, private readonly configuration?: ConfigurationStore) { super(); }
   traffic(workspaceId: string): TrafficEntry[] {
     return this.trafficEntries.filter(entry => entry.workspaceId === workspaceId).slice(-100).reverse().map(entry => ({ ...entry }));
   }
@@ -109,7 +120,7 @@ export class TelemetryStore extends EventEmitter {
     if(!applied){this.appendTraffic(device,'RX',event.type,'Event ignored: duplicate or unavailable');return;}
     // Only controlled protocol fields. Never retain CONNECT, raw payloads, firmware or free-text results.
     const summary = event.type === 'order' ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · ${event.photoCount} photos · order received` : (event.type === 'payment' || event.type === 'refund') ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · reported ${event.type}` : event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
-      : event.type==='supplies' ? 'Consumables observation received' : event.type === 'offline' ? 'Offline message accepted' : event.type === 'fulfillment' ? `${event.stage} · ${event.status}`
+      : event.type==='configuration' ? `Configuration ${event.status}` : event.type==='supplies' ? 'Consumables observation received' : event.type === 'offline' ? 'Offline message accepted' : event.type === 'fulfillment' ? `${event.stage} · ${event.status}`
       : `${event.commandId} · ${event.type === 'ack' ? 'acknowledged' : event.outcome}`;
     this.appendTraffic(device, 'RX', event.type, `${summary}${applied ? '' : ' · duplicate ignored'}`);
   }
@@ -182,6 +193,7 @@ export class TelemetryStore extends EventEmitter {
   ingest(device: Pick<Device, 'id' | 'workspaceId'>, value: unknown, now = Date.now(), source: DataSource = 'device'): boolean {
     const event = parseEvent(value);
     if ((event.type === 'payment' || event.type === 'refund') && event.occurredAt > now + 300000) throw new Error('Payment time is in the future');
+    if(event.type==='configuration' && event.occurredAt>now+300000)throw new Error('Configuration receipt time is in the future');
     if(event.type==='supplies' && event.occurredAt>now+300000)throw new Error('Supply observation time is in the future');
     if (event.type === 'order' && event.paidAt > now + 300000) throw new Error('Payment time is in the future');
     const changed = this.transaction(() => {
@@ -224,6 +236,7 @@ export class TelemetryStore extends EventEmitter {
         this.audit({id:'system:mqtt',workspaceId:device.workspaceId} as User,'device.event.quarantined',event.id,quarantineReason);
         return false;
       }
+      if(event.type==='configuration') {if(!this.configuration)throw new Error('Configuration tracking unavailable');return this.configuration.receipt(device,event,source,now);}
       if(event.type==='supplies') {if(!this.supplies)throw new Error('Supplies tracking unavailable');return this.supplies.ingestReport(device,event,source,now);}
       if (event.type === 'order') return this.orders.ingest(device, event, source, now);
       if (event.type === 'refund') return this.analytics.refund(device, event, source, now);
@@ -242,6 +255,7 @@ export class TelemetryStore extends EventEmitter {
       }
       if (event.type === 'heartbeat') {
         this.analytics.heartbeat(device, event.health, source, now);
+        this.db.prepare('UPDATE devices SET config_capabilities_json=? WHERE id=?').run(JSON.stringify(event.configCapabilities??[]),device.id);
         this.db.prepare('UPDATE devices SET components_json=?,components_seen_at=?,observation_source=? WHERE id=?').run(JSON.stringify(event.components??{}),now,source,device.id);
         if (event.capabilities === undefined) this.db.prepare("UPDATE devices SET last_seen_at=?,connection_state='online',availability=?,health=?,firmware_version=?,config_version=? WHERE id=?").run(now, event.availability, event.health, event.firmware, event.config, device.id);
         else this.db.prepare("UPDATE devices SET last_seen_at=?,connection_state='online',availability=?,health=?,firmware_version=?,config_version=?,capabilities_json=? WHERE id=?").run(now, event.availability, event.health, event.firmware, event.config, JSON.stringify(event.capabilities), device.id);
