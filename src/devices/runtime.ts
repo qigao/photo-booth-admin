@@ -42,6 +42,9 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   const browsers = new Map<WebSocket, { token: string; deviceId: string; workspaceId: string }>();
   let stopping = false;
   let brokerHealthy = true;
+  // A persisted healthy row may belong to a process that crashed moments ago.
+  // Each broker starts a fresh observation epoch, regardless of the last tick.
+  store.operations.observeRuntime(false);
   store.operations.observeRuntime(true);
   const brokerFailed=()=>{brokerHealthy=false;store.operations.observeRuntime(false);};
   // Aedes implements EventEmitter; its overloads omit the generic error event.
@@ -188,6 +191,8 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   const evaluateOperations = () => {
     try { store.operations.evaluate(); }
     catch { console.error('Operations evaluation failed; retrying on the next tick.'); }
+    try { store.dealerHome.observe(); }
+    catch { console.error('Dealer readiness observation failed; retrying on the next tick.'); }
   };
   const changed = (workspaceId: string) => {
     evaluateOperations();

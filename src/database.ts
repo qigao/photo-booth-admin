@@ -352,6 +352,9 @@ const migrations = [
    CREATE INDEX photo_claim_order ON photo_claims(workspace_id,order_id,created_at);
    CREATE TRIGGER photo_claim_scope_immutable BEFORE UPDATE ON photo_claims WHEN NEW.id<>OLD.id OR NEW.token_hash<>OLD.token_hash OR NEW.workspace_id<>OLD.workspace_id OR NEW.order_id<>OLD.order_id OR NEW.location_id<>OLD.location_id OR NEW.source<>OLD.source OR NEW.issuer_id<>OLD.issuer_id OR NEW.download<>OLD.download OR NEW.created_at<>OLD.created_at OR NEW.expires_at<>OLD.expires_at OR (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NOT OLD.revoked_at) BEGIN SELECT RAISE(ABORT,'Claim scope is immutable'); END;
    CREATE TABLE photo_retention_holds(workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,held INTEGER NOT NULL CHECK(held IN (0,1)),reason TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES users(id),updated_at INTEGER NOT NULL,PRIMARY KEY(workspace_id,order_id),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;`,
+  `CREATE TABLE dealer_readiness_spans(id INTEGER PRIMARY KEY,device_id TEXT NOT NULL REFERENCES devices(id),workspace_id TEXT NOT NULL,location_id TEXT NOT NULL,device_name TEXT NOT NULL,source TEXT NOT NULL CHECK(source IN ('device','simulation')),custody_id INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('available','busy','blocked','unknown')),start_at INTEGER NOT NULL,end_at INTEGER NOT NULL CHECK(end_at>=start_at)) STRICT;
+   CREATE INDEX dealer_readiness_scope ON dealer_readiness_spans(workspace_id,location_id,source,start_at,end_at);
+   CREATE INDEX dealer_readiness_device ON dealer_readiness_spans(device_id,id);`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

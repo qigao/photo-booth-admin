@@ -1,6 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+export function removeDealerHomeMigration(db: DatabaseSync): void { db.exec('DROP TABLE IF EXISTS dealer_readiness_spans; DELETE FROM schema_migrations WHERE version>=22'); }
+
 export function removePhotoDeliveryMigration(db: DatabaseSync): void {
+  removeDealerHomeMigration(db);
   db.exec('DROP TABLE IF EXISTS photo_retention_holds; DROP TABLE IF EXISTS photo_claims; DROP TABLE IF EXISTS photo_delivery_policies; DELETE FROM schema_migrations WHERE version>=21');
 }
 

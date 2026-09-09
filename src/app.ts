@@ -1,3 +1,4 @@
+import { installDealerHomeRoutes } from './dealer-home-routes.js';
 import { installPhotoClaimRoutes } from './photo-claim-routes.js';
 import { installPhotoDeliveryAdminRoutes } from './photo-delivery-admin-routes.js';
 import { Thumbnails } from './thumbnails.js';
@@ -89,6 +90,7 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     res.locals.mapAttribution = process.env.FRAME_MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
     next();
   });
+  installDealerHomeRoutes(app, store);
   installConfigurationRoutes(app, store);
   installSuppliesRoutes(app, store);
   installDeviceLifecycleRoutes(app, store);

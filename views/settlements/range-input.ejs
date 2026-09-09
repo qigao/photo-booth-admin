@@ -1,0 +1,5 @@
+<% if(exactUtc){ %>
+<label><%= name==='from'?'From UTC (inclusive)':'To UTC (exclusive)' %><input class="<%= inputClass %>" type="text" value="<%= new Date(Number(value)).toISOString() %>" readonly><input type="hidden" name="<%= name %>" value="<%= value %>"></label>
+<% } else { %>
+<label><%= name==='from'?'From':'To (inclusive)' %><input class="<%= inputClass %>" type="date" name="<%= name %>" value="<%= value %>" required></label>
+<% } %>
