@@ -197,6 +197,59 @@ document.addEventListener('htmx:beforeSwap', event => {
   statusView = { open: history?.open ?? false, focusSummary: focused === history?.querySelector('summary'),
     focusHref: focused instanceof HTMLAnchorElement && target.contains(focused) ? focused.href : undefined };
 });
+
+const mqttPanel = document.querySelector<HTMLElement>('[data-mqtt-panel]');
+if (mqttPanel) {
+  const feed = mqttPanel.querySelector<HTMLElement>('[data-mqtt-feed]')!;
+  const status = mqttPanel.querySelector<HTMLElement>('[data-mqtt-status]')!;
+  const pause = mqttPanel.querySelector<HTMLButtonElement>('[data-mqtt-pause]')!;
+  let paused = false, stopped = false, loading = false, last = '';
+  let request: AbortController | undefined;
+  interface Traffic { sequence: number; at: number; deviceName: string; direction: 'RX' | 'TX'; type: string; summary: string; }
+  const refresh = async () => {
+    if (paused || stopped || loading || document.hidden) return;
+    loading = true; request = new AbortController();
+    try {
+      const response = await fetch('/mqtt/activity', { signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]) });
+      if (!response.ok || response.redirected || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Activity unavailable. Reload to check your session.');
+      const data = await response.json() as { entries: Traffic[] };
+      if (paused || stopped) return;
+      if (!Array.isArray(data.entries)) throw new Error('Activity response unavailable.');
+      const signature = JSON.stringify(data.entries.map(entry => entry.sequence));
+      if (signature !== last) {
+        const fragment = document.createDocumentFragment();
+        for (const entry of data.entries) {
+          const row = document.createElement('article'); row.className = 'mqtt-entry';
+          const header = document.createElement('div'); header.className = 'mqtt-entry-heading';
+          const kind = document.createElement('span'); kind.className = `mqtt-direction ${entry.direction === 'RX' ? 'mqtt-rx' : 'mqtt-tx'}`;
+          kind.textContent = `${entry.direction} · ${entry.type}`;
+          const time = document.createElement('time'); time.dateTime = new Date(entry.at).toISOString();
+          time.textContent = `${time.dateTime.slice(11, 19)} UTC`; time.title = time.dateTime;
+          header.append(kind, time);
+          const name = document.createElement('strong'); name.textContent = entry.deviceName;
+          const summary = document.createElement('p'); summary.textContent = entry.summary;
+          row.append(header, name, summary); fragment.append(row);
+        }
+        if (!data.entries.length) { const empty = document.createElement('p'); empty.className = 'mqtt-empty'; empty.textContent = 'No MQTT messages yet. Records appear when devices report status or receive checks.'; fragment.append(empty); }
+        const scroll = feed.scrollTop;
+        feed.replaceChildren(fragment); feed.scrollTop = scroll; last = signature;
+      }
+      status.textContent = 'Live · Refreshes every 3 seconds';
+    } catch (error) { if (!paused && !stopped) status.textContent = error instanceof Error ? error.message : 'Activity unavailable. Retrying…'; }
+    finally { loading = false; }
+  };
+  pause.addEventListener('click', () => {
+    paused = !paused; pause.textContent = paused ? 'Resume' : 'Pause'; pause.setAttribute('aria-pressed', String(paused));
+    status.textContent = paused ? 'Paused · Displayed messages are frozen' : 'Resuming…';
+    if (!paused) void refresh();
+  });
+  const timer = window.setInterval(() => void refresh(), 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+  window.addEventListener('pagehide', () => { stopped = true; request?.abort(); });
+  window.addEventListener('pageshow', event => { if (event.persisted) { stopped = false; void refresh(); } });
+  // A bfcache return resumes the existing interval; page destruction clears it automatically.
+  void timer; void refresh();
+}
 document.addEventListener('htmx:afterSwap', event => {
   const target = (event as CustomEvent<{ target?: HTMLElement }>).detail.target;
   if (target?.id !== 'device-live-status' || !statusView) return;

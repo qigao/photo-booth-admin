@@ -10,6 +10,10 @@ export interface Command {
   createdAt: number; expiresAt: number; status: 'pending' | 'acknowledged' | 'succeeded' | 'failed' | 'timed-out';
   acknowledgedAt: number | null; completedAt: number | null; message: string | null;
 }
+export interface TrafficEntry {
+  sequence: number; at: number; workspaceId: string; deviceId: string; deviceName: string;
+  direction: 'RX' | 'TX'; type: string; summary: string;
+}
 const columns = `id,device_id AS deviceId,workspace_id AS workspaceId,actor_id AS actorId,
  created_at AS createdAt,expires_at AS expiresAt,status,acknowledged_at AS acknowledgedAt,completed_at AS completedAt,message`;
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -41,7 +45,28 @@ export function parseEvent(value: unknown): Event {
 }
 
 export class TelemetryStore extends EventEmitter {
+  private readonly trafficEntries: TrafficEntry[] = [];
+  private trafficSequence = 0;
   constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void) { super(); }
+  traffic(workspaceId: string): TrafficEntry[] {
+    return this.trafficEntries.filter(entry => entry.workspaceId === workspaceId).slice(-100).reverse().map(entry => ({ ...entry }));
+  }
+  private appendTraffic(device: Device, direction: 'RX' | 'TX', type: string, summary: string): void {
+    this.trafficEntries.push({ sequence: ++this.trafficSequence, at: Date.now(), workspaceId: device.workspaceId,
+      deviceId: device.id, deviceName: device.name, direction, type, summary });
+    if (this.trafficEntries.length > 1000) this.trafficEntries.shift();
+  }
+  received(device: Device, value: unknown, applied: boolean): void {
+    const event = parseEvent(value);
+    // Only controlled protocol fields. Never retain CONNECT, raw payloads, firmware or free-text results.
+    const summary = event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
+      : event.type === 'offline' ? 'Offline message accepted'
+      : `${event.commandId} · ${event.type === 'ack' ? 'acknowledged' : event.outcome}`;
+    this.appendTraffic(device, 'RX', event.type, `${summary}${applied ? '' : ' · duplicate ignored'}`);
+  }
+  forwarded(device: Device, commandId: string): void {
+    if (uuid(commandId)) this.appendTraffic(device, 'TX', 'diagnostic', `${commandId} · forwarded, awaiting device result`);
+  }
   private transaction<T>(operation: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
     try { const result = operation(); this.db.exec('COMMIT'); return result; }

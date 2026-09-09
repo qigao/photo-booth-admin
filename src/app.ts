@@ -33,6 +33,7 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     next();
   });
   installDeviceRoutes(app, store, simulation);
+  app.get('/mqtt/activity', (_req, res) => res.json({ entries: store.telemetry.traffic(currentUser(res).workspaceId) }));
   const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
   const date = (value: string) => new Date(value + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const selected = (req: Request, res: Response) => { const q = String(req.query.q || '').slice(0, 100); const status = String(req.query.status || 'All'); return { q, status, bookings: store.bookings(currentUser(res).workspaceId).filter(b => `${b.name} ${b.email} ${b.booth}`.toLowerCase().includes(q.toLowerCase()) && (status === 'All' || b.status === status)) }; };

@@ -45,8 +45,8 @@ if (mapElement && typeof L !== 'undefined') {
       const content = document.createElement('article'); content.className = `location-card status-${state(site)}`; content.dataset.locationId = site.id;
       const link = document.createElement('a'); link.href = `/locations/${site.id}`; link.textContent = site.name; link.className = 'device-link';
       if (manager) link.onclick = event => { event.preventDefault(); editLocation(site); };
-      content.append(link, text('small', site.address || 'Address not specified'), text('strong', site.operatingStatus), siteStatus(site));
-      const devices = document.createElement('a'); devices.href = `/devices?locationId=${site.id}`; devices.textContent = 'View devices →'; if (manager) devices.onclick = event => { event.preventDefault(); manageDevices(site); }; content.append(devices);
+      content.append(manager ? link : text('strong', site.name), text('small', site.address || 'Address not specified'), text('strong', site.operatingStatus), siteStatus(site));
+      const devices = document.createElement('a'); devices.href = `/devices?locationId=${site.id}`; devices.textContent = 'View devices →'; if (manager) devices.onclick = event => { event.preventDefault(); manageDevices(site); }; if (manager) content.append(devices);
       if (site.latitude !== null && site.longitude !== null) {
         const point: import('leaflet').LatLngTuple = [site.latitude, site.longitude]; bounds.push(point);
         const symbol = state(site) === 'attention' ? '▲' : state(site) === 'paused' ? '■' : state(site) === 'online' ? '●' : '○';
@@ -54,7 +54,7 @@ if (mapElement && typeof L !== 'undefined') {
         const popup = siteActions(site);
         marker.bindPopup(popup).addTo(markers);
         const focus = document.createElement('button'); focus.type = 'button'; focus.className = 'btn btn-ghost btn-sm'; focus.textContent = 'Show on map'; focus.onclick = () => { map.setView(point, 15); marker.openPopup(); mapElement.scrollIntoView({ block: 'nearest' }); }; content.append(focus);
-      } else content.append(text('small', 'Not positioned'), button('Location actions', () => { L.popup().setLatLng(map.getCenter()).setContent(siteActions(site)).openOn(map); mapElement.scrollIntoView({ block: 'nearest' }); }));
+      } else content.append(text('small', 'Not positioned'), button(manager ? 'Location actions' : 'View status', () => { L.popup().setLatLng(map.getCenter()).setContent(siteActions(site)).openOn(map); mapElement.scrollIntoView({ block: 'nearest' }); }));
       cards.append(content);
     }
     if (!locations.length) cards.append(text('p', 'No locations yet. Add a venue to begin.'));
@@ -172,7 +172,12 @@ if (mapElement && typeof L !== 'undefined') {
     const popup = document.createElement('div'); popup.className = 'map-popup-actions';
     popup.append(text('strong', site.name), text('p', site.address || 'Address not specified'), siteStatus(site));
     if (manager) popup.append(button('Edit address / status', () => editLocation(site)), button('Add device here', () => editDevice(site)), button('Manage devices', () => manageDevices(site)), button('Delete location', () => void deleteItem('locations', site.id, site.name)));
-    else { const link = document.createElement('a'); link.href = `/devices?locationId=${site.id}`; link.textContent = 'View devices'; popup.append(link); }
+    else {
+      for (const device of devices.filter(device => device.locationId === site.id)) {
+        const status = text('small', deviceStatus(device)); status.dataset.mappedDeviceStatus = device.id;
+        popup.append(text('strong', device.name), status);
+      }
+    }
     return popup;
   };
   map.on('popupopen', event => { popupOpen = true; event.popup.getElement()?.querySelector<HTMLElement>('button,a')?.focus(); });

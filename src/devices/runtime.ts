@@ -75,7 +75,9 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     if (!device || active.get(device.id) !== client || packet.topic !== `${prefix(device)}/events` || packet.retain || packet.qos > 1 || packet.payload.length > 4096) { done(new Error('Publish denied')); return; }
     try {
       if (!store.consumeLimit(`mqtt-events:${device.id}`, 120, 60_000)) throw new Error('Event rate exceeded');
-      store.telemetry.ingest(device, JSON.parse(packet.payload.toString()));
+      const value: unknown = JSON.parse(packet.payload.toString());
+      const applied = store.telemetry.ingest(device, value);
+      store.telemetry.received(device, value, applied);
       done();
     } catch { done(new Error('Invalid device event')); }
   };
@@ -87,8 +89,10 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const device = current(client);
     if (!device || packet.topic !== `${prefix(device)}/commands` || packet.retain) return null;
     try {
-      const value = JSON.parse(packet.payload.toString()) as { expiresAt?: number };
-      return typeof value.expiresAt === 'number' && value.expiresAt > Date.now() ? packet : null;
+      const value = JSON.parse(packet.payload.toString()) as { expiresAt?: number; id?: string };
+      if (typeof value.expiresAt !== 'number' || value.expiresAt <= Date.now()) return null;
+      if (typeof value.id === 'string') store.telemetry.forwarded(device, value.id);
+      return packet;
     } catch { return null; }
   };
   broker.on('client', client => {

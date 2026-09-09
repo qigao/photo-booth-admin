@@ -45,7 +45,7 @@ test('deleting map locations/devices retains history, revokes credentials and en
   } finally { store.close(); }
 });
 
-test('map CRUD JSON actions enforce CSRF and roles; editors exist on both map pages', async () => {
+test('map CRUD JSON actions enforce CSRF and roles; Overview is read-only', async () => {
   const store = new PlatformStore(':memory:');
   const ws = store.createWorkspace('UI');
   const admin = store.createUser({ email: 'a@example.com', passwordHash: 'test', workspaceId: ws.id, role: 'admin' });
@@ -75,7 +75,13 @@ test('map CRUD JSON actions enforce CSRF and roles; editors exist on both map pa
     for (const path of ['/', '/locations']) {
       const response = await fetch(base + path, { headers: { Cookie: `frame_session=${a.token}` } });
       const html = await response.text();
-      assert.match(html, /data-map-manager/); assert.match(html, /data-device-editor/); assert.match(html, /data-map-add/);
+      if (path === '/') {
+        assert.match(html, /data-editable="false"/);
+        assert.doesNotMatch(html, /data-map-manager|data-device-editor|data-map-add/);
+        assert.match(html, /overview-monitor/); assert.match(html, /data-mqtt-panel/);
+      } else {
+        assert.match(html, /data-map-manager/); assert.match(html, /data-device-editor/); assert.match(html, /data-map-add/);
+      }
       const readOnly = await fetch(base + path, { headers: { Cookie: `frame_session=${v.token}` } });
       assert.doesNotMatch(await readOnly.text(), /data-map-manager/);
     }

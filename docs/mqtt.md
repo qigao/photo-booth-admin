@@ -62,3 +62,11 @@ Dedupe IDs and command/audit history currently have no automatic deletion. Plan 
 Tests use real MQTT.js/ws clients against Aedes for auth/ACL/retained-message rejection, payload validation, scoped browser upgrades, credential rotation/revocation, role/CSRF boundaries, heartbeat/results, simulator modes and persisted replay/audit rollback. Docker is not required.
 
 References: [Aedes](https://github.com/moscajs/aedes), [MQTT.js](https://github.com/mqttjs/MQTT.js), [ws upgrade authentication](https://github.com/websockets/ws#client-authentication).
+
+## Overview activity monitor
+
+Overview places a read-only map beside MQTT activity. The feed polls authenticated `/mqtt/activity` every three seconds; users can pause/resume it for reading. On small screens the panel stacks below the map.
+
+RX entries represent validated application events accepted from an authenticated device, including duplicate attempts (labelled ignored). TX entries represent diagnostic command forwarding attempts after topic/expiry checks, not confirmed delivery or execution. Device acknowledgement/results appear as separate RX entries. Server-generated disconnect state is not labelled as a received MQTT message.
+
+The process retains at most 1,000 recent records across workspaces in memory. Each response contains the latest 100 available entries for the signed-in workspace; no client-supplied workspace selector is accepted. The buffer is empty after restart and is a live monitor, not durable audit history. Entries contain receive/forward time, device identity, direction, type and allowlisted status/command identifiers. CONNECT packets, raw payloads, firmware/config strings and arbitrary result messages are excluded. Provisioning passwords never enter this buffer. Existing persisted command and audit history remain available separately.

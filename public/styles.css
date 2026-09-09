@@ -321,3 +321,16 @@ h1{font-size:25px}
 .device-management-modal .modal-box{max-width:520px!important}.device-management-modal [data-action-title]{display:none}.device-management-modal .action-device-name{color:var(--muted);margin:12px 0 24px}.device-management-modal form{margin-top:24px}.device-management-modal .input,.device-management-modal .select{margin-top:8px;font-size:16px}.device-management-modal p{margin-bottom:16px}
 @media(max-width:720px){.device-page-heading,.device-next-step{align-items:flex-start;flex-direction:column}.device-state-grid{gap:8px}.device-state{padding:14px}.device-state strong{font-size:19px}.device-identity dl{grid-template-columns:1fr}.device-page-actions{width:100%}.device-more>div{right:0;max-width:calc(100vw - 40px)}}
 @media(max-width:380px){.device-state-grid{grid-template-columns:1fr}}
+.overview-monitor{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(320px,1fr);gap:24px;align-items:stretch;margin-bottom:28px}
+.overview-monitor .fleet-panel{margin:0;min-width:0}
+.mqtt-panel{display:flex;flex-direction:column;min-width:0;max-height:720px}
+.mqtt-panel .section-heading{gap:12px}.mqtt-panel .section-heading h2{font-size:20px}
+.mqtt-legend{display:flex;gap:16px;font-size:12px;color:var(--muted);margin:8px 0}
+.mqtt-status{font-size:12px;color:var(--muted);min-height:18px;margin:8px 0 16px}
+.mqtt-feed{flex:1;min-height:300px;overflow:auto;overscroll-behavior:contain;padding-right:6px}
+.mqtt-entry{padding:16px 0;border-bottom:1px solid #eceee7;overflow-wrap:anywhere}
+.mqtt-entry:first-child{padding-top:0}.mqtt-entry-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.mqtt-entry time{font-size:11px;color:var(--muted);white-space:nowrap}.mqtt-direction{font-size:11px;font-weight:600;border-radius:6px;padding:4px 7px}.mqtt-rx{background:#eef2e8;color:#38602f}.mqtt-tx{background:#eaf0fa;color:#335581}
+.mqtt-entry strong{font-size:13px}.mqtt-entry p{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6}
+.mqtt-empty{color:var(--muted);font-size:13px;line-height:1.7;padding:24px 0}.mqtt-retention{font-size:11px;color:var(--muted);margin-top:16px;line-height:1.6}
+@media(max-width:1100px){.overview-monitor{grid-template-columns:1fr}.mqtt-panel{height:520px;max-height:520px}}

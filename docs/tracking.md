@@ -28,3 +28,5 @@ Map actions and modal editors: [#16](https://github.com/qigao/photo-booth-admin/
 Modal management: [#18](https://github.com/qigao/photo-booth-admin/issues/18), stacked on #17. Device detail and all device actions use a shared dialog from fleet and map links; direct URLs open the dialog above the fleet list.
 
 Device workspace redesign and backend simulation: [#20](https://github.com/qigao/photo-booth-admin/issues/20), stacked on #19. Detail subpage with individual action modals; real MQTT simulation uses temporary backend-only credentials and is visible in device/map status. Supersedes the all-detail-in-one-modal design of #18.
+
+Overview monitoring: [#22](https://github.com/qigao/photo-booth-admin/issues/22), stacked on #21. Read-only Overview map with MQTT RX/TX activity on the right, workspace-scoped bounded records and pause/resume. Locations keeps CRUD controls.

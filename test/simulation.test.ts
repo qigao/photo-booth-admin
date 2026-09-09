@@ -48,6 +48,18 @@ test('backend simulation reaches device and map through MQTT without exposing or
     assert.match(await (await get(url + '/status')).text(), /Simulation is running/);
     assert.equal((await post(url + '/commands', { requestKey: randomUUID() })).status, 200);
     await until(() => store.telemetry.commands(ws.id, device.id)[0]?.status === 'succeeded');
+    const activity = await (await get('/mqtt/activity')).json() as { entries: { direction: string; type: string; workspaceId: string }[] };
+    assert.ok(activity.entries.some(entry => entry.direction === 'TX' && entry.type === 'diagnostic'));
+    assert.ok(activity.entries.some(entry => entry.direction === 'RX' && entry.type === 'heartbeat'));
+    assert.ok(activity.entries.some(entry => entry.direction === 'RX' && entry.type === 'result'));
+    assert.ok(activity.entries.every(entry => entry.workspaceId === ws.id));
+    const foreignActivity = await (await fetch(base + '/mqtt/activity?workspaceId=' + ws.id, { headers: { Cookie: `frame_session=${o.token}` } })).json();
+    assert.deepEqual(foreignActivity, { entries: [] });
+    const viewerActivity = await fetch(base + '/mqtt/activity', { headers: { Cookie: `frame_session=${v.token}` } });
+    assert.equal(viewerActivity.status, 200);
+    assert.equal(viewerActivity.headers.get('cache-control'), 'no-store');
+    assert.equal((await fetch(base + '/mqtt/activity', { redirect: 'manual' })).status, 303);
+
     assert.equal((await post(url + '/simulation', { operation: 'stop' })).status, 200);
     await until(() => store.devices.get(ws.id, device.id)?.connectionState === 'offline');
     assert.equal(simulation.status(device.id).running, false);
@@ -60,7 +72,7 @@ test('backend simulation reaches device and map through MQTT without exposing or
     await until(() => !simulation.status(device.id).running);
     assert.ok(store.devices.authenticate(device.id, physical));
     assert.equal((await post(url + '/simulation', { operation: 'start', mode: 'success' })).status, 409);
-    for (const path of [url, url + '/status', '/locations/map', '/devices?fragment=1']) {
+    for (const path of [url, url + '/status', '/locations/map', '/devices?fragment=1', '/mqtt/activity']) {
       const response = await get(path); assert.equal(response.headers.get('cache-control'), 'no-store');
       assert.doesNotMatch(await response.text(), new RegExp(physical));
     }
