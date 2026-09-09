@@ -1,6 +1,6 @@
 # Current S3 deployment evidence
 
-Read-only operator inspection on 2026-09-09 used the previously supplied SSH host and the running RustFS container. Credentials stayed in remote process memory; reports contain only operation results and policy scope. No storage configuration, identity or photo object was changed.
+Operator inspection and subsequent application credential rotation on 2026-09-09 used the previously supplied SSH host and the running RustFS container. Root credentials stayed in remote process memory. Replacement application secrets were stored only in protected local configuration and sent through SSH for provisioning; reports contain no credential values.
 
 ## Bucket configuration
 
@@ -23,8 +23,25 @@ No PutObject, ListBucket or bucket-administration action appears in either servi
 
 The policies demonstrate separation for the current demo scope; they do not automatically provision storage access for future dealers. A production rollout must explicitly cover its approved dealer prefixes without granting unrelated bucket access. Root credentials must remain outside the admin application and browser.
 
-## Remaining rotation work
+## Completed application credential rotation
 
-The admin APIs and dedicated-account mapping now provide a concrete path for rotation verification: create replacement application credentials with identical explicit policies, verify allowed and denied operations against an owned disposable probe, install the replacements into protected local configuration, restart/check photo access, then retire old credentials and verify rejection. Preserve rollback capability until the replacement is proven. This procedure has not yet been executed; current accounts and secret configuration remain unchanged.
+The running server is RustFS `1.0.0-beta.8`, commit `64c0ede0261eeb7ccd415221d6f102aa70829b6a`. Two replacements, `frame-admin-read-20260909` and `frame-admin-delete-20260909`, were created with policies equal to their respective predecessors. No action or resource scope was added.
+
+| Actual operation | Result |
+|---|---|
+| New read credential: GET owned probe | 200 |
+| New read credential: PUT / DELETE owned probe | 403 / 403 |
+| New delete credential: GET / PUT owned probe | 403 / 403 |
+| Both replacements: GET outside approved dealer prefix | 403 |
+| New delete credential: DELETE owned probe | 204; root HEAD then 404 |
+| Replacement read disabled, then re-enabled | Request rejected, then GET 200 |
+| Old read GET and old delete DELETE after retirement | Both rejected with HTTP400, `InvalidRequest`, `ErrAccessKeyDisabled` |
+| Local application after replacement and old-key retirement | Existing demonstration thumbnail and preview both 200 with image bodies; separate S3 HeadObject healthy |
+
+The deployment returns a specific disabled-key error rather than HTTP403; verification checked both status and error content. Its [credential implementation](https://github.com/rustfs/rustfs/blob/64c0ede0261eeb7ccd415221d6f102aa70829b6a/crates/policy/src/auth/credentials.rs) also limits secret keys to40 characters and uses `InvalidAccessKeyLength` for an overlong secret. An initial creation attempt failed that validation; no local configuration was switched until replacement provisioning and permission checks succeeded.
+
+Before switching the local server, SQLite backup verification passed at schema23 with66 tables. The original environment, replacement environment and rotation recovery state have the same restricted Windows DACL as the existing secret configuration: SYSTEM full access and the current operator read/write, with inherited access removed. They are outside tracked source. File ACL validation was performed before writing secrets; an initial PowerShell ACL setup failure stopped preparation without changing remote accounts.
+
+The local service was restarted using the replacement configuration. Public health remained alive/ready and the ordinary dealer owner remained forbidden from platform diagnostics. After successful photo checks, both original application accounts were reversibly disabled and their rejection verified. Replacement access was checked again afterward. Temporary probe objects were removed; existing photos and collections were not modified. Old-account recovery state is protected and retained for operator rollback; no root secret is present in it.
 
 The root RustFS credential, global bucket lifecycle/versioning and unrelated services are outside this application-key rotation. Actual independent photo-backup restore/erasure and confirmed production retention remain separate acceptance requirements.
