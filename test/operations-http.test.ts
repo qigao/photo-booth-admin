@@ -45,7 +45,7 @@ test('operations HTTP scopes tickets, escapes input, enforces CSRF and privately
       store.operations.observeRuntime(true,at);store.operations.evaluate(at);
     }
     const alert=store.operations.alerts(workspace.id,{},[a.id])[0];assert.ok(alert);
-    const alertsHtml=await (await request('/operations')).text();assert.match(alertsHtml,/Acknowledge/);assert.match(alertsHtml,/Mark read/);
+    const alertsHtml=await (await request('/operations')).text();assert.match(alertsHtml,/Acknowledge/);assert.doesNotMatch(alertsHtml,/<h2>Notifications<\/h2>|Mark notification read|Mark read/);assert.match(alertsHtml,/data-event-kind="notifications"/);
     assert.equal((await request(`/operations/alerts/${alert.id}/acknowledge`,{})).status,303);
     const until=new Date(Date.now()+8*3600000+3600000).toISOString().slice(0,16);
     assert.equal((await request(`/operations/alerts/${alert.id}/silence`,{until,reason:'Scheduled maintenance'})).status,303);

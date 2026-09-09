@@ -13,7 +13,7 @@ export function installOperationsRoutes(app:Express,store:PlatformStore):void {
     if(req.params.id&&!selected)throw new RegistryError(404,'Ticket not found');
     res.render('operations/page',{selected,filters:req.query,
       alerts:store.operations.alerts(actor.workspaceId,req.query,scope),tickets:store.operations.tickets(actor.workspaceId,req.query,scope),
-      settings:store.operations.settings(actor.workspaceId,scope),notifications:store.operations.notifications(actor,scope),
+      settings:store.operations.settings(actor.workspaceId,scope),
       devices:store.devices.list(actor.workspaceId,{},scope),locations:store.devices.locations(actor.workspaceId,scope),
       assignees:selected&&store.can(actor,'ticket.assign',selected.locationId)?store.operations.eligibleAssignees(actor,selected.id):[],
     });
