@@ -60,7 +60,9 @@ test('MQTT observations drive readiness and runtime shutdown makes component evi
     await client.publishAsync(topic,JSON.stringify({...heartbeat(),components:{printer:'fault',camera:'healthy',paper:'ready',upload:'healthy'}}),{qos:1});
     assert.equal(store.operations.deviceStatus(ws.id,device.id,null).readiness,'blocked');
     assert.equal(store.operations.deviceStatus(ws.id,device.id,null).source,'device');
+    assert.equal(runtime.health(),'healthy');
     await client.endAsync(true);await runtime.close();closed=true;
+    assert.equal(runtime.health(),'unavailable');
     const status=store.operations.deviceStatus(ws.id,device.id,null);
     assert.equal(status.connectivity,'unknown');assert.equal(status.readiness,'unknown');assert.equal(status.components.printer,'unknown');
   } finally {

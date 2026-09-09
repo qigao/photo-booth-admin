@@ -9,3 +9,9 @@ Issue #49 under #38 retains all original acceptance gates. Implement in the exis
 5. Write the operator runbook and acceptance ledger, conduct backup/restore rehearsals, independent review, full tests/build, draft PR and issue updates. Record actual browser clicks/keyboard only when the in-app browser is available. Required physical hardware, provider, browser and confirmed-target gates remain open until verified.
 
 The first deliverable is recovery tooling; it does not replace any later gate. All existing direct-created accounts and modal management flows remain in scope.
+
+## Component health implementation
+
+Add `src/health.ts`, `test/health.test.ts` for five fixed components: application, database, broker, s3, payment. Each probe returns healthy/unavailable/unconfigured/unknown; exceptions expose only unavailable, never raw error text. Concurrent refreshes share one operation, with bounded async timeouts, cached snapshots and a bounded local transition history. Public `/health/live` reports only process liveness; `/health/ready` reports only core readiness (database+broker). Platform-admin-only `/platform/health` exposes component details and transition events; recheck session/role after awaiting a probe. Core readiness does not mean production or payment readiness.
+
+Wire database read probe through PlatformStore, broker status through runtime's in-memory tick/health state, and an optional S3 HeadObject probe against an operator-configured sentinel key. Never use bucket-admin APIs or user-provided URLs. Payment returns unconfigured until a real adapter exists. Start periodic checks from server with explicit shutdown cleanup; no external messages or automatic recovery mutations. Add HTTP tests for anonymous minimal output, role revocation during await and non-disclosure of secret-bearing exceptions. Independently review, run full tests/build and update PR61 evidence before continuing remaining deployment/pilot gates.

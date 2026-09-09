@@ -62,6 +62,7 @@ export class PlatformStore {
     this.serviceCenter=new ServiceCenterStore(this.db,{scope:(actor,permission)=>this.scope(actor,permission),authorize:(actor,permission,locationId)=>this.authorize(actor,permission,locationId),audit:(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome),supplies:this.supplies,operations:this.operations});
   }
   close(): void { this.db.close(); }
+  databaseHealth(): 'healthy' { this.db.prepare('SELECT MAX(version) FROM schema_migrations').get(); return 'healthy'; }
 
   private transaction<T>(operation: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');

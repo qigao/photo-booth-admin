@@ -1,4 +1,4 @@
-import { S3Client, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 export type PhotoSigner = (key: string, expiresInSeconds?:number) => Promise<string>;
 export type PhotoReader = (key: string) => Promise<{body: Uint8Array; contentType: string}>;
@@ -24,6 +24,13 @@ function configuredClient(deleting=false) {
 export function configuredPhotoSigner(): PhotoSigner | undefined {
  const config=configuredClient();if(!config)return undefined;
  return (key,expiresIn=60)=>{if(!Number.isSafeInteger(expiresIn)||expiresIn<15||expiresIn>900)throw new Error('Invalid photo signature lifetime');return getSignedUrl(config.client,new GetObjectCommand({Bucket:config.bucket,Key:key,ResponseContentDisposition:'attachment'}),{expiresIn});};
+}
+
+export function configuredPhotoHealthProbe(): ((signal?:AbortSignal)=>Promise<'healthy'>)|undefined {
+ const config=configuredClient(),key=process.env.FRAME_HEALTH_S3_KEY;
+ if(!config||!key)return undefined;
+ if(key.length>1024||/[\r\n\0]/.test(key))throw new Error('Invalid health sentinel key');
+ return async(signal)=>{await config.client.send(new HeadObjectCommand({Bucket:config.bucket,Key:key}),{abortSignal:signal??AbortSignal.timeout(1000)});return 'healthy';};
 }
 export function configuredPhotoReader(): PhotoReader | undefined {
  const config=configuredClient();if(!config)return undefined;const timeout=photoHttpTimeout();

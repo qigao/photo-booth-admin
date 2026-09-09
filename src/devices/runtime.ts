@@ -251,7 +251,9 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   store.telemetry.recover();
   store.analytics.beginObservation(Date.now());
   let ticks = 0;
+  let healthTickAt=Date.now();
   const timer = setInterval(() => {
+    healthTickAt=Date.now();
     try { store.operations.observeRuntime(brokerHealthy); }
     catch { console.error('Operations observation failed; freshness will expire until recovery.'); }
     evaluateOperations();
@@ -266,7 +268,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     }
   }, options.tickMs ?? 1000);
   timer.unref();
-  return { async close() {
+  return { health() {return brokerHealthy&&!stopping&&Date.now()-healthTickAt<=Math.max(5000,(options.tickMs??1000)*3)?'healthy' as const:'unavailable' as const;}, async close() {
     brokerHealthy=false;store.operations.observeRuntime(false);
     await options.simulation?.close();
     options.simulation?.off('credential', credentialChanged);

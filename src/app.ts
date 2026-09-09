@@ -1,4 +1,6 @@
 import { installDealerHomeRoutes } from './dealer-home-routes.js';
+import { HealthMonitor } from './health.js';
+import { installPublicHealth, installPrivateHealth } from './health-routes.js';
 import { installServiceCenterRoutes } from './service-center-routes.js';
 import { installPhotoClaimRoutes } from './photo-claim-routes.js';
 import { installPhotoDeliveryAdminRoutes } from './photo-delivery-admin-routes.js';
@@ -25,10 +27,11 @@ import { installAuth, currentUser } from './auth.js';
 import { root } from './paths.js';
 import { installDeviceRoutes } from './devices/routes.js';
 
-export interface AppOptions { store: PlatformStore; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
+export interface AppOptions { store: PlatformStore; health?:HealthMonitor; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
 
-export function createApp({ store, secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
+export function createApp({ store, health, secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
   const app = express();
+  const healthMonitor=health??new HealthMonitor({database:()=>store.databaseHealth(),payment:()=> 'unconfigured'});
   const thumbnails=photoReader?new Thumbnails(photoReader):undefined;
   const deleting=new Set<string>();
   store.orders.setPhotoInvalidator(key=>thumbnails?.invalidate(key));
@@ -58,12 +61,14 @@ export function createApp({ store, secureCookies = false, publicOrigin, simulati
     next();
   });
   app.use('/assets', express.static(join(root, 'public')));
+  installPublicHealth(app,healthMonitor);
   app.get('/vendor/echarts.js', (_, res) => res.sendFile(join(root, 'node_modules/echarts/dist/echarts.min.js')));
   app.get('/vendor/htmx.js', (_, res) => res.sendFile(join(root, 'node_modules/htmx.org/dist/htmx.min.js')));
   app.get('/vendor/alpine.js', (_, res) => res.sendFile(join(root, 'node_modules/alpinejs/dist/cdn.min.js')));
   app.use('/vendor/leaflet', express.static(join(root, 'node_modules/leaflet/dist')));
   installPhotoClaimRoutes(app,store,photoSigner,photoReader,thumbnails);
   installAuth(app, store, { secureCookies, publicOrigin });
+  installPrivateHealth(app,store,healthMonitor);
   installPhotoDeliveryAdminRoutes(app,store,async(actor,orderId,revision)=>{
     if(!photoDeleter)throw new RegistryError(503,'Photo deletion is not configured');
     const lock=`${actor.workspaceId}:${orderId}`;if(deleting.has(lock))throw new RegistryError(409,'Collection deletion is in progress');deleting.add(lock);
