@@ -23,3 +23,5 @@ Migrations 16–17 add operational state and the first-login password flag. The 
 Automated tests cover strict MQTT components, readiness, interruption/recovery, flapping, alert deduplication, durable retry, ticket lifecycle, historical scope, private attachment limits and HTTP CSRF, direct account creation and first-login password change. Actual modal keyboard/visual browser acceptance, physical component telemetry and external notification configuration remain separate gates; simulated evidence is explicitly labeled.
 
 Final automated checkpoint: 135 tests, strict typecheck and build pass. Independent account and operations reviews found no remaining blockers after fixes. Local service is schema v17; authenticated overview, members, operations, settlements and devices pages return 200, direct creation is visible and retired join returns 404. Browser interaction acceptance remains open.
+
+Implementation review: [draft PR #54](https://github.com/qigao/photo-booth-admin/pull/54), based on PR #53. Issues #38, #39 and #43 retain their outstanding acceptance gates.

@@ -47,7 +47,9 @@ Files: `src/operations-routes.ts`, `views/operations/page.ejs`, store/app/sideba
 - [x] Use modals for report, assignment, notes, attachments, transitions and silence settings.
 - [x] Enforce HTTP/CSRF and private attachment permission checks.
 - [x] Build, run full tests, review, back up and rehearse migration before local update.
-- [ ] Create draft PR based on #53; update #43/#38 without merging or closing incomplete acceptance gates.
+- [x] Create draft PR based on #53; update #43/#38 without merging or closing incomplete acceptance gates.
 - [x] Record real browser and hardware acceptance separately from automated tests.
 
 Actual browser/hardware acceptance remains open; automated evidence is documented in `docs/dealer-operations.md`.
+
+Delivery: draft PR #54 (`feat/dealer-operations`, base `feat/dealer-settlements`), 135 tests/build pass, schema v17 local smoke pass. User creation revised to direct independent accounts under #39.
