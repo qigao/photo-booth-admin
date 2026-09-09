@@ -1,0 +1,57 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+const migrations = [
+  `CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE) STRICT;
+   CREATE TABLE users (
+     id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     role TEXT NOT NULL CHECK(role IN ('admin','viewer'))
+   ) STRICT;
+   CREATE TABLE bookings (
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id), id TEXT NOT NULL,
+     name TEXT NOT NULL, email TEXT NOT NULL, date TEXT NOT NULL,
+     booth TEXT NOT NULL CHECK(booth IN ('Classic','Mirror','360 Studio','Mini')),
+     amount_cents INTEGER NOT NULL CHECK(amount_cents BETWEEN 0 AND 10000000),
+     status TEXT NOT NULL CHECK(status IN ('Confirmed','Pending','Completed')),
+     created_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,id)
+   ) STRICT;
+   CREATE TABLE sessions (
+     token_hash TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+     csrf TEXT NOT NULL, expires_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX sessions_expiry ON sessions(expires_at);
+   CREATE TABLE audit (
+     id INTEGER PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     actor_id TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL,
+     outcome TEXT NOT NULL, created_at INTEGER NOT NULL
+   ) STRICT;
+   CREATE INDEX audit_workspace ON audit(workspace_id,id DESC);
+   CREATE TABLE imports (
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id), digest TEXT NOT NULL,
+     imported_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,digest)
+   ) STRICT;
+   CREATE TABLE rate_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;`,
+];
+
+export function openDatabase(file: string): DatabaseSync {
+  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  try {
+    db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY) STRICT;');
+      const row = db.prepare('SELECT COALESCE(MAX(version),0) AS version FROM schema_migrations').get();
+      const version = Number(row?.version);
+      if (version > migrations.length) throw new Error('Database schema is newer than this application');
+      for (let i = version; i < migrations.length; i++) {
+        db.exec(migrations[i]);
+        db.prepare('INSERT INTO schema_migrations(version) VALUES (?)').run(i + 1);
+      }
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    return db;
+  } catch (error) { db.close(); throw error; }
+}

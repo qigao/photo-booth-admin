@@ -6,14 +6,17 @@ A responsive photo-booth admin dashboard built with TypeScript, Express, EJS, HT
 
 ## Run
 
-Requires Node.js 22 or newer.
+Requires Node.js 22.13 or newer. This milestone uses the built-in `node:sqlite` driver, which emits an experimental-feature warning on Node 22/24.
 
 ```powershell
 npm install
+npm run user:create -- --email admin@example.com --workspace "Frame Studio" --role admin
 npm start
 ```
 
-Open http://127.0.0.1:3000. Startup type-checks and builds the server, client script and component CSS automatically. Use `npm run dev` for TypeScript server watch mode and `npm test` for the TypeScript HTTP integration test.
+The provisioning command prompts for a hidden password (minimum 12 characters). There are no default credentials. For automation, supply `FRAME_ADMIN_PASSWORD` through the process environment; never pass passwords as command-line arguments. Use `--role viewer` to provision a read-only account. Re-running the command for an existing email fails without changing its credentials.
+
+Open http://127.0.0.1:3000/login. Startup type-checks and builds the server, client script and component CSS automatically. Use `npm run dev` for TypeScript server watch mode and `npm test` for the integration tests.
 
 When editing templates or the theme, run `npm run watch:css` in a second terminal. When editing the client script, use `npm run watch:client`. Install dev dependencies when building, including for `npm start` / `npm run dev`.
 
@@ -41,16 +44,30 @@ The compiled server expects `views/`, `public/`, `node_modules/` and `data/` alo
 - Overview with booking-derived revenue, booking counts, and a September 2026 revenue chart.
 - Server-side booking search and status filtering through HTMX HTML fragments.
 - Alpine.js navigation and a native, keyboard-accessible booking dialog.
-- Validated booking creation with atomic local JSON persistence.
+- Validated booking creation with SQLite persistence and transactional audit records.
+- Administrator/viewer accounts, workspace isolation, password hashing, session rotation, logout and CSRF protection.
+- Administrator audit history for booking creation/import, account provisioning, known-account login attempts and logout.
 - Booth inventory and CSV export with spreadsheet formula escaping.
 - Responsive layout, local HTMX/Alpine assets, loading, empty, and error states.
 
 ## Data and boundaries
 
-This is a local demo workspace, bound to loopback. Sample bookings are seeded in `data/bookings.json` on first launch; subsequent launches retain edits. Booth availability/session counts are illustrative. The chart covers September 2026; the top revenue card covers all confirmed/completed bookings. New bookings start Pending. CSV export includes all bookings.
+The server binds to loopback and stores data in `data/admin.sqlite`. Set `FRAME_DATABASE` to override the path. Schema migrations run transactionally on startup. The database starts with no users or bookings, and no JSON data is imported automatically. Existing `data/bookings.json` is left untouched.
 
-There is no authentication, role management, payment processing, booking status editor, or connection to PicImpact. Connect those services and replace the single-process JSON store before production use. Run only one server against a data file. Fonts use Google Fonts with local sans-serif fallbacks; scripts are served locally.
+To deliberately import legacy bookings into an existing administrator's workspace:
 
-`src/app.ts` owns HTTP routes; `src/store.ts` owns persistence and sample inventory; `views/` holds server-rendered pages and fragments; `public/` holds CSS and generated browser assets.
+```powershell
+npm run bookings:import -- --file data/bookings.json --actor admin@example.com --confirm-legacy
+```
+
+Review the source first: it may contain sample bookings. Import validates every row and commits the batch atomically. Repeating an identical batch is a no-op; conflicting IDs reject the whole batch. The source file is never modified. Legacy amounts become integer cents in SQLite; the current booking UI is USD-only.
+
+Each user belongs to exactly one workspace. Admins create bookings, export and view audit history; viewers read bookings and export. User-supplied workspace IDs are never used for access control. Physical stores/devices and live connections are subsequent milestones. Session tokens are hashed in SQLite, expire after eight hours, rotate on login and are revoked on logout. Anonymous login-form sessions expire after 20 minutes. Sign-in attempts are limited per directly connected IP to 10 per 15 minutes. Behind a reverse proxy this intentionally shares the proxy's bucket; forwarded client IPs are not trusted.
+
+Booth availability/session counts remain illustrative. The chart covers September 2026; the top revenue card covers all confirmed/completed bookings. New bookings start Pending. CSV export includes only the signed-in workspace's bookings.
+
+Payment processing, device/MQTT connections, booking status editing, account recovery/MFA and PicImpact integration are not implemented. This is a single-host foundation, not a horizontally scaled deployment. For HTTPS deployment set `NODE_ENV=production` and `FRAME_PUBLIC_ORIGIN=https://your-host` (origin only) behind an HTTPS reverse proxy; cookies are then Secure. Back up SQLite consistently using SQLite backup tooling or stop the process before copying the database; WAL files may contain recent writes. Restrict access to the database and backups because they contain account and booking data. Fonts use Google Fonts with local sans-serif fallbacks; scripts are served locally.
+
+`src/app.ts` owns HTTP routes; `src/auth.ts` owns authentication/authorization middleware; `src/database.ts` owns migrations; `src/store.ts` owns scoped persistence; `src/manage.ts` owns operator commands; `src/booths.ts` holds illustrative inventory. `views/` holds server-rendered pages and fragments; `public/` holds CSS and generated browser assets.
 
 References: [HTMX documentation](https://htmx.org/docs/), [Alpine state](https://alpinejs.dev/directives/data), and [daisyUI with the Tailwind CLI](https://daisyui.com/docs/install/cli/).

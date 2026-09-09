@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="frame">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Frame Admin</title><link rel="stylesheet" href="/assets/components.css"><link rel="stylesheet" href="/assets/styles.css"></head>
+<body class="auth-page"><main class="card auth-card"><a class="brand" href="/login">frame<span class="brand-dot">.</span></a><div class="eyebrow">YOUR STUDIO, IN FOCUS</div><h1>Welcome back.</h1><p>Sign in to manage your workspace.</p>
+<% if(error) { %><p class="alert alert-error" role="alert"><%= error %></p><% } %>
+<form method="post" action="/login"><input type="hidden" name="_csrf" value="<%= csrf %>"><label>Email<input class="input w-full" name="email" type="email" autocomplete="username" required maxlength="200" autofocus></label><label>Password<input class="input w-full" name="password" type="password" autocomplete="current-password" required maxlength="1024"></label><button class="btn btn-primary w-full" type="submit">Sign in</button></form>
+</main></body></html>

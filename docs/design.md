@@ -2,7 +2,9 @@
 
 ## Current implementation
 
-The first delivery is a local demo: a strict TypeScript Express server, EJS templates, daisyUI/Tailwind components, Alpine interactions, HTMX booking filters and forms, CSV export and a local JSON store. Device availability/session counts are sample data. Booked revenue is not payment settlement data. Authentication, actual hardware connectivity and payments are not implemented.
+The foundation has a strict TypeScript Express server, EJS templates, daisyUI/Tailwind components, Alpine interactions, HTMX booking filters and forms, and CSV export. The database/authentication increment adds SQLite migrations, explicit legacy JSON import, password-based admin/viewer accounts, hashed server-side sessions, CSRF checks and workspace-scoped bookings/audit history. Device availability/session counts are sample data. Booked revenue is not payment settlement data. Actual hardware connectivity and payments are not implemented.
+
+The initial deployment target is one host with local SQLite. Each user belongs to one workspace; the workspace is the current authorization boundary. Physical store assignments are introduced with device registration. Live-connection permissions and device command auditing remain part of the device/MQTT milestones; there is no live endpoint yet.
 
 ## Target architecture
 
@@ -62,6 +64,6 @@ Future milestones require authorization/tenant-isolation tests, database migrati
 
 ## Decisions for implementation issues
 
-Confirm deployment environment, database choice, existing device protocol, payment provider, workspace/store hierarchy and media storage before implementing the affected integration. These are not resolved by the demo UI.
+SQLite and one-workspace-per-user are the foundation defaults. Confirm the eventual deployment scale, store hierarchy, existing device protocol, payment provider and media storage before implementing the affected integrations.
 
 References: [MQTT over WebSocket](https://docs.emqx.com/en/emqx/latest/connect-emqx/mqtt-over-websocket.html), [Mosquitto configuration and ACLs](https://www.mosquitto.org/man/mosquitto-conf-5.html).
