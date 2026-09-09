@@ -9,6 +9,22 @@
 .auth-card .alert{margin-top:16px}
 .audit-panel{margin-top:24px}
 .inventory-notice{margin-bottom:24px}
+.device-filters{padding:20px;flex-wrap:wrap}
+.device-filters .input{flex:1;min-width:180px}
+.device-filters .select{width:auto;max-width:240px}
+.device-link{color:#426326;text-decoration:underline;text-underline-offset:3px}
+.registry-form{margin-top:24px;padding:24px;max-width:760px;scroll-margin-top:90px}
+.registry-form form{margin-top:20px}
+.registry-form label{display:block;font-size:13px;margin-bottom:18px}
+.registry-form .input,.registry-form .select{margin-top:8px;font-size:16px}
+.registry-form .optional{font-weight:400;color:var(--muted)}
+.device-detail{padding:24px}
+.device-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-block:24px}
+.device-facts dt{font-size:12px;color:var(--muted);margin-bottom:6px}
+.device-facts dd{font-size:14px;overflow-wrap:anywhere}
+.credential-actions{display:flex;gap:12px;flex-wrap:wrap}
+.device-secret{display:block;overflow-wrap:anywhere;user-select:all;padding:20px;background:var(--color-base-200);border:1px solid var(--line);border-radius:8px;margin-block:24px}
+@media(max-width:680px){.device-facts{grid-template-columns:1fr}.device-filters .select{width:100%;max-width:none}}
 .profile>div{min-width:0;overflow-wrap:anywhere}
 *{box-sizing:border-box}
 body{margin:0}

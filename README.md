@@ -47,6 +47,8 @@ The compiled server expects `views/`, `public/`, `node_modules/` and `data/` alo
 - Validated booking creation with SQLite persistence and transactional audit records.
 - Administrator/viewer accounts, workspace isolation, password hashing, session rotation, logout and CSRF protection.
 - Administrator audit history for booking creation/import, account provisioning, known-account login attempts and logout.
+- Workspace-owned locations and physical device registry, with search, location/credential filters, detail views and name/location updates.
+- Globally unique, normalized device serials; admin-only credential issuance/rotation/revocation and transactional audit records.
 - Booth inventory and CSV export with spreadsheet formula escaping.
 - Responsive layout, local HTMX/Alpine assets, loading, empty, and error states.
 
@@ -62,7 +64,17 @@ npm run bookings:import -- --file data/bookings.json --actor admin@example.com -
 
 Review the source first: it may contain sample bookings. Import validates every row and commits the batch atomically. Repeating an identical batch is a no-op; conflicting IDs reject the whole batch. The source file is never modified. Legacy amounts become integer cents in SQLite; the current booking UI is USD-only.
 
-Each user belongs to exactly one workspace. Admins create bookings, export and view audit history; viewers read bookings and export. User-supplied workspace IDs are never used for access control. Physical stores/devices and live connections are subsequent milestones. Session tokens are hashed in SQLite, expire after eight hours, rotate on login and are revoked on logout. Anonymous login-form sessions expire after 20 minutes. Sign-in attempts are limited per directly connected IP to 10 per 15 minutes. Behind a reverse proxy this intentionally shares the proxy's bucket; forwarded client IPs are not trusted.
+Each user belongs to exactly one workspace. Admins create bookings, manage locations/devices/credentials, export and view audit history; viewers read their workspace's bookings, locations/devices and export. User-supplied workspace IDs are never used for access control. Locations belong to workspaces, and a database foreign key prevents assigning a device to another workspace's location. There are no per-location user grants yet: workspace membership is the access boundary. Session tokens are hashed in SQLite, expire after eight hours, rotate on login and are revoked on logout. Anonymous login-form sessions expire after 20 minutes. Sign-in attempts are limited per directly connected IP to 10 per 15 minutes. Behind a reverse proxy this intentionally shares the proxy's bucket; forwarded client IPs are not trusted.
+
+## Device management
+
+Open `/locations` to create a store/venue, then `/devices` to register a physical booth. Each device has a UUID, globally unique serial (trimmed and uppercased), model and location. Names and locations can be updated; serial/model identity stays fixed in this milestone. Search by name/serial/model/location or filter by location and credential state.
+
+The detail page separates connectivity, availability and hardware health. These start as not connected/unknown, with no last-seen or firmware/config report. No telemetry is fabricated. The overview counts actual registered devices and locations; `/booths` remains an illustrative model catalog.
+
+Administrators can issue a random device credential displayed only in that POST response. Only its SHA-256 hash is stored; subsequent GETs and audit events never return it. Rotation invalidates the old credential, and revocation clears the hash. Do not refresh the issuance POST unless you intend to rotate again. Registration, updates, issuance and revocation share a transaction with their audit event.
+
+These are registry/provisioning primitives. MQTT broker enrollment, transport credentials/ACL integration, heartbeats, command handling and live updates are not enabled yet (#5). Local credential validation does not imply a broker connection or disconnection. Device/venue deletion, retirement and moving devices between workspaces are not implemented.
 
 Booth availability/session counts remain illustrative. The chart covers September 2026; the top revenue card covers all confirmed/completed bookings. New bookings start Pending. CSV export includes only the signed-in workspace's bookings.
 

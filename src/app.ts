@@ -6,6 +6,7 @@ import { booths } from './booths.js';
 import { parseBooking } from './booking-validation.js';
 import { installAuth, currentUser, requireAdmin } from './auth.js';
 import { root } from './paths.js';
+import { installDeviceRoutes } from './devices/routes.js';
 
 export interface AppOptions { store: PlatformStore; secureCookies?: boolean; publicOrigin?: string; }
 
@@ -23,10 +24,11 @@ export function createApp({ store, secureCookies = false, publicOrigin }: AppOpt
   app.get('/vendor/htmx.js', (_, res) => res.sendFile(join(root, 'node_modules/htmx.org/dist/htmx.min.js')));
   app.get('/vendor/alpine.js', (_, res) => res.sendFile(join(root, 'node_modules/alpinejs/dist/cdn.min.js')));
   installAuth(app, store, { secureCookies, publicOrigin });
+  installDeviceRoutes(app, store);
   const money = (value: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
   const date = (value: string) => new Date(value + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const selected = (req: Request, res: Response) => { const q = String(req.query.q || '').slice(0, 100); const status = String(req.query.status || 'All'); return { q, status, bookings: store.bookings(currentUser(res).workspaceId).filter(b => `${b.name} ${b.email} ${b.booth}`.toLowerCase().includes(q.toLowerCase()) && (status === 'All' || b.status === status)) }; };
-  const locals = (req: Request, res: Response) => ({ ...selected(req, res), all: store.bookings(currentUser(res).workspaceId), booths, money, date, page: req.path === '/booths' ? 'booths' : req.path === '/bookings' ? 'bookings' : 'overview' });
+  const locals = (req: Request, res: Response) => ({ ...selected(req, res), all: store.bookings(currentUser(res).workspaceId), deviceCount: store.devices.list(currentUser(res).workspaceId).length, locationCount: store.devices.locations(currentUser(res).workspaceId).length, booths, money, date, page: req.path === '/booths' ? 'booths' : req.path === '/bookings' ? 'bookings' : 'overview' });
   app.get(['/', '/bookings', '/booths'], (req, res) => res.render(req.query.fragment === '1' ? 'partials/bookings' : 'index', locals(req, res)));
   const createBooking: RequestHandler<Record<string, never>, string, Record<string, unknown>> = (req, res) => {
     const booking = parseBooking(req.body ?? {});

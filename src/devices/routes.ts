@@ -1,0 +1,65 @@
+import type { Express, Request, Response } from 'express';
+import type { PlatformStore } from '../store.js';
+import { currentUser, requireAdmin } from '../auth.js';
+import { booths } from '../booths.js';
+import { RegistryError } from './types.js';
+
+const queryText = (value: unknown, max = 100) => typeof value === 'string' ? value.slice(0, max) : '';
+
+export function installDeviceRoutes(app: Express, store: PlatformStore): void {
+  const registry = store.devices;
+  const render = (res: Response, view: string, values: Record<string, unknown> = {}) => res.render('devices/page', {
+    view, locations: registry.locations(currentUser(res).workspaceId), models: booths.map(booth => booth.name), ...values,
+  });
+  const deviceFor = (req: Request, res: Response) => {
+    const device = registry.get(currentUser(res).workspaceId, String(req.params.id));
+    if (!device) throw new RegistryError(404, 'Device not found');
+    return device;
+  };
+  const action = (operation: (req: Request, res: Response) => void) => (req: Request, res: Response) => {
+    try { operation(req, res); }
+    catch (error) {
+      if (!(error instanceof RegistryError)) throw error;
+      res.status(error.status);
+      if (req.get('HX-Request')) res.render('devices/error-message', { message: error.message });
+      else render(res, 'error', { message: error.message });
+    }
+  };
+  const redirect = (req: Request, res: Response, path: string) => {
+    if (req.get('HX-Request')) res.set('HX-Redirect', path).send('Saved');
+    else res.redirect(303, path);
+  };
+
+  app.get('/devices', (req, res) => {
+    const filters = { q: queryText(req.query.q), locationId: queryText(req.query.locationId), credentialStatus: queryText(req.query.credentialStatus) };
+    const devices = registry.list(currentUser(res).workspaceId, filters);
+    if (req.query.fragment === '1') res.render('devices/table', { devices });
+    else render(res, 'list', { devices, filters });
+  });
+  app.post('/devices', requireAdmin, action((req, res) => {
+    const device = registry.register(currentUser(res), req.body ?? {});
+    redirect(req, res, `/devices/${device.id}`);
+  }));
+  app.get('/locations', (_req, res) => render(res, 'locations'));
+  app.post('/locations', requireAdmin, action((req, res) => {
+    registry.addLocation(currentUser(res), req.body ?? {});
+    redirect(req, res, '/locations');
+  }));
+  app.get('/devices/:id', action((req, res) => render(res, 'detail', { device: deviceFor(req, res) })));
+  app.post('/devices/:id', requireAdmin, action((req, res) => {
+    const device = registry.update(currentUser(res), String(req.params.id), req.body ?? {});
+    redirect(req, res, `/devices/${device.id}`);
+  }));
+  app.post('/devices/:id/credential', requireAdmin, action((req, res) => {
+    const device = deviceFor(req, res);
+    const secret = registry.issueCredential(currentUser(res), device.id);
+    // Secret appears in this POST response only; never put it in a URL or audit payload.
+    res.set('Referrer-Policy', 'no-referrer');
+    render(res, 'credential', { device: registry.get(currentUser(res).workspaceId, device.id), secret });
+  }));
+  app.post('/devices/:id/credential/revoke', requireAdmin, action((req, res) => {
+    const device = deviceFor(req, res);
+    registry.revokeCredential(currentUser(res), device.id);
+    redirect(req, res, `/devices/${device.id}`);
+  }));
+}

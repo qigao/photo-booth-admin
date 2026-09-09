@@ -4,7 +4,7 @@
 
 The foundation has a strict TypeScript Express server, EJS templates, daisyUI/Tailwind components, Alpine interactions, HTMX booking filters and forms, and CSV export. The database/authentication increment adds SQLite migrations, explicit legacy JSON import, password-based admin/viewer accounts, hashed server-side sessions, CSRF checks and workspace-scoped bookings/audit history. Device availability/session counts are sample data. Booked revenue is not payment settlement data. Actual hardware connectivity and payments are not implemented.
 
-The initial deployment target is one host with local SQLite. Each user belongs to one workspace; the workspace is the current authorization boundary. Physical store assignments are introduced with device registration. Live-connection permissions and device command auditing remain part of the device/MQTT milestones; there is no live endpoint yet.
+The initial deployment target is one host with local SQLite. Each user belongs to one workspace; the workspace is the current authorization boundary. Physical locations and devices now have a workspace-scoped registry, unique serials, name/location updates and hashed credential issuance/rotation/revocation. Live-connection permissions, broker enrollment and device command auditing remain part of the MQTT milestone; there is no live endpoint yet. Connectivity/health/version fields remain unreported until that integration exists.
 
 ## Target architecture
 

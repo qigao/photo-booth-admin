@@ -23,7 +23,7 @@ document.addEventListener('alpine:init', () => {
 });
 
 document.addEventListener('htmx:beforeSwap', event => {
-  if (event.detail.xhr.status === 422) {
+  if ([409, 422].includes(event.detail.xhr.status)) {
     event.detail.shouldSwap = true;
     event.detail.isError = false;
   }

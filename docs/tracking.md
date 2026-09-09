@@ -14,3 +14,5 @@ Repository: https://github.com/qigao/photo-booth-admin (private).
 The foundation PR delivers the current dashboard and design only. Device connectivity, production identity, payments and operations remain open work.
 
 Database/authentication increment: SQLite migrations, workspace-scoped HTTP access, admin/viewer accounts, CSRF-protected sessions, audit history and explicit legacy import. Issue #3 remains open for live-connection scoping and device-command auditing, delivered with #4/#5.
+
+Device registry increment (#4): physical locations/devices, globally unique serials, detail/edit/filter UI, and hashed provisioning credential lifecycle are implemented. Actual broker enrollment, heartbeat and live status remain #5; no real hardware connectivity is claimed.

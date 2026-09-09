@@ -33,6 +33,24 @@ const migrations = [
      imported_at INTEGER NOT NULL, PRIMARY KEY(workspace_id,digest)
    ) STRICT;
    CREATE TABLE rate_limits (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;`,
+  `CREATE TABLE locations (
+     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     name TEXT NOT NULL COLLATE NOCASE, address TEXT NOT NULL,
+     UNIQUE(workspace_id,name), UNIQUE(workspace_id,id)
+   ) STRICT;
+   CREATE TABLE devices (
+     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     location_id TEXT NOT NULL, name TEXT NOT NULL, serial TEXT NOT NULL UNIQUE,
+     model TEXT NOT NULL CHECK(model IN ('Classic','Mirror','360 Studio','Mini')),
+     firmware_version TEXT, config_version TEXT, last_seen_at INTEGER,
+     connection_state TEXT NOT NULL DEFAULT 'not-connected' CHECK(connection_state IN ('not-connected','online','offline','stale')),
+     availability TEXT NOT NULL DEFAULT 'unknown' CHECK(availability IN ('unknown','available','busy','maintenance')),
+     health TEXT NOT NULL DEFAULT 'unknown' CHECK(health IN ('unknown','healthy','warning','fault')),
+     credential_hash TEXT, credential_status TEXT NOT NULL DEFAULT 'not-issued' CHECK(credential_status IN ('not-issued','active','revoked')),
+     credential_version INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+     FOREIGN KEY(workspace_id,location_id) REFERENCES locations(workspace_id,id)
+   ) STRICT;
+   CREATE INDEX devices_workspace ON devices(workspace_id,location_id);`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {
