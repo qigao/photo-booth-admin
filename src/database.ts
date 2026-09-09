@@ -375,6 +375,9 @@ const migrations = [
    CREATE INDEX reconciliation_case_scope ON reconciliation_cases(workspace_id,location_id,source,currency);
    CREATE TRIGGER reconciliation_case_identity BEFORE UPDATE ON reconciliation_cases WHEN NEW.id<>OLD.id OR NEW.workspace_id<>OLD.workspace_id OR NEW.location_id<>OLD.location_id OR NEW.order_id<>OLD.order_id OR NEW.source<>OLD.source OR NEW.currency<>OLD.currency OR NEW.type<>OLD.type BEGIN SELECT RAISE(ABORT,'Case identity is immutable'); END;
    CREATE TRIGGER reconciliation_case_no_delete BEFORE DELETE ON reconciliation_cases BEGIN SELECT RAISE(ABORT,'Case history is retained'); END;`,
+  `CREATE TABLE supplies_manual_operations(workspace_id TEXT NOT NULL,request_key TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(workspace_id,request_key)) STRICT;
+   CREATE TRIGGER supplies_manual_no_update BEFORE UPDATE ON supplies_manual_operations BEGIN SELECT RAISE(ABORT,'Manual operation evidence is immutable'); END;
+   CREATE TRIGGER supplies_manual_no_delete BEFORE DELETE ON supplies_manual_operations BEGIN SELECT RAISE(ABORT,'Manual operation evidence is retained'); END;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

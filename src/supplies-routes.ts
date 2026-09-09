@@ -1,4 +1,5 @@
 import type { Express, Request, Response, NextFunction } from 'express';
+import {randomUUID} from 'node:crypto';
 import { currentUser } from './auth.js';
 import { requirePermission } from './access.js';
 import { RegistryError } from './devices/types.js';
@@ -35,7 +36,8 @@ export function installSuppliesRoutes(app: Express, store: PlatformStore): void 
       const selected = req.params.id ? store.supplies.detail(actor, String(req.params.id), filters.source) : null;
       const report = store.supplies.report(actor.workspaceId, { ...filters, ...(selected ? { deviceId: selected.deviceId } : {}) }, scope);
       res.set('Cache-Control', 'private, no-store');
-      res.render('supplies/page', { filters, selected, report, locations: store.devices.locations(actor.workspaceId, scope), models: [...new Set([...report.devices.map(device => device.model), ...report.profiles.map(profile => profile.model)])].sort() });
+      const manualState=(action:'stock'|'replace'|'inspect',input:Record<string,unknown>)=>store.supplies.manualState(actor,action,input);
+      res.render('supplies/page', { filters, selected, report, manualState,newKey:randomUUID,locations: store.devices.locations(actor.workspaceId, scope), models: [...new Set([...report.devices.map(device => device.model), ...report.profiles.map(profile => profile.model)])].sort() });
     } catch (error) { failure(error, res, next); }
   });
 
@@ -54,7 +56,7 @@ export function installSuppliesRoutes(app: Express, store: PlatformStore): void 
   app.post('/supplies/stock', requirePermission(store, 'supplies.manage'), (req, res, next) => {
     try {
       const chosenSource = source(req.body.source);
-      store.supplies.adjustStock(currentUser(res), { locationId: text(req.body.locationId, 'Location'), model: text(req.body.model, 'Model'), source: chosenSource, paperDelta: number(req.body.paperDelta, 'Paper change'), ribbonDelta: number(req.body.ribbonDelta, 'Ribbon change'), reason: text(req.body.reason, 'Reason') });
+      store.supplies.applyManual(currentUser(res),'stock', { requestKey:req.body.requestKey,expectedState:req.body.expectedState,locationId: text(req.body.locationId, 'Location'), model: text(req.body.model, 'Model'), source: chosenSource, paperDelta: number(req.body.paperDelta, 'Paper change'), ribbonDelta: number(req.body.ribbonDelta, 'Ribbon change'), reason: text(req.body.reason, 'Reason') });
       res.redirect(303, `/supplies?source=${chosenSource}`);
     } catch (error) { failure(error, res, next); }
   });
@@ -62,8 +64,7 @@ export function installSuppliesRoutes(app: Express, store: PlatformStore): void 
     try {
       const chosenSource = source(req.body.source), deviceId = String(req.params.id);
       const input = { deviceId, source: chosenSource, paper: number(req.body.paper, 'Paper sheets'), ribbon: number(req.body.ribbon, 'Ribbon print cycles'), reason: text(req.body.reason, 'Reason') };
-      if (action === 'replace') store.supplies.replace(currentUser(res), input);
-      else store.supplies.inspect(currentUser(res), input);
+      store.supplies.applyManual(currentUser(res),action,{...input,requestKey:req.body.requestKey,expectedState:req.body.expectedState});
       res.redirect(303, `/devices/${encodeURIComponent(deviceId)}/supplies?source=${chosenSource}`);
     } catch (error) { failure(error, res, next); }
   };

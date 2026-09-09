@@ -38,13 +38,16 @@ test('consistent WAL backup restores actual orders, settlement bills, permission
     store.settlements.sync(actor,location.id);
     const bill=store.settlements.createBill(actor,{locationId:location.id,currency:'CNY',source:'simulation',from:now-1,to:now+1,requestKey:'restore-bill'});
     store.orders.beginCollectionDelete(actor,orderId);
+    const stockInput={locationId:location.id,model:'Mini',source:'device',paperDelta:100,ribbonDelta:80,reason:'Recovery stock',requestKey:randomUUID()};
+    const stockForm={...stockInput,expectedState:store.supplies.manualState(actor,'stock',stockInput)};store.supplies.applyManual(actor,'stock',stockForm);
     const manifest=await backupDatabase(file,bundle);
     assert.equal(manifest.tables.order_collection_deletions!.rows,1);
-    assert.equal(manifest.schema,25);assert.ok(manifest.tables.device_orders);assert.ok(manifest.tables.settlement_bills);assert.ok(manifest.tables.memberships);assert.ok(manifest.tables.print_jobs);assert.ok(manifest.tables.print_attempts);
+    assert.equal(manifest.schema,26);assert.ok(manifest.tables.device_orders);assert.ok(manifest.tables.settlement_bills);assert.ok(manifest.tables.memberships);assert.ok(manifest.tables.print_jobs);assert.ok(manifest.tables.print_attempts);
     store.devices.addLocation(actor,{name:'After backup'});
     await restoreDatabase(bundle,target);
     assert.deepEqual(inspectDatabase(target),{schema:manifest.schema,tables:manifest.tables});
     const restored=new PlatformStore(target);
+    assert.equal(manifest.tables.supplies_manual_operations!.rows,1);restored.supplies.applyManual(actor,'stock',stockForm);assert.equal(restored.supplies.report(workspace.id,{source:'device'},null).inventory[0]!.paper,100);
     const restoredCase=restored.settlements.cases.get(workspace.id,reconciliationCase.id,null);
     assert.equal(restoredCase.ownerId,actor.id);assert.equal(restoredCase.history.length,2);assert.equal(restoredCase.status,'open');
     try {assert.equal(restored.devices.locations(workspace.id).length,1);restored.authorize(actor,'member.manage');assert.equal(restored.settlements.bill(workspace.id,bill.id,null).totals.dueMinor,990);assert.equal(restored.printJobs.summary(workspace.id,orderId)!.attempts[0]!.id,printAttemptId);assert.equal(restored.printJobs.summary(workspace.id,orderId)!.remainingCopies,2);}

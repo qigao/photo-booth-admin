@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
@@ -19,6 +20,10 @@ test('supplies HTTP isolates scope/source, requires CSRF, escapes evidence and m
   const sessions = { owner: store.createSession(owner.id), staff: store.createSession(staff.id), viewer: store.createSession(viewer.id) };
   const request = (path: string, body?: Record<string, string>, role: keyof typeof sessions = 'staff') => {
     const session = sessions[role];
+    if(body&&(path==='/supplies/stock'||/\/supplies\/(replace|inspect)$/.test(path))){
+      const action=path==='/supplies/stock'?'stock':path.endsWith('/replace')?'replace':'inspect',actor=role==='owner'?owner:role==='viewer'?viewer:staff;
+      try{body={...body,requestKey:randomUUID(),expectedState:store.supplies.manualState(actor,action,{...body,deviceId:path.split('/')[2]})};}catch{body={...body,requestKey:randomUUID(),expectedState:''};}
+    }
     return fetch(base + path, { redirect: 'manual', method: body ? 'POST' : 'GET', headers: { Cookie: `frame_session=${session.token}`, ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, body: body ? new URLSearchParams({ _csrf: session.csrf, ...body }) : undefined });
   };
   const profile = { model: 'Mini', source: 'device', paperCapacity: '100', ribbonCapacity: '80', paperPerCopy: '1', ribbonPerCopy: '1', lowThresholdPercent: '20' };

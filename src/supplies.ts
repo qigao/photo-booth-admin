@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Permission } from './permissions.js';
 import type { User } from './types.js';
@@ -107,6 +107,7 @@ const parse = <T>(row: Record<string, unknown>): T => JSON.parse(String(row.payl
 export class SuppliesStore {
     constructor(private readonly db: DatabaseSync, private readonly authorize: (actor: User, permission: Permission, locationId?: string) => void, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void) { }
     private tx<T>(fn: () => T): T {
+        if(this.db.isTransaction)return fn();
         this.db.exec('BEGIN IMMEDIATE');
         try {
             const result = fn();
@@ -119,6 +120,30 @@ export class SuppliesStore {
         }
     }
     private device(ws: string, id: string): Device { return this.db.prepare('SELECT d.*,l.name location_name,(SELECT id FROM device_ownership_history h WHERE h.device_id=d.id AND h.end_at IS NULL) ownership_id FROM devices d JOIN locations l ON l.workspace_id=d.workspace_id AND l.id=d.location_id WHERE d.workspace_id=? AND d.id=? AND d.deleted_at IS NULL').get(ws, id) as unknown as Device ?? fail('Device not found', 404); }
+    manualState(actor:User,action:'stock'|'replace'|'inspect',input:Record<string,unknown>):string {
+        if(!['stock','replace','inspect'].includes(action))fail('Invalid manual action');
+        const src=source(input.source),d=action==='stock'?null:this.device(actor.workspaceId,str(input.deviceId,'device'));
+        const locationId=d?.location_id??str(input.locationId,'location'),model=d?.model??str(input.model,'model');
+        this.authorize(actor,'supplies.manage',locationId);
+        if(!this.db.prepare('SELECT 1 FROM locations WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(actor.workspaceId,locationId))fail('Location not found',404);
+        const revision=this.db.prepare('SELECT COALESCE(MAX(rowid),0) revision FROM supplies_history WHERE workspace_id=? AND location_id=? AND source=? AND (device_id IS NULL OR device_id=?)').get(actor.workspaceId,locationId,src,d?.id??'')!.revision;
+        const state={action,workspaceId:actor.workspaceId,locationId,model,src,revision,profile:this.profile(actor.workspaceId,model,src),stock:this.stock(actor.workspaceId,locationId,model,src),device:d?{id:d.id,ownershipId:d.ownership_id,ownershipStartedAt:d.ownership_started_at}:null,load:d?this.current(d,src):null};
+        return createHash('sha256').update(JSON.stringify(state)).digest('hex');
+    }
+    applyManual(actor:User,action:'stock'|'replace'|'inspect',input:Record<string,unknown>):SupplyInventory|Load {
+        return this.tx(()=>{
+            const state=this.manualState(actor,action,input); // Reauthorize even an exact retry.
+            const key=str(input.requestKey,'operation key',128),expected=str(input.expectedState,'expected state',64);
+            if(!/^[a-f0-9]{64}$/.test(expected))fail('Invalid expected state');
+            const fingerprint=createHash('sha256').update(JSON.stringify({actorId:actor.id,action,input:Object.keys(input).sort().map(key=>[key,input[key]])})).digest('hex');
+            const prior=this.db.prepare('SELECT fingerprint,result FROM supplies_manual_operations WHERE workspace_id=? AND request_key=?').get(actor.workspaceId,key);
+            if(prior){if(prior.fingerprint!==fingerprint)fail('Operation key already used for another payload',409);const result=JSON.parse(String(prior.result)) as SupplyInventory|Load;this.authorize(actor,'supplies.manage',result.locationId);return result;}
+            if(state!==expected)fail('Supplies changed. Refresh and review before submitting again.',409);
+            const result=action==='stock'?this.adjustStock(actor,input):action==='replace'?this.replace(actor,input):this.inspect(actor,input);
+            this.db.prepare('INSERT INTO supplies_manual_operations VALUES (?,?,?,?)').run(actor.workspaceId,key,fingerprint,JSON.stringify(result));
+            return result;
+        });
+    }
     private profile(ws: string, model: string, src: SupplySource): SupplyProfile | null { const row = this.db.prepare('SELECT payload FROM supplies_profiles WHERE workspace_id=? AND model=? AND source=?').get(ws, model, src); return row ? parse<SupplyProfile>(row) : null; }
     private current(d: Device, src: SupplySource): Load | null { const rows = this.db.prepare('SELECT payload FROM supplies_loads WHERE workspace_id=? AND location_id=? AND device_id=? AND source=? ORDER BY rowid DESC').all(d.workspace_id, d.location_id, d.id, src); return rows.map(r => parse<Load>(r)).find(l => l.ownershipStartedAt === d.ownership_started_at && l.ownershipId === d.ownership_id) ?? null; }
     private stock(ws: string, loc: string, model: string, src: SupplySource): SupplyInventory { const r = this.db.prepare('SELECT paper,ribbon FROM supplies_inventory WHERE workspace_id=? AND location_id=? AND model=? AND source=?').get(ws, loc, model, src); return { workspaceId: ws, locationId: loc, model, source: src, paper: Number(r?.paper ?? 0), ribbon: Number(r?.ribbon ?? 0) }; }
