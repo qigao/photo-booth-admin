@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import type { PlatformStore } from '../store.js';
 import { currentUser, requireAdmin } from '../auth.js';
@@ -45,9 +46,18 @@ export function installDeviceRoutes(app: Express, store: PlatformStore): void {
     registry.addLocation(currentUser(res), req.body ?? {});
     redirect(req, res, '/locations');
   }));
-  app.get('/devices/:id', action((req, res) => render(res, 'detail', { device: deviceFor(req, res) })));
+  app.get('/devices/:id', action((req, res) => render(res, 'detail', { device: deviceFor(req, res), commands: store.telemetry.commands(currentUser(res).workspaceId, String(req.params.id)), requestKey: randomUUID() })));
+  app.get('/devices/:id/status', action((req, res) => {
+    const device = deviceFor(req, res);
+    res.render('devices/status', { device, commands: store.telemetry.commands(currentUser(res).workspaceId, device.id) });
+  }));
   app.post('/devices/:id', requireAdmin, action((req, res) => {
     const device = registry.update(currentUser(res), String(req.params.id), req.body ?? {});
+    redirect(req, res, `/devices/${device.id}`);
+  }));
+  app.post('/devices/:id/commands', requireAdmin, action((req, res) => {
+    const device = deviceFor(req, res);
+    store.telemetry.command(currentUser(res), device.id, req.body?.requestKey);
     redirect(req, res, `/devices/${device.id}`);
   }));
   app.post('/devices/:id/credential', requireAdmin, action((req, res) => {

@@ -4,7 +4,7 @@
 
 The foundation has a strict TypeScript Express server, EJS templates, daisyUI/Tailwind components, Alpine interactions, HTMX booking filters and forms, and CSV export. The database/authentication increment adds SQLite migrations, explicit legacy JSON import, password-based admin/viewer accounts, hashed server-side sessions, CSRF checks and workspace-scoped bookings/audit history. Device availability/session counts are sample data. Booked revenue is not payment settlement data. Actual hardware connectivity and payments are not implemented.
 
-The initial deployment target is one host with local SQLite. Each user belongs to one workspace; the workspace is the current authorization boundary. Physical locations and devices now have a workspace-scoped registry, unique serials, name/location updates and hashed credential issuance/rotation/revocation. Live-connection permissions, broker enrollment and device command auditing remain part of the MQTT milestone; there is no live endpoint yet. Connectivity/health/version fields remain unreported until that integration exists.
+The initial deployment target is one host with local SQLite. Each user belongs to one workspace; the workspace is the current authorization boundary. Physical locations and devices now have a workspace-scoped registry, unique serials, name/location updates and hashed credential issuance/rotation/revocation. The MQTT increment now provides an embedded Aedes broker over WebSocket, device credential ACLs, validated heartbeat/status/version reports, audited diagnostic commands and authenticated workspace-scoped live device snapshots. The simulator verifies the loop without claiming physical hardware connectivity. See [the implemented v1 protocol](mqtt.md) for exact topics, payloads, limits and deployment setup. All authenticated pages share sidebar, topbar and SVG icon templates.
 
 ## Target architecture
 
@@ -36,11 +36,11 @@ Each implementation PR references its issue and closes only acceptance criteria 
 
 Device records need a stable device ID, serial number, model, location, firmware/config versions, enrollment state and credential lifecycle. A model name such as Classic is not a device ID.
 
-Track connection state separately from business availability and hardware health. Heartbeats carry device time and server receive time; stale data is explicitly displayed. Heartbeat expiry and MQTT last-will messages inform presence. A broker outage must not be presented as confirmed device health information.
+Track connection state separately from business availability and hardware health. The implemented heartbeat uses server receive time for presence; a future hardware protocol may also report device time. Stale data is explicitly displayed. Heartbeat expiry and MQTT last-will messages inform presence. A broker outage must not be presented as confirmed device health information.
 
-Proposed versioned topic scope: `v1/{workspaceId}/devices/{deviceId}/...` with suffixes `status`, `telemetry`, `events`, `commands`, and `command-results`. Broker ACLs restrict each credential to its assigned scope. Credentials and broker configuration stay outside source control.
+The implemented topic scope uses `events` and `commands`. The broader proposed versioned topic scope is: `v1/{workspaceId}/devices/{deviceId}/...` with suffixes `status`, `telemetry`, `events`, `commands`, and `command-results`. Broker ACLs restrict each credential to its assigned scope. Credentials and broker configuration stay outside source control.
 
-Versioned message envelopes contain an event/message ID, device ID, timestamp and validated payload. Business events are deduplicated and support replay after reconnection. Commands have a command ID, actor, type, expiry and result history: queued, sent, acknowledged, succeeded, failed or timed out. Transport delivery acknowledgement is not execution success. Commands must be idempotent where retried; expired commands must not execute after reconnect. Never retain executable command messages.
+The implemented v1 message has a version and event ID; the authenticated topic supplies device identity and the server records receipt time. Future hardware envelopes may add a device timestamp. Business events are deduplicated and support replay after reconnection. Commands have a command ID, actor, type, expiry and result history: queued, sent, acknowledged, succeeded, failed or timed out. Transport delivery acknowledgement is not execution success. Commands must be idempotent where retried; expired commands must not execute after reconnect. Never retain executable command messages.
 
 The simulator should exercise enrollment, heartbeat, disconnect, reconnect, duplicate events and command success/failure/timeout without physical hardware. Start with a harmless diagnostic command. Persist authoritative state and command history before broadcasting UI changes. Browser reconnects load a fresh authorized snapshot.
 
@@ -60,7 +60,7 @@ Alerts cover stale/offline devices, printer/camera failures, low consumables and
 
 Baseline checks: `npm ci`, `npm run build`, `npm test`; smoke-test compiled routes and static assets. Browser visual/interaction verification has not been run because no connected browser was available.
 
-Future milestones require authorization/tenant-isolation tests, database migration/persistence tests, protocol validation and idempotency tests, reconnect/timeout tests and hand-calculated payment/refund reporting fixtures. Add real broker integration checks for the MQTT milestone.
+The suite now includes authorization/workspace isolation, migration/persistence, protocol validation, idempotency, reconnect/timeout and real Aedes MQTT-over-WebSocket tests. Payment milestones still require hand-calculated payment/refund reporting fixtures.
 
 ## Decisions for implementation issues
 

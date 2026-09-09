@@ -17,22 +17,27 @@
     "watch:client": "tsc -p tsconfig.client.json --watch",
     "typecheck": "tsc -p tsconfig.test.json && tsc -p tsconfig.client.json --noEmit",
     "user:create": "tsx src/manage.ts create-user",
-    "bookings:import": "tsx src/manage.ts import-bookings"
+    "bookings:import": "tsx src/manage.ts import-bookings",
+    "device:simulate": "tsx src/simulator.ts"
   },
   "engines": {
     "node": ">=22.13"
   },
   "dependencies": {
+    "aedes": "1.1.2",
     "alpinejs": "3.14.9",
     "ejs": "3.1.10",
     "express": "5.1.0",
-    "htmx.org": "2.0.10"
+    "htmx.org": "2.0.10",
+    "mqtt": "5.15.2",
+    "ws": "8.21.3"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.3",
     "@types/alpinejs": "3.13.11",
     "@types/express": "5.0.6",
     "@types/node": "22.20.1",
+    "@types/ws": "8.18.1",
     "daisyui": "5.7.32",
     "tailwindcss": "4.3.3",
     "tsx": "4.23.13",

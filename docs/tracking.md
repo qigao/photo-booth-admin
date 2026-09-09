@@ -11,8 +11,12 @@ Repository: https://github.com/qigao/photo-booth-admin (private).
 - [P1: Payment ledger and revenue analysis](https://github.com/qigao/photo-booth-admin/issues/7)
 - [P1/P2: Device alerts, configuration rollout and maintenance](https://github.com/qigao/photo-booth-admin/issues/8)
 
-The foundation PR delivers the current dashboard and design only. Device connectivity, production identity, payments and operations remain open work.
+The foundation PR delivers the initial dashboard and design. Later stacked increments add identity, device registry and MQTT below; payments and physical hardware integration remain open work.
 
-Database/authentication increment: SQLite migrations, workspace-scoped HTTP access, admin/viewer accounts, CSRF-protected sessions, audit history and explicit legacy import. Issue #3 remains open for live-connection scoping and device-command auditing, delivered with #4/#5.
+Database/authentication increment: SQLite migrations, workspace-scoped HTTP access, admin/viewer accounts, CSRF-protected sessions, audit history and explicit legacy import. The MQTT increment below extends this to live-connection scoping and device-command auditing.
 
-Device registry increment (#4): physical locations/devices, globally unique serials, detail/edit/filter UI, and hashed provisioning credential lifecycle are implemented. Actual broker enrollment, heartbeat and live status remain #5; no real hardware connectivity is claimed.
+Device registry increment (#4): physical locations/devices, globally unique serials, detail/edit/filter UI, and hashed provisioning credential lifecycle are implemented. Broker enrollment, heartbeat and live status follow in #5 below; no real hardware connectivity is claimed.
+
+MQTT increment (#5): embedded Aedes over WS, credential topic ACLs, persisted telemetry/dedupe and diagnostic commands, simulator and authenticated live device snapshots. Includes shared sidebar/topbar/icons across all authenticated pages per UI feedback. Protocol, limits and deployment boundaries: [docs/mqtt.md](mqtt.md). Hardware and production TLS verification remain follow-up work.
+
+- [Shared admin navigation regression](https://github.com/qigao/photo-booth-admin/issues/12)

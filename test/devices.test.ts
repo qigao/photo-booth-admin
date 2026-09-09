@@ -63,7 +63,7 @@ test('migration preserves existing users and bookings; device credentials persis
     store.close();
     // Reconstruct the previous version's database by removing only the new empty tables.
     const previous = new DatabaseSync(file);
-    try { previous.exec('DROP TABLE devices; DROP TABLE locations; DELETE FROM schema_migrations WHERE version=2;'); }
+    try { previous.exec('DROP TABLE device_events; DROP TABLE device_commands; DROP TABLE devices; DROP TABLE locations; DELETE FROM schema_migrations WHERE version>=2;'); }
     finally { previous.close(); }
     store = new PlatformStore(file);
     assert.equal(store.session(session.token)?.user?.id, actor.id);

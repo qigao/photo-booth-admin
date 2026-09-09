@@ -1,0 +1,189 @@
+import type { Server, IncomingMessage } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { Transform, Duplex } from 'node:stream';
+import { Aedes, type Client } from 'aedes';
+import { WebSocketServer, WebSocket, createWebSocketStream } from 'ws';
+import type { PlatformStore } from '../store.js';
+import type { Device } from './types.js';
+import { parseEvent, type Command } from './telemetry.js';
+
+const prefix = (device: Device) => `v1/${device.workspaceId}/devices/${device.id}`;
+const sessionToken = (req: IncomingMessage) => (req.headers.cookie ?? '').split(';').map(v => v.trim()).find(v => v.startsWith('frame_session='))?.slice(14) ?? '';
+
+// Bound a complete MQTT packet even when its bytes span many WebSocket messages.
+class PacketLimit extends Transform {
+  private state = 0;
+  private length = 0;
+  private multiplier = 1;
+  private remaining = 0;
+  override _transform(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null, data?: Buffer) => void): void {
+    for (const byte of chunk) {
+      if (this.state === 0) { this.state = 1; this.length = 0; this.multiplier = 1; }
+      else if (this.state === 1) {
+        this.length += (byte & 127) * this.multiplier;
+        if (this.length > 8192 || this.multiplier > 128 ** 3) { done(new Error('MQTT packet too large')); return; }
+        if (byte & 128) this.multiplier *= 128;
+        else { this.remaining = this.length; this.state = this.remaining ? 2 : 0; }
+      } else if (--this.remaining === 0) this.state = 0;
+    }
+    done(null, chunk);
+  }
+}
+
+export async function attachRuntime(server: Server, store: PlatformStore, options: { publicOrigin?: string; tickMs?: number } = {}) {
+  const broker = await Aedes.createBroker({ connectTimeout: 5000, drainTimeout: 1000, queueLimit: 10, maxClientsIdLength: 64 });
+  const mqtt = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: false });
+  const live = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
+  const identities = new WeakMap<Client, Device>();
+  const active = new Map<string, Client>();
+  const browsers = new Map<WebSocket, { token: string; deviceId: string; workspaceId: string }>();
+  let stopping = false;
+  const current = (client: Client): Device | null => {
+    const identity = identities.get(client);
+    if (!identity) return null;
+    const device = store.devices.get(identity.workspaceId, identity.id);
+    return device?.credentialStatus === 'active' && device.credentialVersion === identity.credentialVersion ? device : null;
+  };
+  broker.preConnect = (client, packet, done) => {
+    let valid = packet.clean === true && packet.clientId === packet.username && typeof packet.keepalive === 'number' && packet.keepalive > 0 && packet.keepalive <= 30;
+    if (packet.will) {
+      try {
+        const event = parseEvent(JSON.parse(packet.will.payload.toString()));
+        const device = store.devices.authenticate(packet.username ?? '', packet.password?.toString() ?? '');
+        valid &&= !!device && packet.will.topic === `${prefix(device)}/events` && !packet.will.retain && event.type === 'offline';
+      } catch { valid = false; }
+    }
+    done(valid ? null : new Error('CONNECT denied'), valid);
+  };
+  broker.authenticate = (client, username, password, done) => {
+    const allowed = store.consumeLimit(`mqtt-auth:${username ?? ''}`, 30, 60_000);
+    const device = allowed ? store.devices.authenticate(username ?? '', password?.toString() ?? '') : null;
+    if (device && client.id === device.id) identities.set(client, device);
+    done(null, !!device && client.id === device.id);
+  };
+  broker.authorizePublish = (client, packet, done) => {
+    // Internal broker publications include LWT. Connectivity is recorded from the
+    // authenticated disconnect lifecycle below, never from an unscoped LWT payload.
+    if (!client) { done(); return; }
+    const device = current(client);
+    if (!device || active.get(device.id) !== client || packet.topic !== `${prefix(device)}/events` || packet.retain || packet.qos > 1 || packet.payload.length > 4096) { done(new Error('Publish denied')); return; }
+    try {
+      if (!store.consumeLimit(`mqtt-events:${device.id}`, 120, 60_000)) throw new Error('Event rate exceeded');
+      store.telemetry.ingest(device, JSON.parse(packet.payload.toString()));
+      done();
+    } catch { done(new Error('Invalid device event')); }
+  };
+  broker.authorizeSubscribe = (client, subscription, done) => {
+    const device = current(client);
+    done(null, device && subscription.topic === `${prefix(device)}/commands` && subscription.qos <= 1 ? subscription : null);
+  };
+  broker.authorizeForward = (client, packet) => {
+    const device = current(client);
+    if (!device || packet.topic !== `${prefix(device)}/commands` || packet.retain) return null;
+    try {
+      const value = JSON.parse(packet.payload.toString()) as { expiresAt?: number };
+      return typeof value.expiresAt === 'number' && value.expiresAt > Date.now() ? packet : null;
+    } catch { return null; }
+  };
+  broker.on('client', client => {
+    const device = identities.get(client);
+    if (device) active.set(device.id, client);
+  });
+  broker.on('clientDisconnect', client => {
+    const device = identities.get(client);
+    if (!device || active.get(device.id) !== client) return;
+    active.delete(device.id);
+    store.telemetry.ingest(device, { v: 1, id: randomUUID(), type: 'offline' });
+  });
+  // Expected malformed/unauthorized clients must not become unhandled errors or log secrets.
+  broker.on('clientError', () => {});
+  broker.on('connectionError', () => {});
+  const dispatch = (command: Command) => {
+    const client = active.get(command.deviceId);
+    if (!client || !current(client) || command.expiresAt <= Date.now() || !['pending', 'acknowledged'].includes(command.status)) return;
+    const device = current(client)!;
+    broker.publish({ cmd: 'publish', dup: false, topic: `${prefix(device)}/commands`, qos: 1, retain: false,
+      payload: Buffer.from(JSON.stringify({ v: 1, type: 'diagnostic', id: command.id, expiresAt: command.expiresAt })) }, () => {});
+  };
+  const sendPending = (client: Client) => {
+    const device = current(client);
+    if (device) for (const command of store.telemetry.commands(device.workspaceId, device.id)) dispatch(command);
+  };
+  broker.on('subscribe', (_subscriptions, client) => sendPending(client));
+  store.telemetry.on('command', dispatch);
+
+  const snapshot = (socket: WebSocket) => {
+    const identity = browsers.get(socket);
+    if (!identity || socket.readyState !== WebSocket.OPEN) return;
+    const user = store.session(identity.token)?.user;
+    const device = user?.workspaceId === identity.workspaceId ? store.devices.get(user.workspaceId, identity.deviceId) : null;
+    if (!user || !device) { socket.close(1008, 'Session expired'); return; }
+    const payload = JSON.stringify({ type: 'snapshot', device, commands: store.telemetry.commands(user.workspaceId, device.id) });
+    if (socket.bufferedAmount > 65536) { socket.terminate(); return; }
+    socket.send(payload);
+  };
+  const changed = (workspaceId: string) => {
+    for (const [socket, identity] of browsers) if (identity.workspaceId === workspaceId) snapshot(socket);
+  };
+  store.telemetry.on('change', changed);
+  const credentialChanged = (deviceId: string) => {
+    const client = active.get(deviceId);
+    if (client && !current(client)) client.close();
+  };
+  store.devices.on('credential', credentialChanged);
+  const upgrade = (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
+    const reject = (status: number) => { socket.end(`HTTP/1.1 ${status} Rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
+    if (stopping) { reject(503); return; }
+    let url: URL;
+    try {
+      if (!req.url?.startsWith('/') || req.url.startsWith('//')) throw new Error('Invalid target');
+      url = new URL(req.url, 'http://localhost');
+    } catch { reject(400); return; }
+    if (url.pathname === '/mqtt') {
+      if (mqtt.clients.size >= 1000 || !store.consumeLimit(`mqtt-upgrade:${req.socket.remoteAddress}`, 120, 60_000)) { reject(429); return; }
+      mqtt.handleUpgrade(req, socket, head, ws => {
+        const stream = createWebSocketStream(ws);
+        const limit = new PacketLimit();
+        // Duplex input is gated independently from broker output.
+        const duplex = Duplex.from({ readable: stream.pipe(limit), writable: stream });
+        const close = () => { ws.terminate(); limit.destroy(); duplex.destroy(); };
+        ws.on('error', close); stream.on('error', close); limit.on('error', close); duplex.on('error', close);
+        ws.on('close', () => { limit.destroy(); duplex.destroy(); });
+        broker.handle(duplex, req);
+      });
+    } else if (url.pathname === '/live') {
+      const token = sessionToken(req);
+      const user = store.session(token)?.user;
+      const deviceId = url.searchParams.get('device') ?? '';
+      if (req.headers.origin !== (options.publicOrigin ?? `http://${req.headers.host}`)) { reject(403); return; }
+      if (!user) { reject(401); return; }
+      if (!store.devices.get(user.workspaceId, deviceId)) { reject(404); return; }
+      if (live.clients.size >= 1000 || [...browsers.values()].filter(b => b.token === token).length >= 10) { reject(429); return; }
+      live.handleUpgrade(req, socket, head, ws => {
+        browsers.set(ws, { token, deviceId, workspaceId: user.workspaceId });
+        ws.on('error', () => ws.terminate());
+        ws.on('close', () => browsers.delete(ws));
+        ws.on('message', () => ws.close(1008, 'Read only connection'));
+        snapshot(ws);
+      });
+    } else reject(404);
+  };
+  server.on('upgrade', upgrade);
+  store.telemetry.recover();
+  let ticks = 0;
+  const timer = setInterval(() => {
+    store.telemetry.sweep();
+    ticks++;
+    for (const [id, client] of active) { credentialChanged(id); if (ticks % 5 === 0) sendPending(client); }
+    for (const [socket, identity] of browsers) if (!store.session(identity.token)?.user) socket.close(1008, 'Session expired');
+  }, options.tickMs ?? 1000);
+  timer.unref();
+  return { async close() {
+    stopping = true; clearInterval(timer); server.off('upgrade', upgrade);
+    store.telemetry.off('change', changed); store.telemetry.off('command', dispatch); store.devices.off('credential', credentialChanged);
+    for (const socket of live.clients) socket.terminate();
+    for (const socket of mqtt.clients) socket.terminate();
+    await new Promise<void>(resolve => broker.close(resolve));
+    await Promise.all([new Promise<void>(resolve => mqtt.close(() => resolve())), new Promise<void>(resolve => live.close(() => resolve()))]);
+  } };
+}

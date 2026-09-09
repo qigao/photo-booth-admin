@@ -2,6 +2,7 @@ import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import type { Booking, BookingInput, AuditEntry, Role, Session, User, UserCredential, Workspace } from './types.js';
 import { openDatabase } from './database.js';
 import { parseBooking, parseLegacyBookings } from './booking-validation.js';
+import { TelemetryStore } from './devices/telemetry.js';
 import { DeviceRegistry } from './devices/store.js';
 
 const userColumns = `u.id, u.email, u.workspace_id AS workspaceId, w.name AS workspaceName, u.role`;
@@ -10,8 +11,10 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 export class PlatformStore {
   private readonly db;
   readonly devices: DeviceRegistry;
+  readonly telemetry: TelemetryStore;
   constructor(file: string) {
     this.db = openDatabase(file);
+    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
   }
   close(): void { this.db.close(); }

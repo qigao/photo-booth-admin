@@ -51,6 +51,20 @@ const migrations = [
      FOREIGN KEY(workspace_id,location_id) REFERENCES locations(workspace_id,id)
    ) STRICT;
    CREATE INDEX devices_workspace ON devices(workspace_id,location_id);`,
+  `CREATE TABLE device_events (
+     device_id TEXT NOT NULL REFERENCES devices(id), event_id TEXT NOT NULL,
+     received_at INTEGER NOT NULL, PRIMARY KEY(device_id,event_id)
+   ) STRICT;
+   CREATE TABLE device_commands (
+     id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id),
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id), actor_id TEXT NOT NULL,
+     request_key TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+     status TEXT NOT NULL CHECK(status IN ('pending','acknowledged','succeeded','failed','timed-out')),
+     acknowledged_at INTEGER, completed_at INTEGER, message TEXT,
+     UNIQUE(workspace_id,device_id,request_key)
+   ) STRICT;
+   CREATE INDEX commands_device ON device_commands(workspace_id,device_id,created_at DESC);
+   CREATE INDEX commands_expiry ON device_commands(status,expires_at);`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

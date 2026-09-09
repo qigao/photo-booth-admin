@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { User } from '../types.js';
@@ -16,8 +17,8 @@ function textField(value: unknown, name: string, max: number): string {
   return value.trim();
 }
 
-export class DeviceRegistry {
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void) {}
+export class DeviceRegistry extends EventEmitter {
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void) { super(); }
 
   private transaction<T>(operation: () => T): T {
     this.db.exec('BEGIN IMMEDIATE');
@@ -95,7 +96,7 @@ export class DeviceRegistry {
 
   issueCredential(actor: User, id: string): string {
     adminOnly(actor);
-    return this.transaction(() => {
+    const token = this.transaction(() => {
       const device = this.get(actor.workspaceId, id);
       if (!device) throw new RegistryError(404, 'Device not found');
       const token = randomBytes(32).toString('hex');
@@ -104,6 +105,8 @@ export class DeviceRegistry {
       this.audit(actor, 'device.credential.issued', id, 'succeeded');
       return token;
     });
+    this.emit('credential', id);
+    return token;
   }
 
   revokeCredential(actor: User, id: string): void {
@@ -113,9 +116,10 @@ export class DeviceRegistry {
       this.db.prepare("UPDATE devices SET credential_hash=NULL,credential_status='revoked' WHERE workspace_id=? AND id=?").run(actor.workspaceId, id);
       this.audit(actor, 'device.credential.revoked', id, 'succeeded');
     });
+    this.emit('credential', id);
   }
 
-  // For the future broker adapter. Authentication does not establish connectivity.
+  // Broker authentication does not establish hardware readiness.
   authenticate(id: string, token: string): Device | null {
     if (!/^[a-f0-9]{64}$/.test(token)) return null;
     const row = this.db.prepare("SELECT workspace_id AS workspaceId,credential_hash AS hash FROM devices WHERE id=? AND credential_status='active'").get(id);

@@ -1,0 +1,56 @@
+# MQTT device loop (provisional v1)
+
+This milestone provides an embedded Aedes broker and a simulator. No physical camera, printer or payment hardware has been integrated. Confirm hardware capabilities before adding operations. Only a read-only `diagnostic` command is accepted.
+
+## Start a simulator
+
+1. Start the app with `npm start` and sign in as an administrator.
+2. Create a location and register a device. Issue its credential and copy the device ID, workspace ID and one-time secret.
+3. In another terminal set environment variables `FRAME_DEVICE_ID`, `FRAME_WORKSPACE_ID`, and `FRAME_DEVICE_CREDENTIAL` to those values. Set `FRAME_MQTT_URL` to `ws://127.0.0.1:3000/mqtt`, then run `npm run device:simulate`.
+
+The simulator receives credentials through environment variables. Its diagnostic receipt cache is `data/simulator.sqlite` (override `FRAME_SIM_STATE`); it stores command IDs/results, never credentials. Do not put credentials in source or URLs.
+
+Set `FRAME_SIM_MODE` to `success` (default), `failure`, `timeout` (acknowledges but never completes), `duplicate` (repeats heartbeat/result IDs), `offline` (disconnects after two seconds), or `reconnect` (drops transport after two seconds and automatically reconnects). Ctrl+C stops the simulator. After reconnect or process restart, handled command IDs return the same persisted receipts until expiry. Open the device detail page and click Run diagnostic.
+
+## Transport and authorization
+
+The app binds loopback, exposing MQTT 3.1.1 over WebSocket at `/mqtt`. Connect with device UUID as username/client ID, the issued credential as password, clean session enabled, and keepalive between 1 and 30 seconds. Credentials are checked against SQLite hashes. Rotation/revocation denies further operations and closes the active connection. One client ID per device; replacement connections must authenticate.
+
+Devices publish only `v1/{workspaceId}/devices/{deviceId}/events`, and subscribe only to their exact `/commands` topic. Wildcards, foreign topics, retained messages and QoS 2 are denied. MQTT packets are capped at 8 KiB across fragmented WS messages; event payloads at 4 KiB. Limits: 120 event attempts/minute/device, 30 connection attempts/minute/device, 120 upgrades/minute/direct IP, 1,000 MQTT sockets and 1,000 live sockets. Reverse proxies share the IP bucket; tune deliberately before a large fleet rollout.
+
+In production, terminate TLS at an HTTPS reverse proxy, set `NODE_ENV=production` and `FRAME_PUBLIC_ORIGIN=https://admin.example.com`, and forward WebSocket upgrades for `/mqtt` and `/live` to loopback. Devices use `wss://admin.example.com/mqtt`; the simulator rejects non-loopback plaintext WS. TLS termination is documented, not provisioned or certificate-tested by this change.
+
+Browser `/live?device={UUID}` requires the existing HttpOnly session cookie, an exact same-origin Origin header and workspace ownership. It sends a current device and latest 30 commands on connect/reconnect and after changes. Sessions are revalidated before snapshots and once per second. Viewers may read; only admins create commands through CSRF-protected HTTP POST. Each session may open ten live sockets. Slow clients are disconnected rather than queued indefinitely.
+
+## Messages
+
+Event IDs are UUIDv4, generated once and reused on retransmission. Unknown versions, types/fields and invalid enums are rejected. Receipt time is server-owned. JSON examples (replace placeholders with UUIDv4 values):
+
+```json
+{"v":1,"id":"<event UUID>","type":"heartbeat","availability":"available","health":"healthy","firmware":"sim-1","config":"1"}
+{"v":1,"id":"<event UUID>","type":"offline"}
+{"v":1,"id":"<event UUID>","type":"ack","commandId":"<command UUID>"}
+{"v":1,"id":"<event UUID>","type":"result","commandId":"<command UUID>","outcome":"succeeded","message":"Diagnostic passed"}
+```
+
+Availability: `available`, `busy`, `maintenance`. Health: `healthy`, `warning`, `fault`. Firmware/config strings are 1–64 characters; result message at most 500. Outcome: `succeeded` or `failed`. Media uses HTTPS, not MQTT.
+
+Clients may set an unretained offline event as last will on their own events topic. The server records offline from the authenticated disconnect lifecycle, so late wills from older connections cannot overwrite replacement state. Missing heartbeats become stale after 30 seconds; stale/offline resets availability and health to unknown. Backend restarts mark formerly online devices stale until a fresh heartbeat arrives. Transport connect alone does not imply hardware readiness.
+
+Commands are unretained QoS 1 messages:
+
+```json
+{"v":1,"type":"diagnostic","id":"<command UUID>","expiresAt":1789000000000}
+```
+
+The POST request key deduplicates browser retries. Commands persist with actor, creation/expiry times, ack/result timestamps and status. One in-flight diagnostic per device; expiry is 30 seconds. Pending/acknowledged commands retry with the same ID every five seconds and on resubscribe. Broker PUBACK is not execution success. State moves from pending to acknowledged, then succeeded/failed; absent results become timed-out. Late results and terminal-state replays cannot change that outcome. Devices must reject expired commands and cache results by command ID before returning them.
+
+## Persistence and boundaries
+
+SQLite transactions commit event dedupe, command state and audit together. Dedupe survives reconnects and restarts. Commands recover from SQLite; the embedded broker uses clean, in-memory sessions and never retains executable messages. Run one process per database. Authorized reconnect snapshots recover browser state without replaying a lossy event feed.
+
+Dedupe IDs and command/audit history currently have no automatic deletion. Plan disk monitoring and an explicit archival/replay-horizon policy before high-volume use. Clustering, firmware rollout, hardware semantics, per-location grants and production TLS validation remain follow-up work.
+
+Tests use real MQTT.js/ws clients against Aedes for auth/ACL/retained-message rejection, payload validation, scoped browser upgrades, credential rotation/revocation, role/CSRF boundaries, heartbeat/results, simulator modes and persisted replay/audit rollback. Docker is not required.
+
+References: [Aedes](https://github.com/moscajs/aedes), [MQTT.js](https://github.com/mqttjs/MQTT.js), [ws upgrade authentication](https://github.com/websockets/ws#client-authentication).
