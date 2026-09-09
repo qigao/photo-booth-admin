@@ -66,6 +66,8 @@ This does not establish manual-operation replay safety. Isolated reproduction sh
 
 Chrome also verifies draft Escape/focus restoration, hidden-location exclusion, 390px draft overflow and rejection of a pre-opened draft after publish permission revocation. It does not submit an actual rollback or establish physical firmware application. Existing domain/MQTT tests cover rollback protocol behavior separately. Full role matrices and hardware acceptance remain open.
 
+The follow-up rollback-submission scenario publishes a second version through Chrome, opens its comparison modal (3000 current versus 2500 previous minor units), selects the first immutable version and submits rollback. The stored deployment targets the first version, retains the second published binding, is queued and has no confirmed applied version. An older retry form left open in another tab then returns 409; deployment count and latest rollback intent remain unchanged. This supersedes the earlier browser-submission gap above, while physical application remains unverified.
+
 ## Unified Overview update
 
 Issue #65 replaces the duplicate Dealer home landing with Overview. The browser suite now has ten behavior scenarios plus its parent (eleven reported tests). Date-filter and day/week/month checks run on Analytics. It additionally verifies icon-only Alpine AJAX windows, message-detail dialogs, hide/reopen controls and cancellation of delayed responses after closing. Existing location CRUD checks use the new list dialog. See `docs/overview-events.md` for the current architecture and backend daemon configuration.
