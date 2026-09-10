@@ -7,7 +7,7 @@ import { chromium } from 'playwright-core';
 import { PlatformStore } from '../../src/store.js';
 import { createApp } from '../../src/app.js';
 
-test('settlement receipt modals preserve pending balance until an independent user verifies',{timeout:30000},async()=>{
+test('settlement review, receipt and export enforce independent finance authorization',{timeout:45000},async()=>{
  const store=new PlatformStore(':memory:'),ws=store.createWorkspace('Finance browser');
  const owner=store.createUser({email:'finance-owner@test.com',passwordHash:'unused',workspaceId:ws.id,role:'admin'});
  const reviewer=store.createUser({email:'finance-reviewer@test.com',passwordHash:'unused',workspaceId:ws.id,role:'viewer'});
@@ -22,10 +22,22 @@ test('settlement receipt modals preserve pending balance until an independent us
  try{
   browser=await chromium.launch(process.env.FRAME_BROWSER_EXECUTABLE?{executablePath:process.env.FRAME_BROWSER_EXECUTABLE,headless:true}:process.env.FRAME_BROWSER_CHANNEL==='chrome'?{channel:'chrome',headless:true}:{headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'}),session=store.createSession(owner.id);
+  await context.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
   await context.addCookies([{name:'frame_session',value:session.token,url:base,httpOnly:true,sameSite:'Lax'}]);const page=await context.newPage();page.setDefaultTimeout(5000);
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/settlements/'+bill.id);
   assert.equal(await page.getByRole('button',{name:'Review & freeze'}).count(),0);
-  store.settlements.reviewBill(reviewer,bill.id);store.settlements.makePayable(owner,bill.id);await page.reload();
+  const reviewSession=store.createSession(reviewer.id);
+  await context.addCookies([{name:'frame_session',value:reviewSession.token,url:base,httpOnly:true,sameSite:'Lax'}]);await page.reload();
+  const freezeButton=page.getByRole('button',{name:'Review & freeze',exact:true});await freezeButton.click();
+  const freeze=page.getByRole('dialog',{name:'Review and freeze bill',exact:true});await freeze.waitFor({state:'visible'});
+  await page.keyboard.press('Escape');await freeze.waitFor({state:'hidden'});
+  await freezeButton.locator(':scope:focus').waitFor({state:'visible'});
+  await freezeButton.click();await Promise.all([page.waitForNavigation(),freeze.getByRole('button',{name:'Confirm',exact:true}).click()]);
+  const reviewed=store.settlements.bill(ws.id,bill.id,null);assert.equal(reviewed.status,'reviewed');assert.equal(reviewed.reviewerId,reviewer.id);
+  await page.getByRole('button',{name:'Mark payable',exact:true}).click();
+  await Promise.all([page.waitForNavigation(),page.getByRole('dialog',{name:'Mark bill payable',exact:true}).getByRole('button',{name:'Confirm',exact:true}).click()]);
+  assert.equal(store.settlements.bill(ws.id,bill.id,null).status,'payable');
+  await context.addCookies([{name:'frame_session',value:session.token,url:base,httpOnly:true,sameSite:'Lax'}]);await page.reload();
   const lateOrder=randomUUID();store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'order',orderId:lateOrder,transactionId:randomUUID(),amountMinor:100,currency:'CNY',paidAt:at+1,photoCount:0,photos:[]},at+1,'simulation');store.workflows.simulatePayment(owner,lateOrder,{requestKey:'late-payment'},at+1);
   await page.reload();assert.ok(await page.getByText('unsynchronized evidence',{exact:true}).isVisible());
   store.settlements.sync(owner,location.id);const supplement=store.settlements.createBill(owner,{locationId:location.id,source:'simulation',currency:'CNY',from:at-1000,to:at+1000,requestKey:'supplemental-bill'});store.settlements.reviewBill(reviewer,supplement.id);await page.reload();
@@ -35,7 +47,7 @@ test('settlement receipt modals preserve pending balance until an independent us
   await Promise.all([page.waitForNavigation(),receipt.getByRole('button',{name:'Confirm',exact:true}).click()]);
   assert.equal(store.settlements.bill(ws.id,bill.id,null).totals.pendingMinor,2000);
   assert.equal(await page.getByRole('button',{name:'Verify receipt',exact:true}).count(),0);
-  const reviewSession=store.createSession(reviewer.id);await context.addCookies([{name:'frame_session',value:reviewSession.token,url:base,httpOnly:true,sameSite:'Lax'}]);await page.reload();
+  await context.addCookies([{name:'frame_session',value:reviewSession.token,url:base,httpOnly:true,sameSite:'Lax'}]);await page.reload();
   await page.getByRole('button',{name:'Verify receipt',exact:true}).click();const verify=page.getByRole('dialog',{name:'Verify receipt',exact:true});
   await page.keyboard.press('Escape');await verify.waitFor({state:'hidden'});await page.getByRole('dialog',{name:'Settlement bill',exact:true}).waitFor({state:'visible'});await page.getByRole('dialog',{name:'Settlement bill',exact:true}).getByRole('button',{name:'Verify receipt',exact:true}).locator(':scope:focus').waitFor({state:'visible'});
   await page.getByRole('button',{name:'Verify receipt',exact:true}).click();await verify.getByLabel('Reason',{exact:true}).fill('Independently matched statement');
@@ -45,6 +57,19 @@ test('settlement receipt modals preserve pending balance until an independent us
   if(process.env.FRAME_BROWSER_SCREENSHOTS)await page.screenshot({path:process.env.FRAME_BROWSER_SCREENSHOTS+'/settlement-desktop.png'});
   await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= innerWidth'));
   if(process.env.FRAME_BROWSER_SCREENSHOTS)await page.screenshot({path:process.env.FRAME_BROWSER_SCREENSHOTS+'/settlement-mobile.png'});
+  const exportLink=page.getByRole('link',{name:'Export bill',exact:true}),exportUrl=base+`/settlements/${bill.id}/export.csv`;
+  let downloads=0;page.on('download',()=>downloads++);
+  const downloadEvent=page.waitForEvent('download');await exportLink.click();const download=await downloadEvent;
+  assert.equal(download.suggestedFilename(),`settlement-${bill.id}.csv`);
+  const stream=await download.createReadStream();assert.ok(stream);const chunks:Buffer[]=[];for await(const chunk of stream)chunks.push(Buffer.from(chunk));
+  const bytes=Buffer.concat(chunks),csv=bytes.toString('utf8');assert.deepEqual([...bytes.subarray(0,3)],[239,187,191]);assert.equal(await download.failure(),null);
+  for(const row of ['"Status","simulated_paid"','"Source","simulation"','"Currency","CNY"','"Gross minor units",2000','"Refund minor units",0','"Net minor units",2000','"Fees minor units",0','"Due minor units",2000','"Payment reference","BANK-BROWSER"','"Receipt verification","Independently verified"',`"Verified by","${reviewer.id}"`])assert.ok(csv.includes(row+'\r\n'),row);
+  assert.ok(csv.includes('"'+orderId+'"'));assert.ok(!csv.includes('"'+lateOrder+'"'),'supplemental order must not alter the original frozen bill');
+  const exportAudit=()=>store.audit(ws.id).filter(entry=>entry.action==='settlement.exported'&&entry.target===bill.id);
+  assert.equal(exportAudit().length,1);assert.equal(exportAudit()[0]!.actorId,reviewer.id);assert.equal(exportAudit()[0]!.outcome,'succeeded');
+  store.memberships.setMember(owner,reviewer.id,'operations',[location.id]);
+  const denied=page.waitForResponse(response=>response.url()===exportUrl);await exportLink.click();const forbidden=await denied;assert.equal(forbidden.status(),403);await forbidden.finished();
+  assert.equal(downloads,1);assert.equal(exportAudit().length,1);
   assert.deepEqual(errors,[]);
  }finally{await browser?.close();await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
 });

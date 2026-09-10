@@ -181,3 +181,14 @@ Review and Refresh status preserve the date inputs and filter query. Submitting 
 The 51-order HTTP fixture also covers invalid action rendering on valid page 2, resolution of the last page, stale-page error fallback to page 1, and malformed-filter422 instead of500. Successful actions retain filters and restart pagination; validation errors preserve the page unless it no longer exists. Independent review found the stale-page500 regression, which was reproduced and fixed.
 
 Final validation: 290/290 backend, 29/29 Chromium, focused installed Chrome queue scenario and build/typecheck passed. An earlier full browser run had an initial navigation timeout in this new scenario (28/29); its functional test now blocks external resources, including web fonts, and the full suite rerun passed. This does not prove the original timeout was caused exclusively by fonts. Local authenticated order review returns200 with preserved filter links after service update. Remaining role, responsibility/next-step presentation, payment channel and hardware gates stay open.
+
+
+## Settlement review and real browser export (2026-09-10)
+
+The existing settlement-controls scenario now uses the finance account's actual Review & freeze and Mark payable modals rather than calling those backend methods for the main bill. Escape restores the review opener; persisted state and reviewer identity are checked. The creator's self-review control is absent, while the underlying direct-POST denial remains backend evidence. Accounts use isolated test session cookies, not a new login-form scenario.
+
+After independent receipt verification, the browser downloads the CSV and checks its filename, UTF-8 BOM and literal monetary rows: gross/net/due2000 minor units, refunds/fees0, CNY, simulation and simulated_paid. It checks the receipt reference and verifier ID, the original order's presence and the supplemental order's absence. The successful export audit records the correct bill, finance actor and outcome.
+
+Changing that actor to operations while the export link remains on screen makes a click return403, with no second download or successful export audit. This covers a role-revocation path, not the full cross-dealer/export matrix. Simulated receipt evidence is not a bank transaction. External resources are blocked in this functional test.
+
+Validation: full Chromium29/29, focused installed Chrome settlement scenario and typecheck passed; independent review found no important issues. Tests/documentation only; no product or schema change, no live receipt/export operation.
