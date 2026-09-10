@@ -32,4 +32,4 @@
 <label class="form-control">Reason<textarea class="textarea textarea-bordered" name="reason" required maxlength="1000" rows="3" autofocus></textarea></label>
 <div class="modal-action"><button class="btn btn-ghost" type="button" @click="$el.closest('dialog').close()">Back</button><button class="btn btn-primary" type="submit" <%= action === 'relocate' && !relocationLocations.length ? 'disabled' : '' %>><%= label %></button></div></form></div>
 </dialog><% }); %>
-</main></div></body></html>
+</main></div><script defer src="/assets/device-lifecycle.js"></script></body></html>
