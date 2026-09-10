@@ -149,3 +149,15 @@ Validation after installing the matching Chromium revision: default Playwright C
 ## Remote unified Chromium verification (2026-09-10)
 
 [Actions run34420101881](https://github.com/qigao/photo-booth-admin/actions/runs/34420101881) completed successfully at `c1613de58fa0c61edde08687133a9684003b07ed`. Ubuntu CI performed `npm ci`, build/typecheck, backend tests (289 passed,0 failed), pinned Chromium installation and browser tests (27 passed,0 failed). The counts were read from the completed job log, not inferred from the overall green status. Both checks on PR #92 completed successfully. This supersedes the earlier pending status for that commit; it does not establish deployment readiness, real hardware/payment behavior, or results for later code changes.
+
+
+## Overview map access and read-only interaction (2026-09-10)
+
+`test/browser/overview-map.test.ts` uses an isolated SQLite store, the real local HTTP server and WebSocket runtime, and test session cookies. External raster tiles are blocked; this verifies local markers and lists, not tile delivery or cartographic accuracy.
+
+- A scoped manager left-clicks the empty map and a positioned marker, sees location/address/device/unknown status, and has no map mutation controls. These interactions issue no POST and preserve location records.
+- The Locations dialog opens an unpositioned site's status and focuses a positioned site using Show on map; the dialog fits a 390px viewport. An empty workspace renders its empty list without markers. Escape closes the list and restores its launcher focus. Leaflet popups are closed with their close control; their Escape behavior is not claimed here.
+- Removing a location from the member's scope while its popup is open updates the header and clears revoked names, address, marker and list entries. Revoking the session clears the other open popup and fleet summary.
+- A real authorized map response is held while access changes before the first WebSocket connection is allowed through. After the new scope renders, releasing the old response cannot restore revoked data. Both open-popup retention and first-snapshot ordering failed before their respective fixes and passed afterwards.
+
+Final local validation: 28/28 Chromium suite, focused map test on installed Chrome, 13 related backend access/runtime/event tests, and build/typecheck passed. Independent review's first-snapshot finding was reproduced and fixed. Full payment/hardware/deployment and remaining keyboard/role/resource matrix gates stay open.

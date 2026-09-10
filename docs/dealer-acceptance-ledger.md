@@ -165,3 +165,8 @@ Per user direction, the duplicate Dealer home landing is merged into Overview, d
 ### Order and settlement keyboard correction (2026-09-10)
 
 Print remaining copies and Verify receipt now restore their triggering button focus after Escape reopens detail. Both focused regressions failed before the fix and passed afterwards; full Chrome26/26 and build/typecheck pass. This does not close the complete keyboard, hardware or payment acceptance gates.
+
+
+### Overview map access correction (2026-09-10)
+
+Additional bounded evidence for 39.4, 47.5 and 49.6: real local WS scope/session revocation now clears open map popups, markers, lists and summary; stale HTTP responses cannot repopulate an old scope, including before the first WS snapshot. The browser scenario also verifies read-only marker/empty-map clicks, unpositioned status, 390px list layout, empty workspace and Locations-dialog Escape/focus. External tiles are blocked; no physical telemetry or full Leaflet keyboard claim. Current validation: full Chromium28/28, focused Chrome map test, 13 related backend tests and build/typecheck. See browser-acceptance.md for precise scope. Earlier baseline289/27 evidence remains attached to its own commit; it is not a full backend rerun for this change.

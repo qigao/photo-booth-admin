@@ -122,6 +122,7 @@
   socket.onclose=event=>{
    if(stopped)return;
    if(event.code===1008){stopped=true;clear();panel.close();document.querySelector<HTMLDialogElement>('#locations-dialog')?.close();document.querySelector('[data-location-cards]')?.replaceChildren();
+    document.dispatchEvent(new CustomEvent('fleet-access-ended'));
     document.querySelectorAll<HTMLElement>('[data-overview-finance],[data-overview-finance-note]').forEach(el=>el.hidden=true);
     document.querySelectorAll<HTMLElement>('[data-overview-money],[data-overview-revenue],[data-overview-ready],[data-overview-online],[data-overview-readiness],[data-overview-locations]').forEach(el=>el.textContent='—');
     status.textContent='Session ended. Reload to sign in.';return;}

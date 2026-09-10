@@ -241,13 +241,27 @@ if (mapElement && typeof L !== 'undefined') {
     });
   }
   let lastData = '', initial = mapElement.dataset.initialLocation;
+  let accessRevision: string | undefined, accessEpoch = 0, accessEnded = false;
+  const clearAccess = () => {
+    accessEpoch++; generation++; initial = ''; lastData = ''; fitted = false;
+    map.closePopup(); manager?.close(); clearPin();
+    editor?.reset(); deviceEditor?.reset(); deviceList?.replaceChildren(); dirty = false;
+    locations = []; devices = []; markers.clearLayers();
+    document.querySelector('[data-location-cards]')?.replaceChildren();
+    document.querySelector('[data-fleet-summary]')!.textContent = '—';
+  };
   const refresh = async () => {
-    if (disposed || document.hidden) return;
+    if (disposed || accessEnded || document.hidden) return;
+    const epoch = accessEpoch;
     try {
       const response = await fetch('/locations/map', { signal: AbortSignal.timeout(8000) });
+      if (disposed || accessEnded || epoch !== accessEpoch) return;
+      if (response.status === 401 || response.status === 403 || (response.redirected && new URL(response.url).pathname === '/login')) {
+        clearAccess(); message.textContent = 'Map access ended. Reload to sign in or check your permissions.'; return;
+      }
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Session expired');
       const data = await response.json() as { locations: MappedLocation[]; devices: MappedDevice[] };
-      if (disposed) return;
+      if (disposed || accessEnded || epoch !== accessEpoch) return;
       devices = data.devices;
       if (manager?.open || popupOpen) {
         // Update text only while an operator is using controls; preserve their draft and focus.
@@ -265,7 +279,7 @@ if (mapElement && typeof L !== 'undefined') {
       if (serialized !== lastData) { locations = data.locations; render(); lastData = serialized; }
       if (initial) { const site = locations.find(site => site.id === initial); initial = ''; if (site && manager) editLocation(site); }
       if (!pin && !manager?.open) message.textContent = `Status updated ${new Date().toLocaleTimeString()}. Select a location to view its devices.`;
-    } catch { if (!disposed) message.textContent = 'Status could not refresh; displayed counts may be out of date. Reload to retry or sign in.'; }
+    } catch { if (!disposed && !accessEnded && epoch === accessEpoch) message.textContent = 'Status could not refresh; displayed counts may be out of date. Reload to retry or sign in.'; }
   };
   const resize = new ResizeObserver(() => map.invalidateSize({ pan: false })); resize.observe(mapElement);
   document.addEventListener('device-management-changed', () => {
@@ -274,7 +288,21 @@ if (mapElement && typeof L !== 'undefined') {
     void refresh();
   });
   void refresh();
-  document.addEventListener('fleet-events', () => { if(!manager?.open && !popupOpen)void refresh(); });
+  document.addEventListener('fleet-events', event => {
+    const snapshot = (event as CustomEvent<{accessRevision: string}>).detail;
+    if (accessEnded) return;
+    if (accessRevision !== snapshot.accessRevision) {
+      // Draft/focus preservation must never retain data from an old access scope.
+      const initialSelection = accessRevision === undefined ? mapElement.dataset.initialLocation : '';
+      clearAccess();
+      initial = initialSelection;
+      accessRevision = snapshot.accessRevision;
+    }
+    if(!manager?.open && !popupOpen)void refresh();
+  });
+  document.addEventListener('fleet-access-ended', () => {
+    accessEnded = true; clearAccess(); message.textContent = 'Session ended. Reload to sign in.';
+  });
   const timer = window.setInterval(() => void refresh(), 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
   window.addEventListener('pagehide', () => { disposed = true; clearInterval(timer); resize.disconnect(); picker?.remove(); map.remove(); });
