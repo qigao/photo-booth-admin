@@ -34,7 +34,7 @@ export function installDealerHomeRoutes(app: Express, store: PlatformStore) {
         const result = store.dealerHome.details(actor,input,metric,Number(input.page??1));
         const query = queryFor({...result.filters});
         const pageUrl = (page:number) => { const params = new URLSearchParams(query); params.set('page',String(page)); return `/dealer/details/${metric}?${params}`; };
-        res.render('dealer/details',{result,money,homeUrl:`/dealer?${query}`,pageUrl});
+        res.render('dealer/details',{result,money,pageUrl});
       } else {
         const report = store.dealerHome.report(actor,input);
         if (req.path.endsWith('/data')) { res.json(report); return; }
