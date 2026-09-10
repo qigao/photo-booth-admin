@@ -30,7 +30,7 @@ Files: `views/orders/operations.ejs`, `src/simulation-daemon.ts` (only if needed
 - [x] Add HTTP rendering assertions and browser coverage for payment/refund attribution.
 - [x] Update documentation: simulated provider support is the authorized scope; real adapters are future work, not a missing input for this increment.
 - [x] Run build, complete backend suite and relevant browser suite sequentially. Review diff for credentials, scope leakage and unintended edits.
-- [ ] Commit, push, create draft PR based on `fix/owner-grant-scope`, and link issue plus #38. Keep broader roadmap and PR unmerged.
+- [x] Commit, push, create draft PR based on `fix/owner-grant-scope`, and link issue plus #38. Keep broader roadmap and PR unmerged.
 
 
 ## Verification evidence
@@ -42,3 +42,5 @@ Files: `views/orders/operations.ejs`, `src/simulation-daemon.ts` (only if needed
 - Actual database v27 -> v28 rehearsal: all original columns/rows across 71 business tables preserved; integrity and foreign-key checks passed. Snapshot stored outside Git under ignored recovery-check directory.
 - Local service updated to schema 28 after backup. Backend daemon generated attributed receipts. Ready endpoint 200; actual Chrome order-review modal at 390px showed merchant/reference, no simulator button, no horizontal overflow or page errors. Temporary test session revoked.
 - Real payment health remains unconfigured by design; this is simulation-only acceptance.
+
+Tracked by [issue #121](https://github.com/qigao/photo-booth-admin/issues/121) and [draft PR #122](https://github.com/qigao/photo-booth-admin/pull/122), stacked on #120.
