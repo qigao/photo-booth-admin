@@ -52,6 +52,8 @@ test('delivery, activation, disable and resume modals require fresh authorized p
   assert.equal(await submit('disable','Printer maintenance'),200);assert.equal(details().lifecycleState,'disabled');assert.equal(store.devices.authenticate(device.id,token),null);
   await open('resume');assert.equal(await submit('resume','Maintenance recorded'),200);assert.equal(details().lifecycleState,'delivered');
   const resumed=details();await open('activate');assert.equal(await submit('activate','Must reconnect first'),409);assert.deepEqual(details(),resumed);
+  // Error rendering reopens the dialog on Alpine's next tick after navigation.
+  await page.locator('#lifecycle-activate').waitFor({state:'visible'});
   await page.keyboard.press('Escape');await page.locator('#open-activate:focus').waitFor();
   await open('disable');store.memberships.setMember(owner,manager.id,'viewer',[location.id]);assert.equal(await submit('disable','Revoked form'),403);assert.deepEqual(details(),resumed);
   assert.equal((await page.goto(lifecycleUrl))?.status(),200);assert.equal(await page.locator('#open-disable').count(),0);assert.equal(await page.locator('dialog[id^="lifecycle-"]').count(),0);
