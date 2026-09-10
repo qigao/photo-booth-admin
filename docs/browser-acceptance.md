@@ -137,3 +137,11 @@ This closes the new-owner login gap noted above for this isolated scenario. It d
 Creating a member with mismatched passwords previously returned422 but closed the modal and lost the selected role/location. Creation error rendering now reopens the modal, shows its alert and retains only bounded email, normalized role/scope and selected known location IDs. Password inputs remain blank. The same render is used for creation rate-limit errors; member editing is unchanged.
 
 The existing account Chrome scenario now reproduces mismatch after selecting Clerk/Central shop, verifies retained values and empty passwords, confirms no account was created, then corrects and continues through creation and first password replacement. This is browser evidence for that selected-location path, not all member error or role combinations.
+
+## Consistent browser selection (2026-09-10)
+
+All browser launch sites now honor the same precedence: `FRAME_BROWSER_EXECUTABLE`, then explicit `FRAME_BROWSER_CHANNEL=chrome`, otherwise the Playwright-managed Chromium. Ten newer files previously selected installed Chrome unconditionally, so a default CI run mixed browser distributions despite installing Chromium. The prior successful Actions run34419348893 at523defc is mixed-browser evidence, not a unified Chromium result.
+
+On a new machine run `npx playwright-core install chromium` before the default suite (CI additionally uses `--with-deps`). The Windows machine needed the pinned headless-shell revision installed; the initial default run could not launch before installation.
+
+Validation after installing the matching Chromium revision: default Playwright Chromium27/27 and explicit installed Chrome27/27 passed separately; typecheck passed. Independent review confirmed all17 launch sites follow the same precedence. These local runs do not claim the new commit has completed remote CI.
