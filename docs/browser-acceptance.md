@@ -145,3 +145,7 @@ All browser launch sites now honor the same precedence: `FRAME_BROWSER_EXECUTABL
 On a new machine run `npx playwright-core install chromium` before the default suite (CI additionally uses `--with-deps`). The Windows machine needed the pinned headless-shell revision installed; the initial default run could not launch before installation.
 
 Validation after installing the matching Chromium revision: default Playwright Chromium27/27 and explicit installed Chrome27/27 passed separately; typecheck passed. Independent review confirmed all17 launch sites follow the same precedence. These local runs do not claim the new commit has completed remote CI.
+
+## Remote unified Chromium verification (2026-09-10)
+
+[Actions run34420101881](https://github.com/qigao/photo-booth-admin/actions/runs/34420101881) completed successfully at `c1613de58fa0c61edde08687133a9684003b07ed`. Ubuntu CI performed `npm ci`, build/typecheck, backend tests (289 passed,0 failed), pinned Chromium installation and browser tests (27 passed,0 failed). The counts were read from the completed job log, not inferred from the overall green status. Both checks on PR #92 completed successfully. This supersedes the earlier pending status for that commit; it does not establish deployment readiness, real hardware/payment behavior, or results for later code changes.
