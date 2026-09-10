@@ -161,29 +161,42 @@ export class TelemetryStore extends EventEmitter {
     this.emit('command', result);
     return result;
   }
+  private fulfillmentContext(actor: User, orderId: string, type: DeviceCapability) {
+    if (!uuid(orderId) || (type !== 'retry-upload' && type !== 'reprint')) throw new RegistryError(422, 'Invalid fulfillment command');
+    const order = this.orders.get(actor.workspaceId, orderId);
+    if(type==='reprint'&&this.printJobs?.summary(actor.workspaceId,orderId))throw new RegistryError(409,'Use the managed print job to print remaining copies');
+    if(type==='reprint'&&this.db.prepare("SELECT 1 FROM refund_requests WHERE workspace_id=? AND order_id=? AND status IN ('requested','approved','processing','succeeded')").get(actor.workspaceId,orderId))throw new RegistryError(409,'Printing is on refund hold');
+    this.authorize(actor, 'order.manage', order.locationId);
+    const device = this.db.prepare('SELECT credential_status,location_id,capabilities_json,lifecycle_state,ownership_started_at FROM devices WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(actor.workspaceId, order.deviceId);
+    if (!device) throw new RegistryError(409, 'Order device is no longer available');
+    if (String(device.location_id) !== order.locationId) throw new RegistryError(409, 'Device has moved since this order');
+    return {order,device};
+  }
+  assertFulfillmentEligible(actor: User, orderId: string, type: DeviceCapability, now = Date.now(), simulation = false): void {
+    const {order,device} = this.fulfillmentContext(actor, orderId, type);
+    if (device.lifecycle_state === 'disabled') throw new RegistryError(409, 'Order device is disabled');
+    // Lifecycle cutover advances this authoritative boundary even when a device
+    // returns to the same workspace and location. Legacy custody begins at zero.
+    if (order.receivedAt < Number(device.ownership_started_at)) throw new RegistryError(409, 'Device ownership has changed since this order');
+    if (order.source === 'simulation' && !simulation) throw new RegistryError(409, 'Simulation orders require an active simulation');
+    let capabilities: unknown = [];
+    try { capabilities = JSON.parse(String(device.capabilities_json)); } catch { /* reject below */ }
+    if (!Array.isArray(capabilities) || !capabilities.includes(type)) throw new RegistryError(409, 'Device does not advertise this capability');
+    if (device.credential_status !== 'active' && !simulation) throw new RegistryError(409, 'Issue a device credential first');
+    if (this.db.prepare("SELECT 1 FROM device_commands WHERE device_id=? AND status IN ('pending','acknowledged') AND expires_at>?").get(order.deviceId, now)) throw new RegistryError(409, 'A device command is already in progress');
+  }
   fulfillmentCommand(actor: User, orderId: string, type: DeviceCapability, requestKey: unknown, reason: unknown, now = Date.now(), simulation = false): Command {
     if (!uuid(requestKey) || !uuid(orderId) || (type !== 'retry-upload' && type !== 'reprint')) throw new RegistryError(422, 'Invalid fulfillment command');
     if (typeof reason !== 'string' || !reason.trim() || reason.length > 500) throw new RegistryError(422, 'Reason must contain 1–500 characters');
     const normalizedReason = reason.trim();
     const result = this.transaction(() => {
-      const order = this.orders.get(actor.workspaceId, orderId);
-      if(type==='reprint'&&this.printJobs?.summary(actor.workspaceId,orderId))throw new RegistryError(409,'Use the managed print job to print remaining copies');
-      if(type==='reprint'&&this.db.prepare("SELECT 1 FROM refund_requests WHERE workspace_id=? AND order_id=? AND status IN ('requested','approved','processing','succeeded')").get(actor.workspaceId,orderId))throw new RegistryError(409,'Printing is on refund hold');
-      this.authorize(actor, 'order.manage', order.locationId);
-      const device = this.db.prepare('SELECT credential_status,location_id,capabilities_json FROM devices WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(actor.workspaceId, order.deviceId);
-      if (!device) throw new RegistryError(409, 'Order device is no longer available');
-      if (String(device.location_id) !== order.locationId) throw new RegistryError(409, 'Device has moved since this order');
+      const {order} = this.fulfillmentContext(actor, orderId, type);
       const existing = this.db.prepare(`SELECT ${columns} FROM device_commands WHERE workspace_id=? AND device_id=? AND request_key=?`).get(actor.workspaceId, order.deviceId, requestKey) as unknown as Command | undefined;
       if (existing) {
         if (existing.type !== type || existing.orderId !== orderId || existing.reason !== normalizedReason) throw new RegistryError(409, 'Conflicting fulfillment command request');
         return existing;
       }
-      if (order.source === 'simulation' && !simulation) throw new RegistryError(409, 'Simulation orders require an active simulation');
-      let capabilities: unknown = [];
-      try { capabilities = JSON.parse(String(device.capabilities_json)); } catch { /* reject below */ }
-      if (!Array.isArray(capabilities) || !capabilities.includes(type)) throw new RegistryError(409, 'Device does not advertise this capability');
-      if (device.credential_status !== 'active' && !simulation) throw new RegistryError(409, 'Issue a device credential first');
-      if (this.db.prepare("SELECT 1 FROM device_commands WHERE device_id=? AND status IN ('pending','acknowledged') AND expires_at>?").get(order.deviceId, now)) throw new RegistryError(409, 'A device command is already in progress');
+      this.assertFulfillmentEligible(actor, orderId, type, now, simulation);
       const id = randomUUID();
       this.db.prepare("INSERT INTO device_commands(id,device_id,workspace_id,actor_id,request_key,created_at,expires_at,status,type,order_id,reason) VALUES (?,?,?,?,?,?,?,'pending',?,?,?)")
         .run(id, order.deviceId, actor.workspaceId, actor.id, requestKey, now, now + 30_000, type, orderId, normalizedReason);

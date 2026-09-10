@@ -25,6 +25,10 @@ test('order print modals show partial progress and submit only remaining copies'
   const attempt=store.printJobs.summary(ws.id,orderId)!.attempts[0]!;
   store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'fulfillment',orderId,operationId:attempt.id,stage:'print',status:'failed',sequence:1,occurredAt:Date.now(),message:'Paper jam',printedCopies:1,wastedCopies:1},Date.now(),'simulation');
   await page.reload();const review=page.getByRole('dialog',{name:'Order review',exact:true});assert.ok(await review.getByText('Partially printed',{exact:true}).isVisible());
+  assert.equal(await review.getByRole('button',{name:'Print remaining copies',exact:true}).count(),0);
+  assert.match(await review.innerText(),/does not support the managed print protocol/);
+  store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'sim-1',config:'1',printProtocol:1},Date.now(),'simulation');
+  await page.reload();
   await review.getByRole('button',{name:'Print remaining copies',exact:true}).click();const remaining=page.getByRole('dialog',{name:'Print remaining copies',exact:true});assert.match(await remaining.textContent()??'',/Print 1 remaining copies/);
   await page.keyboard.press('Escape');await remaining.waitFor({state:'hidden'});await review.waitFor({state:'visible'});await review.getByRole('button',{name:'Print remaining copies',exact:true}).locator(':scope:focus').waitFor({state:'visible'});
   await review.getByRole('button',{name:'Print remaining copies',exact:true}).click();await remaining.getByLabel('Reason',{exact:true}).fill('Complete missing copy');

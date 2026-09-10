@@ -1,0 +1,14 @@
+<section aria-labelledby="handling-title">
+<h3 id="handling-title">Handling</h3>
+<% if(nextStep) { const nextLabels={'print-plan':'Set print quantity','print-remaining':'Print remaining copies','retry-upload':'Retry upload'}; %>
+<p data-next-step="<%= nextStep.code %>"><strong>Next step:</strong> <%= nextStep.message %></p>
+<% if(nextStep.blockedReason) { %><p><%= nextStep.blockedReason %></p><% } %>
+<% if(nextStep.actionId) { %><button class="btn btn-primary" @click="<%= openAction(nextStep.actionId) %>">Continue: <%= nextLabels[nextStep.actionId] || 'Review refund' %></button><% } %>
+<% } %>
+<p>Responsible member: <strong><%= responsibility.assigneeId ? (responsibility.assigneeAvailable ? responsibility.assigneeLabel : 'Assigned member unavailable') : 'Unassigned' %></strong></p>
+<% if(canManage) { %><button id="assignment-opener" class="btn btn-outline" @click="<%= openAction('assignment') %>">Change responsible member</button><% } %>
+<p class="text-sm">Responsibility tracks follow-up. Actions still require their own permissions.</p>
+<% if(responsibility.history.length) { %><details><summary>Assignment history</summary><ol>
+<% responsibility.history.forEach(event=>{ %><li><time><%= stamp(event.createdAt) %></time> · <%= event.assigneeId ? actorLabel(event.assigneeId) : 'Unassigned' %><br><small>Changed by <%= actorLabel(event.actorId) %> · <%= event.reason %></small></li><% }); %>
+</ol></details><% } %>
+</section>

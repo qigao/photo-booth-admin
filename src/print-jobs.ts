@@ -118,10 +118,26 @@ export class PrintJobStore {
         const consumables = this.db.prepare("SELECT payload FROM supplies_history WHERE workspace_id=? AND location_id=? AND device_id=? AND source=? AND json_extract(payload,'$.observation.orderId')=? ORDER BY rowid LIMIT 1000").all(ws, job.locationId, job.deviceId, job.source, orderId).map(row => { const h = JSON.parse(String(row.payload)); return { operationId: String(h.observation.operationId ?? ''), reason: String(h.reason), at: Number(h.at), paperBefore: number(h.before?.paper), paperAfter: number(h.after?.paper), ribbonBefore: number(h.before?.ribbon), ribbonAfter: number(h.after?.ribbon) }; });
         return { ...job, attempts, state, printedCopies, wastedCopies, remainingCopies, refundHeld, consumables };
     }
-    plan(actor: User, orderId: string, copiesInput: unknown, whyInput: unknown, now = Date.now()) { return this.tx(() => { const job = this.authorized(actor, orderId), copies = qty(copiesInput), why = reason(whyInput); if (job.expectedCopies !== null)
+    assertPlanEligible(actor: User, orderId: string): void {
+        const job = this.authorized(actor, orderId);
+        if (job.expectedCopies !== null)
         fail('Print plan is already fixed'); if (this.refundHeld(job.workspaceId, orderId))
         fail('Printing is on refund hold'); if (!this.confirmed(job))
-        fail('Reconcile confirmed payment first'); job.expectedCopies = copies; this.db.prepare('UPDATE print_jobs SET payload=? WHERE id=?').run(JSON.stringify(job), job.id); this.createAttempt(job, actor, 'initial', why, copies, now); this.audit(actor, 'order.print.plan', job.id, why); }); }
+        fail('Reconcile confirmed payment first');
+        const blocked = this.deviceBlock(job, false);
+        if (blocked) fail(blocked);
+    }
+    assertRetryEligible(actor: User, orderId: string, now = Date.now()): void {
+        const job = this.authorized(actor, orderId), summary = this.summary(actor.workspaceId, orderId, now)!;
+        if (summary.refundHeld) fail('Printing is on refund hold');
+        if (!this.confirmed(job)) fail('Reconcile confirmed payment first');
+        if (summary.attempts.some(a => !terminal(a.state))) fail('Existing print result is pending or unknown; query the original attempt');
+        if (summary.remainingCopies === null) fail('Print quantity is unknown; reconcile device evidence');
+        if (summary.remainingCopies === 0) fail('All requested copies are already printed');
+        const blocked = this.deviceBlock(job);
+        if (blocked) fail(blocked);
+    }
+    plan(actor: User, orderId: string, copiesInput: unknown, whyInput: unknown, now = Date.now()) { return this.tx(() => { const job = this.authorized(actor, orderId), copies = qty(copiesInput), why = reason(whyInput); this.assertPlanEligible(actor, orderId); job.expectedCopies = copies; this.db.prepare('UPDATE print_jobs SET payload=? WHERE id=?').run(JSON.stringify(job), job.id); this.createAttempt(job, actor, 'initial', why, copies, now); this.audit(actor, 'order.print.plan', job.id, why); }); }
     retry(actor: User, orderId: string, keyInput: unknown, whyInput: unknown, now = Date.now()) {
         return this.tx(() => {
             const job = this.authorized(actor, orderId), why = reason(whyInput);
@@ -133,18 +149,8 @@ export class PrintJobStore {
                     fail('Conflicting print request');
                 return previous;
             }
-            const summary = this.summary(actor.workspaceId, orderId, now)!;
-            if (summary.refundHeld)
-                fail('Printing is on refund hold');
-            if (!this.confirmed(job))
-                fail('Reconcile confirmed payment first');
-            if (summary.attempts.some(a => !terminal(a.state)))
-                fail('Existing print result is pending or unknown; query the original attempt');
-            if (summary.remainingCopies === null)
-                fail('Print quantity is unknown; reconcile device evidence');
-            if (summary.remainingCopies === 0)
-                fail('All requested copies are already printed');
-            return this.createAttempt(job, actor, key, why, summary.remainingCopies, now);
+            this.assertRetryEligible(actor, orderId, now);
+            return this.createAttempt(job, actor, key, why, this.summary(actor.workspaceId, orderId, now)!.remainingCopies!, now);
         });
     }
     holdForRefund(ws: string, orderId: string, now = Date.now()) { const job = this.job(ws, orderId); if (!job)
@@ -166,12 +172,19 @@ export class PrintJobStore {
         if (job && this.attempts(job.id).some(a => !terminal(a.state) && a.sentAt !== null))
             fail('Print result is pending or unknown. Reconcile the original attempt before refund processing');
     }
-    private deliverable(device: Pick<Device, 'workspaceId' | 'id'>, source: Source, a: PrintAttempt, job: Job): boolean {
-        const current = this.db.prepare('SELECT location_id,print_protocol,deleted_at,lifecycle_state FROM devices WHERE id=? AND workspace_id=?').get(device.id, device.workspaceId);
-        const ownership = this.db.prepare('SELECT id FROM device_ownership_history WHERE device_id=? AND end_at IS NULL').get(device.id);
+    private deviceBlock(job: Job, requireProtocol = true): string | null {
+        const current = this.db.prepare('SELECT location_id,print_protocol,deleted_at,lifecycle_state FROM devices WHERE id=? AND workspace_id=?').get(job.deviceId, job.workspaceId);
+        if (!current || current.deleted_at !== null) return 'Order device is no longer available';
+        const ownership = this.db.prepare('SELECT id FROM device_ownership_history WHERE device_id=? AND end_at IS NULL').get(job.deviceId);
         if (job.ownershipId !== (ownership ? Number(ownership.id) : null))
-            return false;
-        if (!current || current.deleted_at !== null || current.lifecycle_state === 'disabled' || current.print_protocol !== 1 || current.location_id !== job.locationId || job.deviceId !== device.id || job.workspaceId !== device.workspaceId || job.source !== source || terminal(a.state))
+            return 'Device ownership has changed since this order';
+        if (current.location_id !== job.locationId) return 'Device has moved since this order';
+        if (current.lifecycle_state === 'disabled') return 'Order device is disabled';
+        if (requireProtocol && current.print_protocol !== 1) return 'Device does not support the managed print protocol';
+        return null;
+    }
+    private deliverable(device: Pick<Device, 'workspaceId' | 'id'>, source: Source, a: PrintAttempt, job: Job): boolean {
+        if (this.deviceBlock(job) || job.deviceId !== device.id || job.workspaceId !== device.workspaceId || job.source !== source || terminal(a.state))
             return false;
         // Querying an uncertain attempt is read-only and must continue during a refund hold.
         if (a.sentAt !== null)

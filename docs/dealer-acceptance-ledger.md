@@ -37,7 +37,7 @@
 
 | 编号 | 原验收要求 | 当前证据与未完成部分 |
 |---|---|---|
-| 41.1 | 列表支持异常类型、门店、设备、时间筛选；详情展示各环节状态、证据、责任人和下一步操作 | 异常类型/门店/设备/上海日期筛选及详情上下文已由浏览器验证。审计确认当前没有明确订单负责人，已有操作人信息也未完整呈现，下一步提示仍需实现；设计与任务由#99和order-responsibility.md跟踪，不能仅归类为待验收。 |
+| 41.1 | 列表支持异常类型、门店、设备、时间筛选；详情展示各环节状态、证据、责任人和下一步操作 | 异常类型/门店/设备/上海日期筛选及详情上下文已由浏览器验证。#99现已实现独立责任人、不可变更历史、对应操作人和基于证据/权限的下一步；Chromium及Chrome验证分配/清空/转交、并发旧表单、只读成员和提示状态变化。后端316/316、Chromium30/30、重点Chrome3/3通过；真实硬件与支付渠道验收仍开放。 |
 | 41.2 | 补传、重打和退款使用独立模态窗口，携带幂等键、原因和审计；重打必须有硬件能力支持 | Chrome已验证补打剩余份数、退款申请/独立审批及请求重放；Print remaining copies关闭后返回原按钮焦点。真实补打/补传、完整角色和其他命令模态仍待验收。 |
 | 41.3 | 分离 refund.request 与 refund.approve，申请人不能审批自己的申请；校验剩余可退金额及并发退款 | Chrome已验证独立申请/审批、同请求重放不新增、2500→1500→0可退余额与输入上限/入口；HTTP验证拒绝后释放额度。支付为后端模拟证据，真实退款渠道未接入。 |
 | 41.4 | MQTT 上报金额与支付渠道确认金额分别展示；模拟状态不能作为真实退款或到账依据 | 来源隔离有测试；真实支付确认与页面展示未验收。 |
@@ -180,3 +180,10 @@ For 47.5/49.6, the browser scenario now verifies popup Escape/close-control dism
 ### Order exception queue context (2026-09-10)
 
 Additional evidence for 41.1/41.2/49.6: browser selections independently verify exception/location/machine/Shanghai date filtering and hidden scope options. Review/refresh and print-plan submission preserve filter context; resolving the matching exception reveals the filtered empty queue. A 51-order HTTP fixture verifies last-page success and stale-page/invalid-filter error handling. Full backend290/290, Chromium29/29, focused Chrome and build/typecheck pass; see browser-acceptance.md for the initial navigation timeout and final local-resource test scope. This does not close responsibility/next-step presentation, physical print or real payment acceptance.
+
+
+## Order responsibility implementation (2026-09-10)
+
+#99 closes the implementation gap identified in41.1: scoped assignment and append-only history are separate from command/payment/refund actors. Guidance uses backend admission previews, source-matched payment evidence and managed/legacy print safety. Independent refund review/rejection remains available while unsafe refund processing is held. Assignment grants no new authority.
+
+Evidence: backend316/316, Chromium30/30, three focused installed-Chrome scenarios and build/typecheck pass. Schema26→27 rehearsal preserved69 existing business table hashes; schema26 restore and assigned schema27 restore/reopen passed. Local service now uses schema27; authenticated real order detail200, assignment modal and Escape focus verified without changing a live order. See browser-acceptance.md for precise scope and initial failures. #38 remains open: this is local/simulated acceptance, not real payment, hardware or production acceptance.

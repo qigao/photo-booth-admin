@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-export function removeServiceCenterMigration(db: DatabaseSync): void { db.exec('DROP TABLE IF EXISTS supplies_manual_operations; DROP TABLE IF EXISTS reconciliation_cases; DROP TABLE IF EXISTS print_attempts; DROP TABLE IF EXISTS print_jobs; ALTER TABLE devices DROP COLUMN print_protocol; DROP TABLE IF EXISTS service_idempotency; DROP TABLE IF EXISTS service_ticket_links; DROP TABLE IF EXISTS service_requests; DROP TABLE IF EXISTS service_warranties; DELETE FROM schema_migrations WHERE version>=23'); }
+export function removeServiceCenterMigration(db: DatabaseSync): void { db.exec('DROP TABLE IF EXISTS order_responsibility_events; DROP TABLE IF EXISTS order_responsibility; DROP TABLE IF EXISTS supplies_manual_operations; DROP TABLE IF EXISTS reconciliation_cases; DROP TABLE IF EXISTS print_attempts; DROP TABLE IF EXISTS print_jobs; ALTER TABLE devices DROP COLUMN print_protocol; DROP TABLE IF EXISTS service_idempotency; DROP TABLE IF EXISTS service_ticket_links; DROP TABLE IF EXISTS service_requests; DROP TABLE IF EXISTS service_warranties; DELETE FROM schema_migrations WHERE version>=23'); }
 
 export function removeDealerHomeMigration(db: DatabaseSync): void { removeServiceCenterMigration(db); db.exec('DROP TABLE IF EXISTS dealer_readiness_spans; DELETE FROM schema_migrations WHERE version>=22'); }
 

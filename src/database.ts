@@ -378,6 +378,10 @@ const migrations = [
   `CREATE TABLE supplies_manual_operations(workspace_id TEXT NOT NULL,request_key TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(workspace_id,request_key)) STRICT;
    CREATE TRIGGER supplies_manual_no_update BEFORE UPDATE ON supplies_manual_operations BEGIN SELECT RAISE(ABORT,'Manual operation evidence is immutable'); END;
    CREATE TRIGGER supplies_manual_no_delete BEFORE DELETE ON supplies_manual_operations BEGIN SELECT RAISE(ABORT,'Manual operation evidence is retained'); END;`,
+  `CREATE TABLE order_responsibility(workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,assignee_id TEXT REFERENCES users(id),revision INTEGER NOT NULL CHECK(revision>=1),updated_at INTEGER NOT NULL,updated_by TEXT NOT NULL REFERENCES users(id),PRIMARY KEY(workspace_id,order_id),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;
+   CREATE TABLE order_responsibility_events(workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,request_key TEXT NOT NULL,expected_revision INTEGER NOT NULL CHECK(expected_revision>=0),revision INTEGER NOT NULL CHECK(revision=expected_revision+1),previous_assignee_id TEXT REFERENCES users(id),assignee_id TEXT REFERENCES users(id),actor_id TEXT NOT NULL REFERENCES users(id),reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),created_at INTEGER NOT NULL,PRIMARY KEY(workspace_id,order_id,request_key),UNIQUE(workspace_id,order_id,revision),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;
+   CREATE TRIGGER order_responsibility_events_no_update BEFORE UPDATE ON order_responsibility_events BEGIN SELECT RAISE(ABORT,'Responsibility history is immutable'); END;
+   CREATE TRIGGER order_responsibility_events_no_delete BEFORE DELETE ON order_responsibility_events BEGIN SELECT RAISE(ABORT,'Responsibility history is immutable'); END;`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

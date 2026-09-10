@@ -12,7 +12,7 @@ test('resolving the last exception page retains filters and returns to a valid f
  const at=Date.parse('2026-09-09T12:00:00+08:00');
  for(let n=0;n<51;n++){
   const id=`order-${String(n).padStart(2,'0')}`;
-  store.orders.ingest(device,{orderId:id,transactionId:id,amountMinor:1000,currency:'CNY',paidAt:at,photoCount:0,photos:[]},'simulation',at);
+  store.orders.ingest(device,{orderId:id,transactionId:id,amountMinor:1000,currency:'CNY',paidAt:at,photoCount:0,photos:[]},'simulation',Date.now());
   store.workflows.simulatePayment(owner,id,{requestKey:'payment-'+id});
  }
  const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');

@@ -33,6 +33,7 @@ test('partial printing counts delivered and wasted copies once; retry prints onl
   f.store.telemetry.ingest(f.device,event,Date.now(),'simulation');f.store.telemetry.ingest(f.device,event,Date.now(),'simulation');
   const partial=f.store.printJobs.summary(f.actor.workspaceId,f.orderId)!;
   assert.equal(partial.state,'partial');assert.equal(partial.printedCopies,1);assert.equal(partial.wastedCopies,1);assert.equal(partial.remainingCopies,1);
+  f.store.telemetry.ingest(f.device,{v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'sim-1',config:'1',printProtocol:1},f.base,'simulation');
   const key=randomUUID();f.store.printJobs.retry(f.actor,f.orderId,key,'Complete missing copy');f.store.printJobs.retry(f.actor,f.orderId,key,'Complete missing copy');
   const retried=f.store.printJobs.summary(f.actor.workspaceId,f.orderId)!;
   assert.equal(retried.attempts.length,2);assert.equal(retried.attempts[1]!.copies,1);
@@ -130,7 +131,7 @@ test('confirming a historical order after a round-trip transfer cannot adopt the
   const other=f.store.createUser({email:'late@print.test',passwordHash:'test',workspaceId:f.store.createWorkspace('Other').id,role:'admin'}),location=f.store.devices.addLocation(other,{name:'Other'}),now=Date.now()+100;
   const transfer=f.store.lifecycle.request(f.actor,{deviceId:f.device.id,targetWorkspaceId:other.workspaceId,targetLocationId:location.id,reason:'Move'},now);f.store.lifecycle.accept(other,transfer.id,'Accept',now+1);f.store.lifecycle.complete(f.actor,transfer.id,{reason:'Done'},now+2);
   const back=f.store.lifecycle.request(other,{deviceId:f.device.id,targetWorkspaceId:f.actor.workspaceId,targetLocationId:f.device.locationId,reason:'Return'},now+3);f.store.lifecycle.accept(f.actor,back.id,'Accept',now+4);f.store.lifecycle.complete(other,back.id,{reason:'Done'},now+5);
-  f.store.workflows.simulatePayment(f.actor,f.orderId,{requestKey:randomUUID()},now+6);f.store.printJobs.plan(f.actor,f.orderId,2,'Original package',now+7);
+  f.store.workflows.simulatePayment(f.actor,f.orderId,{requestKey:randomUUID()},now+6);assert.throws(()=>f.store.printJobs.plan(f.actor,f.orderId,2,'Original package',now+7),/ownership/i);
   const returned=f.store.devices.get(f.actor.workspaceId,f.device.id)!;f.store.telemetry.ingest(returned,{v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'sim-1',config:'1',printProtocol:1},now+8,'simulation');
   assert.deepEqual(f.store.printJobs.commands(returned,'simulation',now+9),[]);
  }finally{f.store.close();}

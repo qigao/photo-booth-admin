@@ -1,5 +1,6 @@
 import {queryAudit} from './audit-query.js';
 import { PrintJobStore } from './print-jobs.js';
+import { OrderResponsibilityStore } from './order-responsibility.js';
 import { DealerHomeStore } from './dealer-home.js';
 import { ServiceCenterStore } from './service-center.js';
 import { PhotoDeliveryStore } from './photo-delivery.js';
@@ -34,6 +35,7 @@ export class PlatformStore {
   readonly orders: OrderStore;
   readonly workflows: OrderWorkflowStore;
   readonly printJobs: PrintJobStore;
+  readonly orderResponsibility: OrderResponsibilityStore;
   readonly settlements: SettlementStore;
   readonly operations: OperationsStore;
   readonly lifecycle: DeviceLifecycleStore;
@@ -48,6 +50,7 @@ export class PlatformStore {
   constructor(file: string) {
     this.db = openDatabase(file);
     this.memberships = new MembershipStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
+    this.orderResponsibility = new OrderResponsibilityStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (userId, workspaceId) => this.memberships.grants(userId, workspaceId));
     this.invitations = new InvitationStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.platform = new PlatformAdminStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome));
     this.analytics = new AnalyticsStore(this.db);

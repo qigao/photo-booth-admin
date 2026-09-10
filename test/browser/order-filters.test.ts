@@ -16,7 +16,7 @@ test('exception filters survive review, refresh and resolving a print-plan excep
  store.memberships.setMember(owner,staff.id,'manager',[a.id,b.id]);
  const seed=(device:typeof first,id:string,date:string,confirmed=true)=>{
   const at=Date.parse(date);
-  store.orders.ingest(device,{orderId:id,transactionId:id,amountMinor:2500,currency:'CNY',paidAt:at,photoCount:0,photos:[]},'simulation',at);
+  store.orders.ingest(device,{orderId:id,transactionId:id,amountMinor:2500,currency:'CNY',paidAt:at,photoCount:0,photos:[]},'simulation',Date.now());
   if(confirmed)store.workflows.simulatePayment(owner,id,{requestKey:'payment-'+id});
  };
  seed(first,'target','2026-09-09T23:59:59.999+08:00');
@@ -57,12 +57,15 @@ test('exception filters survive review, refresh and resolving a print-plan excep
   assert.equal(await filters.getByLabel('From',{exact:true}).inputValue(),'2026-09-09');
   await Promise.all([page.waitForNavigation(),review.getByRole('link',{name:'Refresh status',exact:true}).click()]);
   assert.equal(new URL(page.url()).search,expected);
-  await review.getByRole('button',{name:'Set print quantity',exact:true}).click();
+  assert.match(await review.locator('[data-next-step]').innerText(),/Record the purchased print quantity/);
+  await review.getByRole('button',{name:'Continue: Set print quantity',exact:true}).click();
   const plan=page.getByRole('dialog',{name:'Set print quantity',exact:true});
   await plan.getByLabel('Requested print copies').fill('2');await plan.getByLabel('Reason',{exact:true}).fill('Purchased two-copy package');
   await Promise.all([page.waitForNavigation(),plan.getByRole('button',{name:'Confirm',exact:true}).click()]);
   assert.equal(new URL(page.url()).search,expected);
   assert.equal(store.workflows.summary(owner.workspaceId,'target').print?.expectedCopies,2);
+  assert.equal(await review.locator('[data-next-step]').getAttribute('data-next-step'),'print_pending');
+  assert.equal(await review.getByRole('button',{name:/^Continue:/}).count(),0);
   await review.getByRole('button',{name:'Close order review',exact:true}).click();await review.waitFor({state:'hidden'});
   assert.match(await table.innerText(),/No exceptions match these filters/);
   assert.equal(await filters.getByRole('combobox',{name:/^Exception/}).inputValue(),'print_plan');

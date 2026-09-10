@@ -35,6 +35,8 @@ Guidance explains recorded state and selects existing actions; it must not manuf
 | 11 | Other unresolved failure, including capture or legacy printing without a managed print job | Investigate/reconcile the failed stage. Offer only an existing eligible recovery action; lack of a managed print job is not evidence of completion. |
 | 12 | No actionable exception or unresolved failure | No pending recovery step from recorded evidence. This does not assert physical service quality beyond the received evidence. |
 
+Refund processing safety is distinct from review/rejection eligibility: an unresolved print must not hide safe independent review or rejection. The next-step prompt prioritizes reconciling the original print, while the existing manual review modal remains available to an authorized independent reviewer.
+
 At the same priority, use deterministic ordering by recorded creation time then ID. Summarize additional exceptions rather than hiding their stage evidence. Guidance is recomputed on every authorized request. It never queues a command or approves/refunds money itself. If existing frontend/backend eligibility differs, reproduce and fix the discrepancy rather than mirroring the weaker branch.
 
 ## Persistence and interfaces
