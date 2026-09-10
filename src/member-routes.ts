@@ -18,20 +18,23 @@ export function memberInput(body: Record<string,unknown>) {
   if(values.some(v=>typeof v!=='string'))throw new Error('Choose valid locations');
   return {role,locationIds:body.scope==='workspace'?null:values as string[]};
 }
+interface MemberCreationDraft {email:string;role:string;scope:string;locationIds:string[]}
 export function installMemberRoutes(app:Express,store:PlatformStore) {
   const permit=requirePermission(store,'member.manage','workspace');
-  const render=(res:Response,error:string|null=null)=>res.render('members',{members:store.memberDirectory(currentUser(res)),locations:store.devices.locations(currentUser(res).workspaceId),roles:memberRoles,error});
+  const render=(res:Response,error:string|null=null,creation:MemberCreationDraft|null=null)=>res.render('members',{members:store.memberDirectory(currentUser(res)),locations:store.devices.locations(currentUser(res).workspaceId),roles:memberRoles,error,creation});
   app.get('/members',permit,(_req,res)=>render(res));
   app.post('/members',permit,async(req,res)=>{
+    const body=req.body??{};
+    const creation:MemberCreationDraft={email:typeof body.email==='string'?body.email.slice(0,200):'',role:memberRoles.find(r=>r.value===body.role)?.value??'viewer',scope:body.scope==='workspace'?'workspace':'locations',locationIds:(Array.isArray(body.locationId)?body.locationId:[body.locationId]).filter((id:unknown):id is string=>typeof id==='string').slice(0,1000)};
     try{
       const actor=currentUser(res);
-      if(!store.consumeLimit(`member-create:${actor.id}`,30,60_000)){res.status(429);render(res,'Too many accounts. Try again later.');return;}
+      if(!store.consumeLimit(`member-create:${actor.id}`,30,60_000)){res.status(429);render(res,'Too many accounts. Try again later.',creation);return;}
       const password=req.body?.password;
       if(typeof password!=='string'||password!==req.body?.confirmation)throw new Error('Passwords do not match');
       const input=memberInput(req.body??{});
       store.createMember(actor,{email:String(req.body?.email??''),passwordHash:await hashPassword(password),...input});
       res.redirect(303,'/members');
-    }catch(error){res.status(422);render(res,error instanceof Error?error.message:'Unable to create member');}
+    }catch(error){res.status(422);render(res,error instanceof Error?error.message:'Unable to create member',creation);}
   });
   const mutate=(operation:(req:Request,res:Response)=>void)=>(req:Request,res:Response)=>{
     try{operation(req,res);if(!res.headersSent)res.redirect(303,'/members');}

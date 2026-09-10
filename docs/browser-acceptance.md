@@ -131,3 +131,9 @@ The isolated platform browser test corrects a password mismatch, creates a separ
 The platform creation Chrome fixture now signs in the newly created owner in a separate browser context. The initial password leads to mandatory replacement; a direct devices URL also returns to that screen. Replacement clears the flag and opens the new dealer's workspace. The account receives403 for platform administration and404 for a seeded foreign-workspace device. After clearing cookies, the initial password returns401 and the replacement password successfully signs in.
 
 This closes the new-owner login gap noted above for this isolated scenario. It does not validate every cross-workspace endpoint, recovery email, live account or complete role matrix. No live credentials are modified.
+
+## Member creation correction modal (2026-09-10)
+
+Creating a member with mismatched passwords previously returned422 but closed the modal and lost the selected role/location. Creation error rendering now reopens the modal, shows its alert and retains only bounded email, normalized role/scope and selected known location IDs. Password inputs remain blank. The same render is used for creation rate-limit errors; member editing is unchanged.
+
+The existing account Chrome scenario now reproduces mismatch after selecting Clerk/Central shop, verifies retained values and empty passwords, confirms no account was created, then corrects and continues through creation and first password replacement. This is browser evidence for that selected-location path, not all member error or role combinations.
