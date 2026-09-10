@@ -114,7 +114,7 @@
 | 47.1 | 首页按角色和门店范围显示指标，无财务权限者不返回财务值 | Chrome使用预置支付/退款记录验证财务角色的20.00确认收入与99.00设备上报收入分离，WS退款后净收15.00，撤权/会话撤销后隐藏财务区域并清空净收值。其他角色和范围组合仍待验收。 |
 | 47.2 | 日/周/月切换、币种、时区、数据来源及更新时间清晰，模拟数据单独切换 | 真实Chrome已验证日/周/月选择、提交保留与图表渲染，并修复筛选栏过高；币种/时区/来源组合交互仍需验收。 |
 | 47.3 | 比较订单量、客单价、退款率、营业可用率及单机收入，定义分母和缺失数据处理 | 分母/缺失值和来源隔离有测试；实际图表可读性待验收。 |
-| 47.4 | 指标点击进入已筛选订单/账单/工单，设备历史仍在该设备数据页 | Chrome已点击Overview成功退款链接，进入当天退款记录并显示5.00；其他指标到订单/账单/工单的链接与设备历史路径仍需逐项浏览器验收。 |
+| 47.4 | 指标点击进入已筛选订单/账单/工单，设备历史仍在该设备数据页 | Chrome已点击Overview成功退款链接，进入当天退款记录并显示5.00，再点击View order打开对应订单，随后进入该设备自身数据页。#102修复财务无photo.view时不显示订单详情的问题，并验证设备来源/币种、照片隔离及撤权/跨门店拒绝；其他指标到订单/账单/工单的路径仍需逐项验收。 |
 | 47.5 | 地图只读；支持空数据、移动屏幕和权限不足状态，汇总与明细对账一致 | Overview财务区域390px无横向溢出、财务撤权隐藏区域并清空净收值已由Chrome验证；地图只读交互、空态及完整汇总明细对账仍待验收。 |
 
 ## #48 P2: 经销商补货采购、保修与服务中心
@@ -187,3 +187,10 @@ Additional evidence for 41.1/41.2/49.6: browser selections independently verify 
 [Draft PR#101](https://github.com/qigao/photo-booth-admin/pull/101), implementation commit f3a6264, addresses #99 and the implementation gap identified in41.1: scoped assignment and append-only history are separate from command/payment/refund actors. Guidance uses backend admission previews, source-matched payment evidence and managed/legacy print safety. Independent refund review/rejection remains available while unsafe refund processing is held. Assignment grants no new authority.
 
 Evidence: backend316/316, Chromium30/30, three focused installed-Chrome scenarios and build/typecheck pass. Schema26→27 rehearsal preserved69 existing business table hashes; schema26 restore and assigned schema27 restore/reopen passed. Local service now uses schema27; authenticated real order detail200, assignment modal and Escape focus verified without changing a live order. See browser-acceptance.md for precise scope and initial failures. #38 remains open: this is local/simulated acceptance, not real payment, hardware or production acceptance.
+
+
+## Finance order-detail access (2026-09-10)
+
+#102: the selected-order page previously rendered its only modal under photo.view, so a finance member with order.read could follow a supporting-record link without seeing the requested order. The new read-only modal exposes order facts independently from photo access. It labels the amount as device-reported and links to payment/fulfillment review; it does not imply channel confirmation.
+
+Evidence: extended Overview finance browser regression first failed because Order details was absent, then passed in Chromium and installed Chrome. Full browser30/30, order backend9/9 and TypeScript checks pass. The fixture contains a private photo key and asserts no rendered key, image or photo request. It verifies exact device-data source,390px, both keyboard boundaries, Escape navigation, scoped order404 and revoked-reader403. Existing photo-viewer regressions remain passing. No schema/backend authority change or new real-payment acceptance claim.
