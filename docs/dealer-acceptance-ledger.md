@@ -184,6 +184,6 @@ Additional evidence for 41.1/41.2/49.6: browser selections independently verify 
 
 ## Order responsibility implementation (2026-09-10)
 
-#99 closes the implementation gap identified in41.1: scoped assignment and append-only history are separate from command/payment/refund actors. Guidance uses backend admission previews, source-matched payment evidence and managed/legacy print safety. Independent refund review/rejection remains available while unsafe refund processing is held. Assignment grants no new authority.
+[Draft PR#101](https://github.com/qigao/photo-booth-admin/pull/101), implementation commit f3a6264, addresses #99 and the implementation gap identified in41.1: scoped assignment and append-only history are separate from command/payment/refund actors. Guidance uses backend admission previews, source-matched payment evidence and managed/legacy print safety. Independent refund review/rejection remains available while unsafe refund processing is held. Assignment grants no new authority.
 
 Evidence: backend316/316, Chromium30/30, three focused installed-Chrome scenarios and build/typecheck pass. Schema26→27 rehearsal preserved69 existing business table hashes; schema26 restore and assigned schema27 restore/reopen passed. Local service now uses schema27; authenticated real order detail200, assignment modal and Escape focus verified without changing a live order. See browser-acceptance.md for precise scope and initial failures. #38 remains open: this is local/simulated acceptance, not real payment, hardware or production acceptance.
