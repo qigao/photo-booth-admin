@@ -99,7 +99,7 @@ Derive `expectedSeries` as explicit fixture sums (integer minor units divided by
 - [x] Request independent review of authorization, denominator presentation, chart payloads, filters and navigation. Reproduce and fix important findings before claiming readiness.
 - [x] Update the stale dealer-home documentation to describe current Overview/Analytics/supporting-record destinations, preserving historical migration evidence as historical. Record component evidence without declaring #38/#47 complete.
 - [x] Update the local build/service only after validation; revalidate the actual listener PID before restart. Use the existing live database/configuration and a temporary, revoked-after-check session for read-only browser navigation. Do not modify live orders/refunds/bills to demonstrate charts.
-- [ ] Commit/push, create a stacked draft implementation PR against this design branch and comment on the implementation issue, #47 and #38. Do not merge or mark the parent goal complete.
+- [x] Commit/push and create stacked draft implementation PR [#113](https://github.com/qigao/photo-booth-admin/pull/113) against the design branch. Issue cross-links are recorded on #111, #47 and #38. No merge or parent-goal completion.
 
 ## Self-review
 
