@@ -366,3 +366,5 @@ h1{font-size:25px}
 .settlement-dialog .order-details{grid-template-columns:repeat(2,minmax(0,1fr))}.settlement-dialog .modal-box{max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain}.settlement-dialog p{overflow-wrap:anywhere}
 
 .overview-workload{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin-block:0 24px}.overview-workload[hidden]{display:none}.overview-workload>a{padding-block:8px;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:3px}.overview-workload>small{flex-basis:100%;color:var(--muted);font-size:12px}
+
+.registry-form .record-filter-form{display:grid;gap:6px}.registry-form .record-filter-form>label{margin:8px 0 0}.registry-form .record-filter-form>.input,.registry-form .record-filter-form>.select{margin:0;width:100%}.record-filter-form>.btn{margin-top:12px;justify-self:start}

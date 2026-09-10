@@ -77,6 +77,10 @@ test('financial omission is fresh and each permission keeps its own location sco
     assert.equal('finance' in r, false);
     assert.equal(r.orders?.count, 1);
     assert.throws(() => store.details(actor, input, 'payments', 1, now), /permission/i);
+    const detail=store.details(actor,{...input,locationId:'a'},'exceptions',1,now);
+    assert.deepEqual(detail.locations.map(l=>l.id),['a']);
+    permissions.set('order.read',['a','b']);
+    assert.deepEqual(store.details(actor,{...input,locationId:'a'},'exceptions',1,now).locations.map(l=>l.id),['a','b'],'the selector may change to another permitted location');
 }
 finally {
     db.close();

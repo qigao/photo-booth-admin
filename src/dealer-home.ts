@@ -97,6 +97,7 @@ export interface DealerHomeDetailRow {
     ticketUrl?: string;
 }
 export interface DealerHomeDetails {
+    locations: {id:string;name:string}[];
     filters: DealerHomeFilter;
     metric: DealerHomeMetric;
     page: number;
@@ -312,7 +313,9 @@ export class DealerHomeStore {
                 out.ticketUrl = this.link(actor, 'ticket.read', r.locationId, '/operations/tickets/' + encodeURIComponent(String(ticket.id)));
         } if (metric === 'settlements') out.billUrl=this.link(actor,'settlement.read',r.locationId,'/settlements?'+new URLSearchParams({locationId:r.locationId,source:filters.source,currency:filters.currency,from:String(filters.startAt),to:String(filters.endAt)})); if (r.billId)
             out.billUrl = this.link(actor, 'settlement.read', r.locationId, '/settlements/' + encodeURIComponent(String(r.billId))); return out; });
-        return { filters, metric, page, pageSize: 50, total, rows };
+        const fullScope=this.options.scope(actor,permission);
+        const locations=this.locations(actor,{...filters,locationId:undefined}).filter(l=>fullScope===null||fullScope.includes(l.id));
+        return { filters, metric, page, pageSize: 50, total, rows, locations };
     }
     observe(now = Date.now()): void {
         const runtime = this.db.prepare('SELECT * FROM operations_runtime WHERE id=1').get();
