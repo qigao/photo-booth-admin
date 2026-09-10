@@ -1,6 +1,6 @@
 # Real browser acceptance
 
-The user explicitly selected standalone Playwright on 2026-09-09. Browser verification can now run directly against Chrome; it does not depend on the unavailable ChatGPT browser extension. Each test creates its own SQLite database, random test password and browser context. It logs in through the actual form and does not use the operator's Chrome profile, production database or S3 credentials.
+The user explicitly selected standalone Playwright on 2026-09-09. Browser verification can now run directly against Chrome; it does not depend on the unavailable ChatGPT browser extension. Tests use isolated SQLite stores and browser contexts. Login scenarios use the actual sign-in form; other workflow scenarios create test sessions and set their cookies. Fixtures use test-only passwords or unused password hashes. They do not use the operator's Chrome profile, production database or S3 credentials.
 
 ## Reproduce
 
@@ -20,9 +20,9 @@ npm run test:browser
 
 `FRAME_BROWSER_CHANNEL=chrome` also selects installed Chrome. Without an override the test uses Playwright Chromium. These commands launch a separate headless browser with real rendering, input events and native dialogs.
 
-## Verified scope
+## Initial verified scope (historical)
 
-The local run used Chrome152.0.7977.76. The committed suite has nine behavior checks plus its parent test (ten reported tests):
+The initial local run used Chrome152.0.7977.76 and reported nine behavior checks plus its parent test. This historical list is supplemented by the dated sections below. At `c1613de`, the full suite reports27 tests, including parent/child tests, and passed separately with Playwright Chromium and installed Chrome:
 
 - Password login; create an independent clerk using the account modal; Tab does not focus background controls, Escape dismisses the modal and restores the opener's focus.
 - First-login password replacement; mismatched confirmation is rejected, matching replacement succeeds, and the clerk receives403 at the member-management URL.
