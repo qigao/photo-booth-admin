@@ -77,6 +77,8 @@ test('event stream rejects foreign origins and removes revoked location and fina
  store.telemetry.received(device,{v:1,id:'00000000-0000-4000-8000-000000000001',type:'payment',transactionId:'00000000-0000-4000-8000-000000000002',amountMinor:9900,currency:'CNY',occurredAt:Date.now()},true);
  assert.equal(eventSnapshot(store,staff).traffic.length,0);
  assert.equal(eventSnapshot(store,staff).finance,null);
+ assert.deepEqual(eventSnapshot(store,staff).workload,{});
+ assert.deepEqual(eventSnapshot(store,staff).workloadLinks,{exceptions:null,settlements:null});
  const session=store.createSession(staff.id),server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
  const runtime=await attachRuntime(server,store,{tickMs:30});const url=base.replace('http:','ws:')+'/events';let socket:WebSocket|undefined;
  try{

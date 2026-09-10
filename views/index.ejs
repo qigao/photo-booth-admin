@@ -22,6 +22,12 @@
     <article class="card studio-stat"><span>Devices online</span><strong data-overview-online><%= snapshot.online %>/<%= snapshot.total %></strong><small>Connection status</small></article>
     <article class="card studio-stat"><span>Locations</span><strong data-overview-locations><%= snapshot.locations.length %></strong></article>
   </section>
+  <% const workload=snapshot.workload??{},workloadLinks=snapshot.workloadLinks??{}; %>
+  <nav class="overview-workload" aria-label="Today's operating records" data-overview-workload <%= workload.exceptions||workload.settlements?'':'hidden' %>>
+    <a class="link" data-overview-workload-link="exceptions" <%= workload.exceptions?'':'hidden' %> <% if(workloadLinks.exceptions){ %>href="<%= workloadLinks.exceptions %>"<% } %>>Today's exception orders: <strong data-overview-exceptions><%= workload.exceptions?.count??'Unknown' %></strong></a>
+    <a class="link" data-overview-workload-link="settlements" <%= workload.settlements?'':'hidden' %> <% if(workloadLinks.settlements){ %>href="<%= workloadLinks.settlements %>"<% } %>>Today's recorded pending settlement: <strong data-overview-pending><%= workload.settlements?.pendingMinor==null?'Unknown':money(workload.settlements.pendingMinor) %></strong></a>
+    <small>CNY · Shanghai day. Exceptions use today's reported orders; settlement uses recorded ledger entries for today. Earlier periods are excluded.</small>
+  </nav>
   <% if(canAny('location.read') || canAny('device.read')) { %><%- include('partials/location-map', { editable: false, selectedLocation: null }) %><% } %>
 </main></div>
 <%- include('partials/device-modal') %>

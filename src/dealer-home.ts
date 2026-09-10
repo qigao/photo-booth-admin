@@ -143,6 +143,25 @@ export function normalizeDealerHomeFilter(input: Record<string, unknown> = {}, n
 }
 export class DealerHomeStore {
     constructor(private readonly db: DatabaseSync, private readonly options: Options) { }
+    todayWorkload(actor: User, source: 'channel' | 'simulation', now = Date.now()) {
+        const today=iso(now+28800000),filters=normalizeDealerHomeFilter({from:today,to:today,source},now);
+        const result:{exceptions?:{count:number|null};settlements?:{pendingMinor:number|null}}={};
+        const orders=this.scope(actor,'order.read',filters),settlement=this.scope(actor,'settlement.read',filters);
+        if(this.allowed(orders)) {
+            result.exceptions={count:null};
+            try { result.exceptions.count=this.exceptionRows(actor,this.rows(actor,filters,'orders',orders),now).length; }
+            catch { /* Keep an unavailable metric distinct from zero while live monitoring continues. */ }
+        }
+        if(this.allowed(settlement)) {
+            result.settlements={pendingMinor:null};
+            try {
+                const report=this.options.settlements.report(actor.workspaceId,{from:filters.startAt,to:filters.endAt,currency:filters.currency,source},settlement);
+                const total=report.rows.reduce((n,row)=>n+BigInt(row.pendingMinor),0n);
+                if(total<=BigInt(Number.MAX_SAFE_INTEGER)&&total>=BigInt(Number.MIN_SAFE_INTEGER))result.settlements.pendingMinor=Number(total);
+            } catch { /* Missing fee rules and unavailable reports must not look settled. */ }
+        }
+        return result;
+    }
     todayFinance(actor: User, source: 'channel' | 'simulation', now = Date.now()) {
         const today=iso(now+28800000),filters=normalizeDealerHomeFilter({from:today,to:today,source},now);
         filters.endAt=now+1;

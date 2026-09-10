@@ -234,3 +234,11 @@ Validation: backend317/317, fullChromium30/30, focused installed Chrome2/2 and b
 ### Supporting-record return navigation (PR #106 follow-up)
 
 The supporting-record header now returns directly to Overview. It no longer promises to preserve filters on the removed operating homepage, and the empty state no longer instructs users to adjust filters there. The supporting page's current filter context and pagination remain intact. Verification: existing dealer HTTP checks 2/2; an isolated authenticated HTTP render followed the actual header href to Overview (200/200, no redirect). This does not implement date controls or the missing exception/pending-settlement homepage metrics.
+
+### #107 Overview daily operating entries
+
+Overview now exposes compact native links for today's exception-order count and today's recorded pending settlement. Both use the Shanghai calendar day, CNY and the server-selected source; the visible note explicitly excludes earlier periods. Exceptions reuse the reported-order cohort and current workflow classification. Pending settlement reads the existing ledger without synchronizing or creating bills. Each metric is omitted without its own permission; unavailable calculations/missing fee rules remain Unknown. WebSocket changes remove values and hrefs on permission/session revocation, and stable URLs preserve idle suppression.
+
+Validation: backend 319/319, Chromium 30/30, focused installed Chrome 1/1, build/typecheck and independent review. Browser coverage clicks both Overview links, reconciles a CNY 20.00 recorded pending amount, excludes a hidden location's order, checks revocation and 390px overflow. The narrow screenshot was visually inspected. Backend tests distinguish Shanghai date/source/location, verify no reads write, reconcile detailed counts/amounts, and verify missing fees remain unknown. The first concurrently executed backend/browser run had two 5-second subprocess timeouts; the affected tests then passed 9/9 and the standalone backend run passed 319/319 without timeout changes.
+
+Limits: this adds today's entry points, not historical date controls or an all-period backlog. No physical payment/hardware or production acceptance is claimed. Missing-rule browser presentation is supported by backend null coverage and shared client rendering, not a dedicated browser fixture.

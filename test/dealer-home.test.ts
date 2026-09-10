@@ -10,6 +10,23 @@ import type { Permission } from '../src/permissions.js';
 const actor: User = { id: 'u', workspaceId: 'w', workspaceName: 'W', email: 'u@x.test', role: 'admin' };
 const now = Date.parse('2026-09-09T12:00:00Z');
 const input = { from: '2026-09-01', to: '2026-09-09', timezone: 'UTC', source: 'channel' };
+
+test('today workload reconciles scoped exception cohorts and omits revoked metrics without writes',()=>{
+ const {db,store,permissions}=setup();try{
+  const start=Date.parse('2026-09-09T00:00:00+08:00');
+  order(db,'before',start-1);order(db,'today',start);order(db,'demo',start,'simulation');order(db,'hidden',start);
+  db.exec("UPDATE device_orders SET location_id='b' WHERE order_id='hidden'");
+  permissions.set('order.read',['a']);permissions.delete('settlement.read');
+  const before=db.prepare('SELECT total_changes() n').get()!.n;
+  const workload=store.todayWorkload(actor,'channel',now);
+  assert.equal(workload.exceptions?.count,1);assert.equal(workload.settlements,undefined);
+  assert.equal(workload.exceptions?.count,store.details(actor,{from:'2026-09-09',to:'2026-09-09',source:'channel'},'exceptions',1,now).total);
+  assert.equal(store.todayWorkload(actor,'simulation',now).exceptions?.count,1);
+  permissions.set('order.read',['b']);assert.equal(store.todayWorkload(actor,'channel',now).exceptions?.count,1);
+  permissions.delete('order.read');assert.deepEqual(store.todayWorkload(actor,'channel',now),{});
+  assert.equal(db.prepare('SELECT total_changes() n').get()!.n,before);
+ }finally{db.close();}
+});
 test('today finance uses recorded success time, exact as-of bounds and scoped detail totals',()=>{
  const {db,store,permissions}=setup();try{
   const start=Date.parse('2026-09-09T00:00:00+08:00');order(db,'old',start-86400000);
@@ -27,7 +44,28 @@ test('today finance uses recorded success time, exact as-of bounds and scoped de
   permissions.delete('analytics.read');assert.equal(store.todayFinance(actor,'channel',now),null);
  }finally{db.close();}
 });
-function setup() { const db = openDatabase(':memory:'); db.exec("INSERT INTO workspaces VALUES ('w','W'); INSERT INTO locations(id,workspace_id,name,address) VALUES ('a','w','A',''),('b','w','B',''); INSERT INTO devices(id,workspace_id,location_id,name,serial,model,created_at) VALUES ('d','w','a','D','serial','Mini',1)"); const permissions = new Map<Permission, readonly string[] | null>([['analytics.read', null], ['order.read', null], ['device.read', null], ['settlement.read', null]]); const authorize = () => { }; const operations = new OperationsStore(db, authorize, () => { }); const settlements = new SettlementStore(db, authorize, () => { }); const workflows = new OrderWorkflowStore(db, authorize, () => { }); const store = new DealerHomeStore(db, { scope: (_a, p) => permissions.has(p) ? permissions.get(p)! : [], authorize, operations, settlements, workflows }); return { db, store, permissions, operations }; }
+
+test('today pending settlement uses the recorded ledger and reports missing fees as unknown',()=>{
+ const {db,store,permissions,settlements}=setup();try{
+  const start=Date.parse('2026-09-09T00:00:00+08:00');
+  order(db,'payable',start);order(db,'yesterday',start-1);
+  const insert=db.prepare("INSERT INTO channel_payments(id,workspace_id,order_id,request_key,amount_minor,currency,status,source,created_at,updated_at) VALUES (?,'w',?,?,?,'CNY','confirmed',?,?,?)");
+  insert.run('payable','payable','payable',2000,'channel',start,start);
+  insert.run('old','yesterday','old',9000,'channel',start-1,start-1);
+  settlements.sync(actor,'a');
+  assert.equal(store.todayWorkload(actor,'channel',now).settlements?.pendingMinor,null);
+  settlements.addRule(actor,{locationId:'a',currency:'CNY',effectiveAt:0,feeBps:1000,fixedFeeMinor:0,platformBps:0},now);
+  const before=db.prepare('SELECT total_changes() n').get()!.n;
+  assert.equal(store.todayWorkload(actor,'channel',now).settlements?.pendingMinor,1800);
+  const details=store.details(actor,{from:'2026-09-09',to:'2026-09-09',source:'channel'},'settlements',1,now);
+  assert.equal(details.rows.reduce((n,row)=>n+Number(row.amountMinor),0),1800);
+  assert.equal(store.todayWorkload(actor,'simulation',now).settlements?.pendingMinor,0);
+  permissions.set('settlement.read',['b']);assert.equal(store.todayWorkload(actor,'channel',now).settlements?.pendingMinor,0);
+  permissions.delete('settlement.read');assert.equal(store.todayWorkload(actor,'channel',now).settlements,undefined);
+  assert.equal(db.prepare('SELECT total_changes() n').get()!.n,before);
+ }finally{db.close();}
+});
+function setup() { const db = openDatabase(':memory:'); db.exec("INSERT INTO workspaces VALUES ('w','W'); INSERT INTO locations(id,workspace_id,name,address) VALUES ('a','w','A',''),('b','w','B',''); INSERT INTO devices(id,workspace_id,location_id,name,serial,model,created_at) VALUES ('d','w','a','D','serial','Mini',1)"); const permissions = new Map<Permission, readonly string[] | null>([['analytics.read', null], ['order.read', null], ['device.read', null], ['settlement.read', null]]); const authorize = () => { }; const operations = new OperationsStore(db, authorize, () => { }); const settlements = new SettlementStore(db, authorize, () => { }); const workflows = new OrderWorkflowStore(db, authorize, () => { }); const store = new DealerHomeStore(db, { scope: (_a, p) => permissions.has(p) ? permissions.get(p)! : [], authorize, operations, settlements, workflows }); return { db, store, permissions, operations, settlements }; }
 function order(db: ReturnType<typeof openDatabase>, id: string, at: number, source = 'device') { db.prepare("INSERT INTO reported_payments(workspace_id,transaction_id,device_id,amount_minor,currency,occurred_at,received_at,source,location_id) VALUES ('w',?,'d',999999,'CNY',?,?,?,'a')").run(id, at, at, source); db.prepare("INSERT INTO device_orders(workspace_id,order_id,device_id,transaction_id,photo_count,photos_json,received_at,updated_at,location_id) VALUES ('w',?,'d',?,0,'[]',?,?,'a')").run(id, id, at, at); }
 test('financial omission is fresh and each permission keeps its own location scope', () => { const { db, store, permissions } = setup(); try {
     permissions.set('analytics.read', ['b']);

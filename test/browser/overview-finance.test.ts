@@ -19,10 +19,21 @@ test('overview updates recorded finance via WS, links refund evidence and remove
  db.prepare("INSERT INTO reported_payments(workspace_id,transaction_id,device_id,amount_minor,currency,occurred_at,received_at,source,location_id) VALUES (?,'p',?,9900,'CNY',?,?,'device',?)").run(ws,device.id,now,now,location.id);
  db.prepare("INSERT INTO device_orders(workspace_id,order_id,device_id,transaction_id,photo_count,photos_json,received_at,updated_at,location_id) VALUES (?,'o',?,'p',1,'[\"private/finance-photo.jpg\"]',?,?,?)").run(ws,device.id,now,now,location.id);
  db.prepare("INSERT INTO channel_payments(id,workspace_id,order_id,request_key,amount_minor,currency,status,source,created_at,updated_at) VALUES ('cp',?,'o','cp',2000,'CNY','confirmed','channel',?,?)").run(ws,now,now);
+ store.settlements.addRule(owner,{locationId:location.id,currency:'CNY',effectiveAt:0,feeBps:0,fixedFeeMinor:0,platformBps:0});store.settlements.sync(owner,location.id);
  const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`,runtime=await attachRuntime(server,store,{tickMs:50});let browser:Awaited<ReturnType<typeof chromium.launch>>|undefined;
  try{
   browser=await chromium.launch(process.env.FRAME_BROWSER_EXECUTABLE?{executablePath:process.env.FRAME_BROWSER_EXECUTABLE,headless:true}:process.env.FRAME_BROWSER_CHANNEL==='chrome'?{channel:'chrome',headless:true}:{headless:true});const context=await browser.newContext({viewport:{width:1440,height:900}}),session=store.createSession(staff.id);await context.addCookies([{name:'frame_session',value:session.token,url:base,httpOnly:true,sameSite:'Lax'}]);const page=await context.newPage();page.setDefaultTimeout(6000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/');assert.equal(await page.getByRole('link',{name:'Ready for customers',exact:true}).count(),0);assert.equal(await page.locator('[data-overview-readiness-link]').getAttribute('href'),null);assert.match(await page.locator('[data-overview-money="grossMinor"]').innerText(),/20\.00/);assert.match(await page.locator('[data-overview-revenue]').innerText(),/99\.00/);
+  const exceptionLink=page.locator('[data-overview-workload-link="exceptions"]'),settlementLink=page.locator('[data-overview-workload-link="settlements"]');
+  await exceptionLink.waitFor({state:'visible'});assert.equal(await page.locator('[data-overview-exceptions]').textContent(),'1');
+  await Promise.all([page.waitForNavigation(),exceptionLink.click()]);
+  assert.equal(new URL(page.url()).pathname,'/dealer/details/exceptions');assert.match(await page.locator('main').innerText(),/1 records/);assert.doesNotMatch(await page.locator('main').innerText(),/hidden-order/);
+  await page.getByRole('link',{name:'Back to Overview',exact:false}).click();await page.waitForURL(base+'/');
+  assert.match(await page.locator('[data-overview-pending]').innerText(),/20\.00/);
+  await Promise.all([page.waitForNavigation(),settlementLink.click()]);assert.equal(new URL(page.url()).pathname,'/dealer/details/settlements');
+  assert.match(await page.locator('[aria-label="Supporting records"]').innerText(),/20\.00/);assert.doesNotMatch(await page.locator('[aria-label="Supporting records"]').innerText(),/Hidden finance site/);
+  assert.equal(new URL(page.url()).searchParams.get('timezone'),'Asia/Shanghai');
+  await page.goto(base+'/');
   db.prepare("INSERT INTO refund_requests(id,workspace_id,order_id,request_key,requester_id,amount_minor,currency,reason,status,processor_source,created_at,updated_at) VALUES ('r',?,'o','r',?,500,'CNY','reason','succeeded','channel',?,?)").run(ws,owner.id,Date.now(),Date.now());
   await page.waitForFunction("document.querySelector('[data-overview-money=netMinor]')?.textContent.includes('15.00')");
   await Promise.all([page.waitForNavigation(),page.getByRole('link',{name:'Successful refunds',exact:true}).click()]);assert.ok(await page.getByRole('heading',{name:'Today’s successful refund records'}).isVisible());assert.match(await page.locator('main').innerText(),/5\.00/);
@@ -47,11 +58,16 @@ test('overview updates recorded finance via WS, links refund evidence and remove
   assert.equal(new URL(page.url()).pathname,'/bookings');
   await page.goto(base+'/');store.memberships.setMember(owner,staff.id,'operations',[location.id]);await page.locator('[data-overview-finance]').waitFor({state:'hidden'});assert.equal(await page.locator('[data-overview-money="netMinor"]').textContent(),'—');
   await page.getByRole('link',{name:'Ready for customers',exact:true}).waitFor({state:'visible'});
+  await exceptionLink.waitFor({state:'hidden'});await settlementLink.waitFor({state:'hidden'});
+  assert.equal(await exceptionLink.getAttribute('href'),null);assert.equal(await settlementLink.getAttribute('href'),null);
+  assert.equal(await page.locator('[data-overview-exceptions]').textContent(),'Unknown');assert.equal(await page.locator('[data-overview-pending]').textContent(),'Unknown');
   const revokedOrder=await page.request.get(base+'/bookings/o');assert.equal(revokedOrder.status(),403);assert.doesNotMatch(await revokedOrder.text(),/private\/finance-photo/);
   store.memberships.setMember(owner,staff.id,'finance',[location.id]);await page.locator('[data-overview-finance]').waitFor({state:'visible'});await page.waitForFunction("document.querySelector('[data-overview-money=netMinor]')?.textContent.includes('15.00')");
   await page.locator('[data-overview-readiness-link]').waitFor({state:'hidden'});assert.equal(await page.locator('[data-overview-readiness-link]').getAttribute('href'),null);
   await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= innerWidth'));assert.deepEqual(errors,[]);
+  if(process.env.FRAME_WORKLOAD_SCREENSHOT)await page.screenshot({path:process.env.FRAME_WORKLOAD_SCREENSHOT,fullPage:true,animations:'disabled'});
   store.revokeSession(session.token);await page.locator('[data-overview-finance]').waitFor({state:'hidden'});assert.equal(await page.locator('[data-overview-money="netMinor"]').textContent(),'—');
+  await exceptionLink.waitFor({state:'hidden'});assert.equal(await exceptionLink.getAttribute('href'),null);assert.equal(await settlementLink.getAttribute('href'),null);
   const ownerContext=await browser.newContext(),ownerSession=store.createSession(owner.id);
   await ownerContext.addCookies([{name:'frame_session',value:ownerSession.token,url:base,httpOnly:true,sameSite:'Lax'}]);
   const ownerPage=await ownerContext.newPage();ownerPage.setDefaultTimeout(6000);await ownerPage.goto(base+'/');
