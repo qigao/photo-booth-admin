@@ -21,6 +21,8 @@
 
 ## #40 P1: 设备交付、激活与经销商归属转移
 
+补充39.1/39.4浏览器证据（2026-09-11）：两位负责人并发打开成员编辑表单后，一方先降权另一方；被降权者的旧停用/权限替换表单均403，唯一负责人和成员目录不变，也没有新增审计。自己的管理按钮/编辑弹窗不存在。Chrome重点1/1、Chromium成员与经销商UI12/12、成员后端4/4及类型检查通过。该场景验证HTTP即时撤权与自编辑入口保护；内部最后负责人计数守卫仍以后台测试为证，不扩大为完整角色矩阵验收。
+
 实现与自动化入口：[src/device-lifecycle.ts](../src/device-lifecycle.ts), [src/device-lifecycle-routes.ts](../src/device-lifecycle-routes.ts), [test/device-lifecycle.test.ts](../test/device-lifecycle.test.ts), [test/device-lifecycle-http.test.ts](../test/device-lifecycle-http.test.ts).
 
 | 编号 | 原验收要求 | 当前证据与未完成部分 |
