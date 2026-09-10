@@ -44,6 +44,10 @@ test('order operations render scoped modals and enforce refund separation, CSRF 
     assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID()},true)).status,403);
     assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID()})).status,303);
     assert.match(await (await request(`/orders/operations/${simulated}`)).text(),/Set print quantity/);
+    const receipt=store.workflows.summary(workspace.id,simulated).channelPayments[0]!;
+    const receiptHtml=await(await request(`/orders/operations/${simulated}`)).text();
+    assert.ok(receiptHtml.includes(receipt.merchantId!));assert.ok(receiptHtml.includes(receipt.providerReference!));
+    assert.match(receiptHtml,/Dealer receives directly/);
     assert.equal((await request(`/orders/operations/${simulated}/print-plan`,{copies:'2',reason:'Two-copy package'})).status,303);
     assert.equal(store.workflows.summary(workspace.id,simulated).print?.expectedCopies,2);
     assert.match(await (await request(`/orders/operations/${simulated}`)).text(),/Remaining copies/);
@@ -62,6 +66,8 @@ test('order operations render scoped modals and enforce refund separation, CSRF 
     assert.equal((await request(`/orders/operations/${simulated}/approve`,{refundId:refund.id,reason:'Checked'},true)).status,303);
     assert.equal((await request(`/orders/operations/${simulated}/simulate-refund`,{refundId:refund.id,result:'success'})).status,303);
     assert.equal(store.workflows.summary(workspace.id,simulated).refunds.find(row=>row.id===refund.id)!.status,'succeeded');
+    const completed=store.workflows.summary(workspace.id,simulated).refunds.find(row=>row.id===refund.id)!;
+    assert.ok((await(await request(`/orders/operations/${simulated}`)).text()).includes(completed.providerReference!));
     store.memberships.setMember(owner,approver.id,'operations',[a.id]);
     const deviceResponse = await request(`/devices/${device.id}`,undefined,true);
     assert.equal(deviceResponse.status,200);

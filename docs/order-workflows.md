@@ -40,3 +40,14 @@ MQTT `order/payment` 仅表示设备上报，不能写入渠道确认收款。`p
 迁移 14 增加工作流表、设备能力和订单指令元数据；旧诊断指令默认 type=diagnostic，原有订单与金额不被替换。升级前创建一致性 SQLite 备份；旧版本不能直接打开已升级数据库，回滚需停止服务并恢复对应备份。
 
 真实支付仍需确认渠道、商户归属、回调验签、退款接口及对账凭证。模拟通过不能替代这项集成验收。浏览器键盘、焦点与响应式验收，以及物理补传／打印验收单独记录，未验证前保持 Issue 开放。
+
+
+## Independent dealer payments (simulation only, #121)
+
+The 2026-09-11 scope supports Alipay (`alipay`), WeChat Pay (`wechat`) and PayPal (`paypal`) as simulated channels. Each workspace/provider has a stable non-secret `sim-merchant:` identifier. The application does not collect into a platform merchant account. Existing settlement rules remain accounting rules and do not initiate platform money movement.
+
+The backend daemon selects a stable channel from the order ID; there is no customer payment UI, frontend simulator selector, SDK or merchant secret. `simulatePayment` accepts an optional backend provider override. A confirmed order uses one channel/merchant (split tender is not supported); replay with a conflicting explicit channel returns 409. Currency is inherited unchanged from the order; simulation does not claim real-provider currency availability or exchange conversion.
+
+Schema 28 adds nullable route/reference fields without attributing old records to a provider. New refunds snapshot all original confirmed payment IDs and the common route. Approval remains separate from requesting. Processing requires all original evidence to be simulated, amount coverage, matching dealer/route and printer safety; retries retain the refund reference. Multiple receipts on a single route share the existing order-level refundable balance, rather than simulating individual provider capture allocations. Legacy all-simulation refunds remain usable with an unspecified channel; mixed real/simulated evidence is refused. Legacy payment replays remain idempotent, but adding a newly attributed payment to an unattributed historical order is rejected.
+
+The order-review modal displays channel, dealer merchant and payment/refund references with the evidence source. These are local simulation records, not verified provider callbacks. Health's real-payment adapter status remains `unconfigured`. Real merchant onboarding, payment signatures, callback verification and provider refund reconciliation require a separately authorized integration.
