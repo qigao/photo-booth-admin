@@ -9,7 +9,8 @@ import { requirePermission } from './access.js';
 const notificationMessage=(n:ReturnType<PlatformStore['operations']['notifications']>[number])=>({id:n.id,at:n.createdAt,title:`${n.deviceName} · ${n.kind}`,message:`${n.locationName} · ${n.status}`,unread:n.readAt===null,href:'/operations?id='+encodeURIComponent(n.alertId)});
 
 export function eventSnapshot(store: PlatformStore, user: User) {
- const devices=store.devices.list(user.workspaceId,{},store.scope(user,'device.read'));
+ const deviceScope=store.scope(user,'device.read');
+ const devices=store.devices.list(user.workspaceId,{},deviceScope);
  const locations=store.devices.locations(user.workspaceId,store.scope(user,'location.read'));
  const traffic=store.telemetry.traffic(user.workspaceId).filter(entry=>{
   const device=store.devices.get(user.workspaceId,entry.deviceId);
@@ -23,12 +24,13 @@ export function eventSnapshot(store: PlatformStore, user: User) {
  if(financeVisible){try{finance=store.dealerHome.todayFinance(user,source,updatedAt);}catch{/* Unavailable is distinct from a zero total. */}}
  const detailQuery=new URLSearchParams({from:today,to:today,source,currency:'CNY',timezone:'Asia/Shanghai',asOf:String(updatedAt)}).toString();
  const financeLinks={payments:'/dealer/details/today-payments?'+detailQuery,refunds:'/dealer/details/today-refunds?'+detailQuery};
+ const readinessLink=deviceScope===null||deviceScope.length>0?'/dealer/details/readiness?'+new URLSearchParams({from:today,to:today,source,currency:'CNY',timezone:'Asia/Shanghai'}):null;
  const readiness={available:0,busy:0,blocked:0,unknown:0,total:devices.length};
  for(const device of devices){const status=store.operations.deviceStatus(user.workspaceId,device.id,store.scope(user,'device.read'),updatedAt);readiness[status.source===(source==='channel'?'device':'simulation')?status.readiness:'unknown']++;}
  let income:number|null=null;
  if(financialScope===null||financialScope.length){try{income=store.analytics.report(user.workspaceId,{from:today,to:today,source:process.env.FRAME_DATA_SOURCE==='simulation'?'simulation':'device',currency:'CNY'},Date.now(),financialScope).revenueMinor;}catch{/* Keep live status available when the financial report exceeds its query bound. */}}
  const accessRevision=createHash('sha256').update(JSON.stringify(['device.read','location.read','mqtt.read','ticket.read','analytics.read'].map(permission=>store.scope(user,permission as import('./permissions.js').Permission)))).digest('hex');
- return {type:'events' as const,accessRevision,income,finance,financeVisible,financeLinks,updatedAt,today,source,readiness,traffic,notifications,notificationUnread:feed.unread,notificationTotal:feed.total,devices:devices.map(d=>({id:d.id,name:d.name,locationName:d.locationName,locationId:d.locationId,state:d.connectionState,health:d.health})),locations:locations.map(l=>({id:l.id,name:l.name,address:l.address,status:l.operatingStatus})),online:devices.filter(d=>d.connectionState==='online').length,total:devices.length};
+ return {type:'events' as const,accessRevision,income,finance,financeVisible,financeLinks,readinessLink,updatedAt,today,source,readiness,traffic,notifications,notificationUnread:feed.unread,notificationTotal:feed.total,devices:devices.map(d=>({id:d.id,name:d.name,locationName:d.locationName,locationId:d.locationId,state:d.connectionState,health:d.health})),locations:locations.map(l=>({id:l.id,name:l.name,address:l.address,status:l.operatingStatus})),online:devices.filter(d=>d.connectionState==='online').length,total:devices.length};
 }
 export function installEventRoutes(app:Express,store:PlatformStore) {
  app.post('/events/notifications/:id/read',requirePermission(store,'ticket.read'),(req,res,next)=>{

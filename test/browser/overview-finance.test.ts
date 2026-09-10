@@ -22,7 +22,7 @@ test('overview updates recorded finance via WS, links refund evidence and remove
  const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`,runtime=await attachRuntime(server,store,{tickMs:50});let browser:Awaited<ReturnType<typeof chromium.launch>>|undefined;
  try{
   browser=await chromium.launch(process.env.FRAME_BROWSER_EXECUTABLE?{executablePath:process.env.FRAME_BROWSER_EXECUTABLE,headless:true}:process.env.FRAME_BROWSER_CHANNEL==='chrome'?{channel:'chrome',headless:true}:{headless:true});const context=await browser.newContext({viewport:{width:1440,height:900}}),session=store.createSession(staff.id);await context.addCookies([{name:'frame_session',value:session.token,url:base,httpOnly:true,sameSite:'Lax'}]);const page=await context.newPage();page.setDefaultTimeout(6000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(base+'/');assert.match(await page.locator('[data-overview-money="grossMinor"]').innerText(),/20\.00/);assert.match(await page.locator('[data-overview-revenue]').innerText(),/99\.00/);
+  await page.goto(base+'/');assert.equal(await page.getByRole('link',{name:'Ready for customers',exact:true}).count(),0);assert.equal(await page.locator('[data-overview-readiness-link]').getAttribute('href'),null);assert.match(await page.locator('[data-overview-money="grossMinor"]').innerText(),/20\.00/);assert.match(await page.locator('[data-overview-revenue]').innerText(),/99\.00/);
   db.prepare("INSERT INTO refund_requests(id,workspace_id,order_id,request_key,requester_id,amount_minor,currency,reason,status,processor_source,created_at,updated_at) VALUES ('r',?,'o','r',?,500,'CNY','reason','succeeded','channel',?,?)").run(ws,owner.id,Date.now(),Date.now());
   await page.waitForFunction("document.querySelector('[data-overview-money=netMinor]')?.textContent.includes('15.00')");
   await Promise.all([page.waitForNavigation(),page.getByRole('link',{name:'Successful refunds',exact:true}).click()]);assert.ok(await page.getByRole('heading',{name:'Today’s successful refund records'}).isVisible());assert.match(await page.locator('main').innerText(),/5\.00/);
@@ -46,9 +46,20 @@ test('overview updates recorded finance via WS, links refund evidence and remove
   await order.waitFor({state:'visible'});await Promise.all([page.waitForNavigation(),page.keyboard.press('Escape')]);
   assert.equal(new URL(page.url()).pathname,'/bookings');
   await page.goto(base+'/');store.memberships.setMember(owner,staff.id,'operations',[location.id]);await page.locator('[data-overview-finance]').waitFor({state:'hidden'});assert.equal(await page.locator('[data-overview-money="netMinor"]').textContent(),'—');
+  await page.getByRole('link',{name:'Ready for customers',exact:true}).waitFor({state:'visible'});
   const revokedOrder=await page.request.get(base+'/bookings/o');assert.equal(revokedOrder.status(),403);assert.doesNotMatch(await revokedOrder.text(),/private\/finance-photo/);
   store.memberships.setMember(owner,staff.id,'finance',[location.id]);await page.locator('[data-overview-finance]').waitFor({state:'visible'});await page.waitForFunction("document.querySelector('[data-overview-money=netMinor]')?.textContent.includes('15.00')");
+  await page.locator('[data-overview-readiness-link]').waitFor({state:'hidden'});assert.equal(await page.locator('[data-overview-readiness-link]').getAttribute('href'),null);
   await page.setViewportSize({width:390,height:844});assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= innerWidth'));assert.deepEqual(errors,[]);
   store.revokeSession(session.token);await page.locator('[data-overview-finance]').waitFor({state:'hidden'});assert.equal(await page.locator('[data-overview-money="netMinor"]').textContent(),'—');
+  const ownerContext=await browser.newContext(),ownerSession=store.createSession(owner.id);
+  await ownerContext.addCookies([{name:'frame_session',value:ownerSession.token,url:base,httpOnly:true,sameSite:'Lax'}]);
+  const ownerPage=await ownerContext.newPage();ownerPage.setDefaultTimeout(6000);await ownerPage.goto(base+'/');
+  await ownerPage.getByRole('link',{name:'Ready for customers',exact:true}).waitFor({state:'visible'});
+  store.revokeSession(ownerSession.token);
+  await ownerPage.locator('[data-overview-readiness-link]').waitFor({state:'hidden'});
+  assert.equal(await ownerPage.locator('[data-overview-readiness-link]').getAttribute('href'),null);
+  assert.equal(await ownerPage.locator('[data-overview-readiness-label]').isVisible(),true);await ownerContext.close();
+
  }finally{await browser?.close();await runtime.close();await new Promise<void>(resolve=>server.close(()=>resolve()));db.close();store.close();await rm(directory,{recursive:true,force:true});}
 });

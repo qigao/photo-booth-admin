@@ -114,7 +114,7 @@
 | 47.1 | 首页按角色和门店范围显示指标，无财务权限者不返回财务值 | Chrome使用预置支付/退款记录验证财务角色的20.00确认收入与99.00设备上报收入分离，WS退款后净收15.00，撤权/会话撤销后隐藏财务区域并清空净收值。其他角色和范围组合仍待验收。 |
 | 47.2 | 日/周/月切换、币种、时区、数据来源及更新时间清晰，模拟数据单独切换 | 真实Chrome已验证日/周/月选择、提交保留与图表渲染，并修复筛选栏过高；币种/时区/来源组合交互仍需验收。 |
 | 47.3 | 比较订单量、客单价、退款率、营业可用率及单机收入，定义分母和缺失数据处理 | 分母/缺失值和来源隔离有测试；实际图表可读性待验收。 |
-| 47.4 | 指标点击进入已筛选订单/账单/工单，设备历史仍在该设备数据页 | Chrome已点击Overview成功退款链接，进入当天退款记录并显示5.00，再点击View order打开对应订单，随后进入该设备自身数据页。#102修复财务无photo.view时不显示订单详情的问题，并验证设备来源/币种、照片隔离及撤权/跨门店拒绝；另已由Chrome点击结算支持记录→精确UTC账单列表→目标账单，以及可营业状态记录→目标工单，验证读取不改变状态；首页全部指标入口的可发现性与跨币种/来源对照仍待验收。 |
+| 47.4 | 指标点击进入已筛选订单/账单/工单，设备历史仍在该设备数据页 | Chrome已点击Overview成功退款链接，进入当天退款记录并显示5.00，再点击View order打开对应订单，随后进入该设备自身数据页。#102修复财务无photo.view时不显示订单详情的问题，并验证设备来源/币种、照片隔离及撤权/跨门店拒绝；另已由Chrome点击结算支持记录→精确UTC账单列表→目标账单，以及可营业状态记录→目标工单，验证读取不改变状态；#105另已接通并以Chrome点击Overview可营业状态入口至当天状态/工单；其他首页指标入口与跨币种/来源对照仍待验收。 |
 | 47.5 | 地图只读；支持空数据、移动屏幕和权限不足状态，汇总与明细对账一致 | Overview财务区域390px无横向溢出、财务撤权隐藏区域并清空净收值已由Chrome验证；地图只读交互、空态及完整汇总明细对账仍待验收。 |
 
 ## #48 P2: 经销商补货采购、保修与服务中心
@@ -201,3 +201,10 @@ Evidence: extended Overview finance browser regression first failed because Orde
 Additional47.4 evidence: the settlement browser scenario follows the rendered supporting-record link to the exact UTC bill list, reapplies filters without changing numeric boundaries, excludes a real second-location bill and opens the selected bill. Source/currency/date preservation is verified in URL/form values; location is additionally distinguished with actual bill data. The operations scenario records observations for both visible and hidden devices, reads without an explicit location filter as scoped operations, sees only the visible observation and opens its newest open ticket. It receives no analytics/device-history link. Ticket/bill snapshots and audit counts remain unchanged during those reads.
 
 Full Chromium30/30, focused Chrome settlement/operations scenarios and TypeScript pass; independent review found no important issues. The readiness permission test was strengthened after review and rechecked in Chrome/fullChromium. Tests/docs only, no live-state changes. These begin at supporting-record URLs; they do not prove every Overview metric has an accessible entry link. Source/currency contrasting bill fixtures and real hardware/payment/deployment remain outside this evidence.
+
+
+## Overview readiness entry point (2026-09-10)
+
+#105 fixes the missing entry point after duplicate dealer-home removal: Ready for customers is now a native link to readiness observations for the current Shanghai day and server-selected source. It is supplied only with device.read. Existing event snapshots update the link after scope changes and remove its href on revoked permission/session termination. The stable readiness URL has no volatile asOf value, so idle WebSocket suppression is retained.
+
+Evidence: failing unit and browser navigation reproduced before implementation; backend317/317, Chromium30/30, focused Chrome2/2 and build pass. The operations scenario now begins with the actual Overview link and reaches the expected latest open ticket, retaining hidden-device scope checks. Finance→operations→finance and session revocation browser paths verify link visibility and href removal. Local authenticated Overview→readiness click returns200/200 with simulation source and Asia/Shanghai. No business records were changed by verification; no schema change. Other homepage metrics, source/currency contrasts and real integration gates remain open.

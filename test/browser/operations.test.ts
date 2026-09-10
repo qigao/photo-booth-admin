@@ -14,10 +14,13 @@ test('work order modals retain repair evidence, privately download attachments a
   const observedAt=Date.now()-2;store.operations.observeRuntime(true,observedAt);store.dealerHome.observe(observedAt);store.dealerHome.observe(observedAt+1);
   const ticketBefore=store.operations.ticket(owner.workspaceId,id,null)!;
   const auditBefore=store.audit(owner.workspaceId).length;
-  const day=new Date(observedAt).toISOString().slice(0,10);
-  const readinessFilters={from:day,to:day,timezone:'UTC',source:'channel',currency:'CNY'};
+  const day=new Date(observedAt+28800000).toISOString().slice(0,10);
+  const readinessFilters={from:day,to:day,timezone:'Asia/Shanghai',source:'channel',currency:'CNY'};
   assert.ok(store.dealerHome.details(owner,readinessFilters,'readiness').rows.some(row=>row.deviceId===hiddenDevice.id),'hidden device must have a recorded observation before testing scope');
-  await page.goto(base+'/dealer/details/readiness?'+new URLSearchParams(readinessFilters));
+  await page.goto(base+'/');
+  await Promise.all([page.waitForNavigation(),page.getByRole('link',{name:'Ready for customers',exact:true}).click()]);
+  const readinessQuery=new URL(page.url()).searchParams;assert.equal(new URL(page.url()).pathname,'/dealer/details/readiness');
+  for(const [key,value] of Object.entries(readinessFilters))assert.equal(readinessQuery.get(key),value);
   const records=page.getByRole('region',{name:'Supporting records'});assert.equal(await records.locator('article').count(),1);
   assert.match(await records.innerText(),/Repair booth/);assert.doesNotMatch(await records.innerText(),/Hidden shop|Hidden booth/);
   assert.equal(await records.getByRole('link',{name:'View device data',exact:true}).count(),0,'operations without analytics permission must not receive a device-history link');

@@ -18,7 +18,7 @@
   </section>
   <p data-overview-finance-note <%= snapshot.financeVisible?'':'hidden' %>>CNY · Asia/Shanghai · <time data-overview-updated><%= new Date(snapshot.updatedAt).toISOString() %></time>. Confirmation and refund totals use locally recorded success time. Net receipts exclude settlement and operating costs.</p>
   <section class="studio-stats" aria-label="Device status summary">
-    <article class="card studio-stat"><span>Ready for customers</span><strong data-overview-ready><%= snapshot.readiness.available %>/<%= snapshot.readiness.total %></strong><small data-overview-readiness><%= snapshot.readiness.busy %> busy · <%= snapshot.readiness.blocked %> blocked · <%= snapshot.readiness.unknown %> unknown</small></article>
+    <article class="card studio-stat"><a class="link" data-overview-readiness-link <%= snapshot.readinessLink?'':'hidden' %> <% if(snapshot.readinessLink){ %>href="<%= snapshot.readinessLink %>"<% } %>>Ready for customers</a><span data-overview-readiness-label <%= snapshot.readinessLink?'hidden':'' %>>Ready for customers</span><strong data-overview-ready><%= snapshot.readiness.available %>/<%= snapshot.readiness.total %></strong><small data-overview-readiness><%= snapshot.readiness.busy %> busy · <%= snapshot.readiness.blocked %> blocked · <%= snapshot.readiness.unknown %> unknown</small></article>
     <article class="card studio-stat"><span>Devices online</span><strong data-overview-online><%= snapshot.online %>/<%= snapshot.total %></strong><small>Connection status</small></article>
     <article class="card studio-stat"><span>Locations</span><strong data-overview-locations><%= snapshot.locations.length %></strong></article>
   </section>

@@ -67,7 +67,14 @@
  detail.addEventListener('close',()=>{if(detailOpener?.isConnected)detailOpener.focus();});
  window.addEventListener('ajax:error',()=>{status.textContent='Unable to load. Close and reopen to retry.';if(detail.open)detail.querySelector('[data-message-feedback]')!.textContent='Unable to update. Close and reopen this message to retry.';});
  interface Message {id:string;at:number;title:string;message:string;unread?:boolean;href?:string;}
- interface Snapshot {type:string;accessRevision:string;income:number|null;financeVisible:boolean;finance:{grossMinor:number;refundMinor:number;netMinor:number}|null;financeLinks:{payments:string;refunds:string};updatedAt:number;readiness:{available:number;busy:number;blocked:number;unknown:number;total:number};traffic:Message[];notifications:Message[];notificationUnread:number;notificationTotal:number;devices:{id:string;name:string;state:string;health:string;locationName:string}[];locations:{id:string}[];online:number;total:number;}
+ interface Snapshot {type:string;accessRevision:string;income:number|null;financeVisible:boolean;finance:{grossMinor:number;refundMinor:number;netMinor:number}|null;financeLinks:{payments:string;refunds:string};readinessLink:string|null;updatedAt:number;readiness:{available:number;busy:number;blocked:number;unknown:number;total:number};traffic:Message[];notifications:Message[];notificationUnread:number;notificationTotal:number;devices:{id:string;name:string;state:string;health:string;locationName:string}[];locations:{id:string}[];online:number;total:number;}
+ const updateReadinessLink=(href:string|null|undefined)=>{
+  const link=document.querySelector<HTMLAnchorElement>('[data-overview-readiness-link]');
+  const fallback=document.querySelector<HTMLElement>('[data-overview-readiness-label]');
+  const available=typeof href==='string' && href.startsWith('/dealer/details/readiness?');
+  if(link){if(available)link.setAttribute('href',href);else link.removeAttribute('href');link.hidden=!available;}
+  if(fallback)fallback.hidden=available;
+ };
  let accessRevision:string|undefined;
  let socket:WebSocket|undefined,retry=0,timer:number|undefined,watchdog:number|undefined,stopped=false,lastMessage=0;
  const setCount=(kind:string,count:number)=>{const badge=document.querySelector<HTMLElement>(`[data-event-count="${kind}"]`);if(badge){badge.textContent=count>99?'99+':String(count);badge.title=String(count);badge.hidden=count===0;}};
@@ -87,6 +94,7 @@
    document.querySelectorAll<HTMLAnchorElement>('[data-overview-finance-link]').forEach(el=>el.href=data.financeLinks[el.dataset.overviewFinanceLink as 'payments'|'refunds']);
    const income=document.querySelector<HTMLElement>('[data-overview-revenue]');if(income)income.textContent=money(data.income);
    const updated=document.querySelector('[data-overview-updated]');if(updated)updated.textContent=new Date(data.updatedAt).toISOString();
+   updateReadinessLink(data.readinessLink);
    const ready=document.querySelector('[data-overview-ready]');if(ready)ready.textContent=`${data.readiness.available}/${data.readiness.total}`;
    const readiness=document.querySelector('[data-overview-readiness]');if(readiness)readiness.textContent=`${data.readiness.busy} busy · ${data.readiness.blocked} blocked · ${data.readiness.unknown} unknown`;
    const locations=document.querySelector('[data-overview-locations]');if(locations)locations.textContent=String(data.locations.length);
@@ -123,6 +131,7 @@
    if(stopped)return;
    if(event.code===1008){stopped=true;clear();panel.close();document.querySelector<HTMLDialogElement>('#locations-dialog')?.close();document.querySelector('[data-location-cards]')?.replaceChildren();
     document.dispatchEvent(new CustomEvent('fleet-access-ended'));
+    updateReadinessLink(null);
     document.querySelectorAll<HTMLElement>('[data-overview-finance],[data-overview-finance-note]').forEach(el=>el.hidden=true);
     document.querySelectorAll<HTMLElement>('[data-overview-money],[data-overview-revenue],[data-overview-ready],[data-overview-online],[data-overview-readiness],[data-overview-locations]').forEach(el=>el.textContent='—');
     status.textContent='Session ended. Reload to sign in.';return;}

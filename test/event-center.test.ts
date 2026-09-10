@@ -11,6 +11,25 @@ import {startSimulationDaemon} from '../src/simulation-daemon.js';
 import {eventSnapshot} from '../src/event-center.js';
 
 const until=async(check:()=>boolean)=>{const end=Date.now()+6000;while(!check()){if(Date.now()>end)throw new Error('State did not converge');await new Promise(r=>setTimeout(r,20));}};
+
+test('readiness links use the current Shanghai day and source, and disappear when device access is revoked',()=>{
+ const store=new PlatformStore(':memory:'),actor=store.createUser({email:'readiness-owner@test.com',passwordHash:'unused',workspaceId:store.createWorkspace('Readiness links').id,role:'admin'});
+ const staff=store.createUser({email:'readiness-staff@test.com',passwordHash:'unused',workspaceId:actor.workspaceId,role:'viewer'}),site=store.devices.addLocation(actor,{name:'Readiness shop'});
+ const previous=process.env.FRAME_DATA_SOURCE;
+ try{
+  store.memberships.setMember(actor,staff.id,'operations',[site.id]);
+  for(const source of ['device','simulation']){
+   process.env.FRAME_DATA_SOURCE=source;
+   const snapshot=eventSnapshot(store,staff);
+   assert.ok(snapshot.readinessLink);
+   const link=new URL(snapshot.readinessLink,'https://example.test');
+   assert.equal(link.pathname,'/dealer/details/readiness');assert.equal(link.searchParams.get('from'),snapshot.today);assert.equal(link.searchParams.get('to'),snapshot.today);
+   assert.equal(link.searchParams.get('timezone'),'Asia/Shanghai');assert.equal(link.searchParams.get('source'),source==='device'?'channel':'simulation');
+   assert.equal(link.searchParams.has('asOf'),false,'a volatile timestamp must not cause idle event broadcasts');
+  }
+  store.memberships.setMember(actor,staff.id,'finance',[site.id]);assert.equal(eventSnapshot(store,staff).readinessLink,null);
+ }finally{if(previous===undefined)delete process.env.FRAME_DATA_SOURCE;else process.env.FRAME_DATA_SOURCE=previous;store.close();}
+});
 test('idle event snapshots suppress volatile timestamps but deliver changed metrics',async()=>{
  const store=new PlatformStore(':memory:'),actor=store.createUser({email:'idle@test.com',passwordHash:'test',workspaceId:store.createWorkspace('Idle').id,role:'admin'}),session=store.createSession(actor.id);
  const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`,runtime=await attachRuntime(server,store,{tickMs:30}),socket=new WebSocket(base.replace('http:','ws:')+'/events',{origin:base,headers:{Cookie:`frame_session=${session.token}`}}),messages:ReturnType<typeof eventSnapshot>[]=[];
