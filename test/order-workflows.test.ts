@@ -8,6 +8,77 @@ import type { User } from '../src/types.js';
 
 const actor = (id: string, workspaceId = 'ws'): User => ({ id, email: `${id}@example.com`, workspaceId, workspaceName: workspaceId, role: 'admin' });
 
+test('simulated channels bind dealer receipts and refund retries to their original route', () => {
+  for (const provider of ['alipay','wechat','paypal'] as const) {
+    const {db,store}=setup();
+    try {
+      const input={requestKey:'pay',provider};
+      const paid=store.simulatePayment(actor('payer'),'order',input,2000);
+      assert.equal(paid.provider,provider);
+      assert.match(paid.merchantId!,/^sim-merchant:/);
+      assert.match(paid.providerReference!,/^sim-payment:/);
+      assert.deepEqual(store.simulatePayment(actor('payer'),'order',input,3000),paid);
+      assert.throws(()=>store.simulatePayment(actor('payer'),'order',{...input,provider:provider==='alipay'?'paypal':'alipay'}),/Conflicting payment request/);
+      assert.throws(()=>store.simulatePayment(actor('payer'),'order',{requestKey:'other',provider:provider==='alipay'?'paypal':'alipay'}),/one payment channel/);
+      assert.throws(()=>store.simulatePayment(actor('payer','other-dealer'),'order',input),/Order not found/);
+      const refund=store.requestRefund(actor('requester'),'order',{requestKey:'refund',amountMinor:1000,reason:'Partial print'},4000);
+      assert.equal(refund.provider,provider);assert.equal(refund.merchantId,paid.merchantId);
+      assert.deepEqual(refund.paymentIds,[paid.id]);
+      store.approveRefund(actor('reviewer'),refund.id,true,'Checked',5000);
+      const failed=store.processSimulatedRefund(actor('processor'),refund.id,'failure',6000);
+      const succeeded=store.processSimulatedRefund(actor('processor'),refund.id,'success',7000);
+      assert.equal(succeeded.providerReference,failed.providerReference);
+      assert.match(succeeded.providerReference!,/^sim-refund:/);
+      assert.equal(succeeded.provider,provider);assert.equal(succeeded.merchantId,paid.merchantId);
+      assert.equal(succeeded.processorSource,'simulation');assert.equal(succeeded.attempts,2);
+    } finally {db.close();}
+  }
+});
+
+test('invalid provider and mixed real/simulated evidence cannot produce simulated refunds',()=>{
+  const {db,store}=setup();
+  try {
+    assert.throws(()=>store.simulatePayment(actor('payer'),'order',{requestKey:'invalid',provider:'stripe'}),/Invalid payment provider/);
+    assert.equal(store.summary('ws','order').channelPayments.length,0);
+    store.simulatePayment(actor('payer'),'order',{requestKey:'sim',provider:'alipay',amountMinor:500},2000);
+    db.prepare("INSERT INTO channel_payments(id,workspace_id,order_id,request_key,amount_minor,currency,status,source,created_at,updated_at) VALUES ('real','ws','order','real',2000,'CNY','confirmed','channel',2,2)").run();
+    const refund=store.requestRefund(actor('requester'),'order',{requestKey:'refund',amountMinor:2500,reason:'All'},3000);
+    store.approveRefund(actor('reviewer'),refund.id,true,'Checked',4000);
+    assert.throws(()=>store.processSimulatedRefund(actor('processor'),refund.id,'success',5000),/configured payment adapter/);
+    assert.equal(store.summary('ws','order').refunds[0].status,'approved');
+  }finally{db.close();}
+});
+
+test('legacy receipts stay unattributed and remain refundable without inventing channel evidence',()=>{
+  const {db,store}=setup();
+  try {
+    db.prepare("INSERT INTO channel_payments(id,workspace_id,order_id,request_key,amount_minor,currency,actor_id,status,source,created_at,updated_at) VALUES ('old','ws','order','old',2500,'CNY','payer','confirmed','simulation',2,2)").run();
+    assert.equal(store.simulatePayment(actor('payer'),'order',{requestKey:'old'}).provider,null);
+    assert.throws(()=>store.simulatePayment(actor('payer'),'order',{requestKey:'new',provider:'paypal'}),/one payment channel/);
+    const refund=store.requestRefund(actor('requester'),'order',{requestKey:'refund',amountMinor:2500,reason:'Legacy order'});
+    assert.equal(refund.provider,null);
+    store.approveRefund(actor('reviewer'),refund.id,true,'Checked');
+    // An already-existing pre-migration refund has no payment ID snapshot.
+    db.prepare("UPDATE refund_requests SET payment_ids_json='[]' WHERE id=?").run(refund.id);
+    const processed=store.processSimulatedRefund(actor('processor'),refund.id,'success');
+    assert.equal(processed.status,'succeeded');assert.equal(processed.providerReference,null);
+  }finally{db.close();}
+});
+
+test('refund snapshots reject changed routes and foreign-dealer processing without changing state',()=>{
+  const {db,store}=setup();
+  try {
+    const payment=store.simulatePayment(actor('payer'),'order',{requestKey:'payment',provider:'wechat'});
+    const refund=store.requestRefund(actor('requester'),'order',{requestKey:'refund',amountMinor:2500,reason:'Full refund'});
+    store.approveRefund(actor('reviewer'),refund.id,true,'Checked');
+    assert.throws(()=>store.processSimulatedRefund(actor('processor','foreign'),refund.id,'success'),/Refund not found/);
+    db.prepare('UPDATE channel_payments SET merchant_id=? WHERE id=?').run('foreign-merchant',payment.id);
+    assert.throws(()=>store.processSimulatedRefund(actor('processor'),refund.id,'success'),/route no longer matches/);
+    assert.equal(store.summary('ws','order').refunds[0].status,'approved');
+    assert.equal(store.summary('ws','order').refunds[0].attempts,0);
+  }finally{db.close();}
+});
+
 function setup(source: 'device' | 'simulation' = 'simulation') {
   const db = openDatabase(':memory:');
   db.prepare('INSERT INTO workspaces(id,name) VALUES (?,?)').run('ws', 'Workflow');

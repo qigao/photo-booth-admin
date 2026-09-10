@@ -1,6 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-export function removeServiceCenterMigration(db: DatabaseSync): void { db.exec('DROP TABLE IF EXISTS order_responsibility_events; DROP TABLE IF EXISTS order_responsibility; DROP TABLE IF EXISTS supplies_manual_operations; DROP TABLE IF EXISTS reconciliation_cases; DROP TABLE IF EXISTS print_attempts; DROP TABLE IF EXISTS print_jobs; ALTER TABLE devices DROP COLUMN print_protocol; DROP TABLE IF EXISTS service_idempotency; DROP TABLE IF EXISTS service_ticket_links; DROP TABLE IF EXISTS service_requests; DROP TABLE IF EXISTS service_warranties; DELETE FROM schema_migrations WHERE version>=23'); }
+export function removePaymentChannelMigration(db: DatabaseSync): void {
+  for(const table of ['payment_attempts','channel_payments','refund_requests']) {
+    const columns=['provider','merchant_id','provider_reference',...(table==='refund_requests'?['payment_ids_json']:[])];
+    for(const column of columns)if(db.prepare(`PRAGMA table_info(${table})`).all().some(item=>item.name===column))db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+  }
+  db.exec('DELETE FROM schema_migrations WHERE version>=28');
+}
+
+export function removeServiceCenterMigration(db: DatabaseSync): void { removePaymentChannelMigration(db); db.exec('DROP TABLE IF EXISTS order_responsibility_events; DROP TABLE IF EXISTS order_responsibility; DROP TABLE IF EXISTS supplies_manual_operations; DROP TABLE IF EXISTS reconciliation_cases; DROP TABLE IF EXISTS print_attempts; DROP TABLE IF EXISTS print_jobs; ALTER TABLE devices DROP COLUMN print_protocol; DROP TABLE IF EXISTS service_idempotency; DROP TABLE IF EXISTS service_ticket_links; DROP TABLE IF EXISTS service_requests; DROP TABLE IF EXISTS service_warranties; DELETE FROM schema_migrations WHERE version>=23'); }
 
 export function removeDealerHomeMigration(db: DatabaseSync): void { removeServiceCenterMigration(db); db.exec('DROP TABLE IF EXISTS dealer_readiness_spans; DELETE FROM schema_migrations WHERE version>=22'); }
 

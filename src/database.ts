@@ -382,6 +382,16 @@ const migrations = [
    CREATE TABLE order_responsibility_events(workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,request_key TEXT NOT NULL,expected_revision INTEGER NOT NULL CHECK(expected_revision>=0),revision INTEGER NOT NULL CHECK(revision=expected_revision+1),previous_assignee_id TEXT REFERENCES users(id),assignee_id TEXT REFERENCES users(id),actor_id TEXT NOT NULL REFERENCES users(id),reason TEXT NOT NULL CHECK(length(trim(reason)) BETWEEN 1 AND 500),created_at INTEGER NOT NULL,PRIMARY KEY(workspace_id,order_id,request_key),UNIQUE(workspace_id,order_id,revision),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;
    CREATE TRIGGER order_responsibility_events_no_update BEFORE UPDATE ON order_responsibility_events BEGIN SELECT RAISE(ABORT,'Responsibility history is immutable'); END;
    CREATE TRIGGER order_responsibility_events_no_delete BEFORE DELETE ON order_responsibility_events BEGIN SELECT RAISE(ABORT,'Responsibility history is immutable'); END;`,
+  `ALTER TABLE payment_attempts ADD COLUMN provider TEXT CHECK(provider IN ('alipay','wechat','paypal'));
+   ALTER TABLE payment_attempts ADD COLUMN merchant_id TEXT;
+   ALTER TABLE payment_attempts ADD COLUMN provider_reference TEXT;
+   ALTER TABLE channel_payments ADD COLUMN provider TEXT CHECK(provider IN ('alipay','wechat','paypal'));
+   ALTER TABLE channel_payments ADD COLUMN merchant_id TEXT;
+   ALTER TABLE channel_payments ADD COLUMN provider_reference TEXT;
+   ALTER TABLE refund_requests ADD COLUMN provider TEXT CHECK(provider IN ('alipay','wechat','paypal'));
+   ALTER TABLE refund_requests ADD COLUMN merchant_id TEXT;
+   ALTER TABLE refund_requests ADD COLUMN provider_reference TEXT;
+   ALTER TABLE refund_requests ADD COLUMN payment_ids_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(payment_ids_json) AND json_type(payment_ids_json)='array');`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {
