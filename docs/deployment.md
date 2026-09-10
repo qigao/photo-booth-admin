@@ -12,7 +12,7 @@ The application does not trust forwarded client addresses. Consequently, request
 
 Record the deployed commit, hostname, TLS termination topology and operator/date, without copying secrets or signed photo links into GitHub. Verify HTTP redirects at the proxy, valid HTTPS certificates, Secure cookie issuance and login/logout, valid-origin browser WSS connection/reconnection, foreign-origin rejection and device MQTT reconnect/replay. Verify the backend cannot be reached publicly. Confirm proxy idle timeouts against device heartbeats and representative long-lived connections. Test login limits for independent users behind the chosen proxy topology.
 
-Use `/health/live` for process liveness and `/health/ready` for database/broker readiness; neither proves payment or storage readiness. Platform diagnostics are described in [health.md](health.md). Verify monitoring can consume transitions and notify the configured operator; current transition history is only in memory and this repository does not send external alerts.
+Use `/health/live` for process liveness and `/health/ready` for database/broker readiness; neither proves payment or storage readiness. Platform diagnostics are described in [health.md](health.md). The server retains a bounded local health journal beside the database, in addition to its in-memory transition buffer. Check `history.persistence` before treating transitions as saved. This local file cannot detect its own process/host failure, and this repository does not send external alerts. Verify an external monitor can consume transitions and notify the configured operator.
 
 ## Storage and recovery
 
@@ -22,4 +22,4 @@ Follow [recovery.md](recovery.md) using an isolated destination first. Before re
 
 ## Current evidence
 
-Automated application tests cover canonical-origin rejection and HTTPS cookie/CSRF behavior through a local HTTP backend. Existing MQTT tests cover authenticated browser connections and rejected origins. These are application-level simulation checks, not an actual certificate/proxy/browser deployment test. Actual deployment, credential rotation and target-based pilot acceptance remain open under #49.
+Automated application tests cover canonical-origin rejection and HTTPS cookie/CSRF behavior through a local HTTP backend. Existing MQTT tests cover authenticated browser connections and rejected origins. These are application-level simulation checks, not an actual certificate/proxy/browser deployment test. Actual S3 application credential rotation and a manual photo restore have been verified for the existing demonstration prefix; see [storage acceptance](storage-acceptance.md) for the exact scope. Production dealer-prefix provisioning, actual HTTPS/WSS deployment and target-based pilot acceptance remain open under #49. Required integration inputs are listed in [pilot integration gates](pilot-integration-gates.md).
