@@ -175,3 +175,8 @@ Additional bounded evidence for 39.4, 47.5 and 49.6: real local WS scope/session
 ### Map popup keyboard correction — #95 (2026-09-10)
 
 For 47.5/49.6, the browser scenario now verifies popup Escape/close-control dismissal and marker/list-launcher focus restoration, including 390px Show on map. On editable Locations, empty-point popup Escape returns to the map; the native editor retains focus for 12 forward Tab steps and returns to the marker after Escape. Chromium28/28, focused Chrome and build/typecheck pass; the earlier popup Escape exclusion is superseded only for these interactions. Full keyboard-boundary/screen-reader and wider #38 gates remain open.
+
+
+### Order exception queue context (2026-09-10)
+
+Additional evidence for 41.1/41.2/49.6: browser selections independently verify exception/location/machine/Shanghai date filtering and hidden scope options. Review/refresh and print-plan submission preserve filter context; resolving the matching exception reveals the filtered empty queue. A 51-order HTTP fixture verifies last-page success and stale-page/invalid-filter error handling. Full backend290/290, Chromium29/29, focused Chrome and build/typecheck pass; see browser-acceptance.md for the initial navigation timeout and final local-resource test scope. This does not close responsibility/next-step presentation, physical print or real payment acceptance.

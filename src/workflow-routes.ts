@@ -6,6 +6,23 @@ import { requirePermission } from './access.js';
 import { RegistryError } from './devices/types.js';
 import type { PlatformStore } from './store.js';
 
+function queueFilters(query: Record<string, unknown>): Record<string, unknown> {
+  const filters = { ...query };
+  for (const field of ['from', 'to']) {
+    const value = filters[field];
+    if (value === '') delete filters[field];
+    else if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) filters[field] = String(Date.parse(`${value}T${field === 'to' ? '23:59:59.999' : '00:00:00'}+08:00`));
+  }
+  return filters;
+}
+
+function queueQuery(query: Record<string, unknown>): string {
+  const entries = Object.entries(query).filter((entry): entry is [string, string] =>
+    ['type', 'source', 'locationId', 'deviceId', 'from', 'to', 'page'].includes(entry[0]) && typeof entry[1] === 'string');
+  const value = new URLSearchParams(entries).toString();
+  return value ? `?${value}` : '';
+}
+
 export function installWorkflowRoutes(app: Express, store: PlatformStore, simulation?: SimulationService): void {
   app.get(['/orders/operations', '/orders/operations/:orderId'], requirePermission(store, 'order.read'), (req, res, next) => {
     try {
@@ -13,14 +30,9 @@ export function installWorkflowRoutes(app: Express, store: PlatformStore, simula
       const id = req.params.orderId ? String(req.params.orderId) : undefined;
       if (id) store.orders.get(actor.workspaceId, id, scope);
       const selected = id ? store.workflows.summary(actor.workspaceId, id) : null;
-      const filters = { ...req.query };
-      for (const field of ['from', 'to']) {
-        const value = filters[field];
-        if (value === '') delete filters[field];
-        else if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) filters[field] = String(Date.parse(`${value}T${field === 'to' ? '23:59:59.999' : '00:00:00'}+08:00`));
-      }
+      const filters = queueFilters(req.query);
       const result = store.workflows.list(actor.workspaceId, filters, scope);
-      res.render('orders/operations', { result, selected, selectors: store.workflows.selectors(actor.workspaceId, scope), filters: req.query, requestKey: randomUUID(), error: null, device: selected ? store.devices.get(actor.workspaceId, selected.deviceId) : null, commands: selected ? store.telemetry.commands(actor.workspaceId, selected.deviceId).filter(command=>command.orderId===selected.orderId) : [] });
+      res.render('orders/operations', { result, selected, selectors: store.workflows.selectors(actor.workspaceId, scope), filters: req.query, filterQuery: queueQuery(req.query), requestKey: randomUUID(), error: null, device: selected ? store.devices.get(actor.workspaceId, selected.deviceId) : null, commands: selected ? store.telemetry.commands(actor.workspaceId, selected.deviceId).filter(command=>command.orderId===selected.orderId) : [] });
     } catch (error) {
       if (error instanceof RegistryError) res.status(error.status).send(error.message);
       else next(error);
@@ -51,18 +63,31 @@ export function installWorkflowRoutes(app: Express, store: PlatformStore, simula
           store.workflows.processSimulatedRefund(actor, refundId, req.body.result); break;
         default: throw new RegistryError(404, 'Operation not found');
       }
-      res.redirect(303, `/orders/operations/${encodeURIComponent(id)}`);
+      // An action can remove the last row of a page. Keep filters, restart pagination.
+      res.redirect(303, `/orders/operations/${encodeURIComponent(id)}${queueQuery({ ...req.query, page: undefined })}`);
     } catch (error) {
       if (error instanceof RegistryError && [409, 422].includes(error.status)) {
-        const actor = currentUser(res), scope = store.scope(actor, 'order.read');
-        const id = String(req.params.orderId);
-        const selected = store.workflows.summary(actor.workspaceId, id);
-        res.status(error.status).render('orders/operations', {
-          result: store.workflows.list(actor.workspaceId, {}, scope), selected, selectors: store.workflows.selectors(actor.workspaceId, scope), filters: {},
-          requestKey: typeof req.body.requestKey === 'string' ? req.body.requestKey : randomUUID(), error: error.message,
-          device: store.devices.get(actor.workspaceId, selected.deviceId),
-          commands: store.telemetry.commands(actor.workspaceId, selected.deviceId).filter(command=>command.orderId===id),
-        });
+        try {
+          const actor = currentUser(res), scope = store.scope(actor, 'order.read');
+          const id = String(req.params.orderId);
+          const selected = store.workflows.summary(actor.workspaceId, id), filters = { ...req.query };
+          let result;
+          try { result = store.workflows.list(actor.workspaceId, queueFilters(filters), scope); }
+          catch (listError) {
+            if (!(listError instanceof RegistryError) || listError.message !== 'Exception page out of range') throw listError;
+            delete filters.page;
+            result = store.workflows.list(actor.workspaceId, queueFilters(filters), scope);
+          }
+          res.status(error.status).render('orders/operations', {
+            result, selected, selectors: store.workflows.selectors(actor.workspaceId, scope), filters, filterQuery: queueQuery(filters),
+            requestKey: typeof req.body.requestKey === 'string' ? req.body.requestKey : randomUUID(), error: error.message,
+            device: store.devices.get(actor.workspaceId, selected.deviceId),
+            commands: store.telemetry.commands(actor.workspaceId, selected.deviceId).filter(command=>command.orderId===id),
+          });
+        } catch (renderError) {
+          if (renderError instanceof RegistryError) res.status(renderError.status).send(renderError.message);
+          else next(renderError);
+        }
       } else if (error instanceof RegistryError) res.status(error.status).send(error.message);
       else next(error);
     }

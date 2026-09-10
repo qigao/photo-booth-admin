@@ -170,3 +170,14 @@ The Overview map scenario now exercises Escape after a marker click, Enter to re
 The shared editable Locations map is also exercised: Escape dismisses an empty-point action popup and focuses the map; a marker's edit action opens the native editor, 12 forward Tab steps remain inside, and Escape returns to the stable marker. The first Escape test failed because the popup retained focus while Leaflet's map keyboard listener was inactive. The editor focus test then exposed return to a fading popup button; it now captures the stable marker instead. Neither observation changes the read-only Overview behavior.
 
 Validation: full Chromium28/28, focused installed Chrome map scenario, build/typecheck and independent review passed. The unchanged backend was not rerun for this keyboard-only change. This is bounded keyboard evidence: screen-reader behavior, Shift+Tab/full boundary traversal, and the wider #38 role/hardware/payment/deployment gates are not claimed complete.
+
+
+## Order exception queue context (2026-09-10)
+
+`test/browser/order-filters.test.ts` uses an isolated SQLite store and backend-recorded simulated orders/payments. A manager scoped to two of three locations selects print-plan exceptions, location, machine, From and To successively; each selection removes a distinct fixture. Shanghai 23:59:59.999 on the selected day is included, previous-day end and next-day midnight are excluded. Hidden location/device options are absent.
+
+Review and Refresh status preserve the date inputs and filter query. Submitting a two-copy print plan keeps those filters; closing review reveals the now-empty matching queue. This records the print target only, not physical fulfillment. The missing-review-query assertion failed before the fix.
+
+The 51-order HTTP fixture also covers invalid action rendering on valid page 2, resolution of the last page, stale-page error fallback to page 1, and malformed-filter422 instead of500. Successful actions retain filters and restart pagination; validation errors preserve the page unless it no longer exists. Independent review found the stale-page500 regression, which was reproduced and fixed.
+
+Final validation: 290/290 backend, 29/29 Chromium, focused installed Chrome queue scenario and build/typecheck passed. An earlier full browser run had an initial navigation timeout in this new scenario (28/29); its functional test now blocks external resources, including web fonts, and the full suite rerun passed. This does not prove the original timeout was caused exclusively by fonts. Local authenticated order review returns200 with preserved filter links after service update. Remaining role, responsibility/next-step presentation, payment channel and hardware gates stay open.
