@@ -43,17 +43,25 @@ test('Overview map stays read-only and removes open location evidence on scope/s
   assert.match(await popup.innerText(),/Harbour shop[\s\S]*123 Harbour Road[\s\S]*0\/1 online[\s\S]*Harbour booth[\s\S]*unknown/);
   assert.equal(await popup.locator('button,a,form,input').count(),0);
   assert.equal(await page.locator('[data-map-manager]').count(),0);
+  await page.keyboard.press('Escape');await popup.waitFor({state:'detached'});
+  assert.equal(await marker.locator(':scope:focus').count(),1);
+  await page.keyboard.press('Enter');await popup.waitFor({state:'visible'});
   await page.locator('.leaflet-popup-close-button').click();await popup.waitFor({state:'detached'});
+  assert.equal(await marker.locator(':scope:focus').count(),1);
   const launcher=page.locator('[data-event-kind=locations]');await launcher.click();
   const list=page.getByRole('dialog',{name:'Locations',exact:true});await list.waitFor({state:'visible'});
   const card=list.locator('[data-location-id]').filter({hasText:'Unpositioned shop'});
   await card.getByRole('button',{name:'View status',exact:true}).click();
   await list.waitFor({state:'hidden'});assert.match(await popup.innerText(),/Unpositioned shop[\s\S]*0\/0 online/);
-  await page.locator('.leaflet-popup-close-button').click();await popup.waitFor({state:'detached'});
+  await page.keyboard.press('Escape');await popup.waitFor({state:'detached'});
+  assert.equal(await launcher.locator(':scope:focus').count(),1);
   await page.setViewportSize({width:390,height:844});await launcher.click();await list.waitFor({state:'visible'});
   assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= innerWidth'));
   await list.locator('[data-location-id]').filter({hasText:'Harbour shop'}).getByRole('button',{name:'Show on map',exact:true}).click();
   await popup.waitFor({state:'visible'});assert.match(await popup.innerText(),/Harbour booth/);
+  await page.keyboard.press('Escape');await popup.waitFor({state:'detached'});
+  assert.equal(await marker.locator(':scope:focus').count(),1);
+  await page.keyboard.press('Enter');await popup.waitFor({state:'visible'});
   assert.deepEqual(writes,[]);assert.deepEqual(store.devices.locations(owner.workspaceId),before);
 
   // A map popup must not pin revoked location/device names while the live header changes scope.
@@ -103,6 +111,25 @@ test('Overview map stays read-only and removes open location evidence on scope/s
   await list.getByText('No locations yet. Add a venue to begin.',{exact:true}).waitFor({state:'visible'});
   assert.equal(await map.locator('.location-pin').count(),0);
   assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= innerWidth'));
+
+  // The shared map script must preserve the editable page's own modal keyboard behavior.
+  const ownerSession=store.createSession(owner.id);
+  await context.addCookies([{name:'frame_session',value:ownerSession.token,url:base,httpOnly:true,sameSite:'Lax'}]);
+  await page.goto(base+'/locations');await marker.waitFor({state:'visible'});
+  await map.click({position:{x:70,y:90}});await popup.waitFor({state:'visible'});
+  assert.ok(await popup.getByRole('button',{name:'Add location here',exact:true}).isVisible());
+  await page.keyboard.press('Escape');await popup.waitFor({state:'detached'});
+  assert.equal(await map.locator(':scope:focus').count(),1);
+  await marker.focus();await page.keyboard.press('Enter');await popup.waitFor({state:'visible'});
+  await popup.getByRole('button',{name:'Edit address / status',exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'Edit Harbour shop',exact:true});await editor.waitFor({state:'visible'});
+  for(let index=0;index<12;index++){
+   await page.keyboard.press('Tab');
+   assert.ok(await page.evaluate<boolean>('document.querySelector("[data-map-manager]").contains(document.activeElement)'));
+  }
+  await page.keyboard.press('Escape');await editor.waitFor({state:'hidden'});
+  assert.equal(await marker.locator(':scope:focus').count(),1);
+  assert.deepEqual(store.devices.locations(owner.workspaceId),before);
   assert.deepEqual(errors,[]);
  }finally{await browser?.close();await runtime.close();await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();await rm(directory,{recursive:true,force:true});}
 });

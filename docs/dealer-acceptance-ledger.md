@@ -170,3 +170,8 @@ Print remaining copies and Verify receipt now restore their triggering button fo
 ### Overview map access correction (2026-09-10)
 
 Additional bounded evidence for 39.4, 47.5 and 49.6: real local WS scope/session revocation now clears open map popups, markers, lists and summary; stale HTTP responses cannot repopulate an old scope, including before the first WS snapshot. The browser scenario also verifies read-only marker/empty-map clicks, unpositioned status, 390px list layout, empty workspace and Locations-dialog Escape/focus. External tiles are blocked; no physical telemetry or full Leaflet keyboard claim. Current validation: full Chromium28/28, focused Chrome map test, 13 related backend tests and build/typecheck. See browser-acceptance.md for precise scope. Earlier baseline289/27 evidence remains attached to its own commit; it is not a full backend rerun for this change.
+
+
+### Map popup keyboard correction — #95 (2026-09-10)
+
+For 47.5/49.6, the browser scenario now verifies popup Escape/close-control dismissal and marker/list-launcher focus restoration, including 390px Show on map. On editable Locations, empty-point popup Escape returns to the map; the native editor retains focus for 12 forward Tab steps and returns to the marker after Escape. Chromium28/28, focused Chrome and build/typecheck pass; the earlier popup Escape exclusion is superseded only for these interactions. Full keyboard-boundary/screen-reader and wider #38 gates remain open.

@@ -161,3 +161,12 @@ Validation after installing the matching Chromium revision: default Playwright C
 - A real authorized map response is held while access changes before the first WebSocket connection is allowed through. After the new scope renders, releasing the old response cannot restore revoked data. Both open-popup retention and first-snapshot ordering failed before their respective fixes and passed afterwards.
 
 Final local validation: 28/28 Chromium suite, focused map test on installed Chrome, 13 related backend access/runtime/event tests, and build/typecheck passed. Independent review's first-snapshot finding was reproduced and fixed. Full payment/hardware/deployment and remaining keyboard/role/resource matrix gates stay open.
+
+
+## Map popup keyboard correction — #95 (2026-09-10)
+
+The Overview map scenario now exercises Escape after a marker click, Enter to reopen the focused marker, the popup close control, unpositioned View status, and Show on map at 390px. Dismissal restores the positioned marker or the Locations launcher; it does not restore a hidden list button. This supersedes the earlier explicit exclusion of popup Escape behavior.
+
+The shared editable Locations map is also exercised: Escape dismisses an empty-point action popup and focuses the map; a marker's edit action opens the native editor, 12 forward Tab steps remain inside, and Escape returns to the stable marker. The first Escape test failed because the popup retained focus while Leaflet's map keyboard listener was inactive. The editor focus test then exposed return to a fading popup button; it now captures the stable marker instead. Neither observation changes the read-only Overview behavior.
+
+Validation: full Chromium28/28, focused installed Chrome map scenario, build/typecheck and independent review passed. The unchanged backend was not rerun for this keyboard-only change. This is bounded keyboard evidence: screen-reader behavior, Shift+Tab/full boundary traversal, and the wider #38 role/hardware/payment/deployment gates are not claimed complete.

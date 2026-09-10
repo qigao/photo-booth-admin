@@ -20,6 +20,8 @@ if (mapElement && typeof L !== 'undefined') {
   let devices: MappedDevice[] = [];
   let dirty = false, busy = false, popupOpen = false, generation = 0;
   let returnFocus: HTMLElement | null = null;
+  const popupFocus = new WeakMap<HTMLElement, () => HTMLElement | null>();
+  let popupReturnFocus: () => HTMLElement | null = () => mapElement;
   const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
   const button = (label: string, run: () => void) => { const node = document.createElement('button'); node.type = 'button'; node.className = 'btn btn-ghost btn-sm'; node.textContent = label; node.onclick = run; return node; };
   const input = (name: string) => editor?.elements.namedItem(name) as HTMLInputElement | null;
@@ -52,9 +54,15 @@ if (mapElement && typeof L !== 'undefined') {
         const symbol = state(site) === 'attention' ? '▲' : state(site) === 'paused' ? '■' : state(site) === 'online' ? '●' : '○';
         const marker = L.marker(point, { title: `${site.name}: ${statusText(site)}`, alt: site.name, icon: L.divIcon({ className: `location-pin status-${state(site)}`, html: symbol, iconSize: [30, 30], iconAnchor: [15, 15] }) });
         const popup = siteActions(site);
+        popupFocus.set(popup, () => marker.getElement() ?? mapElement);
         marker.bindPopup(popup).addTo(markers);
         const focus = document.createElement('button'); focus.type = 'button'; focus.className = 'btn btn-ghost btn-sm'; focus.textContent = 'Show on map'; focus.onclick = () => { document.querySelector<HTMLDialogElement>('#locations-dialog')?.close(); map.setView(point, 15); marker.openPopup(); mapElement.scrollIntoView({ block: 'nearest' }); }; content.append(focus);
-      } else content.append(text('small', 'Not positioned'), button(manager ? 'Location actions' : 'View status', () => { document.querySelector<HTMLDialogElement>('#locations-dialog')?.close(); L.popup().setLatLng(map.getCenter()).setContent(siteActions(site)).openOn(map); mapElement.scrollIntoView({ block: 'nearest' }); }));
+      } else content.append(text('small', 'Not positioned'), button(manager ? 'Location actions' : 'View status', () => {
+        document.querySelector<HTMLDialogElement>('#locations-dialog')?.close();
+        const popup = siteActions(site);
+        popupFocus.set(popup, () => document.querySelector<HTMLElement>('[data-event-kind="locations"]') ?? mapElement);
+        L.popup().setLatLng(map.getCenter()).setContent(popup).openOn(map); mapElement.scrollIntoView({ block: 'nearest' });
+      }));
       cards.append(content);
     }
     if (!locations.length) cards.append(text('p', 'No locations yet. Add a venue to begin.'));
@@ -101,7 +109,7 @@ if (mapElement && typeof L !== 'undefined') {
   const show = (title: string, mode: 'location' | 'device' | 'list') => {
     if (!manager || !canSwitch()) return false;
     generation++; dirty = false; errorBox!.textContent = '';
-    if (!manager.open) returnFocus = document.activeElement as HTMLElement;
+    if (!manager.open) returnFocus = document.activeElement?.closest('.leaflet-popup') ? popupReturnFocus() : document.activeElement as HTMLElement;
     map.closePopup(); clearPin();
     editor!.hidden = mode !== 'location'; deviceEditor!.hidden = mode !== 'device'; deviceList!.hidden = mode !== 'list';
     document.getElementById('map-manager-title')!.textContent = title;
@@ -183,7 +191,26 @@ if (mapElement && typeof L !== 'undefined') {
     }
     return popup;
   };
-  map.on('popupopen', event => { popupOpen = true; event.popup.getElement()?.querySelector<HTMLElement>('button,a')?.focus(); });
+  map.on('popupopen', event => {
+    popupOpen = true;
+    const element = event.popup.getElement(), content = event.popup.getContent();
+    if (!element) return;
+    const focusTarget = content instanceof HTMLElement ? popupFocus.get(content) : undefined;
+    popupReturnFocus = focusTarget ?? (() => mapElement);
+    const dismiss = () => {
+      map.closePopup(event.popup);
+      const target = focusTarget?.();
+      (target?.isConnected ? target : mapElement).focus({ preventScroll: true });
+    };
+    // Leaflet's map keyboard handler stops listening when focus enters the popup.
+    element.onkeydown = keyboard => {
+      if (keyboard.key !== 'Escape') return;
+      keyboard.preventDefault(); keyboard.stopPropagation(); dismiss();
+    };
+    const closeButton = element.querySelector<HTMLElement>('.leaflet-popup-close-button');
+    if (closeButton) closeButton.onclick = dismiss;
+    element.querySelector<HTMLElement>('button,a')?.focus();
+  });
   map.on('popupclose', () => { popupOpen = false; });
   if (editor) {
     const readCoordinates = () => {
