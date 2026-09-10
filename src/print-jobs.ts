@@ -103,7 +103,7 @@ export class PrintJobStore {
         this.audit(actor, 'order.print.created', job.id, 'awaiting fulfillment');
     }
     private createAttempt(job: Job, actor: User, key: string, why: string, copies: number, now: number) { const a: PrintAttempt = { id: randomUUID(), jobId: job.id, actorId: actor.id, key, reason: why, copies, state: 'queued', createdAt: now, sentAt: null, lastSentAt: null, printedCopies: null, wastedCopies: null, finishedAt: null, supplyLoadId: null }; this.db.prepare('INSERT INTO print_attempts(id,job_id,payload) VALUES (?,?,?)').run(a.id, job.id, JSON.stringify(a)); this.audit(actor, 'order.print.queued', a.id, why); return a; }
-    summary(ws: string, orderId: string, now = Date.now()): PrintSummary | null {
+    status(ws: string, orderId: string, now = Date.now()): Omit<PrintSummary, 'consumables'> | null {
         const job = this.job(ws, orderId);
         if (!job)
             return null;
@@ -114,9 +114,14 @@ export class PrintJobStore {
         const remainingCopies = job.expectedCopies === null || printedCopies === null ? null : Math.max(0, job.expectedCopies - printedCopies);
         const live = attempts.find(a => !terminal(a.state));
         const state = refundHeld ? 'refund_hold' : !this.confirmed(job) ? 'payment_issue' : live ? (live.sentAt !== null && now - live.sentAt >= 30000 ? 'unknown' : live.state) : uncertain ? 'unknown' : job.expectedCopies === null ? 'awaiting_plan' : remainingCopies === 0 ? 'completed' : printedCopies! > 0 ? 'partial' : 'needs_print';
+        return { ...job, attempts, state, printedCopies, wastedCopies, remainingCopies, refundHeld };
+    }
+    summary(ws: string, orderId: string, now = Date.now()): PrintSummary | null {
+        const job = this.status(ws, orderId, now);
+        if (!job) return null;
         const number = (value: unknown) => typeof value === 'number' ? value : null;
         const consumables = this.db.prepare("SELECT payload FROM supplies_history WHERE workspace_id=? AND location_id=? AND device_id=? AND source=? AND json_extract(payload,'$.observation.orderId')=? ORDER BY rowid LIMIT 1000").all(ws, job.locationId, job.deviceId, job.source, orderId).map(row => { const h = JSON.parse(String(row.payload)); return { operationId: String(h.observation.operationId ?? ''), reason: String(h.reason), at: Number(h.at), paperBefore: number(h.before?.paper), paperAfter: number(h.after?.paper), ribbonBefore: number(h.before?.ribbon), ribbonAfter: number(h.after?.ribbon) }; });
-        return { ...job, attempts, state, printedCopies, wastedCopies, remainingCopies, refundHeld, consumables };
+        return { ...job, consumables };
     }
     assertPlanEligible(actor: User, orderId: string): void {
         const job = this.authorized(actor, orderId);

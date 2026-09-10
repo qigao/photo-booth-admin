@@ -2,6 +2,7 @@ import { installEventRoutes, eventSnapshot } from './event-center.js';
 import {installAuditRoutes} from './audit-routes.js';
 import { validatePublicOrigin } from './deployment.js';
 import { installDealerHomeRoutes } from './dealer-home-routes.js';
+import { installBusinessAnalysisRoutes } from './business-analysis-routes.js';
 import { HealthMonitor } from './health.js';
 import { installPublicHealth, installPrivateHealth } from './health-routes.js';
 import { installServiceCenterRoutes } from './service-center-routes.js';
@@ -109,6 +110,7 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   });
   installEventRoutes(app, store);
   installDealerHomeRoutes(app, store);
+  installBusinessAnalysisRoutes(app, store);
   installServiceCenterRoutes(app, store);
   installConfigurationRoutes(app, store);
   installSuppliesRoutes(app, store);

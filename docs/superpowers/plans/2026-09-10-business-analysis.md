@@ -1,6 +1,6 @@
 # Business performance implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Expose the existing confirmed business calculations as a usable Analytics view with scoped charts, comparisons and supporting-record navigation.
 
@@ -25,7 +25,7 @@
 
 **Interfaces:** `installBusinessAnalysisRoutes(app: Express, store: PlatformStore): void`; consumes `store.dealerHome.report(actor, input, now)`, `store.scope`, `store.can`, `currentUser` and `requirePermission`. Reuse filter partial locals `result.filters`, `result.locations` and add optional `filterAction` (server constant only). Existing supporting-record callers retain their canonical metric action.
 
-- [ ] Write failing HTTP fixtures with an owner, a finance user scoped to A, a device-only location B and an unrelated ticket/order-only location C. Seed simulated confirmed payments and refunds with explicit times through existing store APIs; use a second physical/channel fixture to prove source separation. Test the real response, not just the store helper:
+- [x] Write failing HTTP fixtures with an owner, a finance user scoped to A, a device-only location B and an unrelated ticket/order-only location C. Seed simulated confirmed payments and refunds with explicit times through existing store APIs; use a second physical/channel fixture to prove source separation. Test the real response, not just the store helper:
 
 ```ts
 assert.equal((await get('/analytics/business', operationsSession)).status, 403);
@@ -41,8 +41,8 @@ assert.match(html,/Business performance/);
 
 `get` is a local test helper wrapping fetch with `redirect:'manual'` and a `frame_session` cookie against an isolated createApp listener, following `test/dealer-home-http.test.ts`. Fixture names in assertions are deliberately private labels, not credentials. Assert aggregate chart JSON and read-only audit/ledger snapshots separately. Cover malformed dates, selected-device-only location financial omission and serialized allowed location names.
 
-- [ ] Run `npx tsx --test test/business-analysis-http.test.ts`; confirm failure is the missing route/view, not fixture setup.
-- [ ] Install the route after authentication, using the following data flow:
+- [x] Run `npx tsx --test test/business-analysis-http.test.ts`; confirm failure is the missing route/view, not fixture setup.
+- [x] Install the route after authentication, using the following data flow:
 
 ```ts
 app.get('/analytics/business',requirePermission(store,'analytics.read'),(req,res,next)=>{
@@ -66,11 +66,11 @@ app.get('/analytics/business',requirePermission(store,'analytics.read'),(req,res
 
 The application already supplies default `source=simulation` when configured. Import the named functions/types used above from the existing modules. The template defines money/percent formatting and a detail URL builder from normalized `report.filters`, omitting page/asOf. No request-provided action or redirect target is accepted. Current fixed roles generally share one location set: exercise independent mixed scopes with a test-only override of the isolated store's scope resolver, and clearly distinguish that boundary test from browser acceptance using actual roles.
 
-- [ ] Adapt the filter partial's action with `typeof filterAction==='string' ? filterAction : existingCanonicalAction`; preserve existing callers and all filter validation/focus behavior. Use `result={filters:report.filters,locations:report.locations,metric:'payments'}` only as the partial's compatible local shape.
-- [ ] Build the Analytics view switch as two real links with active `aria-current`. Add it to both Analytics views. Render only the spec's period metrics, trend/location aggregate charts and historical serviceability; do not copy today's cards or workload/map sections from the dead dealer template.
-- [ ] Add Day/Week/Month GET submit buttons. Each form includes hidden normalized from/to/currency/source/timezone/locationId, while the clicked button supplies `period`. Mark the selected button with `aria-pressed` and give the group a Time grouping legend.
-- [ ] Reuse the existing ECharts renderer with its `[data-dealer-home]`, `dealer-home-data` and `data-dealer-chart` hooks. Serialize only `{filters:{currency},finance:{trend,locations}}`; omit finance when unauthorized. Keep rich-text tooltips, disabled animations, ResizeObserver and pagehide/pageshow cleanup. Aggregated tables start collapsed and remain available without JavaScript.
-- [ ] Run the HTTP tests and `npm run build`. Commit the implementation with its tests after they pass.
+- [x] Adapt the filter partial's action with `typeof filterAction==='string' ? filterAction : existingCanonicalAction`; preserve existing callers and all filter validation/focus behavior. Use `result={filters:report.filters,locations:report.locations,metric:'payments'}` only as the partial's compatible local shape.
+- [x] Build the Analytics view switch as two real links with active `aria-current`. Add it to both Analytics views. Render only the spec's period metrics, trend/location aggregate charts and historical serviceability; do not copy today's cards or workload/map sections from the dead dealer template.
+- [x] Add Day/Week/Month GET submit buttons. Each form includes hidden normalized from/to/currency/source/timezone/locationId, while the clicked button supplies `period`. Mark the selected button with `aria-pressed` and give the group a Time grouping legend.
+- [x] Reuse the existing ECharts renderer with its `[data-dealer-home]`, `dealer-home-data` and `data-dealer-chart` hooks. Serialize only `{filters:{currency},finance:{trend,locations}}`; omit finance when unauthorized. Keep rich-text tooltips, disabled animations, ResizeObserver and pagehide/pageshow cleanup. Aggregated tables start collapsed and remain available without JavaScript.
+- [x] Run the HTTP tests and `npm run build`. Commit the implementation with its tests after they pass.
 
 ## Task 2: Actual navigation, chart comparison and acceptance
 
@@ -78,8 +78,8 @@ The application already supplies default `source=simulation` when configured. Im
 
 **Interfaces:** Browser consumes real `/analytics` links, `/analytics/business` GET forms, server-rendered aggregate tables and `data-dealer-chart` ECharts instances. No external provider or live financial mutation.
 
-- [ ] Seed two permitted locations plus one hidden location. Use one order with two confirmations (distinct paid-order denominator), a partial confirmed refund, a different-currency payment and an order on a UTC/Shanghai day boundary. Use existing operations observation fixtures for known/unknown readiness; do not infer availability from connection alone.
-- [ ] Add the actual entry, grouping and chart assertions:
+- [x] Seed two permitted locations plus one hidden location. Use one order with two confirmations (distinct paid-order denominator), a partial confirmed refund, a different-currency payment and an order on a UTC/Shanghai day boundary. Use existing operations observation fixtures for known/unknown readiness; do not infer availability from connection alone.
+- [x] Add the actual entry, grouping and chart assertions:
 
 ```ts
 await page.goto(base+'/analytics');
@@ -94,13 +94,20 @@ assert.deepEqual(series,expectedSeries);
 
 Derive `expectedSeries` as explicit fixture sums (integer minor units divided by 100), not by calling the production report calculator. Verify normalized date/source/currency/location values survive grouping and that only permitted aggregate labels are present.
 
-- [ ] Exercise the reused filter modal at 390px, then click a location's supporting-record link. Assert the selected location/date/currency/source URL and actual record inclusion/exclusion. Verify next-request 403 after analytics revocation. Check empty/unknown ratios, aggregate table access, page errors and no horizontal overflow. Capture and inspect 1440px and 390px screenshots in ignored `data/recovery-check`.
-- [ ] Run focused browser coverage first, then backend full suite and browser full suite sequentially (previous parallel full runs hit unrelated five-second subprocess timeouts). Run the focused case with `FRAME_BROWSER_CHANNEL=chrome`; run build/typecheck. Preserve logs and exact coverage limitations.
-- [ ] Request independent review of authorization, denominator presentation, chart payloads, filters and navigation. Reproduce and fix important findings before claiming readiness.
-- [ ] Update the stale dealer-home documentation to describe current Overview/Analytics/supporting-record destinations, preserving historical migration evidence as historical. Record component evidence without declaring #38/#47 complete.
-- [ ] Update the local build/service only after validation; revalidate the actual listener PID before restart. Use the existing live database/configuration and a temporary, revoked-after-check session for read-only browser navigation. Do not modify live orders/refunds/bills to demonstrate charts.
+- [x] Exercise the reused filter modal at 390px, then click a location's supporting-record link. Assert the selected location/date/currency/source URL and actual record inclusion/exclusion. Verify next-request 403 after analytics revocation. Check empty/unknown ratios, aggregate table access, page errors and no horizontal overflow. Capture and inspect 1440px and 390px screenshots in ignored `data/recovery-check`.
+- [x] Run focused browser coverage first, then backend full suite and browser full suite sequentially (previous parallel full runs hit unrelated five-second subprocess timeouts). Run the focused case with `FRAME_BROWSER_CHANNEL=chrome`; run build/typecheck. Preserve logs and exact coverage limitations.
+- [x] Request independent review of authorization, denominator presentation, chart payloads, filters and navigation. Reproduce and fix important findings before claiming readiness.
+- [x] Update the stale dealer-home documentation to describe current Overview/Analytics/supporting-record destinations, preserving historical migration evidence as historical. Record component evidence without declaring #38/#47 complete.
+- [x] Update the local build/service only after validation; revalidate the actual listener PID before restart. Use the existing live database/configuration and a temporary, revoked-after-check session for read-only browser navigation. Do not modify live orders/refunds/bills to demonstrate charts.
 - [ ] Commit/push, create a stacked draft implementation PR against this design branch and comment on the implementation issue, #47 and #38. Do not merge or mark the parent goal complete.
 
 ## Self-review
 
 The spec's destination, aggregate-only content, current scope, source boundary, historical filters, denominator/unknown definitions and evidence gates map to the two tasks above. Existing report/store tests support calculations but do not replace the new route/browser acceptance. All-period backlog and real integrations remain separate incomplete requirements of the parent goal.
+
+
+## Execution record
+
+Live navigation initially timed out with the daemon running. Query profiling proved exception counts were loading consumable and timeline detail for every order. The shared workflow classifier now accepts print status without those detail queries; full summaries retain them. Final verification: backend 324/324, build/typecheck, Chrome 32/32 with concurrency 2 (unrestricted run had two unrelated initial-navigation timeouts). Live 390px Chrome completed Analytics → Business performance → Week with HTTP 200, initialized ECharts, preserved source and no page overflow, both with and without font blocking. The simulator continued running; temporary sessions were revoked. Details and limitations are in browser-acceptance.md.
+
+Backend route/HTTP work ran independently from the root UI/browser work. No extra financial calculator or chart library was added: the existing dealer chart renderer was reused unchanged. Four new HTTP tests and one new browser scenario provide the evidence recorded in browser-acceptance.md. HTTP hostile-label coverage caught and verified a JSON escaping fix. Independent whole-branch review found no important remaining implementation findings; its missing browser cases (location series, Shanghai regrouping and modal focus) were subsequently added and passed. Validation: backend323/323, browser32/32, final focusedChrome1/1, build/typecheck. Local rollout/navigation and GitHub publication are recorded by the final task steps.

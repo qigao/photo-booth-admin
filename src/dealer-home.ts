@@ -244,7 +244,7 @@ export class DealerHomeStore {
         }
         return result;
     }
-    private exceptionRows(actor: User, rows: DealerHomeDetailRow[], now: number) { return rows.filter(r => this.options.workflows.summary(actor.workspaceId, r.orderId!, now).exceptions.length > 0).map(r => ({ ...r, status: 'exception' })); }
+    private exceptionRows(actor: User, rows: DealerHomeDetailRow[], now: number) { return rows.filter(r => this.options.workflows.exceptions(actor.workspaceId, r.orderId!, now).length > 0).map(r => ({ ...r, status: 'exception' })); }
     private link(actor: User, p: Permission, locationId: string, url: string): string | undefined { const ids = this.options.scope(actor, p); if (ids !== null && !ids.includes(locationId))
         return; try {
         this.options.authorize(actor, p, locationId);

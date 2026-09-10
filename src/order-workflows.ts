@@ -51,16 +51,24 @@ export class OrderWorkflowStore {
     for(const event of operations.values()){const current=stages.get(event.stage);if(!current||event.occurredAt>current.occurredAt||(event.occurredAt===current.occurredAt&&event.operationId>current.operationId))stages.set(event.stage,event);}
     return [...stages.values()].sort((a,b)=>a.occurredAt-b.occurredAt||a.stage.localeCompare(b.stage));
   }
-  summary(workspaceId:string,orderId:string,now=Date.now()):WorkflowSummary {
-    const order=this.order(workspaceId,orderId),channelPayments=this.payments(workspaceId,orderId),refunds=this.refunds(workspaceId,orderId),stages=this.stages(workspaceId,orderId);
+  exceptions(workspaceId:string,orderId:string,now=Date.now()):WorkflowException[] {
+    return this.classify(this.order(workspaceId,orderId),this.payments(workspaceId,orderId),this.stages(workspaceId,orderId),this.printJobs?.status(workspaceId,orderId,now)??null,now);
+  }
+  private classify(order:OrderRow,channelPayments:PaymentRow[],stages:StageRow[],print:Omit<PrintSummary,'consumables'>|null,now:number):WorkflowException[] {
     const confirmedAmountMinor=sumMoney(channelPayments.filter(p=>p.status==='confirmed'),p=>p.amountMinor);
     const exceptions:WorkflowException[]=[];
     if(!confirmedAmountMinor)exceptions.push('unconfirmed_payment');else if(confirmedAmountMinor!==order.reportedAmountMinor)exceptions.push('payment_mismatch');
     if(stages.some(stage=>stage.status==='failed'))exceptions.push('stage_failed');
     const confirmedAt=channelPayments.filter(p=>p.status==='confirmed').reduce((latest,p)=>Math.max(latest,p.updatedAt),order.paidAt);
     if(confirmedAmountMinor>0&&order.actualPhotoCount===0&&now-confirmedAt>=120_000)exceptions.push('paid_no_photos');
-    const print=this.printJobs?.summary(workspaceId,orderId,now)??null;
     if(print){if(print.state==='partial')exceptions.push('print_partial');else if(print.state==='unknown')exceptions.push('print_unknown');else if(print.state==='awaiting_plan')exceptions.push('print_plan');else if(['queued','sent','running','needs_print'].includes(print.state)&&now-print.createdAt>=120000)exceptions.push('print_pending');}
+    return exceptions;
+  }
+  summary(workspaceId:string,orderId:string,now=Date.now()):WorkflowSummary {
+    const order=this.order(workspaceId,orderId),channelPayments=this.payments(workspaceId,orderId),refunds=this.refunds(workspaceId,orderId),stages=this.stages(workspaceId,orderId);
+    const confirmedAmountMinor=sumMoney(channelPayments.filter(p=>p.status==='confirmed'),p=>p.amountMinor);
+    const print=this.printJobs?.summary(workspaceId,orderId,now)??null;
+    const exceptions=this.classify(order,channelPayments,stages,print,now);
     const paymentTimeline=this.db.prepare("SELECT id,status,created_at at,source,actor_id actorId FROM payment_attempts WHERE workspace_id=? AND order_id=?").all(workspaceId,orderId) as unknown as TimelineItem[];
     const refundTimeline=this.db.prepare("SELECT e.refund_id id,e.status,e.created_at at,'refund' source,e.reason message,e.actor_id actorId,e.id sequence FROM refund_events e JOIN refund_requests r ON r.id=e.refund_id WHERE r.workspace_id=? AND r.order_id=? ORDER BY e.id").all(workspaceId,orderId) as unknown as TimelineItem[];
     const fulfillmentTimeline=this.db.prepare("SELECT id,status,occurred_at at,stage source,message,accepted FROM order_fulfillment_events WHERE workspace_id=? AND order_id=?").all(workspaceId,orderId) as unknown as TimelineItem[];

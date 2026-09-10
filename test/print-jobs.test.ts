@@ -12,6 +12,33 @@ export function fixture() {
  return {store,actor,device,orderId,base};
 }
 
+test('exception classification stays current without loading consumable or timeline evidence',()=>{
+ const f=fixture();
+ try {
+  const verify=(now:number)=>{
+   const full=f.store.workflows.summary(f.actor.workspaceId,f.orderId,now);
+   const db=f.store['db'],prepare=db.prepare.bind(db),queries:string[]=[];
+   db.prepare=(sql:string)=>{queries.push(sql);return prepare(sql);};
+   try {
+    assert.deepEqual(f.store.workflows.exceptions(f.actor.workspaceId,f.orderId,now),full.exceptions);
+    assert.ok(!queries.some(sql=>/supplies_history|payment_attempts|refund_events/.test(sql)), 'classification must not load detail evidence');
+   } finally { db.prepare=prepare; }
+   return full;
+  };
+  assert.deepEqual(verify(f.base).exceptions,['unconfirmed_payment']);
+  f.store.workflows.simulatePayment(f.actor,f.orderId,{requestKey:randomUUID()},f.base);
+  assert.ok(verify(f.base).exceptions.includes('print_plan'));
+  assert.ok(verify(f.base+120001).exceptions.includes('paid_no_photos'));
+  f.store.printJobs.plan(f.actor,f.orderId,2,'Two copies');
+  assert.ok(verify(f.base+120001).exceptions.includes('print_pending'));
+  const attempt=f.store.printJobs.summary(f.actor.workspaceId,f.orderId)!.attempts[0]!;
+  f.store.telemetry.ingest(f.device,{v:1,id:randomUUID(),type:'fulfillment',orderId:f.orderId,operationId:attempt.id,stage:'print',status:'failed',sequence:2,occurredAt:f.base+100,message:'Paper jam',printedCopies:1,wastedCopies:1},f.base+100,'simulation');
+  assert.ok(verify(f.base+200).exceptions.includes('print_partial'));
+  f.store.workflows.requestRefund(f.actor,f.orderId,{requestKey:randomUUID(),amountMinor:1000,reason:'Partial print'});
+  assert.equal(verify(f.base+300).print?.state,'refund_hold');
+ } finally { f.store.close(); }
+});
+
 test('confirmed payment creates one durable job; missing print quantity never guesses from photo count',()=>{
  const f=fixture();try{
   const input={requestKey:randomUUID()};f.store.workflows.simulatePayment(f.actor,f.orderId,input);

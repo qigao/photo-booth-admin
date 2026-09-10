@@ -2,7 +2,7 @@
 <dialog class="modal" aria-labelledby="record-filter-title" data-record-filter-dialog>
   <div class="modal-box registry-form">
     <div class="dialog-heading"><h2 id="record-filter-title">Filter records</h2><form method="dialog"><button class="btn btn-ghost" aria-label="Close filters" autofocus>×</button></form></div>
-    <form method="get" action="/dealer/details/<%= result.metric==='today-payments'?'payments':result.metric==='today-refunds'?'refunds':result.metric %>" class="record-filter-form" data-record-filters>
+    <form method="get" action="<%= typeof filterAction==='string'?filterAction:'/dealer/details/'+(result.metric==='today-payments'?'payments':result.metric==='today-refunds'?'refunds':result.metric) %>" class="record-filter-form" data-record-filters>
       <p id="record-filter-help">Choose up to 366 calendar days. Applying filters queries the full selected days and starts at page 1.</p>
       <input type="hidden" name="source" value="<%= result.filters.source %>">
       <input type="hidden" name="period" value="<%= result.filters.period %>">

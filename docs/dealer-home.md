@@ -1,12 +1,12 @@
-# Dealer operating home
+# Business performance and supporting records
 
-Issue #47 adds `/dealer` to the shared navigation. The existing `/` Overview remains the read-only monitoring map with MQTT traffic at the right. Management actions and device history retain their existing pages and modal flows. Account provisioning remains independent direct creation, never invitations.
+Current destinations: `/` is the compact Overview with read-only monitoring map and daily financial/readiness/workload links. `/dealer` redirects to `/`; the duplicate dealer homepage is not restored. `/analytics` retains device-reported analysis, while `/analytics/business` provides confirmed business comparisons under the same Analytics sidebar entry (#111). `/dealer/details/:metric` holds supporting records and historical filter modals. Order/photo records and device history remain on their dedicated pages. Account provisioning remains independent direct creation, never invitations.
 
 ## Dates and financial definitions
 
-The default window is the last 30 calendar days. Users select inclusive dates, CNY/USD/EUR, confirmed channel or simulation, Asia/Shanghai or UTC, and day/week/month chart grouping. Weeks start Monday. The page exposes the exact UTC interval, with an inclusive start and exclusive end, and the report update time. Calendar windows are limited to 366 days and cannot end after today.
+The default window is the last 30 calendar days. The Filter records modal selects inclusive dates, CNY/USD/EUR, permitted locations and Asia/Shanghai or UTC. Visible Day/Week/Month buttons preserve the selected filters. Source defaults to server configuration and is preserved in hidden form fields; no frontend simulation selector is presented. Weeks start Monday. The page exposes the exact UTC interval, with an inclusive start and exclusive end, and the report update time. Calendar windows are limited to 366 days and cannot end after today.
 
-Confirmed channel receipts come only from confirmed `channel_payments` with `source=channel`; device-reported amounts do not become channel money. Simulation uses its own payment and refund source. Receipts and refunds are grouped by confirmation timestamp, not the device's reported payment time. Today's receipt card uses midnight in the selected timezone through the report update time independently of the selected historical window.
+Confirmed channel receipts come only from confirmed `channel_payments` with `source=channel`; device-reported amounts do not become channel money. Simulation uses its own payment and refund source. Receipts and refunds are grouped by confirmation timestamp, not the device's reported payment time. Overview's daily receipt links carry their update-time cutoff. Business performance displays period metrics; it does not repeat today's receipt card. Applying historical filters on a today-only supporting page switches to the ordinary metric and removes that cutoff.
 
 * Gross receipts: confirmed payments in the selected interval, currency and source.
 * Refund flow: succeeded refunds confirmed in that interval, currency and source.
@@ -30,18 +30,21 @@ Historical serviceability is `(available time + busy time) / (available + busy +
 
 ## Permissions and drilldowns
 
-The server independently resolves fresh `analytics.read`, `settlement.read`, `order.read`, `device.read` and `ticket.read` scopes. Unauthorized sections are absent from the JSON, not merely hidden by the client. A selected location outside every permitted scope returns 404. Each detail endpoint repeats the required permission check. Existing target pages independently enforce their own permissions.
+The shared report calculator independently resolves fresh `analytics.read`, `settlement.read`, `order.read`, `device.read` and `ticket.read` scopes. The Business performance route requires analytics access and exposes only finance and historical-device aggregates, with filter locations limited to the analytics/device union; unrelated permissions do not add locations to this view. Unauthorized sections are absent from the JSON, not merely hidden by the client. A selected location outside every permitted scope returns 404. Each detail endpoint repeats the required permission check. Existing target pages independently enforce their own permissions.
 
 `/dealer/details/:metric` preserves the calendar, currency, source and location filters and paginates 50 records at a time. Payments reconcile to receipts; refunds reconcile to refund flow; readiness durations reconcile to observed state totals. The today-payment link also carries its report-time cutoff. Settlement detail reports pending amounts including settlement adjustments and links to the exact filtered bill list. Numeric UTC bounds display as ISO text and remain intact when applying settlement filters or creating a draft bill. Supporting order, bill, ticket and device links appear only when authorized. Raw device data stays on the existing device data page; its source and currency are preserved, while its existing Shanghai calendar remains independently selectable.
 
-GET requests do not synchronize financial ledgers, create bills, persist readiness or write audit events. Chart labels use escaped JSON and ECharts rich-text tooltips. Server-rendered tables remain available without chart JavaScript.
+GET requests do not synchronize financial ledgers, create bills, persist readiness or write audit events. Chart labels use escaped JSON and ECharts rich-text tooltips. The chart payload contains only currency and aggregate trend/location values. Server-rendered aggregate tables in collapsed details remain available without chart JavaScript; scroll regions are keyboard focusable. The view has an explicit snapshot update time and Refresh report link, not live chart updates.
 
-## Validation and recovery
+## Historical validation and recovery
 
 Automated checks cover permission omission, calendar boundaries, source isolation, denominator handling, detail reconciliation and read-only behavior. A real local MQTT broker test drives available, busy and fault observations, injects persistence failures, and verifies retry and unknown shutdown time. These are test fixtures, not payment-provider or physical-device acceptance evidence.
 
-Before a local database upgrade, back up schema 21 with SQLite `VACUUM INTO`, migrate a copy, compare every original business column, and run integrity and foreign-key checks. Migration 22 adds readiness history without changing existing business records. Rollback requires stopping the server and restoring the pre-upgrade backup with the corresponding schema-21 application; preserve the upgraded database separately if observations must be retained.
+The original migration-22 rollout required backing up schema 21 with SQLite `VACUUM INTO`, migrate a copy, compare every original business column, and run integrity and foreign-key checks. Migration 22 adds readiness history without changing existing business records. Rollback requires stopping the server and restoring the pre-upgrade backup with the corresponding schema-21 application; preserve the upgraded database separately if observations must be retained.
 
-Browser visual, keyboard and narrow-screen acceptance must be recorded separately when an in-app browser is available. Responsive markup and HTTP tests alone do not establish that acceptance. No production deployment or PR merge is implied by this implementation.
+The original implementation required separate browser visual, keyboard and narrow-screen acceptance; current evidence is maintained in `browser-acceptance.md` and `dealer-acceptance-ledger.md`. Responsive markup and HTTP tests alone do not establish that acceptance. No production deployment or PR merge is implied by this implementation.
 
 Validation on 2026-09-09: 216 tests and the full build passed. Schema-21 backup migration to 22 preserved original columns in 59 business tables, with integrity and foreign-key checks passing. Local authenticated smoke checks covered ten pages, both financial source modes, and reconciliation of the two existing financial records. Independent review findings for crash epochs, source-preserving links and exact UTC settlement controls were fixed and regression-tested.
+
+
+The Business performance entry adds no migration. Current schema remains 27. The original migration-22 evidence below the historical heading does not describe the current schema or a new production deployment.
