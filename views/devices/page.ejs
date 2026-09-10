@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="frame">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title><%= view === 'locations' ? 'Locations' : 'Devices' %> · Frame Admin</title><link rel="stylesheet" href="/assets/components.css"><link rel="stylesheet" href="/assets/styles.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><script defer src="/vendor/leaflet/leaflet.js"></script><script defer src="/assets/maps.js"></script><script defer src="/vendor/htmx.js"></script><script defer src="/assets/app.js"></script><script defer src="/vendor/alpine-ajax.js"></script><script defer src="/assets/events.js"></script><script defer src="/vendor/alpine.js"></script></head>
+<body x-data="{ mobileOpen: false }"><a class="skip" href="#main">Skip to content</a>
+<%- include('../partials/icons') %>
+<%- include('../partials/sidebar', { activePage: view === 'locations' ? 'locations' : 'devices' }) %>
+<div class="app-shell"><%- include('../partials/topbar', { pageTitle: view === 'locations' ? 'Locations' : 'Devices' }) %><main id="main"><%- include(view) %></main></div>
+<%- include('../partials/device-modal') %>
+<div id="request-error" class="alert alert-error request-error" role="alert" hidden>Something went wrong. Please try again.</div></body></html>

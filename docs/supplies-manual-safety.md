@@ -1,0 +1,13 @@
+# Manual supplies operation safety
+
+Tracks #76, #44 and #38. Manual stock adjustment, replacement and inspection HTTP endpoints now require a stable form operation key and expected-state hash. Refreshing the page creates a new form identity; replaying a submitted request retains its original identity.
+
+Schema v26 adds an immutable supplies_manual_operations ledger. The transaction reauthorizes the current target, binds the actor/action/input into a fingerprint, resolves an identical prior operation, or validates current state before performing the mutation. Original-location permission is rechecked before returning a historical result. Effects, audit/history and the stored result commit atomically. Conflicting reuse returns 409; identical successful retries return the prior outcome without repeating effects. Unauthorized retries still fail.
+
+State includes target/source/profile, stock, relevant history revision, and for devices the current custody and load. Changed state returns 409 with a refresh/review message; a rejected operation does not consume its key. Stock states are keyed by an array of location/model pairs in Alpine to support special model names safely. GET renders hashes and generates random form keys without writing the ledger. Existing internal domain mutation primitives remain available for trusted backend orchestration; user-facing manual routes all use applyManual.
+
+Validation covers independent concurrent Node writers, conflicting payloads, obsolete stock/profile/custody, current and historical location revocation, database reopen and backup/restore retry. Chrome replays the actual submitted stock/replacement/inspection requests, verifies no extra audits or stock changes, submits a stale stock tab and checks 409, and tests the __proto__ model regression. Existing modal and inventory workflow tests remain.
+
+Migration evidence: a consistent backup of the actual local v25 database was restored to a separate SQLite file and migrated to v26. All 68 pre-existing business table hashes/counts were identical; only schema metadata and the new empty operation ledger changed. Backup bundle: C:/projects/photo-booth/admin/data/backups/pre-manual-supplies-1788993384211. No existing photos, financial data or credentials were changed by this migration.
+
+This prevents duplicate software effects; it does not prove a physical refill or inspection occurred. Printer/consumable hardware and broader #38 production gates remain open. Future internal callers handling user retries must use the guarded operation API rather than the lower-level mutation primitives.

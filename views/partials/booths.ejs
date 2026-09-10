@@ -1,0 +1,3 @@
+<div class="booth-grid"><% booths.forEach(booth => { %>
+  <article class="card booth-card"><div class="booth-art <%= booth.color %>" aria-hidden="true"><div class="machine <%= booth.name === 'Mirror' ? 'mirror' : '' %>"><div class="lens"></div><div class="machine-screen">say<br><i>cheese!</i></div><div class="slot"></div></div><span class="art-star">✳</span></div><div class="booth-copy"><div class="section-heading"><h3><%= booth.name %></h3><span class="badge badge-sm <%= booth.status === 'Available' ? 'badge-success' : 'badge-accent' %>"><%= booth.status %></span></div><p><%= booth.description %></p><div class="booth-meta"><span><%= booth.location %></span><strong><%= booth.sessions %> sessions</strong></div></div></article>
+<% }); %></div>

@@ -1,0 +1,3 @@
+# Location maps
+
+Stack on MQTT PR #13. Add Leaflet to Locations and Overview, shared status map/list, optional WGS84 coordinates, editable address and operational state. Derive workspace-scoped counts from persisted device telemetry, treating expired heartbeat as stale even without runtime timer. Keep existing locations unpositioned until an operator places them. Map clicks and draggable markers fill editable coordinate fields; explicit configured address search never runs on keystrokes. Serve Leaflet locally; tile attribution stays visible. Test migration, validation/audit, roles/CSRF/scope, aggregation and HTTP rendering before build/review/PR.

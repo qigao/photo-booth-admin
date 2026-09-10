@@ -1,0 +1,12 @@
+<% if(['mqtt.read','ticket.read','location.read','device.read'].some(permission=>canAny(permission))) { %>
+<aside class="event-dock" aria-label="Activity windows" x-data="eventDock" @notification-page.window="open($event.detail.link,$ajax)">
+ <div x-show="!hidden" class="event-launchers">
+ <% [['mqtt','activity','MQTT activity','mqtt.read'],['notifications','bell','Operations notifications','ticket.read'],['locations','location','Locations','location.read'],['devices','device','Devices','device.read']].forEach(([kind,icon,label,permission])=>{if(!canAny(permission))return; %>
+ <a class="btn btn-ghost btn-square event-launcher" href="/events/panel/<%= kind %>" aria-label="<%= label %>" title="<%= label %>" data-event-kind="<%= kind %>" @click.prevent="open($el,$ajax)"><svg aria-hidden="true"><use href="#<%= icon %>"/></svg><span class="event-count" data-event-count="<%= kind %>" hidden></span></a>
+ <% }); %>
+ </div>
+ <button type="button" class="btn btn-ghost btn-square" @click="hidden=!hidden" :aria-label="hidden?'Show activity windows':'Hide activity windows'" :aria-expanded="!hidden" title="Show / hide activity windows"><svg aria-hidden="true"><use :href="hidden?'#grid':'#close'"/></svg></button>
+</aside>
+<dialog class="event-dialog" id="event-dialog" aria-labelledby="event-title"><div class="dialog-heading"><h2 id="event-title">Activity</h2><button type="button" class="btn btn-ghost btn-square" data-event-close aria-label="Close activity window">×</button></div><p class="event-connection" data-event-connection role="status">Connecting…</p><div id="event-content" x-merge="update"><p>Loading…</p></div></dialog>
+<dialog class="event-dialog" id="event-message" data-csrf="<%= csrf %>" aria-labelledby="event-message-title"><div class="dialog-heading"><h2 id="event-message-title">Message</h2><form method="dialog"><button class="btn btn-ghost btn-square" aria-label="Close message">×</button></form></div><p data-message-time></p><p data-message-body></p><p data-message-feedback role="alert"></p><p><a class="btn btn-outline" data-message-link hidden>Open alert</a></p><div id="event-message-actions"></div></dialog>
+<% } %>

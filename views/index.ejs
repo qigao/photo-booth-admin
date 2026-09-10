@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="frame">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Overview · Frame Admin</title><link rel="stylesheet" href="/assets/components.css"><link rel="stylesheet" href="/assets/styles.css"><link rel="stylesheet" href="/vendor/leaflet/leaflet.css"><script defer src="/vendor/leaflet/leaflet.js"></script><script defer src="/assets/maps.js"></script><script defer src="/vendor/htmx.js"></script><script defer src="/assets/app.js"></script><script defer src="/vendor/alpine-ajax.js"></script><script defer src="/assets/events.js"></script><script defer src="/vendor/alpine.js"></script></head>
+<body x-data="dashboard">
+<a class="skip" href="#main">Skip to content</a>
+<%- include('partials/icons') %>
+<%- include('partials/sidebar', { activePage: 'overview' }) %>
+<div class="app-shell">
+<%- include('partials/topbar', { pageTitle: 'Overview' }) %>
+<main id="main">
+  <div class="page-heading"><div><h1>Overview</h1><p>Today's business and device status.</p></div></div>
+  <% const money=n=>n===null?'—':new Intl.NumberFormat('en',{style:'currency',currency:'CNY'}).format(n/100); %>
+  <section class="studio-stats" aria-label="Today's financial summary" data-overview-finance <%= snapshot.financeVisible?'':'hidden' %>>
+    <article class="card studio-stat"><span>Net receipts</span><strong data-overview-money="netMinor"><%= money(snapshot.finance?.netMinor??null) %></strong><small>Confirmed payments − successful refunds</small></article>
+    <article class="card studio-stat"><a class="link" data-overview-finance-link="payments" href="<%= snapshot.financeLinks.payments %>">Confirmed payments</a><strong data-overview-money="grossMinor"><%= money(snapshot.finance?.grossMinor??null) %></strong><small>Recorded confirmations</small></article>
+    <article class="card studio-stat"><a class="link" data-overview-finance-link="refunds" href="<%= snapshot.financeLinks.refunds %>">Successful refunds</a><strong data-overview-money="refundMinor"><%= money(snapshot.finance?.refundMinor??null) %></strong><small>Includes refunds for earlier orders</small></article>
+    <article class="card studio-stat"><span>Reported payments</span><strong data-overview-revenue><%= money(snapshot.income) %></strong><small>Device-reported gross payments</small></article>
+  </section>
+  <p data-overview-finance-note <%= snapshot.financeVisible?'':'hidden' %>>CNY · Asia/Shanghai · <time data-overview-updated><%= new Date(snapshot.updatedAt).toISOString() %></time>. Confirmation and refund totals use locally recorded success time. Net receipts exclude settlement and operating costs.</p>
+  <section class="studio-stats" aria-label="Device status summary">
+    <article class="card studio-stat"><a class="link" data-overview-readiness-link <%= snapshot.readinessLink?'':'hidden' %> <% if(snapshot.readinessLink){ %>href="<%= snapshot.readinessLink %>"<% } %>>Ready for customers</a><span data-overview-readiness-label <%= snapshot.readinessLink?'hidden':'' %>>Ready for customers</span><strong data-overview-ready><%= snapshot.readiness.available %>/<%= snapshot.readiness.total %></strong><small data-overview-readiness><%= snapshot.readiness.busy %> busy · <%= snapshot.readiness.blocked %> blocked · <%= snapshot.readiness.unknown %> unknown</small></article>
+    <article class="card studio-stat"><span>Devices online</span><strong data-overview-online><%= snapshot.online %>/<%= snapshot.total %></strong><small>Connection status</small></article>
+    <article class="card studio-stat"><span>Locations</span><strong data-overview-locations><%= snapshot.locations.length %></strong></article>
+  </section>
+  <% const workload=snapshot.workload??{},workloadLinks=snapshot.workloadLinks??{}; %>
+  <nav class="overview-workload" aria-label="Today's operating records" data-overview-workload <%= workload.exceptions||workload.settlements?'':'hidden' %>>
+    <a class="link" data-overview-workload-link="exceptions" <%= workload.exceptions?'':'hidden' %> <% if(workloadLinks.exceptions){ %>href="<%= workloadLinks.exceptions %>"<% } %>>Today's exception orders: <strong data-overview-exceptions><%= workload.exceptions?.count??'Unknown' %></strong></a>
+    <a class="link" data-overview-workload-link="settlements" <%= workload.settlements?'':'hidden' %> <% if(workloadLinks.settlements){ %>href="<%= workloadLinks.settlements %>"<% } %>>Today's recorded pending settlement: <strong data-overview-pending><%= workload.settlements?.pendingMinor==null?'Unknown':money(workload.settlements.pendingMinor) %></strong></a>
+    <small>CNY · Shanghai day. Exceptions use today's reported orders; settlement uses recorded ledger entries for today. Earlier periods are excluded.</small>
+  </nav>
+  <% if(canAny('location.read') || canAny('device.read')) { %><%- include('partials/location-map', { editable: false, selectedLocation: null }) %><% } %>
+</main></div>
+<%- include('partials/device-modal') %>
+<div id="request-error" class="alert alert-error request-error" role="alert" hidden>Something went wrong. Please try again.</div>
+</body></html>

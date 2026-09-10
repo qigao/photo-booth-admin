@@ -1,0 +1,245 @@
+# 经销商验收证据清单
+
+#38 完成状态：未证实。此清单按 GitHub #39–#49 的58条验收要求逐项记录当前证据和缺口，不修改原始范围，也不勾选尚未验收的项目。
+
+核对基线：`c1613de`（2026-09-10，PR #92）。该代码全量289项后端测试通过；默认Playwright Chromium和显式Chrome分别27/27通过，类型检查通过。远程[CI run34420101881](https://github.com/qigao/photo-booth-admin/actions/runs/34420101881)也在该提交完成构建、289项后端及27项Chromium测试（均零失败）。测试通过仅证明对应覆盖行为，草稿PR不代表已合并或上线。浏览器场景与限制见[验收记录](browser-acceptance.md)。
+
+实现入口用于定位代码与测试，不能单独作为该条要求完成的证明。需要实际部署、浏览器、设备或支付渠道的条目保持开放。
+
+## #39 P0: 经销商成员、固定角色与门店数据权限
+
+实现与自动化入口：[src/permissions.ts](../src/permissions.ts), [src/member-routes.ts](../src/member-routes.ts), [src/platform-admin.ts](../src/platform-admin.ts), [test/permissions.test.ts](../test/permissions.test.ts), [test/dealer-access.test.ts](../test/dealer-access.test.ts), [test/memberships.test.ts](../test/memberships.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 39.1 | 直接创建独立用户账号、停用及门店范围管理（取消邀请制），所有编辑操作使用模态窗口；禁止移除最后一位负责人 | 真实Chrome已验证独立店员创建、创建弹窗Tab/Escape/焦点恢复、首次改密及密码不匹配；另已通过新经销商负责人初始密码登录、强制改密、旧密码401/新密码重登及外部工作区设备404；成员角色替换与停用对已登录浏览器生效也有Chrome场景；最后负责人保护仍以后台测试为证，完整角色矩阵待验收。 |
+| 39.2 | 实现平台管理员、经销商负责人、门店管理员、运维、财务、店员、只读模板及明确权限矩阵 | Chrome已验证平台创建经销商负责人、密码错误回到弹窗且不回显密码、独立归属/首次改密标志/无平台角色，以及平台撤权旧表单403无数据新增；完整角色与成员矩阵仍待验收。 |
+| 39.3 | 统一后端 authorize(actor, permission, resource) 与列表查询范围；覆盖 HTTP、HTMX、CSV、照片、WebSocket、MQTT 指令入口 | 后台入口有权限测试；Chrome已覆盖工单私有附件、取片访问、设备交接与Overview实时撤权等路径。完整HTTP/HTMX/CSV/照片/WS/MQTT权限组合仍未逐项完成浏览器/设备验收。 |
+| 39.4 | 权限撤销后下一次请求生效，现有实时订阅立即重鉴权或关闭；后台任务执行时重新鉴权 | Chrome中Overview存量连接在撤销财务权限或会话后隐藏财务区域并清空净收值；成员停用及多个旧表单下一次请求被拒绝。后台任务有回归，真实设备存量连接仍待验收。 |
+| 39.5 | 旧 admin 迁移为本 workspace 负责人，viewer 保留只读；不得自动授予平台管理员；保留可验证的备份恢复方案 | 迁移与恢复有演练证据；真实部署切换尚未执行。 |
+| 39.6 | 跨经销商、跨门店、直接 URL、聚合计数、照片缓存、导出和实时推送均有越权回归测试 | 自动化回归存在；不能据此声称所有浏览器资源路径已验收。 |
+
+补充39.1/39.4浏览器证据（2026-09-11）：两位负责人并发打开成员编辑表单后，一方先降权另一方；被降权者的旧停用/权限替换表单均403，唯一负责人和成员目录不变，也没有新增审计。自己的管理按钮/编辑弹窗不存在。Chrome重点1/1、Chromium成员与经销商UI12/12、成员后端4/4及类型检查通过。该场景验证HTTP即时撤权与自编辑入口保护；内部最后负责人计数守卫仍以后台测试为证，不扩大为完整角色矩阵验收。
+
+## #40 P1: 设备交付、激活与经销商归属转移
+
+实现与自动化入口：[src/device-lifecycle.ts](../src/device-lifecycle.ts), [src/device-lifecycle-routes.ts](../src/device-lifecycle-routes.ts), [test/device-lifecycle.test.ts](../test/device-lifecycle.test.ts), [test/device-lifecycle-http.test.ts](../test/device-lifecycle-http.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 40.1 | 支持交付、激活、门店调拨、停用，操作在设备子页模态窗口完成 | Chrome 已验证调拨及交付→激活→停用→恢复的实际设备页入口/弹窗操作、原因/操作人历史、四个启停弹窗双向Tab与Escape焦点、390px及撤权旧表单403无状态更改。模拟心跳不能激活，停用使旧凭证失效，恢复不自动激活。激活成功使用认证后的隔离物理来源测试心跳，未经过实际broker/实体设备；物理验收仍开放。 |
+| 40.2 | 跨经销商转移需有权操作的双方确认或显式平台权限，记录原因和交接结果 | Chrome 双会话已验证发起、接收确认与完成交接；接收方撤权后旧完成表单403且记录/原归属不变，完成后原设备页404而双方可看交接原因。平台覆盖及实体交接仍待验收。 |
+| 40.3 | 历史订单固化成交时经销商和门店归属，历史照片不随设备转移；旧 S3 key 不重写 | 历史快照、旧归属隔离有测试；实际设备和照片交接未验收。 |
+| 40.4 | 定义离线补报截止和归属判定，不能信任设备自报 workspace；无法归属事件进入隔离队列 | 归属与隔离队列有测试；物理断网缓存及交接补报待确认。 |
+| 40.5 | 测试转移中断、并发转移、凭证失效、历史查询和离线补报 | 自动化失败/并发/凭证/历史覆盖存在；实际硬件中断演练未完成。 |
+
+## #41 P0: 异常订单、出片流程与退款审批
+
+实现与自动化入口：[src/order-workflows.ts](../src/order-workflows.ts), [src/workflow-routes.ts](../src/workflow-routes.ts), [test/order-workflows.test.ts](../test/order-workflows.test.ts), [test/workflow-http.test.ts](../test/workflow-http.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 41.1 | 列表支持异常类型、门店、设备、时间筛选；详情展示各环节状态、证据、责任人和下一步操作 | 异常类型/门店/设备/上海日期筛选及详情上下文已由浏览器验证。#99现已实现独立责任人、不可变更历史、对应操作人和基于证据/权限的下一步；Chromium及Chrome验证分配/清空/转交、并发旧表单、只读成员和提示状态变化。后端316/316、Chromium30/30、重点Chrome3/3通过；真实硬件与支付渠道验收仍开放。 |
+| 41.2 | 补传、重打和退款使用独立模态窗口，携带幂等键、原因和审计；重打必须有硬件能力支持 | Chrome已验证补打剩余份数、退款申请/独立审批及请求重放；Print remaining copies关闭后返回原按钮焦点。真实补打/补传、完整角色和其他命令模态仍待验收。 |
+| 41.3 | 分离 refund.request 与 refund.approve，申请人不能审批自己的申请；校验剩余可退金额及并发退款 | Chrome已验证独立申请/审批、同请求重放不新增、2500→1500→0可退余额与输入上限/入口；HTTP验证拒绝后释放额度。支付为后端模拟证据，真实退款渠道未接入。 |
+| 41.4 | MQTT 上报金额与支付渠道确认金额分别展示；模拟状态不能作为真实退款或到账依据 | 来源隔离有测试；真实支付确认与页面展示未验收。 |
+| 41.5 | 处理重复、乱序、迟到事件及执行超时；用模拟器覆盖付款后断网、打印失败和退款失败 | 乱序/重复/失败模拟有测试；真实设备断网/打印/退款失败未验收。 |
+| 41.6 | 真实支付接入前明确渠道、商户模式、回调验签及退款接口；未接入时按钮明确为模拟 | 未配置真实渠道；商户模式、回调验签和退款接口仍需提供并实现/验证。 |
+
+## #42 P0: 经销商对账、分成账单与结算记录
+
+实现与自动化入口：[src/settlements.ts](../src/settlements.ts), [src/settlement-routes.ts](../src/settlement-routes.ts), [test/settlements.test.ts](../test/settlements.test.ts), [test/settlement-http.test.ts](../test/settlement-http.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 42.1 | 展示实收、退款、净收、费用、应结、待结和已到账；明确净收不是利润 | Chrome已验证模拟账单收款记录在独立核验前保持2000最小货币单位（CNY 20.00）待结、核验后归零；整数金额及来源隔离有测试。完整账单字段呈现与真实到账仍待验收。 |
+| 42.2 | 按经销商、门店、币种和账期对账，未匹配、金额差异和重复记录进入差异队列 | 差异队列及门店范围有测试；实际渠道对账文件/回调尚缺。 |
+| 42.3 | 规则按生效时间版本化，账单保存计算快照；已审核账单更正使用调整记录 | 版本规则/冻结账单/调整记录有测试；实际合同规则尚待确认。 |
+| 42.4 | 默认 Asia/Shanghai、周一开始；退款按实际发生期计入，关联原订单；跨币种不相加 | 跨期退款、时区、币种有测试；真实账期对账未验收。 |
+| 42.5 | 提供明细追溯、审核与账单导出；记录导出与结算变更审计 | Chromium/Chrome已点击财务审核冻结、标记待结和CSV下载，核对冻结账单金额/原订单、独立核验人及导出审计；撤销财务角色后旧链接403且不新增下载。使用隔离模拟账单，真实渠道和完整角色/跨经销商导出矩阵仍待验收。 |
+| 42.6 | 手算样例覆盖跨期退款、部分退款、费用舍入、规则变更和重复回调；模拟账单不得显示真实到账 | 手算和模拟样例有自动化；模拟不得替代渠道重复回调验收。 |
+
+## #43 P0: 可营业状态、设备告警与维修工单
+
+实现与自动化入口：[src/operations.ts](../src/operations.ts), [src/operations-routes.ts](../src/operations-routes.ts), [test/operations.test.ts](../test/operations.test.ts), [test/operations-mqtt.test.ts](../test/operations-mqtt.test.ts), [test/operations-http.test.ts](../test/operations-http.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 43.1 | 离线、打印机故障、相机故障、缺纸和上传异常有可配置阈值、去重、恢复与静默规则 | Chrome已验证从通知打开具体告警、确认操作人、静默原因/上海截止时间，以及四项阈值和门店静默保存；去重/恢复有后端测试，实际物理故障仍待验收。 |
+| 43.2 | 数据过期或 broker 故障展示未知/数据中断，不把所有设备断言为硬件故障 | broker中断和未知状态有测试；实际部署故障监控未验收。 |
+| 43.3 | 支持报修、指派、处理记录、附件及修复确认，操作均为模态窗口 | Chrome 已验证创建、指派、备注、PDF标记测试字节上传及逐字节下载、处理/修复/关闭/重开及历史保留；备注弹窗 Escape 恢复焦点，撤权旧表单与附件拒绝访问。其他角色组合和物理修复仍待验收。 |
+| 43.4 | 首版站内通知；外部通知渠道另行配置，包含重试、去重和升级策略 | 站内重试/去重/升级有测试；外部渠道未配置且无送达证据。 |
+| 43.5 | 测试持续故障、抖动、断网恢复、重复告警和跨门店工单权限 | 持续故障、抖动、恢复、范围有自动化；物理设备验证未完成。 |
+
+## #44 P1: 耗材余量、补货提醒与更换记录
+
+实现与自动化入口：[src/supplies.ts](../src/supplies.ts), [src/supplies-routes.ts](../src/supplies-routes.ts), [test/supplies.test.ts](../test/supplies.test.ts), [test/supplies-mqtt.test.ts](../test/supplies-mqtt.test.ts), [test/supplies-http.test.ts](../test/supplies-http.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 44.1 | 展示余量、预计可打印数量及低余量提醒，缺失数据展示未知 | Chrome 已验证未知初始状态、30/15 余量、15 份可打印及低余量状态；实际物理计数仍待验收。 |
+| 44.2 | 更换、盘点和库存调整使用模态窗口，记录前后值和操作人 | Chrome 已通过容量配置、库存调整、更换与盘点模态，核对库存及历史前后值/操作人；手工重复提交缺陷 #76 已实现持久化重试保护、旧状态拒绝及并发/恢复回归，现场操作仍待验收。 |
+| 44.3 | 打印失败、重打和重复事件遵循明确计数规则 | 消耗计数规则有测试；真实打印机失败/重打含义待确认。 |
+| 44.4 | 测试重复上报、更换后迟到事件、计数器重置与耗材容量差异 | 重复/迟到/重置/容量差异有自动化；真实耗材样例待验收。 |
+
+## #45 P1: 门店套餐定价与设备配置下发
+
+实现与自动化入口：[src/configuration.ts](../src/configuration.ts), [src/configuration-routes.ts](../src/configuration-routes.ts), [test/configuration.test.ts](../test/configuration.test.ts), [test/configuration-mqtt.test.ts](../test/configuration-mqtt.test.ts), [test/configuration-http.test.ts](../test/configuration-http.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 45.1 | 编辑、发布确认、重试和回退均使用模态窗口，展示影响设备与变更差异 | Chrome 已验证草稿创建/编辑、2500分/3份差异及1台受影响设备、发布与重试，并比较3000→2500分后提交回退；回退目标与发布绑定分离，旧标签页重试409且意图不变。更多角色组合及物理生效仍待验收。 |
+| 45.2 | 支持经销商默认值及门店显式覆盖；订单保存成交时套餐/价格快照 | 默认/覆盖与成交快照有测试；实际价格合同和终端显示未验收。 |
+| 45.3 | 离线设备重连后拒绝过期指令，凭证和签名秘密不进入配置或浏览器 | 过期与凭证/秘密边界有测试；真实重连固件未验收。 |
+| 45.4 | 仅在设备确认支持时提供回退；显示不支持的能力 | 已修复未声明能力仍显示回退入口的问题；HTTP/Chrome 验证不支持说明，以及同来源能力上报后窗口可用；实际硬件回退能力待确认。 |
+| 45.5 | 模拟验证部分失败、乱序确认、重连、版本冲突和回退结果 | 部分失败/乱序/冲突/重连/回退已有模拟；不代表真实固件验证。 |
+
+## #46 P1: 顾客取片、分享有效期与照片保留策略
+
+实现与自动化入口：[src/photo-delivery.ts](../src/photo-delivery.ts), [src/photo-delivery-admin-routes.ts](../src/photo-delivery-admin-routes.ts), [test/photo-delivery.test.ts](../test/photo-delivery.test.ts), [test/photo-delivery-http.test.ts](../test/photo-delivery-http.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 46.1 | 顾客无需后台账号即可通过专属链接或二维码取片，不能枚举其他订单 | Chrome已验证店员创建120秒只读链接、一次展示秘密、匿名缩略图及双图模态切换；使用隔离图片读取器，生产S3取片仍待验收。 |
+| 46.2 | 签名链接在授权后按需生成，默认短时有效；令牌到期或撤销后不能生成新链接，已签发链接保留其剩余有效期 | 按需签名及撤销/过期有测试和S3演示；实际生产配置未验收。 |
+| 46.3 | photo.view/download/share/delete 分开授权，访问及删除记录审计且不记录令牌或签名 URL | Chrome已验证隐藏门店订单拒绝、只读链接无下载且下载请求404、撤销后访客页/预览404；真实下载/删除及其他角色组合仍待验收。 |
+| 46.4 | 到期清理有预览、排除/保留标记、重试及审计；复用删除 tombstone 防止 MQTT 重放恢复 | Chrome已验证策略保存、保留标记阻止旧窗口清理409且无删除调用、解除保留、第二对象失败后pending及模态重试只处理未完成对象；使用隔离删除器，生产清理演练未执行。 |
+| 46.5 | 明确缩略图缓存、原图和 S3 版本/备份的删除边界；以部署实际能力验收 | 缩略图/原图边界已说明；管理员查询无版本状态、生命周期未配置。3张演示照片跨主机备份/恢复及恢复副本清理已验证；本机备份仍保留，应用删除不会清除它，生产永久删除仍待验收。 |
+| 46.6 | 测试过期、撤销、猜测限流、跨订单访问、删除中断与保留期配置边界 | 边界回归已有自动化；真实浏览器与部署策略仍开放。 |
+
+## #47 P1: 经销商经营首页与门店收益比较
+
+实现与自动化入口：[src/dealer-home.ts](../src/dealer-home.ts), [src/dealer-home-routes.ts](../src/dealer-home-routes.ts), [test/dealer-home.test.ts](../test/dealer-home.test.ts), [test/dealer-home-runtime.test.ts](../test/dealer-home-runtime.test.ts), [test/dealer-home-http.test.ts](../test/dealer-home-http.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 47.1 | 首页按角色和门店范围显示指标，无财务权限者不返回财务值 | Chrome使用预置支付/退款记录验证财务角色的20.00确认收入与99.00设备上报收入分离，WS退款后净收15.00，撤权/会话撤销后隐藏财务区域并清空净收值。其他角色和范围组合仍待验收。 |
+| 47.2 | 日/周/月切换、币种、时区、数据来源及更新时间清晰，模拟数据单独切换 | 真实Chrome已验证日/周/月选择、提交保留与图表渲染，并修复筛选栏过高；币种/时区/来源组合交互仍需验收。 |
+| 47.3 | 比较订单量、客单价、退款率、营业可用率及单机收入，定义分母和缺失数据处理 | 分母/缺失值和来源隔离有测试；实际图表可读性待验收。 |
+| 47.4 | 指标点击进入已筛选订单/账单/工单，设备历史仍在该设备数据页 | Chrome已点击Overview成功退款链接，进入当天退款记录并显示5.00，再点击View order打开对应订单，随后进入该设备自身数据页。#102修复财务无photo.view时不显示订单详情的问题，并验证设备来源/币种、照片隔离及撤权/跨门店拒绝；另已由Chrome点击结算支持记录→精确UTC账单列表→目标账单，以及可营业状态记录→目标工单，验证读取不改变状态；#105另已接通并以Chrome点击Overview可营业状态入口至当天状态/工单；其他首页指标入口与跨币种/来源对照仍待验收。 |
+| 47.5 | 地图只读；支持空数据、移动屏幕和权限不足状态，汇总与明细对账一致 | Overview财务区域390px无横向溢出、财务撤权隐藏区域并清空净收值已由Chrome验证；地图只读交互、空态及完整汇总明细对账仍待验收。 |
+
+## #48 P2: 经销商补货采购、保修与服务中心
+
+实现与自动化入口：[src/service-center.ts](../src/service-center.ts), [src/service-center-routes.ts](../src/service-center-routes.ts), [test/service-center.test.ts](../test/service-center.test.ts), [test/service-center-integration.test.ts](../test/service-center-integration.test.ts), [test/service-center-http.test.ts](../test/service-center-http.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 48.1 | 按设备展示保修起止、服务联系人和维修历史 | Chrome 已通过保修创建/修订模态与修订留存，关联工单显示保修版本 2；厂家保修真实性及其他角色呈现仍待验收。 |
+| 48.2 | 补货申请、收货和取消使用模态窗口，保留数量及状态历史 | Chrome 已通过申请→确认→发货→收货与单独取消，核对 100 张纸/30 色带周期仅入库一次及完整状态历史；实际供应商交付仍待验收。 |
+| 48.3 | 工单关联设备、保修和采购记录；不重复创建第二套维修状态机 | Chrome/Chromium已从补货申请卡片关联原有维修工单，核对保修版本2、采购修订与历史不变、工单列表不变，并点击进入原工单详情。候选列表排除隐藏门店工单及同设备不同来源工单；设备服务关联也有原有覆盖。更广的角色/跨经销商组合与实际维修仍待验收。 |
+| 48.4 | 提供操作说明入口，验证跨经销商权限和重复提交 | Chrome 已点击说明入口、验证门店隔离与撤权 403；预先打开的重复收货表单返回 409 且库存不变。跨经销商有 HTTP 回归，浏览器矩阵尚未全部覆盖。 |
+
+## #49 P0: 经销商试点上线、备份恢复与运行保障
+
+实现与自动化入口：[src/recovery.ts](../src/recovery.ts), [src/health.ts](../src/health.ts), [src/health-history.ts](../src/health-history.ts), [src/deployment.ts](../src/deployment.ts), [test/pilot-acceptance.test.ts](../test/pilot-acceptance.test.ts), [test/pilot-load.test.ts](../test/pilot-load.test.ts), [test/recovery.test.ts](../test/recovery.test.ts).
+
+| 编号 | 原验收要求 | 当前证据与未完成部分 |
+|---|---|---|
+| 49.1 | 完成 HTTPS/WSS、代理与 Cookie 设置、最小权限 S3 凭证和轮换验证，敏感信息不进入日志 | 应用HTTPS Origin/Cookie测试存在；当前演示环境已完成S3分离权限和真实轮换验证，旧凭证停用后拒绝访问。真实域名/TLS/WSS代理及生产范围仍待验收。 |
+| 49.2 | 数据库备份和实际恢复演练覆盖迁移、订单、账单、权限和照片删除标记的一致性 | 有实际SQLite副本恢复及迁移、订单、账单、权限、删除标记演练；外部照片/秘密和真实切换仍独立。 |
+| 49.3 | 健康检查与告警区分应用、broker、数据库、S3 和支付渠道故障 | 组件探测及本地持久历史已实现；本地已配置独立S3检查对象，并实测缺失/恢复状态持久化，核心服务及照片仍正常。支付适配、外部告警送达、进程/主机故障检测未验收。 |
+| 49.4 | 记录经确认的设备数/并发目标、RPO/RTO，并按目标执行压力与恢复测试 | 参数化模拟工具已完成；设备数/并发/峰值和RPO/RTO未获确认，目标验收未执行。 |
+| 49.5 | 试点验收使用至少两个经销商、多个门店和全部角色；覆盖越权、断网补报、退款和对账 | 两个经销商/四门店/全部角色有HTTP/MQTT模拟；真实设备/浏览器/渠道试点仍未完成。 |
+| 49.6 | 每项必需浏览器操作完成真实点击/键盘验收；支付及物理硬件验证未完成不得标记生产就绪 | PR #115提交fdb77a5的完整Chromium套件33项通过，新增交付/激活/停用/恢复场景在Chrome单独通过；PR #113的完整Chrome套件32项通过。具体范围及并发条件见浏览器验收记录，不将重点Chrome单测当作完整33项Chrome证据。剩余角色/操作组合、真实支付及物理硬件门槛仍开放，不能标为生产就绪。 |
+
+## 下一步必须取得的证据
+
+具体接入输入及对应实现/验收动作见[试点集成条件](pilot-integration-gates.md)。支付商户模式、设备能力和恢复目标尚无确认值；这些条件不由已有模拟测试替代。
+
+1. 使用已接通的Playwright/Chrome继续逐页完成模态操作、焦点/键盘、窄屏、地图只读及图表切换；当前范围见[浏览器验收](browser-acceptance.md)。
+2. 实际后台域名及代理拓扑、TLS/WSS连接和重连、Cookie及不可公开访问后端端口的证据。
+3. 告警接收渠道及经过授权的送达演练；站内通知和本地健康历史不代替外部送达。
+4. 实际支付渠道/商户模式/回调与退款接口资料，以及物理设备协议、能力和可用测试设备。
+5. 已确认的设备/并发/峰值和RPO/RTO，按这些目标执行压力与服务恢复测试。
+6. 生产经销商S3授权范围、独立照片备份恢复与永久删除边界；当前演示环境最小权限和凭证轮换已验证。
+
+现有授权允许继续实现和提交草稿 PR；此清单不意味着已获准向外发送通知、合并或切换生产部署。
+
+补充部署证据：通过已有 SSH 访问完成 [S3核查、应用凭证轮换及演示照片恢复](storage-acceptance.md)，确认分离动作和经销商前缀范围，实测越权拒绝、旧凭证停用，以及切换后的缩略图和照片预览。3张演示照片跨主机备份后恢复到独立目录，逐张校验并清理恢复副本；生产备份范围、计划和永久删除仍待验收。
+
+### Additional browser evidence (2026-09-09)
+
+The isolated Playwright suite now verifies location modal create/edit/discard/delete and immediate table freshness, device registration/detail modal edit/discard/delete, and member role replacement/deactivation against an already signed-in browser. Nine behavior checks plus the parent pass locally on installed Chrome. Two location defects were reproduced before their fixes: stale All locations rows and a repeated discard prompt after closing a focused dirty input. These are partial #39/#40/#49 evidence, not acceptance of the entire role/scope matrix or hardware workflows. See `docs/browser-acceptance.md`.
+
+### Overview design revision (Issue #65)
+
+Per user direction, the duplicate Dealer home landing is merged into Overview, detailed records remain on their own pages, and shared icon launchers open message/list dialogs. New window HTTP uses Alpine AJAX; MQTT/operations updates use scoped native WebSocket. Backend daemon owns test generation; visible source selectors and simulator buttons are removed. Financial source isolation remains an internal requirement. Prior browser evidence is superseded by `docs/overview-events.md` and the updated browser suite. External deployment/hardware/payment and full workflow acceptance gates remain open.
+
+### Order and settlement keyboard correction (2026-09-10)
+
+Print remaining copies and Verify receipt now restore their triggering button focus after Escape reopens detail. Both focused regressions failed before the fix and passed afterwards; full Chrome26/26 and build/typecheck pass. This does not close the complete keyboard, hardware or payment acceptance gates.
+
+
+### Overview map access correction (2026-09-10)
+
+Additional bounded evidence for 39.4, 47.5 and 49.6: real local WS scope/session revocation now clears open map popups, markers, lists and summary; stale HTTP responses cannot repopulate an old scope, including before the first WS snapshot. The browser scenario also verifies read-only marker/empty-map clicks, unpositioned status, 390px list layout, empty workspace and Locations-dialog Escape/focus. External tiles are blocked; no physical telemetry or full Leaflet keyboard claim. Current validation: full Chromium28/28, focused Chrome map test, 13 related backend tests and build/typecheck. See browser-acceptance.md for precise scope. Earlier baseline289/27 evidence remains attached to its own commit; it is not a full backend rerun for this change.
+
+
+### Map popup keyboard correction — #95 (2026-09-10)
+
+For 47.5/49.6, the browser scenario now verifies popup Escape/close-control dismissal and marker/list-launcher focus restoration, including 390px Show on map. On editable Locations, empty-point popup Escape returns to the map; the native editor retains focus for 12 forward Tab steps and returns to the marker after Escape. Chromium28/28, focused Chrome and build/typecheck pass; the earlier popup Escape exclusion is superseded only for these interactions. Full keyboard-boundary/screen-reader and wider #38 gates remain open.
+
+
+### Order exception queue context (2026-09-10)
+
+Additional evidence for 41.1/41.2/49.6: browser selections independently verify exception/location/machine/Shanghai date filtering and hidden scope options. Review/refresh and print-plan submission preserve filter context; resolving the matching exception reveals the filtered empty queue. A 51-order HTTP fixture verifies last-page success and stale-page/invalid-filter error handling. Full backend290/290, Chromium29/29, focused Chrome and build/typecheck pass; see browser-acceptance.md for the initial navigation timeout and final local-resource test scope. This does not close responsibility/next-step presentation, physical print or real payment acceptance.
+
+
+## Order responsibility implementation (2026-09-10)
+
+[Draft PR#101](https://github.com/qigao/photo-booth-admin/pull/101), implementation commit f3a6264, addresses #99 and the implementation gap identified in41.1: scoped assignment and append-only history are separate from command/payment/refund actors. Guidance uses backend admission previews, source-matched payment evidence and managed/legacy print safety. Independent refund review/rejection remains available while unsafe refund processing is held. Assignment grants no new authority.
+
+Evidence: backend316/316, Chromium30/30, three focused installed-Chrome scenarios and build/typecheck pass. Schema26→27 rehearsal preserved69 existing business table hashes; schema26 restore and assigned schema27 restore/reopen passed. Local service now uses schema27; authenticated real order detail200, assignment modal and Escape focus verified without changing a live order. See browser-acceptance.md for precise scope and initial failures. #38 remains open: this is local/simulated acceptance, not real payment, hardware or production acceptance.
+
+
+## Finance order-detail access (2026-09-10)
+
+#102: the selected-order page previously rendered its only modal under photo.view, so a finance member with order.read could follow a supporting-record link without seeing the requested order. The new read-only modal exposes order facts independently from photo access. It labels the amount as device-reported and links to payment/fulfillment review; it does not imply channel confirmation.
+
+Evidence: extended Overview finance browser regression first failed because Order details was absent, then passed in Chromium and installed Chrome. Full browser30/30, order backend9/9 and TypeScript checks pass. The fixture contains a private photo key and asserts no rendered key, image or photo request. It verifies exact device-data source,390px, both keyboard boundaries, Escape navigation, scoped order404 and revoked-reader403. Existing photo-viewer regressions remain passing. No schema/backend authority change or new real-payment acceptance claim.
+
+
+## Supporting-record navigation (2026-09-10)
+
+Additional47.4 evidence: the settlement browser scenario follows the rendered supporting-record link to the exact UTC bill list, reapplies filters without changing numeric boundaries, excludes a real second-location bill and opens the selected bill. Source/currency/date preservation is verified in URL/form values; location is additionally distinguished with actual bill data. The operations scenario records observations for both visible and hidden devices, reads without an explicit location filter as scoped operations, sees only the visible observation and opens its newest open ticket. It receives no analytics/device-history link. Ticket/bill snapshots and audit counts remain unchanged during those reads.
+
+Full Chromium30/30, focused Chrome settlement/operations scenarios and TypeScript pass; independent review found no important issues. The readiness permission test was strengthened after review and rechecked in Chrome/fullChromium. Tests/docs only, no live-state changes. These begin at supporting-record URLs; they do not prove every Overview metric has an accessible entry link. Source/currency contrasting bill fixtures and real hardware/payment/deployment remain outside this evidence.
+
+
+## Overview readiness entry point (2026-09-10)
+
+#105 fixes the missing entry point after duplicate dealer-home removal: Ready for customers is now a native link to readiness observations for the current Shanghai day and server-selected source. It is supplied only with device.read. Existing event snapshots update the link after scope changes and remove its href on revoked permission/session termination. The stable readiness URL has no volatile asOf value, so idle WebSocket suppression is retained.
+
+Evidence: failing unit and browser navigation reproduced before implementation; backend317/317, Chromium30/30, focused Chrome2/2 and build pass. The operations scenario now begins with the actual Overview link and reaches the expected latest open ticket, retaining hidden-device scope checks. Finance→operations→finance and session revocation browser paths verify link visibility and href removal. Local authenticated Overview→readiness click returns200/200 with simulation source and Asia/Shanghai. No business records were changed by verification; no schema change. Other homepage metrics, source/currency contrasts and real integration gates remain open.
+
+### #107 Overview daily operating entries
+
+Overview now exposes compact native links for today's exception-order count and today's recorded pending settlement. Both use the Shanghai calendar day, CNY and the server-selected source; the visible note explicitly excludes earlier periods. Exceptions reuse the reported-order cohort and current workflow classification. Pending settlement reads the existing ledger without synchronizing or creating bills. Each metric is omitted without its own permission; unavailable calculations/missing fee rules remain Unknown. WebSocket changes remove values and hrefs on permission/session revocation, and stable URLs preserve idle suppression.
+
+Validation: backend 319/319, Chromium 30/30, focused installed Chrome 1/1, build/typecheck and independent review. Browser coverage clicks both Overview links, reconciles a CNY 20.00 recorded pending amount, excludes a hidden location's order, checks revocation and 390px overflow. The narrow screenshot was visually inspected. Backend tests distinguish Shanghai date/source/location, verify no reads write, reconcile detailed counts/amounts, and verify missing fees remain unknown. The first concurrently executed backend/browser run had two 5-second subprocess timeouts; the affected tests then passed 9/9 and the standalone backend run passed 319/319 without timeout changes.
+
+Limits: this adds today's entry points, not historical date controls or an all-period backlog. No physical payment/hardware or production acceptance is claimed. Missing-rule browser presentation is supported by backend null coverage and shared client rendering, not a dedicated browser fixture.
+
+### #109 Historical supporting-record filters
+
+Supporting-record pages now open a native Filter records dialog with From/To, metric-scoped location choices, currency and timezone. Source and grouping are retained as hidden values. Submission resets pagination and removes the original asOf cutoff; today-payments/refunds submit to ordinary payments/refunds so historical dates are respected. The visible help explains full calendar days and the 366-day limit. Existing backend validation and authorization remain authoritative.
+
+Evidence: backend 319/319, Chromium 31/31, focused installed Chrome 1/1, build/typecheck and independent review. Browser coverage starts from a today's-payment URL, filters to a historical USD order in one permitted location, excludes contrasting currency/location records, changes its inclusion by switching UTC/Shanghai, and rejects a stale form after finance permission is revoked. It verifies no filter-driven audit writes, scoped options, reversed dates, 366/367-day boundaries, future UTC dates, Tab wrap, Escape/focus return and 390px overflow. The mobile dialog screenshot was visually inspected. The 366-day/future additions were run in the final focused Chrome check after the full Chromium run.
+
+Limits: the actual historical refund-form submission and timezone-midnight future-limit boundary do not yet have dedicated browser fixtures. This does not implement new operating charts, an all-period backlog, real payment/hardware integration or production acceptance.
+
+### #111 Business performance within Analytics
+
+Analytics now has Device reports and Business performance views. The new /analytics/business entry uses confirmed-flow and historical-readiness calculations without restoring /dealer or adding order/photo/device-history rows to Analytics. It offers period receipts/refunds/net, distinct paid orders, average order value, cohort refund rate, revenue per earning device, location comparisons and historical serviceability/coverage. Filters use the shared modal; Day/Week/Month preserve dates, source, location, currency and timezone. Source remains hidden and report updates are explicit snapshots.
+
+Evidence: backend 323/323, Chromium 32/32, focused installed Chrome 1/1, full build/typecheck and independent whole-branch review. Browser clicks the actual Analytics view link, verifies trend and location chart series, checks partial-refund/distinct-order denominators, changes UTC/Shanghai buckets, filters a real contrasting USD/location fixture, follows location/readiness supporting links, verifies 50% serviceability from recorded busy/blocked intervals, and tests unknown denominators and next-request revocation. The modal has direct Tab/Escape/focus coverage here. Desktop/390px/observed-readiness screenshots were visually inspected; wide tables scroll with keyboard focus. Positive coverage below 0.1% displays <0.1%, not 0.0%.
+
+Four new HTTP tests cover invalid input, physical/simulation distinction, financial omission, foreign/unrelated location rejection, escaped hostile labels and read-only business snapshots; combined focused business/dealer HTTP run passes 6/6. Mixed per-permission scope tests use an isolated scope-resolver override because current fixed roles share location sets; they are not presented as real-role browser evidence. The malicious </script> fixture reproduced and verified the fix for an initial chart-JSON escaping defect.
+
+The first full browser run had initial-load timeouts in existing audit/refund scenarios. Both passed individually and full browser rerun passed 32/32 without changing their code or timeouts. Final presentation changes (wide tables and tiny positive percentages) were then exercised in focused Chrome, not another full suite.
+
+Limits: this is generated/isolated channel evidence and backend simulation, not real provider or hardware acceptance. All-period backlog, remaining role/resource combinations and production acceptance remain open. The page is an aggregate snapshot, not a live financial subscription. Current schema remains 27.
+# 2026-09-10 — Business analysis live acceptance follow-up
+
+The local daemon workload exposed unnecessary full-order evidence reads while counting exceptions. A shared status classifier now omits consumable history and detail timelines from counts while retaining full order-detail evidence. On the live data, one workload read improved from 1,249 ms / 1,264 orders to 217 ms / 1,267 orders; this is local evidence only, and cost still grows with order count. Backend 324/324 and build passed. Chrome full suite passed 32/32 with concurrency 2; the unrestricted parallel run first had two initial-navigation timeouts (photo claim/service center), retained in the acceptance record. Real local Chrome navigation from Analytics to Business performance to Week returned 200 throughout, with ECharts initialized and no 390px page overflow, both with and without external-font blocking. Existing daemon/database configuration was preserved and temporary sessions revoked. #38/#47 remain open for outstanding broader acceptance.
