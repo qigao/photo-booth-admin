@@ -17,6 +17,11 @@ test('settlement review, receipt and export enforce independent finance authoriz
  store.workflows.simulatePayment(owner,orderId,{requestKey:randomUUID()},at);
  store.settlements.addRule(owner,{locationId:location.id,currency:'CNY',effectiveAt:0,feeBps:0,fixedFeeMinor:0,platformBps:0});store.settlements.sync(owner,location.id);
  const bill=store.settlements.createBill(owner,{locationId:location.id,source:'simulation',currency:'CNY',from:at-1000,to:at+1000,requestKey:randomUUID()});
+ const otherLocation=store.devices.addLocation(owner,{name:'Other bill location'}),otherDevice=store.devices.register(owner,{name:'Other booth',serial:randomUUID(),model:'Mini',locationId:otherLocation.id});
+ const otherOrder=randomUUID();store.orders.ingest(otherDevice,{orderId:otherOrder,transactionId:randomUUID(),amountMinor:9000,currency:'CNY',paidAt:at,photoCount:0,photos:[]},'simulation',Date.now());
+ store.workflows.simulatePayment(owner,otherOrder,{requestKey:randomUUID()},at);
+ store.settlements.addRule(owner,{locationId:otherLocation.id,currency:'CNY',effectiveAt:0,feeBps:0,fixedFeeMinor:0,platformBps:0});store.settlements.sync(owner,otherLocation.id);
+ const otherBill=store.settlements.createBill(owner,{locationId:otherLocation.id,source:'simulation',currency:'CNY',from:at-1000,to:at+1000,requestKey:randomUUID()});
  const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
  let browser:Awaited<ReturnType<typeof chromium.launch>>|undefined;
  try{
@@ -24,7 +29,24 @@ test('settlement review, receipt and export enforce independent finance authoriz
   const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'}),session=store.createSession(owner.id);
   await context.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
   await context.addCookies([{name:'frame_session',value:session.token,url:base,httpOnly:true,sameSite:'Lax'}]);const page=await context.newPage();page.setDefaultTimeout(5000);
-  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/settlements/'+bill.id);
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+  const date=new Date(at).toISOString().slice(0,10),start=Date.parse(date+'T00:00:00Z'),end=start+86400000;
+  const auditBefore=store.audit(ws.id).length;
+  await page.goto(base+'/dealer/details/settlements?'+new URLSearchParams({from:date,to:date,timezone:'UTC',source:'simulation',currency:'CNY',locationId:location.id}));
+  const records=page.getByRole('region',{name:'Supporting records'});
+  assert.equal(await records.locator('article').count(),1);assert.match(await records.innerText(),/20\.00/);assert.doesNotMatch(await records.innerText(),/Other bill location/);
+  await Promise.all([page.waitForNavigation(),records.getByRole('link',{name:'View filtered bills',exact:true}).click()]);
+  const interval=new URL(page.url()).searchParams;
+  assert.equal(interval.get('from'),String(start));assert.equal(interval.get('to'),String(end));assert.equal(interval.get('locationId'),location.id);assert.equal(interval.get('source'),'simulation');assert.equal(interval.get('currency'),'CNY');
+  const filters=page.locator('form[action="/settlements"]');
+  assert.equal(await filters.getByRole('textbox',{name:'From UTC (inclusive)',exact:true}).inputValue(),new Date(start).toISOString());
+  assert.equal(await filters.getByRole('textbox',{name:'To UTC (exclusive)',exact:true}).inputValue(),new Date(end).toISOString());
+  await Promise.all([page.waitForNavigation(),filters.getByRole('button',{name:'Apply filters',exact:true}).click()]);
+  assert.equal(new URL(page.url()).searchParams.get('from'),String(start));assert.equal(new URL(page.url()).searchParams.get('to'),String(end));
+  const bills=page.getByRole('table',{name:'Settlement bills'});assert.match(await bills.innerText(),new RegExp(bill.id));assert.doesNotMatch(await bills.innerText(),new RegExp(otherBill.id));
+  await Promise.all([page.waitForNavigation(),bills.getByRole('link',{name:'View bill '+bill.id,exact:true}).click()]);
+  assert.equal(new URL(page.url()).pathname,'/settlements/'+bill.id);assert.equal(store.audit(ws.id).length,auditBefore,'reading supporting records and bills must not synchronize or mutate settlement');assert.deepEqual(store.settlements.bill(ws.id,bill.id,null),bill);
+
   assert.equal(await page.getByRole('button',{name:'Review & freeze'}).count(),0);
   const reviewSession=store.createSession(reviewer.id);
   await context.addCookies([{name:'frame_session',value:reviewSession.token,url:base,httpOnly:true,sameSite:'Lax'}]);await page.reload();
