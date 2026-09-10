@@ -299,3 +299,11 @@ This adds bounded evidence for #48.3. It does not establish actual supplier deli
 This verifies protection through current HTTP authorization and the hidden self-management entry; it does not pretend to exercise the internal last-owner-count guard through an otherwise impossible authorized self-edit. No role or permission behavior changed. The initial locator was corrected to match the select's accessible name consistently with existing browser tests.
 
 Validation: focused installed Chrome 1/1; Chromium new scenario plus dealer UI suite 12/12; membership backend 4/4; TypeScript checks. No full application-suite rerun or production/hardware claim is made for this tests-only change. Fixtures create local sessions rather than performing login; the paired dealer UI suite covers its own actual login/account-creation flow.
+
+## Consistent owner grant scope — #119 (2026-09-11)
+
+Account creation already rejected owner grants limited to selected locations, but `setMember` and `addGrant` accepted them. That contradicted both the editor's whole-dealer owner description and the workspace-owner check used for membership administration. Both mutation entry points now require `locationIds === null` for owner grants, matching account creation. Other roles retain selected-location scopes; existing records are not rewritten or automatically expanded.
+
+The failing regressions observed a missing store exception and HTTP303 instead of422. Store/HTTP tests now verify both replacement and additional-grant rejection with unchanged grants/member directory and audit history. Chrome submits both invalid forms and verifies the 422 explanation, then continues the concurrent-owner revocation scenario. The actual validation message is on the returned Members page, not claimed to be inside a reopened editor.
+
+Validation: full backend324/324, related Chromium12/12, focused installedChrome1/1, build/typecheck. This is a new full backend run but not a full browser run. The local server had no process/listener when checked; the latest build was started with the existing database/S3/daemon configuration and core readiness returned200. No live member grant was modified to demonstrate the fix, and no schema migration was introduced. This corrects an application invariant under #39; real integration gates under #38 remain open.

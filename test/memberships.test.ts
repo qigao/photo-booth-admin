@@ -59,6 +59,12 @@ test('historical multi-workspace memberships retain paired roles and validated l
     store.setMember(ownerA, target.id, 'manager', ['a1', 'a1']);
     store.addGrant(ownerA, target.id, 'finance', ['a1']);
     store.setMember(ownerB, target.id, 'viewer', null);
+    const beforeInvalidOwner=store.grants(target.id,'a'),auditCount=db.prepare('SELECT COUNT(*) n FROM audit').get()!.n;
+    for(const operation of ['setMember','addGrant'] as const) {
+      assert.throws(()=>store[operation](ownerA,target.id,'owner',['a1']),/Owner requires all locations/);
+      assert.deepEqual(store.grants(target.id,'a'),beforeInvalidOwner);
+      assert.equal(db.prepare('SELECT COUNT(*) n FROM audit').get()!.n,auditCount);
+    }
     assert.deepEqual(store.grants(target.id, 'a'), [
       { role: 'manager', scope: { workspaceId: 'a', locationIds: ['a1'] } },
       { role: 'finance', scope: { workspaceId: 'a', locationIds: ['a1'] } },

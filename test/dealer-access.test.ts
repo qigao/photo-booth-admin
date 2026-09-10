@@ -126,6 +126,13 @@ test('member administration requires owner permission and CSRF, and edits roles 
     assert.equal((await request(`/members/${target.id}`,session.token,{_csrf:session.csrf,role:'operations',scope:'workspace'})).status,303);
     assert.equal(store.can(store.session(staffSession.token)!.user!,'device.diagnose'),true);
     assert.equal(store.can(store.session(staffSession.token)!.user!,'photo.view'),false);
+    const location=store.devices.addLocation(owner,{name:'Owner scope shop'});
+    const before=store.memberDirectory(owner),auditBefore=store.audit(w.id);
+    for(const operation of ['replace','add-grant']) {
+      const rejected=await request(`/members/${target.id}`,session.token,{_csrf:session.csrf,role:'owner',scope:'locations',locationId:location.id,operation});
+      assert.equal(rejected.status,422);assert.match(await rejected.text(),/Owner requires all locations/);
+      assert.deepEqual(store.memberDirectory(owner),before);assert.deepEqual(store.audit(w.id),auditBefore);
+    }
   }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
 });
 

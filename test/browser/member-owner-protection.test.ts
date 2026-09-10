@@ -28,6 +28,16 @@ test('concurrent owner forms cannot remove the remaining owner after authority c
    assert.equal(await page.getByRole('row').filter({hasText:actor.email}).getByRole('button',{name:'Manage',exact:true}).count(),0);
    assert.equal(await page.locator(`#member-${actor.id}`).count(),0);
   }
+  const directoryBefore=store.memberDirectory(first),auditBeforeScope=store.audit(workspace.id);
+  for(const operation of ['replace','add-grant']) {
+   await a.getByRole('row').filter({hasText:second.email}).getByRole('button',{name:'Manage',exact:true}).click();
+   const invalid=a.getByRole('dialog',{name:'Edit member',exact:true});
+   await invalid.getByRole('combobox',{name:/^Role/}).selectOption('owner');await invalid.getByLabel('Owner shop',{exact:true}).check();
+   await invalid.getByRole('combobox',{name:/^Apply change/}).selectOption(operation);
+   const [rejected]=await Promise.all([a.waitForNavigation(),invalid.getByRole('button',{name:'Save access',exact:true}).click()]);
+   assert.equal(rejected?.status(),422);assert.match(await a.getByRole('alert').innerText(),/Owner requires all locations/);
+   assert.deepEqual(store.memberDirectory(first),directoryBefore);assert.deepEqual(store.audit(workspace.id),auditBeforeScope);
+  }
   await a.getByRole('row').filter({hasText:second.email}).getByRole('button',{name:'Manage',exact:true}).click();
   const stale=a.getByRole('dialog',{name:'Edit member',exact:true});
   await stale.getByText('Deactivate member',{exact:true}).click();await stale.getByLabel("Revoke this dealer's access immediately",{exact:true}).check();

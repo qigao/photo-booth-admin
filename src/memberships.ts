@@ -65,6 +65,7 @@ export class MembershipStore extends EventEmitter {
     this.transaction(() => {
       this.assertCanManage(actor, userId);
       this.assertAssignableRole(role);
+      if (role === 'owner' && locationIds !== null) throw new Error('Owner requires all locations');
       const locations = this.validateScope(actor.workspaceId, locationIds);
       this.assertOwnerRetained(userId, actor.workspaceId, role === 'owner' && locations === null);
       this.upsertActiveMembership(userId, actor.workspaceId);
@@ -79,6 +80,7 @@ export class MembershipStore extends EventEmitter {
     this.transaction(() => {
       this.assertCanManage(actor, userId);
       this.assertAssignableRole(role);
+      if (role === 'owner' && locationIds !== null) throw new Error('Owner requires all locations');
       const locations = this.validateScope(actor.workspaceId, locationIds);
       const membership = this.db.prepare('SELECT status FROM memberships WHERE user_id=? AND workspace_id=?')
         .get(userId, actor.workspaceId) as { status: MembershipStatus } | undefined;
