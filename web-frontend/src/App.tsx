@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useState, type FormEvent } from 'react'
 import { ApiClient, ApiError, createLoginPayload, type LoginCredentials } from './api'
 import { dashboardCards, type DashboardResponse, type DashboardOverview } from './dashboard'
 import { initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
-import { normalizeStationsResponse, stationStatus, type Station } from './stations'
+import { createStationCommand, normalizeStationsResponse, stationCommands, stationStatus, type Station } from './stations'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
@@ -25,6 +25,7 @@ export function App() {
   const [error, setError] = useState('')
   const [dashboardError, setDashboardError] = useState('')
   const [stationError, setStationError] = useState('')
+  const [commandState, setCommandState] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
   const [credentials, setCredentials] = useState<LoginCredentials>({ email: '', password: '', tenantSlug: '' })
@@ -113,6 +114,19 @@ export function App() {
     }
   }
 
+  const sendStationCommand = async (stationId: string, commandType: string) => {
+    const command = createStationCommand(commandType)
+    if (!command) return
+    setCommandState(current => ({ ...current, [stationId]: '正在提交…' }))
+    try {
+      await client.post(`/api/tenant/stations/${encodeURIComponent(stationId)}/command`, command)
+      setCommandState(current => ({ ...current, [stationId]: '已提交，等待设备确认' }))
+    } catch (cause) {
+      const message = cause instanceof ApiError ? cause.message : '命令提交失败'
+      setCommandState(current => ({ ...current, [stationId]: message }))
+    }
+  }
+
   const cards = overview ? dashboardCards(overview) : []
 
   return <>
@@ -155,7 +169,7 @@ export function App() {
         {loading ? <div className="station-grid" aria-label="正在加载设备列表">{Array.from({ length: 3 }, (_, index) => <div className="station-card skeleton" key={index} />)}</div>
           : stations === null ? <p className="empty-state">当前角色没有设备管理权限。</p>
             : stations.length === 0 ? <p className="empty-state">还没有注册设备。</p>
-              : <div className="station-grid">{stations.map(station => { const status = stationStatus(station); return <article className="station-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.id}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>位置</dt><dd>{station.location || '未设置'}</dd></div><div><dt>类型</dt><dd>{station.type || 'booth'}</dd></div><div><dt>最近心跳</dt><dd>{station.last_seen ? new Date(station.last_seen).toLocaleString() : '暂无记录'}</dd></div></dl></article> })}</div>}
+              : <div className="station-grid">{stations.map(station => { const status = stationStatus(station); const commandMessage = commandState[station.id]; const sending = commandMessage === '正在提交…'; return <article className="station-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.id}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>位置</dt><dd>{station.location || '未设置'}</dd></div><div><dt>类型</dt><dd>{station.type || 'booth'}</dd></div><div><dt>最近心跳</dt><dd>{station.last_seen ? new Date(station.last_seen).toLocaleString() : '暂无记录'}</dd></div></dl><div className="station-actions">{stationCommands.map(command => <button type="button" className="secondary-button" key={command.type} disabled={sending} onClick={() => void sendStationCommand(station.id, command.type)}>{sending ? '提交中…' : command.label}</button>)}</div>{commandMessage && <p className="command-status" role="status">{commandMessage}</p>}</article> })}</div>}
       </section>
 
       <section className="message-panel" aria-labelledby="message-title">

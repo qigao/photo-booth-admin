@@ -7,6 +7,18 @@ export type Station = {
   last_seen?: string
 }
 
+export const stationCommands = [
+  { type: 'status_app', label: '刷新状态' },
+  { type: 'restart_app', label: '重启应用' },
+] as const
+
+export type StationCommandType = typeof stationCommands[number]['type']
+
+export function createStationCommand(type: string): { type: StationCommandType; payload: Record<string, never> } | null {
+  if (!stationCommands.some(command => command.type === type)) return null
+  return { type: type as StationCommandType, payload: {} }
+}
+
 type StationsResponse = { stations?: unknown }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

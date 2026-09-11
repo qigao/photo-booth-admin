@@ -50,6 +50,12 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .station-card dl { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 24px 0 0; }
 .station-card dt { color: #8a8c84; font-size: .72rem; margin-bottom: 4px; }
 .station-card dd { font-size: .85rem; margin: 0; overflow-wrap: anywhere; }
+.station-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.secondary-button { background: #f4f0e8; border: 1px solid #d6cfc1; border-radius: 10px; color: #2f5d50; cursor: pointer; min-height: 40px; padding: 8px 12px; }
+.secondary-button:hover { background: #ece5d9; }
+.secondary-button:disabled { cursor: wait; opacity: .6; }
+.secondary-button:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
+.command-status { color: #397044; font-size: .8rem; margin: 10px 0 0; }
 .message-panel { padding: 24px; }
 .section-heading { border-bottom: 1px solid #ece6db; padding-bottom: 18px; }
 .section-heading > span { color: #8a674a; font-size: .9rem; }

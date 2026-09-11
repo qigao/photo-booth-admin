@@ -21,6 +21,7 @@ test('ApiClient sends bearer credentials and parses JSON responses', async () =>
 
   assert.equal(result.user.id, 'user-1')
   assert.equal(request?.headers.get('authorization'), 'Bearer session-token')
+  assert.equal(request?.credentials, 'include')
 })
 
 test('ApiClient exposes backend error status and message', async () => {

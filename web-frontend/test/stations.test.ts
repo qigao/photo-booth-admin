@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { normalizeStationsResponse, stationStatus, type Station } from '../src/stations'
+import { createStationCommand, normalizeStationsResponse, stationCommands, stationStatus, type Station } from '../src/stations'
 
 test('normalizes the Go station response and drops incomplete records', () => {
   assert.deepEqual(normalizeStationsResponse({
@@ -19,4 +19,10 @@ test('maps station runtime states to labels without overstating active configura
   assert.deepEqual(stationStatus({ ...base, status: 'offline' }), { label: '离线', tone: 'offline' })
   assert.deepEqual(stationStatus({ ...base, status: 'fault' }), { label: '故障', tone: 'fault' })
   assert.deepEqual(stationStatus(base), { label: '未连接', tone: 'unknown' })
+})
+
+test('exposes only Go-supported station commands with an explicit payload envelope', () => {
+  assert.deepEqual(stationCommands.map(command => command.type), ['status_app', 'restart_app'])
+  assert.deepEqual(createStationCommand('restart_app'), { type: 'restart_app', payload: {} })
+  assert.equal(createStationCommand('reboot_app'), null)
 })

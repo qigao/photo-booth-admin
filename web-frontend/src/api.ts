@@ -56,7 +56,7 @@ export class ApiClient {
     const token = this.options.token?.().trim()
     if (token) headers.set('authorization', `Bearer ${token}`)
 
-    const response = await this.fetcher(resolveApiUrl(this.options.baseUrl, path), { ...init, headers })
+    const response = await this.fetcher(resolveApiUrl(this.options.baseUrl, path), { ...init, headers, credentials: init.credentials ?? 'include' })
     const raw = await response.text()
     let body: unknown = undefined
     if (raw) {
