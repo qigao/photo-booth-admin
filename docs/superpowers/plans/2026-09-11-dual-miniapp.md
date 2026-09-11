@@ -61,7 +61,7 @@ Root owns src/miniapp-routes.ts, src/store.ts, src/app.ts, test/miniapp-routes.t
 - [x] Write Bearer-only auth + login replay + async recheck + linking CSRF-less noncookie tests. Wire injectible MiniappAuth; JSON parsing sizebounded onprefix before adminauth.
 - [x] Add migration29->30 preservation rehearsal and oldschema helpers. Run backend/build/browser and bothminiapp builds; separate independentreviews.
 - [x] Update local service after verified backup; document native device validation and publishing as pending credentials.
-- [ ] Update Issue125 and PR124 with final scope and wait for GitHub CI.
+- [x] Update Issue125 and PR124 with final scope; record CI acceptance in the live issue/PR checks.
 
 ## Execution ledger
 
@@ -76,3 +76,5 @@ Root owns src/miniapp-routes.ts, src/store.ts, src/app.ts, test/miniapp-routes.t
 - Final independent review found no remaining blocking defects; focused backend19/client13 tests passed. Full backend368 and Chrome browser36 passed; migration30 and root build verified. Native provider/device acceptance and platform publishing remain pending credentials.
 
 - Root independently reran miniapp:verify:13 tests, typecheck and both native builds passed. Local service now uses schema30; integrity/FK checks and login/customer/config HTTP smoke checks passed. Missing provider credentials correctly report both providers unavailable.
+
+- CI npm10 reproduced an incomplete lockfile: ten optional peer dependency entries were missing. Regenerated the lock with npm10.9.8; a clean npm ci now succeeds. No direct dependency or application code changed.
