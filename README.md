@@ -16,6 +16,35 @@ See [the independent deployment boundary](docs/architecture/independent-deployme
 
 ## Run
 
+### New independently deployed products
+
+The preferred admin path is the three-package deployment described above. The web admin uses username-only login; email is not an input requirement.
+
+```powershell
+# API/MQTT server
+cd web-backend
+go test ./...
+go run ./cmd/server
+
+# Static web server / CDN build
+cd ../web-frontend
+npm ci
+$env:VITE_API_BASE_URL = 'https://api.example.com'
+$env:VITE_WS_BASE_URL = 'wss://api.example.com'
+npm run build
+
+# Native customer packages
+cd ../miniapp
+npm ci
+$env:FRAME_MINIAPP_API_ORIGIN = 'https://api.example.com'
+npm run build:weapp
+npm run build:alipay
+```
+
+Deploy `web-backend` to the API/MQTT server, publish only `web-frontend/dist/` to the static web server, and publish the two `miniapp/dist/` targets through their platform tooling. Do not place JWT, MQTT, storage, or payment secrets in either client build.
+
+### Legacy rollback runtime
+
 Requires Node.js 22.13 or newer. This milestone uses the built-in `node:sqlite` driver, which emits an experimental-feature warning on Node 22/24.
 
 ```powershell
