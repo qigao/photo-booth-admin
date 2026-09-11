@@ -17,6 +17,16 @@ export type DeviceFilters = {
   credentialStatus: string
 }
 
+export type DeviceDetail = LegacyDevice & {
+  tenantId: string
+  group: string
+  latitude: number | null
+  longitude: number | null
+  createdAt: string
+  updatedAt: string
+  mqtt: { enabled: boolean; syncStatus: string; lastError: string; lastSyncedAt: string } | null
+}
+
 type RecordValue = Record<string, unknown>
 
 function isRecord(value: unknown): value is RecordValue {
@@ -32,6 +42,36 @@ function credentialStatus(value: RecordValue): LegacyDevice['credentialStatus'] 
   if (raw === 'revoked' || raw === 'disabled') return 'revoked'
   if (raw === 'active' || raw === 'synced' || (isRecord(value.mqtt) && value.mqtt.enabled === true)) return 'active'
   return 'not-issued'
+}
+
+export function normalizeDeviceDetail(value: unknown): DeviceDetail | null {
+  const source = isRecord(value) && isRecord(value.station) ? value.station : value
+  if (!isRecord(source)) return null
+  const device = normalizeDevice(source)
+  if (!device) return null
+  const mqtt = isRecord(source.mqtt) ? {
+    enabled: source.mqtt.enabled === true,
+    syncStatus: text(source.mqtt.sync_status),
+    lastError: text(source.mqtt.last_sync_error),
+    lastSyncedAt: text(source.mqtt.last_synced_at),
+  } : null
+  return {
+    ...device,
+    tenantId: text(source.tenant_id),
+    group: text(source.group),
+    latitude: typeof source.latitude === 'number' ? source.latitude : null,
+    longitude: typeof source.longitude === 'number' ? source.longitude : null,
+    createdAt: text(source.created_at),
+    updatedAt: text(source.updated_at),
+    mqtt,
+  }
+}
+
+export function normalizeDeviceDetailResponse(payload: unknown, deviceId: string): DeviceDetail | null {
+  if (!isRecord(payload)) return null
+  const values = Array.isArray(payload.stations) ? payload.stations : Array.isArray(payload.devices) ? payload.devices : []
+  const station = values.find(value => isRecord(value) && text(value.id) === deviceId)
+  return normalizeDeviceDetail(station)
 }
 
 function normalizeDevice(value: unknown): LegacyDevice | null {

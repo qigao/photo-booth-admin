@@ -5,6 +5,7 @@ import { dashboardCards, type DashboardResponse, type DashboardOverview } from '
 import { GalleryPage } from './GalleryPage'
 import { OrdersPage } from './OrdersPage'
 import { DevicesPage } from './DevicesPage'
+import { DeviceDetailPage } from './DeviceDetailPage'
 import { MQTTActivityPage } from './MQTTActivityPage'
 import { AuditPage } from './AuditPage'
 import { PrintSettingsPage } from './PrintSettingsPage'
@@ -179,6 +180,7 @@ export function App() {
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
   const displayUsername = usernameFromStoredIdentifier(user?.email ?? '')
   const printSettingsDeviceId = route === 'customer-print-settings' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
+  const deviceDetailId = route === 'devices' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
   const renderUnmigratedPage = () => {
     const capability = legacyCapability(currentNavigation?.capability ?? route)
     return <section className="page-panel legacy-page" aria-labelledby="legacy-page-title">
@@ -243,7 +245,7 @@ export function App() {
 
       {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} />}
 
-      {route === 'devices' && <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} onCommand={sendStationCommand} />}
+      {route === 'devices' && (deviceDetailId ? <DeviceDetailPage client={client} deviceId={deviceDetailId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate('/devices')} onCommand={sendStationCommand} /> : <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} onCommand={sendStationCommand} />)}
 
       {route === 'mqtt-activity' && <MQTTActivityPage client={client} canRead={stationRoles.has(user?.role ?? '')} />}
 

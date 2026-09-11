@@ -202,6 +202,20 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .danger-text { color: #9a4030; }
 .status-badge.attention { background: #f9e4df; color: #9a4030; }
 .device-table-skeleton { border-radius: 14px; min-height: 260px; }
+.device-detail-skeleton { border-radius: 14px; min-height: 220px; }
+.device-detail-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 14px; }
+.detail-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; padding: 18px; }
+.detail-card h3 { font-size: 1rem; margin: 0 0 16px; }
+.detail-list { display: grid; gap: 12px; margin: 0; }
+.detail-list div { display: grid; gap: 4px; grid-template-columns: minmax(100px, .6fr) minmax(0, 1.4fr); }
+.detail-list dt { color: #8a8c84; font-size: .76rem; }
+.detail-list dd { margin: 0; overflow-wrap: anywhere; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.detail-actions-panel { display: grid; gap: 14px; }
+.detail-actions-panel .section-heading { margin-bottom: 0; }
+.credential-box { background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 12px; display: grid; gap: 8px; margin-top: 14px; padding: 12px; }
+.credential-box p { display: grid; gap: 4px; grid-template-columns: 90px minmax(0, 1fr); margin: 0; }
+.credential-box code { overflow-wrap: anywhere; }
 .operator-table-skeleton { border-radius: 14px; min-height: 220px; }
 .sr-only { height: 1px; margin: -1px; overflow: hidden; position: absolute; width: 1px; clip: rect(0, 0, 0, 0); }
 .dialog-backdrop { align-items: center; background: #26322f66; display: flex; inset: 0; justify-content: center; padding: 20px; position: fixed; z-index: 3; }
@@ -223,9 +237,9 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .payload-dialog pre { background: #26322f; border-radius: 12px; color: #f8f5ef; max-height: 360px; overflow: auto; padding: 16px; white-space: pre-wrap; }
 @media (prefers-reduced-motion: no-preference) { .skeleton { animation: shimmer 1.6s ease-in-out infinite; } }
 @keyframes shimmer { to { background-position: -200% 0; } }
-@media (max-width: 900px) { .card-grid, .station-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .image-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .card-grid, .station-grid, .device-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .image-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .admin-frame { display: block; } .sidebar { border-bottom: 1px solid #e4ddd1; border-right: 0; min-height: auto; } .sidebar-bottom { display: none; } .side-nav { display: flex; flex-wrap: wrap; gap: 4px; max-height: none; } .nav-group { display: contents; } .nav-group-label, .nav-label { display: none; } .side-nav a { flex: 0 0 auto; } .topbar { padding-inline: 24px; } .app-shell { padding-inline: 24px; } }
-@media (max-width: 640px) { .app-shell { padding-top: 20px; } .topbar { align-items: flex-start; flex-direction: column; gap: 10px; justify-content: center; min-height: 96px; padding-inline: 12px; } .topbar-actions { justify-content: space-between; width: 100%; } .hero-card { align-items: flex-start; flex-direction: column; } .primary-button { width: 100%; } .dashboard-panel, .message-panel, .page-panel { padding: 18px; } .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .order-card dl { grid-template-columns: 1fr; } .settings-form { grid-template-columns: 1fr; } .settings-form label:nth-child(n), .settings-form .primary-button { grid-column: 1; } .analytics-grid { grid-template-columns: 1fr; } .legacy-contract { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .app-shell { padding-top: 20px; } .topbar { align-items: flex-start; flex-direction: column; gap: 10px; justify-content: center; min-height: 96px; padding-inline: 12px; } .topbar-actions { justify-content: space-between; width: 100%; } .hero-card { align-items: flex-start; flex-direction: column; } .primary-button { width: 100%; } .dashboard-panel, .message-panel, .page-panel { padding: 18px; } .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .order-card dl { grid-template-columns: 1fr; } .settings-form { grid-template-columns: 1fr; } .settings-form label:nth-child(n), .settings-form .primary-button { grid-column: 1; } .analytics-grid, .device-detail-grid { grid-template-columns: 1fr; } .legacy-contract { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .stations-panel { padding: 18px; } .station-card dl { grid-template-columns: 1fr; margin-top: 18px; } }
 @media (max-width: 760px) { .device-filters { grid-template-columns: 1fr; } .device-filters .secondary-button { width: 100%; } .page-heading { align-items: stretch; flex-direction: column; } .page-heading .primary-button { width: auto; } .dialog-actions { flex-direction: column-reverse; } .dialog-actions button { width: 100%; } }
 @media (max-width: 760px) { .mqtt-filters { grid-template-columns: 1fr; } }

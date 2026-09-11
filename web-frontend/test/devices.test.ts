@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterLegacyDevices, normalizeLegacyDevicesResponse } from '../src/devices'
+import { filterLegacyDevices, normalizeDeviceDetail, normalizeDeviceDetailResponse, normalizeLegacyDevicesResponse } from '../src/devices'
 
 test('normalizes Go station data into the legacy device vocabulary', () => {
   const devices = normalizeLegacyDevicesResponse({
@@ -25,4 +25,22 @@ test('applies the same search and credential filters as the legacy device list',
 
   assert.deepEqual(filterLegacyDevices(devices, { q: 'PB-002', locationId: '', credentialStatus: 'revoked' }).map(device => device.id), ['b'])
   assert.deepEqual(filterLegacyDevices(devices, { q: '', locationId: 'loc-1', credentialStatus: '' }).map(device => device.id), ['a'])
+})
+
+test('normalizes a legacy device detail from the Go station response', () => {
+  assert.deepEqual(normalizeDeviceDetail({ station: {
+    id: 'station-1', name: 'Lobby booth', serial: 'PB-001', type: 'booth', location: 'Lobby', status: 'online',
+    tenant_id: 'operator-1', group: 'main', latitude: 31.2, longitude: 121.5,
+    created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-02T00:00:00Z',
+    mqtt: { enabled: true, sync_status: 'synced', last_synced_at: '2026-09-02T01:00:00Z' },
+  } }), {
+    id: 'station-1', name: 'Lobby booth', serial: 'PB-001', model: 'booth', locationId: '', locationName: 'Lobby', status: 'online', credentialStatus: 'active', lifecycleState: 'active',
+    tenantId: 'operator-1', group: 'main', latitude: 31.2, longitude: 121.5, createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-02T00:00:00Z',
+    mqtt: { enabled: true, syncStatus: 'synced', lastError: '', lastSyncedAt: '2026-09-02T01:00:00Z' },
+  })
+})
+
+test('selects the requested device from a station collection', () => {
+  assert.equal(normalizeDeviceDetailResponse({ stations: [{ id: 'other', name: 'Other' }, { id: 'wanted', name: 'Wanted', status: 'offline' }] }, 'wanted')?.name, 'Wanted')
+  assert.equal(normalizeDeviceDetailResponse({ stations: [{ id: 'other', name: 'Other' }] }, 'missing'), null)
 })
