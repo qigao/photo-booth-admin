@@ -199,6 +199,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .danger-text { color: #9a4030; }
 .status-badge.attention { background: #f9e4df; color: #9a4030; }
 .device-table-skeleton { border-radius: 14px; min-height: 260px; }
+.operator-table-skeleton { border-radius: 14px; min-height: 220px; }
 .sr-only { height: 1px; margin: -1px; overflow: hidden; position: absolute; width: 1px; clip: rect(0, 0, 0, 0); }
 .dialog-backdrop { align-items: center; background: #26322f66; display: flex; inset: 0; justify-content: center; padding: 20px; position: fixed; z-index: 3; }
 .inline-dialog { background: #fffdf9; border: 1px solid #e4ddd1; border-radius: 18px; box-shadow: 0 24px 70px #26322f33; margin: 0; max-width: 620px; padding: 24px; width: 100%; }

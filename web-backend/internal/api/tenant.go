@@ -12,6 +12,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/resourcescope"
 	"github.com/gin-gonic/gin"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
@@ -239,11 +240,35 @@ func CreateTenant(c *gin.Context) {
 		Description        string `json:"description"`
 		BillingPlan        string `json:"billing_plan"`
 		SubscriptionStatus string `json:"subscription_status"`
+		OwnerUsername      string `json:"owner_username"`
+		OwnerPassword      string `json:"owner_password"`
 	}
 
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	ownerUsername := strings.TrimSpace(input.OwnerUsername)
+	ownerPassword := input.OwnerPassword
+	if ownerUsername != "" {
+		if strings.Contains(ownerUsername, "@") {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "owner username must not include a domain"})
+			return
+		}
+		if len(strings.TrimSpace(ownerPassword)) < 8 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "owner password must be at least 8 characters"})
+			return
+		}
+	}
+	var ownerPasswordHash *string
+	if ownerUsername != "" {
+		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(ownerPassword), bcrypt.DefaultCost)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to hash owner password"})
+			return
+		}
+		hashedPasswordString := string(hashedPassword)
+		ownerPasswordHash = &hashedPasswordString
 	}
 	slug, err := normalizeTenantSlug(input.Slug)
 	if err != nil {
@@ -289,13 +314,28 @@ func CreateTenant(c *gin.Context) {
 		tenant.SizeDiscountRules = sizeDiscountRules
 	}
 
-	if err := database.DB.Create(&tenant).Error; err != nil {
+	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&tenant).Error; err != nil {
+			return err
+		}
+		if ownerUsername != "" {
+			owner := models.User{
+				Email: managedLoginEmail(ownerUsername), PasswordHash: ownerPasswordHash, TenantID: tenant.ID,
+				Role: "admin", ContactName: ownerUsername,
+			}
+			if err := tx.Create(&owner).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create tenant"})
 		return
 	}
 
 	c.JSON(http.StatusCreated, gin.H{
-		"tenant": tenant,
+		"tenant":   tenant,
+		"operator": tenant,
 	})
 }
 
@@ -346,7 +386,7 @@ func ListTenants(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"tenants": results})
+	c.JSON(http.StatusOK, gin.H{"tenants": results, "operators": results})
 }
 
 // DeleteTenant soft-deletes an empty tenant. Existing business data must be

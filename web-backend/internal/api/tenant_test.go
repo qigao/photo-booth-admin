@@ -840,3 +840,33 @@ func TestDistributorManagementRejectsReservedTenantSlug(t *testing.T) {
 	r.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
+
+func TestCreateOperatorCreatesUsernameOwnerAndUsesOperatorResponseAliases(t *testing.T) {
+	r, _, _ := setupTenantTestRouter()
+	r.POST("/api/operators", func(c *gin.Context) {
+		c.Set("user_role", "super_admin")
+		CreateTenant(c)
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/operators", bytes.NewBufferString(`{"name":"Frame Studio","slug":"frame-studio","region_id":"shanghai","group_id":"bund","owner_username":"owner","owner_password":"secret123"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusCreated, w.Code)
+	var response struct {
+		Operator struct {
+			ID   string `json:"id"`
+			Slug string `json:"slug"`
+		} `json:"operator"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.NotEmpty(t, response.Operator.ID)
+	assert.Equal(t, "frame-studio", response.Operator.Slug)
+
+	var owner models.User
+	assert.NoError(t, database.DB.Where("tenant_id = ?", response.Operator.ID).First(&owner).Error)
+	assert.Equal(t, managedLoginEmail("owner"), owner.Email)
+	assert.Equal(t, "admin", owner.Role)
+	assert.NotNil(t, owner.PasswordHash)
+}

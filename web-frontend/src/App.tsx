@@ -16,6 +16,8 @@ import { legacyNavigation, legacyNavigationGroups } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
 import { UsersPage } from './UsersPage'
+import { OperatorsPage } from './OperatorsPage'
+import { LocationsPage } from './LocationsPage'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
@@ -224,6 +226,10 @@ export function App() {
 
       {['users', 'members'].includes(route) && <UsersPage client={client} canRead={canReadUsers} />}
 
+      {route === 'platform' && <OperatorsPage client={client} canManage={user?.role === 'super_admin'} />}
+
+      {route === 'locations' && <LocationsPage client={client} canRead={stationRoles.has(user?.role ?? '')} />}
+
       {['settings', 'configuration'].includes(route) && <SettingsPage client={client} canRead={canReadSettings} />}
 
       {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} />}
@@ -255,7 +261,7 @@ export function App() {
       </section>
       </>}
 
-      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'settings', 'configuration', 'analytics', 'devices', 'mqtt-activity', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'devices', 'mqtt-activity', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
       <section className="message-panel" aria-labelledby="message-title">
         <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span role="status">{state.messages.length} 条</span></div>
