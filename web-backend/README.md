@@ -17,6 +17,7 @@ The Go baseline routes remain available under `/api` for rollback compatibility.
 ## Runtime responsibilities
 
 - HTTP JSON API, authentication, tenant authorization, media and payment workflows;
+- opaque customer miniapp sessions and the first `/api/v1/customer` authentication slice; platform secrets stay server-side and customer sessions are separate from operator JWTs;
 - MQTT connection, topic validation, principal/ACL synchronization, expiry, tracing, outbox/reconnect and device commands;
 - authenticated tenant-scoped realtime WebSocket events.
 
@@ -27,3 +28,5 @@ The service must not serve the static SPA and must not expose MQTT passwords to 
 `.env.example` is a deployment shape reference; `.env.dev.example` is for disposable local development. Production values belong in server-side environment/secret injection. `DATABASE_URL`, storage credentials, payment credentials, JWT/OIDC secrets, Flowie management credentials, and MQTT credentials must never be committed or bundled into frontend assets.
 
 `/health` is a process liveness probe. `/ready` is a core readiness probe: it returns 200 only when the application database can be pinged and the MQTT service is connected, otherwise it returns 503 with only non-sensitive component statuses.
+
+The customer authentication contract is available at `/api/v1/customer/config`, `/api/v1/customer/login`, `/api/v1/customer/me`, and `/api/v1/customer/logout`. WeChat code exchange is wired to the official server-side `jscode2session` endpoint. Alipay identity exchange remains disabled until its server-side signing adapter is migrated; the config endpoint reports that provider as unavailable rather than accepting unverified identity input.

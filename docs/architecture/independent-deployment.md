@@ -15,7 +15,7 @@ The old root Node/EJS application is a migration source and rollback path. It is
 - Web frontend is deployed to a static host/CDN. `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` are public origins only.
 - Web backend is deployed separately and receives database, storage, payment, Flowie, JWT/OIDC, and MQTT secrets through server-side environment/secret injection.
 - Web backend exposes `/health` for liveness and `/ready` for core readiness; the latter reports only database and MQTT connection state and never returns secret/config values.
-- Miniapp builds are separate from both servers. The package embeds only the HTTPS API origin selected for that build.
+- Miniapp builds are separate from both servers. The package embeds only the HTTPS API origin selected for that build; the Go backend now owns the versioned customer authentication slice, while album/claim/print parity remains a cutover gate.
 - CORS and WebSocket origin allowlists are configured in the Go backend for the exact frontend and miniapp origins. Wildcard origins are not acceptable when credentials are enabled.
 - Media URLs may be served by the backend or object storage, but the API returns them as short-lived, scoped URLs; the frontend never constructs storage credentials.
 

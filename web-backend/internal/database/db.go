@@ -162,6 +162,9 @@ func Migrate() error {
 		&models.PrintOrderItem{},
 		&models.PrintJob{},
 		&models.PrintFulfillment{},
+		&models.CustomerAccount{},
+		&models.CustomerPlatformIdentity{},
+		&models.CustomerSession{},
 	}
 
 	for _, model := range modelList {

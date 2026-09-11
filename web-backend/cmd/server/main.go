@@ -12,6 +12,7 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/api"
 	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/services/customeridentity"
 	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
 	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
 	"github.com/besscroft/picimpact/backend/internal/services/image"
@@ -296,6 +297,7 @@ func main() {
 	api.SetPrintJobDownloadStorage(storageSvc)
 	paymentSvc := payment.NewService()
 	paymentHandler := api.NewPaymentHandler(paymentSvc)
+	customerHandler := api.NewCustomerHandler(customeridentity.New(database.DB, nil), api.NewEnvCustomerAuthenticator())
 
 	// Initialize Gin router
 	r := gin.Default()
@@ -361,6 +363,16 @@ func main() {
 				oidc.GET("/settings", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.GetOIDCSettings)
 				oidc.PATCH("/settings", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.UpdateOIDCSettings)
 			}
+		}
+
+		// Customer mini-program routes. These use opaque bearer sessions and are
+		// deliberately separate from operator JWT authentication.
+		customer := apiGroup.Group("/customer")
+		{
+			customer.GET("/config", customerHandler.Config)
+			customer.POST("/login", customerHandler.Login)
+			customer.GET("/me", customerHandler.Authenticate(), customerHandler.Me)
+			customer.POST("/logout", customerHandler.Authenticate(), customerHandler.Logout)
 		}
 
 		// Tenant routes (Distributor Management)
