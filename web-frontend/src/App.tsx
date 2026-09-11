@@ -42,7 +42,7 @@ export function App() {
   const [commandState, setCommandState] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
-  const [credentials, setCredentials] = useState<LoginCredentials>({ email: '', password: '', operatorSlug: '' })
+  const [credentials, setCredentials] = useState<LoginCredentials>({ username: '', password: '', operatorSlug: '' })
   const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
   const client = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl, token: () => sessionStorage.getItem('frame.session') || '' }), [])
 
@@ -208,8 +208,8 @@ export function App() {
       {!user && !loading && <section className="login-card" aria-labelledby="login-title">
         <div className="section-heading"><div><p className="eyebrow">SIGN IN</p><h2 id="login-title">登录管理后台</h2></div></div>
         <form className="login-form" onSubmit={handleLogin}>
-          <label htmlFor="login-email">邮箱</label>
-          <input id="login-email" name="email" type="email" autoComplete="username" value={credentials.email} onChange={event => setCredentials(current => ({ ...current, email: event.target.value }))} required />
+          <label htmlFor="login-username">用户名</label>
+          <input id="login-username" name="username" autoComplete="username" value={credentials.username} onChange={event => setCredentials(current => ({ ...current, username: event.target.value }))} required />
           <label htmlFor="login-password">密码</label>
           <input id="login-password" name="password" type="password" autoComplete="current-password" value={credentials.password} onChange={event => setCredentials(current => ({ ...current, password: event.target.value }))} required />
           <label htmlFor="login-operator">{operatorTerminology.identifierLabel}</label>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ApiClient, ApiError, createLoginPayload, resolveApiUrl } from '../src/api'
+import { ApiClient, ApiError, createLoginPayload, resolveApiUrl, type LoginCredentials } from '../src/api'
 
 test('resolveApiUrl joins a backend origin and versioned path safely', () => {
   assert.equal(resolveApiUrl('https://api.example.test/', '/api/v1/auth/me'), 'https://api.example.test/api/v1/auth/me')
@@ -64,6 +64,14 @@ test('createLoginPayload trims identifiers and omits an empty operator slug', ()
   })
   assert.deepEqual(createLoginPayload({ email: 'admin@example.com', password: 'secret', operatorSlug: ' ' }), {
     email: 'admin@example.com',
+    password: 'secret',
+  })
+})
+
+test('createLoginPayload accepts a username without an email address', () => {
+  const credentials = { email: '', username: '  booth-admin ', password: 'secret' } as LoginCredentials & { username: string }
+  assert.deepEqual(createLoginPayload(credentials), {
+    username: 'booth-admin',
     password: 'secret',
   })
 })
