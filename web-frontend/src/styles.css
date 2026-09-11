@@ -285,6 +285,12 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .supply-card h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
 .supply-card p { color: #6e746e; font-size: .82rem; margin: 6px 0; }
 .supplies-replace-button { margin-top: 12px; width: 100%; }
+.lifecycle-page { display: grid; gap: 14px; }
+.lifecycle-page .page-heading, .lifecycle-page .device-data-links { margin-bottom: 0; }
+.lifecycle-form { margin-top: 18px; }
+.lifecycle-events { display: grid; gap: 10px; margin: 0; padding-left: 22px; }
+.lifecycle-events li { display: grid; gap: 4px; }
+.lifecycle-events span { color: #6e746e; font-size: .82rem; }
 .delivery-card p { color: #6e746e; font-size: .82rem; margin: 6px 0; }
 .delivery-facts { display: grid; gap: 8px; margin: 14px 0; }
 .delivery-facts div { display: grid; gap: 4px; grid-template-columns: minmax(90px, .6fr) minmax(0, 1.4fr); }

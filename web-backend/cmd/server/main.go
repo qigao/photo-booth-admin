@@ -429,6 +429,10 @@ func main() {
 				admin.POST("/supplies/profiles", api.RoleMiddleware("admin", "super_admin"), api.SaveSupplyProfile)
 				admin.POST("/supplies/stock", api.RoleMiddleware("admin", "super_admin"), api.AdjustSupplyStock)
 				admin.POST("/supplies/devices/:id/:action", api.RoleMiddleware("admin", "super_admin"), api.SaveSupplyLoad)
+				admin.GET("/stations/:id/lifecycle", api.RoleMiddleware("admin", "super_admin"), api.GetDeviceLifecycle)
+				admin.POST("/stations/:id/lifecycle/:action", api.RoleMiddleware("admin", "super_admin"), api.UpdateDeviceLifecycle)
+				admin.GET("/stations/:id/lifecycle", api.RoleMiddleware("admin", "super_admin"), api.GetDeviceLifecycle)
+				admin.POST("/stations/:id/lifecycle/:action", api.RoleMiddleware("admin", "super_admin"), api.UpdateDeviceLifecycle)
 				admin.GET("/photo-delivery", api.RoleMiddleware("admin", "super_admin"), api.ListPhotoDeliveryCollections)
 				admin.GET("/photo-delivery/:id", api.RoleMiddleware("admin", "super_admin"), api.GetPhotoDeliveryCollection)
 
