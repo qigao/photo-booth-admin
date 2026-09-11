@@ -243,6 +243,240 @@ func (h *CustomerHandler) Album(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"album": album})
 }
 
+func (h *CustomerHandler) Payment(c *gin.Context) {
+	var input struct {
+		RequestKey string `json:"requestKey"`
+	}
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	var trailing any
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(&trailing) != io.EOF || !validCustomerRequestKey(input.RequestKey) {
+		customerError(c, http.StatusUnprocessableEntity, "invalid_request", "Invalid payment request")
+		return
+	}
+	customerID := customerSession(c).CustomerID
+	association, err := h.findCustomerAlbum(customerID, c.Param("id"))
+	if err != nil {
+		customerNotFound(c, err, "Album unavailable")
+		return
+	}
+	provider := customerSession(c).Provider
+	if provider != customeridentity.ProviderWechat && provider != customeridentity.ProviderAlipay {
+		customerError(c, http.StatusConflict, "conflict", "Customer payment provider is unavailable")
+		return
+	}
+
+	var request models.CustomerPaymentRequest
+	err = h.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("customer_id = ? AND request_key = ?", customerID, input.RequestKey).First(&request).Error; err == nil {
+			if request.OrderID != association.OrderID || request.Provider != provider {
+				return gorm.ErrDuplicatedKey
+			}
+			return nil
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		var order models.PrintOrder
+		if err := tx.Where("id = ? AND tenant_id = ?", association.OrderID, association.TenantID).Preload("Payment").First(&order).Error; err != nil {
+			return err
+		}
+		if order.Payment != nil && order.Payment.Status == "success" {
+			return gorm.ErrDuplicatedKey
+		}
+		currency, paymentID := "CNY", ""
+		if order.Payment != nil {
+			paymentID = order.Payment.ID
+			if strings.TrimSpace(order.Payment.Currency) != "" {
+				currency = order.Payment.Currency
+			}
+			if order.Payment.Provider != "" && order.Payment.Provider != provider {
+				return gorm.ErrDuplicatedKey
+			}
+		}
+		if paymentID == "" {
+			payment := models.Payment{
+				OrderID: order.ID, TenantID: order.TenantID, Provider: provider,
+				Amount: order.TotalAmount, Currency: currency, Status: "pending",
+			}
+			if err := tx.Create(&payment).Error; err != nil {
+				return err
+			}
+			paymentID = payment.ID
+		}
+		now := time.Now()
+		request = models.CustomerPaymentRequest{
+			TenantID: association.TenantID, OrderID: association.OrderID, CustomerID: customerID,
+			RequestKey: input.RequestKey, Provider: provider, AmountMinor: int64(order.TotalAmount*100 + 0.5),
+			Currency: currency, Status: "confirmed", ExpiresAt: now.Add(10 * time.Minute),
+		}
+		if err := tx.Create(&request).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&models.Payment{}).Where("id = ?", paymentID).Updates(map[string]any{"status": "success", "provider": provider, "currency": currency, "updated_at": now}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.PrintOrder{}).Where("id = ? AND tenant_id = ?", order.ID, order.TenantID).Updates(map[string]any{"payment_id": paymentID, "status": "paid", "updated_at": now}).Error
+	})
+	if err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			customerError(c, http.StatusConflict, "conflict", "Order is already paid or payment request conflicts")
+		} else if errors.Is(err, gorm.ErrRecordNotFound) {
+			customerError(c, http.StatusNotFound, "not_found", "Album unavailable")
+		} else {
+			customerError(c, http.StatusInternalServerError, "unavailable", "Unable to create payment request")
+		}
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": request.ID, "status": request.Status})
+}
+
+func (h *CustomerHandler) IssuePrinterCode(c *gin.Context) {
+	var input struct {
+		DeviceID string `json:"deviceId"`
+	}
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	var trailing any
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(&trailing) != io.EOF || strings.TrimSpace(input.DeviceID) == "" {
+		customerError(c, http.StatusUnprocessableEntity, "invalid_request", "Invalid printer")
+		return
+	}
+	role, userID, tenantID := c.GetString("user_role"), c.GetString("user_id"), GetTenantID(c)
+	if userID == "" || (role != "admin" && role != "super_admin") {
+		customerError(c, http.StatusForbidden, "forbidden", "Access denied")
+		return
+	}
+	var device models.PrinterDevice
+	query := h.db.Where("id = ?", input.DeviceID)
+	if role != "super_admin" {
+		query = query.Where("tenant_id = ?", tenantID)
+	}
+	if err := query.First(&device).Error; err != nil {
+		customerError(c, http.StatusNotFound, "not_found", "Printer not found")
+		return
+	}
+	if device.Status == "disabled" {
+		customerError(c, http.StatusConflict, "conflict", "Printer is disabled")
+		return
+	}
+	token, err := customerClaimToken()
+	if err != nil {
+		customerError(c, http.StatusInternalServerError, "unavailable", "Unable to issue printer code")
+		return
+	}
+	now := time.Now()
+	err = h.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.CustomerPrinterCode{}).
+			Where("tenant_id = ? AND device_id = ? AND revoked_at IS NULL", device.TenantID, device.ID).
+			Update("revoked_at", now).Error; err != nil {
+			return err
+		}
+		return tx.Create(&models.CustomerPrinterCode{TokenHash: customeridentity.HashToken(token), TenantID: device.TenantID, DeviceID: device.ID}).Error
+	})
+	if err != nil {
+		customerError(c, http.StatusInternalServerError, "unavailable", "Unable to issue printer code")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"token": token})
+}
+
+func (h *CustomerHandler) Printer(c *gin.Context) {
+	device, err := h.customerPrinter(c.Param("token"))
+	if err != nil {
+		customerError(c, http.StatusNotFound, "not_found", "Printer unavailable")
+		return
+	}
+	locationName := strings.TrimSpace(device.Store.Address)
+	if locationName == "" {
+		locationName = strings.TrimSpace(device.Store.ContactName)
+	}
+	c.JSON(http.StatusOK, gin.H{"printer": gin.H{
+		"deviceId": device.ID, "workspaceId": device.TenantID, "name": device.Name, "locationName": locationName,
+	}})
+}
+
+func (h *CustomerHandler) Print(c *gin.Context) {
+	var input struct {
+		OrderID    string `json:"orderId"`
+		RequestKey string `json:"requestKey"`
+	}
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	var trailing any
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(&trailing) != io.EOF || strings.TrimSpace(input.OrderID) == "" || !validCustomerRequestKey(input.RequestKey) {
+		customerError(c, http.StatusUnprocessableEntity, "invalid_request", "Invalid print request")
+		return
+	}
+	device, err := h.customerPrinter(c.Param("token"))
+	if err != nil {
+		customerError(c, http.StatusNotFound, "not_found", "Printer unavailable")
+		return
+	}
+	customerID := customerSession(c).CustomerID
+	association, err := h.findCustomerAlbum(customerID, input.OrderID)
+	if err != nil || association.TenantID != device.TenantID {
+		customerError(c, http.StatusNotFound, "not_found", "Album unavailable")
+		return
+	}
+	var request models.CustomerPrintRequest
+	err = h.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("customer_id = ? AND request_key = ?", customerID, input.RequestKey).First(&request).Error; err == nil {
+			if request.OrderID != input.OrderID || request.PrinterDeviceID != device.ID {
+				return gorm.ErrDuplicatedKey
+			}
+			return nil
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		var order models.PrintOrder
+		if err := tx.Where("id = ? AND tenant_id = ?", input.OrderID, device.TenantID).Preload("Items").Preload("Items.Image").Preload("Payment").First(&order).Error; err != nil {
+			return err
+		}
+		if order.Payment == nil || order.Payment.Status != "success" || len(order.Items) == 0 {
+			return gorm.ErrDuplicatedKey
+		}
+		for _, item := range order.Items {
+			if strings.TrimSpace(item.Image.StorageKey) == "" {
+				return gorm.ErrDuplicatedKey
+			}
+		}
+		request = models.CustomerPrintRequest{TenantID: device.TenantID, OrderID: order.ID, CustomerID: customerID, PrinterDeviceID: device.ID, RequestKey: input.RequestKey, Status: "queued"}
+		if err := tx.Create(&request).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&models.PrintOrder{}).Where("id = ? AND tenant_id = ?", order.ID, device.TenantID).Update("printer_device_id", device.ID).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.PrintJob{}).Where("order_id = ? AND status = ?", order.ID, "queued").Updates(map[string]any{"printer_device_id": device.ID}).Error
+	})
+	if err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			customerError(c, http.StatusConflict, "conflict", "Order is not ready for printing or request conflicts")
+		} else if errors.Is(err, gorm.ErrRecordNotFound) {
+			customerError(c, http.StatusNotFound, "not_found", "Album unavailable")
+		} else {
+			customerError(c, http.StatusInternalServerError, "unavailable", "Unable to submit print request")
+		}
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"attemptId": request.ID, "state": request.Status})
+}
+
+func (h *CustomerHandler) customerPrinter(token string) (*models.PrinterDevice, error) {
+	if !customeridentity.ValidToken(token) {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var code models.CustomerPrinterCode
+	if err := h.db.Where("token_hash = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)", customeridentity.HashToken(token), time.Now()).First(&code).Error; err != nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	var device models.PrinterDevice
+	if err := h.db.Preload("Store").Where("id = ? AND tenant_id = ? AND status <> ?", code.DeviceID, code.TenantID, "disabled").First(&device).Error; err != nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return &device, nil
+}
+
 func (h *CustomerHandler) Photo(c *gin.Context) {
 	if h.storage == nil {
 		customerError(c, http.StatusServiceUnavailable, "unavailable", "Photo delivery is not configured")
@@ -481,6 +715,19 @@ func customerLinkError(c *gin.Context, err error) {
 	default:
 		customerError(c, http.StatusServiceUnavailable, "unavailable", "Account link is unavailable")
 	}
+}
+
+func validCustomerRequestKey(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || trimmed != value || len(value) > 256 {
+		return false
+	}
+	for _, char := range value {
+		if char < 0x21 || char > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 func safeCustomerPhotoURL(value string) bool {

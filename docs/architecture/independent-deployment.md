@@ -27,14 +27,14 @@ Run the Go backend with disposable data and point the frontend at its HTTP origi
 web-frontend dev server  --->  web-backend HTTP /api/v1
                          --->  web-backend WebSocket /api/v1/ws
 web-backend              --->  MQTT broker, database, object storage
-miniapp native runtime   --->  web-backend HTTP /api/v1 (after client slice migration)
+miniapp native runtime   --->  web-backend HTTP /api/v1/customer (customer contract)
 ```
 
-The copied Go baseline `/api` paths remain as a rollback alias. The SPA now targets `/api/v1`; the miniapp will switch slice by slice after its customer API contract is versioned. Both aliases must remain during rollout.
+The copied Go baseline `/api` paths remain as a rollback alias. The SPA and miniapp now target `/api/v1`; both clients use the Go contract while the legacy Node service and rollback alias remain available until runtime parity evidence is complete.
 
 ## Deployment checklist
 
 1. Build `web-frontend` in its own workspace and publish only `dist/`; configure its static host to fall back unknown application paths to `index.html`.
 2. Build and run `web-backend` in its own workspace; inject `.env.example` values through the server secret manager, expose `/health` and `/ready` through the backend health routing, and do not mount the frontend artifact.
 3. Build `miniapp` independently for each native target; inject only the public HTTPS API origin and configure platform request/image domains separately.
-4. During rollout, point new SPA clients at `/api/v1`, monitor `/ready`, MQTT traces and command outbox depth, and retain the legacy Node service plus `/api` alias until customer API parity and end-to-end rollback evidence are complete.
+4. During rollout, point new SPA and miniapp clients at `/api/v1`, monitor `/ready`, MQTT traces and command outbox depth, and retain the legacy Node service plus `/api` alias until customer API parity and end-to-end rollback evidence are complete.

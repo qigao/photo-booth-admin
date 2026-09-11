@@ -103,6 +103,65 @@ func (l *CustomerAccountLink) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
+type CustomerPaymentRequest struct {
+	ID          string    `gorm:"primaryKey" json:"id"`
+	TenantID    string    `gorm:"not null;index" json:"tenant_id"`
+	OrderID     string    `gorm:"not null;index" json:"order_id"`
+	CustomerID  string    `gorm:"not null;index;uniqueIndex:idx_customer_payment_request_key,priority:1" json:"customer_id"`
+	RequestKey  string    `gorm:"type:varchar(256);not null;uniqueIndex:idx_customer_payment_request_key,priority:2" json:"request_key"`
+	Provider    string    `gorm:"type:varchar(16);not null" json:"provider"`
+	AmountMinor int64     `gorm:"not null" json:"amount_minor"`
+	Currency    string    `gorm:"type:varchar(10);not null" json:"currency"`
+	Status      string    `gorm:"type:varchar(16);not null;index" json:"status"`
+	ExpiresAt   time.Time `gorm:"not null;index" json:"expires_at"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (r *CustomerPaymentRequest) BeforeCreate(tx *gorm.DB) error {
+	if r.ID == "" {
+		r.ID = uuid.New().String()
+	}
+	return nil
+}
+
+type CustomerPrinterCode struct {
+	ID        string     `gorm:"primaryKey" json:"id"`
+	TokenHash string     `gorm:"type:char(64);not null;uniqueIndex" json:"-"`
+	TenantID  string     `gorm:"not null;index" json:"tenant_id"`
+	DeviceID  string     `gorm:"not null;index" json:"device_id"`
+	ExpiresAt *time.Time `gorm:"index" json:"expires_at,omitempty"`
+	RevokedAt *time.Time `gorm:"index" json:"-"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+func (p *CustomerPrinterCode) BeforeCreate(tx *gorm.DB) error {
+	if p.ID == "" {
+		p.ID = uuid.New().String()
+	}
+	return nil
+}
+
+type CustomerPrintRequest struct {
+	ID              string    `gorm:"primaryKey" json:"id"`
+	TenantID        string    `gorm:"not null;index" json:"tenant_id"`
+	OrderID         string    `gorm:"not null;index" json:"order_id"`
+	CustomerID      string    `gorm:"not null;index;uniqueIndex:idx_customer_print_request_key,priority:1" json:"customer_id"`
+	PrinterDeviceID string    `gorm:"not null;index" json:"printer_device_id"`
+	RequestKey      string    `gorm:"type:varchar(256);not null;uniqueIndex:idx_customer_print_request_key,priority:2" json:"request_key"`
+	Status          string    `gorm:"type:varchar(16);not null;index" json:"status"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+func (r *CustomerPrintRequest) BeforeCreate(tx *gorm.DB) error {
+	if r.ID == "" {
+		r.ID = uuid.New().String()
+	}
+	return nil
+}
+
 func (s *CustomerSession) BeforeCreate(tx *gorm.DB) error {
 	if s.ID == "" {
 		s.ID = uuid.New().String()

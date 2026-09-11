@@ -31,7 +31,7 @@ Existing browser sessions and their albums survive schema29→30. Browser accoun
 
 ## JSON API
 
-All paths start `/api/customer`. POST requires `Content-Type: application/json`. Except config/login, requests require `Authorization: Bearer <opaque session token>` from a verified platform login. Admin and browser cookies never authorize these endpoints. Errors have `{error:{code,message}}`; private responses are no-store.
+All paths start `/api/v1/customer`. POST requires `Content-Type: application/json`. Except config/login, requests require `Authorization: Bearer <opaque session token>` from a verified platform login. Admin and browser cookies never authorize these endpoints. Errors have `{error:{code,message}}`; private responses are no-store. The old `/api/customer` path is not a client contract; it may be retained only as a controlled rollback alias during deployment.
 
 | Method/path | Body / response |
 | --- | --- |

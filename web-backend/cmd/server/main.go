@@ -382,6 +382,9 @@ func main() {
 			customer.POST("/links/join", customerHandler.Authenticate(), customerHandler.JoinAccountLink)
 			customer.GET("/links/:id", customerHandler.Authenticate(), customerHandler.GetAccountLink)
 			customer.POST("/links/:id/confirm", customerHandler.Authenticate(), customerHandler.ConfirmAccountLink)
+			customer.POST("/operator/printer-codes", api.AuthMiddleware(), api.RoleMiddleware("admin"), customerHandler.IssuePrinterCode)
+			customer.GET("/printers/:token", customerHandler.Authenticate(), customerHandler.Printer)
+			customer.POST("/printers/:token/print", customerHandler.Authenticate(), customerHandler.Print)
 		}
 
 		// Tenant routes (Distributor Management)

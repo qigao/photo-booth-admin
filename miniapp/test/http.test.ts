@@ -6,6 +6,7 @@ test('mutations default to JSON object and use Bearer only',async()=>{
  let captured:Parameters<Transport>[0]|undefined
  const api=createApi(origin,async request=>{captured=request;return {statusCode:204,data:undefined}},()=> 'token',()=>{})
  await api('/links','POST')
+ assert.equal(captured?.url,'https://photos.example.com/api/v1/customer/links')
  assert.deepEqual(captured?.data,{})
  assert.deepEqual(captured?.header,{'Content-Type':'application/json',Authorization:'Bearer token'})
 })

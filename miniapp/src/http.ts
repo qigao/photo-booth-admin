@@ -7,7 +7,7 @@ export function createApi(origin:string, transport:Transport, readToken:()=>stri
   const session=readToken()
   if(authenticated&&!session){onAuthLost();throw new ApiError('请先返回首页登录',401)}
   let response:Awaited<ReturnType<Transport>>
-  try{response=await transport({url:`${origin}/api/customer${path}`,method,data:method==='POST'?(data||{}):data,timeout:15000,header:{'Content-Type':'application/json',...(authenticated?{Authorization:`Bearer ${session}`}:{})}})}
+  try{response=await transport({url:`${origin}/api/v1/customer${path}`,method,data:method==='POST'?(data||{}):data,timeout:15000,header:{'Content-Type':'application/json',...(authenticated?{Authorization:`Bearer ${session}`}:{})}})}
   catch{if(authenticated&&readToken()!==session){onAuthLost();throw new ApiError('登录账户已变化，请重新打开页面',401)}throw new Error('网络连接失败，请检查网络后手动重试；已提交的操作请先刷新状态')}
   if(authenticated&&readToken()!==session){onAuthLost();throw new ApiError('登录账户已变化，请重新打开页面',401)}
   if(response.statusCode===401){if(authenticated){clearToken();onAuthLost();}throw new ApiError('登录已过期，请返回首页重新登录',401)}

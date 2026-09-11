@@ -152,7 +152,7 @@ func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.Tenant{}, &models.User{}, &models.Album{}, &models.Image{}, &models.PrintOrder{}, &models.PrintOrderItem{}, &models.Payment{},
-		&models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerAlbumClaim{},
+		&models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerAlbumClaim{}, &models.CustomerPaymentRequest{},
 	))
 	tenant := models.Tenant{ID: "tenant-customer", Name: "Customer Tenant", Slug: "customer-tenant"}
 	operator := models.User{ID: "operator-customer", Email: "operator@example.test", TenantID: tenant.ID, Role: "admin"}
@@ -177,6 +177,7 @@ func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
 	r := gin.New()
 	r.POST("/api/customer/claims", handler.Authenticate(), handler.Claim)
 	r.GET("/api/customer/albums", handler.Authenticate(), handler.Albums)
+	r.POST("/api/customer/albums/:id/payment", handler.Authenticate(), handler.Payment)
 	r.GET("/api/customer/albums/:id/photos/:index", handler.Authenticate(), handler.Photo)
 
 	claimResponse := httptest.NewRecorder()
@@ -193,6 +194,19 @@ func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
 	require.Equal(t, http.StatusOK, albumsResponse.Code)
 	require.Contains(t, albumsResponse.Body.String(), `"photoCount":1`)
 	require.Contains(t, albumsResponse.Body.String(), `"amountMinor":1250`)
+
+	paymentResponse := httptest.NewRecorder()
+	paymentRequest := httptest.NewRequest(http.MethodPost, "/api/customer/albums/"+order.ID+"/payment", jsonBody(`{"requestKey":"payment-key-1"}`))
+	paymentRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(paymentResponse, paymentRequest)
+	require.Equal(t, http.StatusOK, paymentResponse.Code)
+	require.Contains(t, paymentResponse.Body.String(), `"status":"confirmed"`)
+
+	paidAlbums := httptest.NewRecorder()
+	paidAlbumsRequest := httptest.NewRequest(http.MethodGet, "/api/customer/albums", nil)
+	paidAlbumsRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(paidAlbums, paidAlbumsRequest)
+	require.Contains(t, paidAlbums.Body.String(), `"paid":true`)
 
 	photoResponse := httptest.NewRecorder()
 	photoRequest := httptest.NewRequest(http.MethodGet, "/api/customer/albums/"+order.ID+"/photos/0", nil)
@@ -309,6 +323,64 @@ func TestAlipayCustomerAuthenticatorRequiresValidServerKeyPair(t *testing.T) {
 		"FRAME_ALIPAY_PUBLIC_KEY":  "not-a-key",
 	}, http.DefaultClient, "https://openapi.example.test/gateway.do")
 	require.False(t, invalid.Configured("alipay"))
+}
+
+func TestOperatorPrinterCodeBindsCustomerPrintRequestToActiveDevice(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open("file:customer-printer-api-test?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.Tenant{}, &models.User{}, &models.PrinterDevice{}, &models.Album{}, &models.Image{}, &models.PrintOrder{}, &models.PrintOrderItem{}, &models.Payment{}, &models.PrintJob{},
+		&models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerPrinterCode{}, &models.CustomerPrintRequest{},
+	))
+	tenant := models.Tenant{ID: "tenant-printer", Name: "Printer Tenant", Slug: "printer-tenant"}
+	operator := models.User{ID: "operator-printer", Email: "operator-printer@example.test", TenantID: tenant.ID, Role: "admin"}
+	device := models.PrinterDevice{ID: "device-printer", TenantID: tenant.ID, StoreID: operator.ID, Name: "Printer A", Identifier: "printer-a", Status: "active"}
+	album := models.Album{ID: "album-printer", Name: "Printer album", TenantID: tenant.ID, UserID: &operator.ID}
+	image := models.Image{ID: "image-printer", URL: "https://origin.example/photo.jpg", StorageKey: "images/printer.jpg", TenantID: tenant.ID, UserID: operator.ID}
+	payment := models.Payment{ID: "payment-printer", OrderID: "order-printer", TenantID: tenant.ID, Provider: "wechat", Currency: "CNY", Amount: 1, Status: "success"}
+	order := models.PrintOrder{ID: "order-printer", UserID: operator.ID, TenantID: tenant.ID, AlbumID: album.ID, PrinterDeviceID: &device.ID, PaymentID: payment.ID, Status: "paid", TotalAmount: 1}
+	item := models.PrintOrderItem{ID: "item-printer", PrintOrderID: order.ID, ImageID: image.ID, Quantity: 1, Size: "4x6"}
+	for _, value := range []any{&tenant, &operator, &device, &album, &image, &payment, &order, &item} {
+		require.NoError(t, db.Create(value).Error)
+	}
+	identity := customeridentity.New(db, nil)
+	session, err := identity.Login("wechat", "printer-app", "printer-customer")
+	require.NoError(t, err)
+	require.NoError(t, db.Create(&models.CustomerAlbum{TenantID: tenant.ID, OrderID: order.ID, CustomerID: session.CustomerID, OperatorID: operator.ID}).Error)
+	handler := NewCustomerHandler(identity, fakeCustomerAuthenticator{})
+	r := gin.New()
+	r.POST("/api/customer/operator/printer-codes", func(c *gin.Context) {
+		c.Set("user_id", operator.ID)
+		c.Set("user_role", operator.Role)
+		c.Set("tenant_id", tenant.ID)
+		handler.IssuePrinterCode(c)
+	})
+	r.GET("/api/customer/printers/:token", handler.Authenticate(), handler.Printer)
+	r.POST("/api/customer/printers/:token/print", handler.Authenticate(), handler.Print)
+
+	issue := httptest.NewRecorder()
+	r.ServeHTTP(issue, httptest.NewRequest(http.MethodPost, "/api/customer/operator/printer-codes", jsonBody(`{"deviceId":"device-printer"}`)))
+	require.Equal(t, http.StatusOK, issue.Code)
+	var issued struct {
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(issue.Body.Bytes(), &issued))
+	require.Len(t, issued.Token, 43)
+
+	printer := httptest.NewRecorder()
+	printerRequest := httptest.NewRequest(http.MethodGet, "/api/customer/printers/"+issued.Token, nil)
+	printerRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(printer, printerRequest)
+	require.Equal(t, http.StatusOK, printer.Code)
+	require.Contains(t, printer.Body.String(), "Printer A")
+
+	print := httptest.NewRecorder()
+	printRequest := httptest.NewRequest(http.MethodPost, "/api/customer/printers/"+issued.Token+"/print", jsonBody(`{"orderId":"order-printer","requestKey":"print-key-1"}`))
+	printRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(print, printRequest)
+	require.Equal(t, http.StatusOK, print.Code)
+	require.Contains(t, print.Body.String(), `"state":"queued"`)
 }
 
 var _ storage.Storage = customerTestStorage{}
