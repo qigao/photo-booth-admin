@@ -277,6 +277,28 @@ func TestCreateStation(t *testing.T) {
 	})
 }
 
+func TestCreateStationPreservesLegacySerialAndRejectsDuplicates(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	r.POST("/api/tenant/stations", withStationActor(tenantID, "admin"), CreateStation)
+
+	firstBody, _ := json.Marshal(map[string]string{"name": "serial-station", "serial": "pb-001", "type": "booth"})
+	firstRequest := httptest.NewRequest(http.MethodPost, "/api/tenant/stations", bytes.NewReader(firstBody))
+	firstRequest.Header.Set("Content-Type", "application/json")
+	firstResponse := httptest.NewRecorder()
+	r.ServeHTTP(firstResponse, firstRequest)
+	assert.Equal(t, http.StatusOK, firstResponse.Code)
+	var station models.Station
+	assert.NoError(t, database.DB.Where("name = ?", "serial-station").First(&station).Error)
+	assert.Equal(t, "PB-001", station.Serial)
+
+	duplicateBody, _ := json.Marshal(map[string]string{"name": "serial-station-copy", "serial": "PB-001", "type": "booth"})
+	duplicateRequest := httptest.NewRequest(http.MethodPost, "/api/tenant/stations", bytes.NewReader(duplicateBody))
+	duplicateRequest.Header.Set("Content-Type", "application/json")
+	duplicateResponse := httptest.NewRecorder()
+	r.ServeHTTP(duplicateResponse, duplicateRequest)
+	assert.Equal(t, http.StatusConflict, duplicateResponse.Code)
+}
+
 func TestListStationsScopeAllForSuperAdmin(t *testing.T) {
 	r, tenantID := setupStationTestRouter(t)
 

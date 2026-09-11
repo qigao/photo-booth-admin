@@ -11,6 +11,7 @@ import (
 type Station struct {
 	ID        string            `gorm:"primaryKey" json:"id"`
 	Name      string            `gorm:"not null" json:"name"`
+	Serial    string            `gorm:"index" json:"serial"`
 	TenantID  string            `gorm:"not null;index" json:"tenant_id"`
 	Type      string            `gorm:"default:'booth'" json:"type"`
 	Location  string            `json:"location"`

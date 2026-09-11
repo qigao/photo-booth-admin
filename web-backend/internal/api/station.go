@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
@@ -115,6 +116,19 @@ type stationCommandInput struct {
 	TenantID string                 `json:"tenant_id"`
 	Type     string                 `json:"type" binding:"required"`
 	Payload  map[string]interface{} `json:"payload"`
+}
+
+var legacyStationSerialPattern = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]*$`)
+
+func normalizeLegacyStationSerial(value, fallback string) (string, error) {
+	serial := strings.ToUpper(strings.TrimSpace(value))
+	if serial == "" {
+		serial = strings.ToUpper(strings.TrimSpace(fallback))
+	}
+	if serial == "" || len(serial) > 64 || !legacyStationSerialPattern.MatchString(serial) {
+		return "", fmt.Errorf("serial number may contain letters, digits, periods, hyphens and underscores")
+	}
+	return serial, nil
 }
 
 type stationCommandActor struct {
@@ -366,6 +380,7 @@ func CreateStation(c *gin.Context) {
 	var input struct {
 		TenantID  string   `json:"tenant_id"`
 		Name      string   `json:"name" binding:"required"`
+		Serial    string   `json:"serial"`
 		Type      string   `json:"type"`
 		Location  string   `json:"location"`
 		Latitude  *float64 `json:"latitude"`
@@ -390,6 +405,20 @@ func CreateStation(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	serial, err := normalizeLegacyStationSerial(input.Serial, input.Name)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	var serialCount int64
+	if err := database.DB.Unscoped().Model(&models.Station{}).Where("serial = ?", serial).Count(&serialCount).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate device serial"})
+		return
+	}
+	if serialCount > 0 {
+		c.JSON(http.StatusConflict, gin.H{"error": "This serial number is unavailable"})
+		return
+	}
 	var usernameCount int64
 	if err := database.DB.Unscoped().Model(&models.MQTTPrincipal{}).
 		Where("username = ?", stationName).Count(&usernameCount).Error; err != nil {
@@ -403,6 +432,7 @@ func CreateStation(c *gin.Context) {
 
 	station := models.Station{
 		Name:      stationName,
+		Serial:    serial,
 		TenantID:  tenantID,
 		Type:      input.Type,
 		Location:  input.Location,
