@@ -249,6 +249,25 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .operation-row .detail-actions select { background: #fff; border: 1px solid #d6cfc1; border-radius: 10px; color: #2f5d50; font: inherit; min-height: 40px; padding: 8px 10px; }
 .operation-form { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .operation-form label:nth-child(n+3), .operation-form .primary-button { grid-column: 1 / -1; }
+.service-toolbar { align-items: end; background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 14px; display: flex; gap: 12px; margin-bottom: 18px; padding: 12px; }
+.service-toolbar label { color: #5f675f; display: grid; font-size: .84rem; gap: 7px; }
+.service-toolbar select, .service-form input, .service-form select, .service-form textarea { background: #fff; border: 1px solid #d6cfc1; border-radius: 10px; color: #26322f; font: inherit; min-height: 42px; padding: 8px 10px; }
+.service-toolbar select:focus-visible, .service-form input:focus-visible, .service-form select:focus-visible, .service-form textarea:focus-visible { border-color: #2f5d50; outline: 3px solid #d59f5d; outline-offset: 2px; }
+.service-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.service-card, .service-request-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; padding: 16px; }
+.service-card h3, .service-request-card h4 { margin: 0 0 8px; }
+.service-card p, .service-request-card p { color: #6e746e; font-size: .82rem; margin: 8px 0; }
+.service-facts { display: grid; gap: 8px; margin: 14px 0; }
+.service-facts div { display: grid; gap: 4px; grid-template-columns: minmax(90px, .6fr) minmax(0, 1.4fr); }
+.service-facts dt { color: #8a8c84; font-size: .75rem; }
+.service-facts dd { margin: 0; overflow-wrap: anywhere; }
+.service-request-list { display: grid; gap: 10px; }
+.service-request-card { align-items: center; display: flex; gap: 14px; justify-content: space-between; }
+.service-request-card > div:first-child { min-width: 0; }
+.service-request-card .detail-actions { align-items: center; flex: 0 0 auto; }
+.service-form { display: grid; gap: 14px; }
+.service-form label { color: #5f675f; display: grid; font-size: .84rem; gap: 7px; }
+.service-quantity-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .credential-box { background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 12px; display: grid; gap: 8px; margin-top: 14px; padding: 12px; }
 .credential-box p { display: grid; gap: 4px; grid-template-columns: 90px minmax(0, 1fr); margin: 0; }
 .credential-box code { overflow-wrap: anywhere; }

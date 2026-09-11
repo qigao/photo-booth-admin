@@ -25,6 +25,8 @@ The service must not serve the static SPA and must not expose MQTT passwords to 
 
 The operator operations contract is available under `/api/v1/operator/operations`: it refreshes persisted offline alerts from station heartbeats and supports scoped work-order creation, assignment, state transitions, acknowledgement, and silence deadlines. It is deliberately separate from the payment/MQTT message contract; payment uplink/downlink behavior remains owned by the existing Go payment implementation.
 
+The service-center contract is available under `/api/v1/operator/service`: it separates physical and simulation records, exposes operator-scoped device warranties with append-only revisions, and supports replenishment requests with the legacy state flow `submitted -> confirmed -> shipped -> received` plus rejection/cancellation paths. Location-only requests are validated against visible station locations before persistence.
+
 ## Configuration
 
 `.env.example` is a deployment shape reference; `.env.dev.example` is for disposable local development. Production values belong in server-side environment/secret injection. `DATABASE_URL`, storage credentials, payment credentials, JWT/OIDC secrets, Flowie management credentials, and MQTT credentials must never be committed or bundled into frontend assets.

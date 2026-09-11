@@ -420,6 +420,11 @@ func main() {
 				admin.PATCH("/operations/tickets/:id/assignee", api.RoleMiddleware("admin", "super_admin"), api.AssignOperationTicket)
 				admin.PATCH("/operations/alerts/:id/acknowledge", api.RoleMiddleware("admin", "super_admin"), api.AcknowledgeOperationAlert)
 				admin.PATCH("/operations/alerts/:id/silence", api.RoleMiddleware("admin", "super_admin"), api.SilenceOperationAlert)
+				admin.GET("/service", api.RoleMiddleware("admin", "super_admin"), api.ListServiceRecords)
+				admin.GET("/service/devices/:id", api.RoleMiddleware("admin", "super_admin"), api.ListServiceRecords)
+				admin.POST("/service/warranties", api.RoleMiddleware("admin", "super_admin"), api.SaveServiceWarranty)
+				admin.POST("/service/requests", api.RoleMiddleware("admin", "super_admin"), api.CreateServiceRequest)
+				admin.PATCH("/service/requests/:id/status", api.RoleMiddleware("admin", "super_admin"), api.UpdateServiceRequestStatus)
 
 				// Station management
 				admin.GET("/stations", api.ListStations)
