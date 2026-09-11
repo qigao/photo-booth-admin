@@ -140,6 +140,7 @@ func Migrate() error {
 		&models.MQTTPrincipal{},
 		&models.StoragePrincipal{},
 		&models.Station{},
+		&models.DevicePrintSetting{},
 		&models.PrinterDevice{},
 		&models.StorageAsset{},
 		&models.ShareLink{},
@@ -194,6 +195,9 @@ func Migrate() error {
 		}
 	}
 	if err := ensureDeviceMessagingSchema(); err != nil {
+		return err
+	}
+	if err := ensureLegacyDevicePrintSchema(); err != nil {
 		return err
 	}
 
@@ -347,6 +351,18 @@ func Migrate() error {
 		return fmt.Errorf("failed to backfill tenants.size_discount_rules: %w", err)
 	}
 	log.Println("Application database migrations completed")
+	return nil
+}
+
+func ensureLegacyDevicePrintSchema() error {
+	if DB.Migrator().HasTable(&models.Station{}) && !DB.Migrator().HasColumn(&models.Station{}, "serial") {
+		if err := DB.Migrator().AddColumn(&models.Station{}, "Serial"); err != nil {
+			return fmt.Errorf("failed to add stations.serial: %w", err)
+		}
+	}
+	if err := DB.AutoMigrate(&models.DevicePrintSetting{}); err != nil {
+		return fmt.Errorf("failed to migrate device_print_settings: %w", err)
+	}
 	return nil
 }
 

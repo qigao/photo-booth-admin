@@ -142,8 +142,10 @@ func setupRouteMatrixRouter(t *testing.T) *gin.Engine {
 	admin.PUT("/settings", ok)
 	admin.GET("/stations", ok)
 	admin.GET("/stations/:id/mqtt-credentials", ok)
+	admin.GET("/stations/:id/print-settings", ok)
 	admin.POST("/stations", ok)
 	admin.PUT("/stations/:id", ok)
+	admin.PUT("/stations/:id/print-settings", ok)
 	admin.DELETE("/stations/:id", ok)
 	admin.POST("/stations/:id/command", ok)
 	admin.POST("/stations/commands/broadcast", ok)
@@ -371,9 +373,11 @@ func TestCriticalRoutesRequireAuthentication(t *testing.T) {
 		{name: "tenant settings update", method: http.MethodPut, path: "/api/tenant/settings"},
 		{name: "tenant stations list", method: http.MethodGet, path: "/api/tenant/stations"},
 		{name: "tenant station mqtt credentials", method: http.MethodGet, path: "/api/tenant/stations/st-1/mqtt-credentials"},
+		{name: "tenant station print settings get", method: http.MethodGet, path: "/api/tenant/stations/st-1/print-settings"},
 		{name: "mqtt traces", method: http.MethodGet, path: "/api/mqtt/traces"},
 		{name: "tenant stations create", method: http.MethodPost, path: "/api/tenant/stations"},
 		{name: "tenant stations update", method: http.MethodPut, path: "/api/tenant/stations/st-1"},
+		{name: "tenant station print settings update", method: http.MethodPut, path: "/api/tenant/stations/st-1/print-settings"},
 		{name: "tenant stations delete", method: http.MethodDelete, path: "/api/tenant/stations/st-1"},
 		{name: "tenant stations command", method: http.MethodPost, path: "/api/tenant/stations/st-1/command"},
 		{name: "tenant stations broadcast", method: http.MethodPost, path: "/api/tenant/stations/commands/broadcast"},
@@ -576,6 +580,7 @@ func TestCriticalRouteRoleMatrix(t *testing.T) {
 		{name: "tenant settings rejects accountant", method: http.MethodGet, path: "/api/tenant/settings", role: "accountant", want: http.StatusForbidden},
 		{name: "tenant stations allows admin", method: http.MethodGet, path: "/api/tenant/stations", role: "admin", want: http.StatusOK},
 		{name: "tenant station mqtt credentials allows admin", method: http.MethodGet, path: "/api/tenant/stations/st-1/mqtt-credentials", role: "admin", want: http.StatusOK},
+		{name: "tenant station print settings get allows admin", method: http.MethodGet, path: "/api/tenant/stations/st-1/print-settings", role: "admin", want: http.StatusOK},
 		{name: "auth mqtt credentials allows user", method: http.MethodGet, path: "/api/auth/mqtt-credentials", role: "user", want: http.StatusOK},
 		{name: "mqtt traces allows admin", method: http.MethodGet, path: "/api/mqtt/traces", role: "admin", want: http.StatusOK},
 		{name: "mqtt traces rejects super admin", method: http.MethodGet, path: "/api/mqtt/traces", role: "super_admin", want: http.StatusForbidden},
@@ -584,6 +589,7 @@ func TestCriticalRouteRoleMatrix(t *testing.T) {
 		{name: "tenant stations allows super admin passthrough", method: http.MethodGet, path: "/api/tenant/stations", role: "super_admin", want: http.StatusOK},
 		{name: "tenant stations rejects accountant", method: http.MethodGet, path: "/api/tenant/stations", role: "accountant", want: http.StatusForbidden},
 		{name: "tenant station update allows admin", method: http.MethodPut, path: "/api/tenant/stations/st-1", role: "admin", want: http.StatusOK},
+		{name: "tenant station print settings update allows admin", method: http.MethodPut, path: "/api/tenant/stations/st-1/print-settings", role: "admin", want: http.StatusOK},
 		{name: "tenant station delete rejects printer store", method: http.MethodDelete, path: "/api/tenant/stations/st-1", role: "printer_store", want: http.StatusForbidden},
 		{name: "tenant station broadcast allows super admin passthrough", method: http.MethodPost, path: "/api/tenant/stations/commands/broadcast", role: "super_admin", want: http.StatusOK},
 		{name: "tenant distributors allows super admin", method: http.MethodGet, path: "/api/tenant/distributors", role: "super_admin", want: http.StatusOK},

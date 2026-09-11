@@ -299,6 +299,47 @@ func TestCreateStationPreservesLegacySerialAndRejectsDuplicates(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, duplicateResponse.Code)
 }
 
+func TestStationPrintSettingsUseLegacyRevisionedContract(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	r.GET("/api/tenant/stations/:id/print-settings", withStationActor(tenantID, "admin"), GetStationPrintSettings)
+	r.PUT("/api/tenant/stations/:id/print-settings", withStationActor(tenantID, "admin"), UpdateStationPrintSettings)
+	assert.NoError(t, database.DB.AutoMigrate(&models.DevicePrintSetting{}))
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "print-settings-station", Name: "Print Settings", TenantID: tenantID}).Error)
+
+	read := httptest.NewRecorder()
+	r.ServeHTTP(read, httptest.NewRequest(http.MethodGet, "/api/tenant/stations/print-settings-station/print-settings", nil))
+	assert.Equal(t, http.StatusOK, read.Code)
+	var initial struct {
+		Settings models.DevicePrintSetting `json:"settings"`
+	}
+	assert.NoError(t, json.Unmarshal(read.Body.Bytes(), &initial))
+	assert.Equal(t, "immediate", initial.Settings.Mode)
+	assert.Equal(t, 2, initial.Settings.Copies)
+	assert.False(t, initial.Settings.EnabledPrinter)
+	assert.Equal(t, 0, initial.Settings.Revision)
+
+	body := bytes.NewBufferString(`{"mode":"deferred","copies":3,"enabledPrinter":true,"expectedRevision":0}`)
+	update := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPut, "/api/tenant/stations/print-settings-station/print-settings", body)
+	request.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(update, request)
+	assert.Equal(t, http.StatusOK, update.Code)
+	var saved struct {
+		Settings models.DevicePrintSetting `json:"settings"`
+	}
+	assert.NoError(t, json.Unmarshal(update.Body.Bytes(), &saved))
+	assert.Equal(t, "deferred", saved.Settings.Mode)
+	assert.Equal(t, 3, saved.Settings.Copies)
+	assert.True(t, saved.Settings.EnabledPrinter)
+	assert.Equal(t, 1, saved.Settings.Revision)
+
+	conflict := httptest.NewRecorder()
+	stale := httptest.NewRequest(http.MethodPut, "/api/tenant/stations/print-settings-station/print-settings", bytes.NewBufferString(`{"mode":"immediate","copies":1,"enabledPrinter":false,"expectedRevision":0}`))
+	stale.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(conflict, stale)
+	assert.Equal(t, http.StatusConflict, conflict.Code)
+}
+
 func TestListStationsScopeAllForSuperAdmin(t *testing.T) {
 	r, tenantID := setupStationTestRouter(t)
 

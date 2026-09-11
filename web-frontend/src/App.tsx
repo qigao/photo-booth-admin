@@ -7,6 +7,7 @@ import { OrdersPage } from './OrdersPage'
 import { DevicesPage } from './DevicesPage'
 import { MQTTActivityPage } from './MQTTActivityPage'
 import { AuditPage } from './AuditPage'
+import { PrintSettingsPage } from './PrintSettingsPage'
 import { initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import { routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
@@ -167,6 +168,7 @@ export function App() {
   const canReadSettings = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
+  const printSettingsDeviceId = route === 'customer-print-settings' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const renderUnmigratedPage = () => {
     const capability = legacyCapability(currentNavigation?.capability ?? route)
     return <section className="page-panel legacy-page" aria-labelledby="legacy-page-title">
@@ -229,6 +231,8 @@ export function App() {
 
       {route === 'audit' && <AuditPage client={client} canRead={user?.role === 'super_admin'} />}
 
+      {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
+
       {['dashboard', 'dealer'].includes(route) && <>
       <section className="dashboard-panel" aria-labelledby="dashboard-title" aria-busy={loading}>
         <div className="section-heading"><div><p className="eyebrow">DASHBOARD</p><h2 id="dashboard-title">运营概览</h2></div><span>{user?.role ?? '未登录'}</span></div>
@@ -248,7 +252,7 @@ export function App() {
       </section>
       </>}
 
-      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'settings', 'configuration', 'analytics', 'devices', 'mqtt-activity', 'audit'].includes(route) && renderUnmigratedPage()}
+      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'settings', 'configuration', 'analytics', 'devices', 'mqtt-activity', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
       <section className="message-panel" aria-labelledby="message-title">
         <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span role="status">{state.messages.length} 条</span></div>

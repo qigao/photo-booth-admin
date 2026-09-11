@@ -139,6 +139,17 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .settings-form input:focus-visible, .settings-form textarea:focus-visible { border-color: #2f5d50; outline: 3px solid #d59f5d; outline-offset: 2px; }
 .settings-form label:nth-child(2), .settings-form label:nth-child(5), .settings-form label:nth-child(6), .settings-form label:nth-child(7), .settings-form label:nth-child(8), .settings-form .primary-button { grid-column: 1 / -1; }
 .settings-skeleton { min-height: 360px; }
+.settings-fieldset { border: 0; display: grid; gap: 10px; margin: 0; padding: 0; }
+.settings-fieldset legend { color: #5f675f; font-size: .88rem; margin-bottom: 2px; }
+.choice-card { align-items: flex-start; background: #fff; border: 1px solid #d6cfc1; border-radius: 12px; cursor: pointer; display: flex; gap: 10px; padding: 13px; }
+.choice-card:has(input:checked) { border-color: #2f5d50; box-shadow: 0 0 0 2px #2f5d501a; }
+.choice-card input, .checkbox-row input { accent-color: #2f5d50; margin-top: 3px; }
+.choice-card span, .checkbox-row span { display: grid; gap: 4px; }
+.choice-card small, .checkbox-row small, .print-settings-form label > small { color: #7b817b; font-size: .78rem; }
+.print-settings-form > label { align-content: start; }
+.checkbox-row { align-items: flex-start; background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 12px; display: flex !important; gap: 10px; padding: 13px; }
+.revision-note { color: #8a8c84; font-size: .78rem; margin: 0; }
+.form-actions { display: flex; justify-content: flex-start; }
 .analytics-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .analytics-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; min-height: 220px; padding: 18px; }
 .analytics-card.skeleton { min-height: 260px; }

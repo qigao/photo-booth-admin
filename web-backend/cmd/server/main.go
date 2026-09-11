@@ -415,8 +415,10 @@ func main() {
 				// Station management
 				admin.GET("/stations", api.ListStations)
 				admin.GET("/stations/:id/mqtt-credentials", api.GetStationMQTTCredentials)
+				admin.GET("/stations/:id/print-settings", api.GetStationPrintSettings)
 				admin.POST("/stations", api.CreateStation)
 				admin.PUT("/stations/:id", api.UpdateStation)
+				admin.PUT("/stations/:id/print-settings", api.UpdateStationPrintSettings)
 				admin.DELETE("/stations/:id", api.DeleteStation)
 				admin.POST("/stations/:id/command", api.SendStationCommand)
 				admin.GET("/stations/:id/commands/:operation_id", api.GetStationCommandResult)
