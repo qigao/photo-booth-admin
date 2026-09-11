@@ -1,3 +1,4 @@
+import { CustomerPrintStore } from './customer-print.js';
 import {queryAudit} from './audit-query.js';
 import { PrintJobStore } from './print-jobs.js';
 import { OrderResponsibilityStore } from './order-responsibility.js';
@@ -35,6 +36,7 @@ export class PlatformStore {
   readonly orders: OrderStore;
   readonly workflows: OrderWorkflowStore;
   readonly printJobs: PrintJobStore;
+  readonly customerPrint: CustomerPrintStore;
   readonly orderResponsibility: OrderResponsibilityStore;
   readonly settlements: SettlementStore;
   readonly operations: OperationsStore;
@@ -62,7 +64,8 @@ export class PlatformStore {
     this.photoDelivery=new PhotoDeliveryStore(this.db,this.orders,(actor,permission,locationId)=>this.authorize(actor,permission,locationId),(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome));
     this.printJobs = new PrintJobStore(this.db,(actor,permission,locationId)=>this.authorize(actor,permission,locationId),(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome),id=>this.user(id));
     this.workflows = new OrderWorkflowStore(this.db, (actor, permission, locationId) => this.authorize(actor, permission, locationId), (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome),this.printJobs);
-    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders, (actor, permission, locationId) => this.authorize(actor, permission, locationId), this.workflows, this.supplies, this.configuration,this.printJobs);
+    this.customerPrint = new CustomerPrintStore(this.db,{orders:this.orders,workflows:this.workflows,printJobs:this.printJobs,user:id=>this.user(id),authorize:(actor,permission,locationId)=>this.authorize(actor,permission,locationId),audit:(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome)});
+    this.telemetry = new TelemetryStore(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), this.analytics, this.orders, (actor, permission, locationId) => this.authorize(actor, permission, locationId), this.workflows, this.supplies, this.configuration,this.printJobs,this.customerPrint);
     this.devices = new DeviceRegistry(this.db, (actor, action, target, outcome) => this.recordAudit(actor, action, target, outcome), (actor, permission, locationId) => this.authorize(actor, permission, locationId));
     this.lifecycle = new DeviceLifecycleStore(this.db,(actor,permission,locationId)=>this.authorize(actor,permission,locationId),(actor,action,target,outcome)=>this.recordAudit(actor,action,target,outcome),id=>this.platform.isAdmin(id),(id,from,to)=>{this.devices.emit('credential',id);this.devices.emit('change',from);if(to!==from)this.devices.emit('change',to);});
     this.dealerHome=new DealerHomeStore(this.db,{scope:(actor,permission)=>this.scope(actor,permission),authorize:(actor,permission,locationId)=>this.authorize(actor,permission,locationId),operations:this.operations,workflows:this.workflows,settlements:this.settlements});

@@ -1,6 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+export function removeCustomerPrintMigration(db: DatabaseSync): void {
+  db.exec('DROP TRIGGER IF EXISTS order_print_snapshot_insert; DROP TRIGGER IF EXISTS order_print_snapshot_immutable; DROP TABLE IF EXISTS customer_payment_requests; DROP TABLE IF EXISTS customer_printer_codes; DROP TABLE IF EXISTS customer_albums; DROP TABLE IF EXISTS customer_album_claims; DROP TABLE IF EXISTS customer_sessions; DROP TABLE IF EXISTS device_print_settings;');
+  if(db.prepare('PRAGMA table_info(device_orders)').all().some(item=>item.name==='print_snapshot_json'))db.exec('ALTER TABLE device_orders DROP COLUMN print_snapshot_json');
+  db.exec('DELETE FROM schema_migrations WHERE version>=29');
+}
+
 export function removePaymentChannelMigration(db: DatabaseSync): void {
+  removeCustomerPrintMigration(db);
   for(const table of ['payment_attempts','channel_payments','refund_requests']) {
     const columns=['provider','merchant_id','provider_reference',...(table==='refund_requests'?['payment_ids_json']:[])];
     for(const column of columns)if(db.prepare(`PRAGMA table_info(${table})`).all().some(item=>item.name===column))db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);

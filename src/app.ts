@@ -1,3 +1,4 @@
+import { installCustomerPrintRoutes, installPrintSettingsRoutes } from './customer-print-routes.js';
 import { installEventRoutes, eventSnapshot } from './event-center.js';
 import {installAuditRoutes} from './audit-routes.js';
 import { validatePublicOrigin } from './deployment.js';
@@ -41,6 +42,7 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   const deleting=new Set<string>();
   store.orders.setPhotoInvalidator(key=>thumbnails?.invalidate(key));
   app.disable('x-powered-by');
+  app.set('publicOrigin', publicOrigin);
   app.set('view engine', 'ejs'); app.set('views', join(root, 'views'));
   // Authenticate and scope-check before accepting a larger private ticket attachment.
   app.post('/operations/tickets/:id/attachments', (req, res, next) => {
@@ -73,7 +75,19 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   app.get('/vendor/alpine.js', (_, res) => res.sendFile(join(root, 'node_modules/alpinejs/dist/cdn.min.js')));
   app.use('/vendor/leaflet', express.static(join(root, 'node_modules/leaflet/dist')));
   installPhotoClaimRoutes(app,store,photoSigner,photoReader,thumbnails);
+  installCustomerPrintRoutes(app,store,photoSigner,photoReader,secureCookies,req=>{
+    const authorization=req.get('authorization')??'';
+    if(authorization.length>1024||!/^Basic [A-Za-z0-9+/]+={0,2}$/.test(authorization))throw new RegistryError(401,'Device authentication required');
+    const decoded=Buffer.from(authorization.slice(6),'base64').toString('utf8'),separator=decoded.indexOf(':');
+    if(separator<1)throw new RegistryError(401,'Device authentication required');
+    const id=decoded.slice(0,separator),password=decoded.slice(separator+1);
+    if(!store.consumeLimit(`device-material-auth:${id}`,60,60000))throw new RegistryError(429,'Please try again later');
+    const lease=simulation?.authenticate(id,password),device=lease?.device??store.devices.authenticate(id,password);
+    if(!device)throw new RegistryError(401,'Device authentication required');
+    return {device,source:lease||store.analytics.isDemo(device.id)||device.firmwareVersion?.startsWith('sim-')?'simulation':'device'};
+  });
   installAuth(app, store, { secureCookies, publicOrigin });
+  installPrintSettingsRoutes(app,store);
   app.use((req,res,next)=>{
     const displaySource=process.env.FRAME_DATA_SOURCE==='simulation'?'simulation':'device';
     res.locals.displaySource=displaySource;

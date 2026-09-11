@@ -13,6 +13,7 @@ import type { Device } from './types.js';
 import { parseEvent, type Command } from './telemetry.js';
 
 const prefix = (device: Device) => `v1/${device.workspaceId}/devices/${device.id}`;
+const paymentTopic = 'v1/internal/payment/events';
 const sessionToken = (req: IncomingMessage) => (req.headers.cookie ?? '').split(';').map(v => v.trim()).find(v => v.startsWith('frame_session='))?.slice(14) ?? '';
 
 // Bound a complete MQTT packet even when its bytes span many WebSocket messages.
@@ -113,7 +114,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
       if (typeof value.expiresAt !== 'number' || value.expiresAt <= Date.now()) return null;
       if(value.type==='print.execute'||value.type==='print.query'){
         const input=JSON.parse(packet.payload.toString()) as PrintEnvelope;
-        if(Object.keys(input).some(k=>!['v','type','id','jobId','orderId','copies','expiresAt'].includes(k))||!store.printJobs.forwarded(device,configurationSource(client,device),input))return null;
+        if(Object.keys(input).some(k=>!['v','type','id','jobId','orderId','copies','expiresAt','manifestPath'].includes(k))||!store.printJobs.forwarded(device,configurationSource(client,device),input))return null;
         return packet;
       }
       if(value.type==='configuration.apply') {
@@ -157,6 +158,32 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   // Expected malformed/unauthorized clients must not become unhandled errors or log secrets.
   broker.on('clientError', () => {});
   broker.on('connectionError', () => {});
+  // Only publications created inside this broker can advance the durable queue.
+  // Device ACLs permit their exact events/commands topics only.
+  broker.on('publish', (packet, client) => {
+    if (client || stopping || packet.topic !== paymentTopic || packet.retain || packet.qos !== 1) return;
+    try {
+      const event = JSON.parse(packet.payload.toString()) as Record<string, unknown>;
+      if (event.v !== 1 || event.type !== 'payment.process' || typeof event.id !== 'string'
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.id)
+        || Object.keys(event).some(key => !['v', 'type', 'id'].includes(key))) return;
+      store.customerPrint.processPayment(event.id);
+    } catch {
+      // Domain failures are terminal; transient storage failures remain queued.
+      console.error('Queued payment processing unavailable; retrying on a later tick.');
+    }
+  });
+  const publishPayments = () => {
+    if (stopping || !brokerHealthy) return;
+    try {
+      for (const request of store.customerPrint.pendingPayments().slice(0, 100)) {
+        broker.publish({ cmd: 'publish', dup: false, topic: paymentTopic, qos: 1, retain: false,
+          payload: Buffer.from(JSON.stringify({ v: 1, type: 'payment.process', id: request.id })) }, () => {});
+      }
+    } catch {
+      console.error('Payment queue unavailable; retrying on a later tick.');
+    }
+  };
   const dispatch = (command: Command) => {
     const client = active.get(command.deviceId);
     if (!client || !current(client) || command.expiresAt <= Date.now() || !['pending', 'acknowledged'].includes(command.status)) return;
@@ -272,6 +299,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   server.on('upgrade', upgrade);
   store.telemetry.recover();
   store.analytics.beginObservation(Date.now());
+  publishPayments();
   let ticks = 0;
   let healthTickAt=Date.now();
   const timer = setInterval(() => {
@@ -282,6 +310,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     store.analytics.observe(Date.now());
     store.telemetry.sweep();
     store.configuration.expire();
+    publishPayments();
     ticks++;
     for (const [id, client] of active) { credentialChanged(id); if (ticks % 5 === 0) sendPending(client); }
     for (const [socket, identity] of browsers) {

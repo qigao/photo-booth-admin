@@ -25,7 +25,7 @@ test('migration 28 preserves historical payment/refund facts and leaves channel 
     store=new PlatformStore(file);
     const migrated=new DatabaseSync(file,{readOnly:true});
     try{
-      assert.equal(migrated.prepare('SELECT MAX(version) version FROM schema_migrations').get()!.version,28);
+      assert.equal(migrated.prepare('SELECT MAX(version) version FROM schema_migrations').get()!.version,29);
       for(const snapshot of snapshots)assert.deepEqual(migrated.prepare(`SELECT ${snapshot.columns.join(',')} FROM ${snapshot.table} ORDER BY id`).all(),snapshot.rows);
       assert.deepEqual(migrated.prepare('PRAGMA foreign_key_check').all(),[]);
     }finally{migrated.close();}
