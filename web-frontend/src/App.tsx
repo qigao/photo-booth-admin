@@ -8,6 +8,8 @@ import { initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type Real
 import { routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
 import { createStationCommand, normalizeStationsResponse, stationCommands, stationStatus, type Station } from './stations'
+import { legacyNavigation, legacyNavigationGroups } from './legacyRoutes'
+import { legacyCapability } from './legacyCapabilities'
 import { UsersPage } from './UsersPage'
 import './styles.css'
 
@@ -132,6 +134,16 @@ export function App() {
     }
   }
 
+  const handleLogout = async () => {
+    try { await client.post('/api/v1/auth/logout', {}) } catch { /* local session is still safe to clear */ }
+    sessionStorage.removeItem('frame.session')
+    setUser(null)
+    setOverview(null)
+    setStations(null)
+    setRoute('dashboard')
+    window.history.pushState({}, '', '/')
+  }
+
   const sendStationCommand = async (stationId: string, commandType: string) => {
     const command = createStationCommand(commandType)
     if (!command) return
@@ -151,17 +163,34 @@ export function App() {
   const canReadUsers = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadSettings = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
+  const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
+  const renderUnmigratedPage = () => {
+    const capability = legacyCapability(currentNavigation?.capability ?? route)
+    return <section className="page-panel legacy-page" aria-labelledby="legacy-page-title">
+      <div className="section-heading"><div><p className="eyebrow">LEGACY ADMIN SURFACE</p><h2 id="legacy-page-title">{currentNavigation?.label ?? capability?.label ?? '管理模块'}</h2></div><span>迁移中</span></div>
+      <p className="page-description">此模块按 legacy admin 的页面和业务语义迁移，数据由 Go 后端提供。当前页面入口已保留，完整操作面板会在对应 API 兼容层完成后启用。</p>
+      {capability && <dl className="legacy-contract"><div><dt>标准页面</dt><dd>{capability.sourceRoute}</dd></div><div><dt>数据归属</dt><dd>{capability.apiOwner}</dd></div></dl>}
+    </section>
+  }
 
   return <>
     <a className="skip-link" href="#main-content">跳到主要内容</a>
-    <header className="topbar">
-      <div><p className="eyebrow">PICIMPACT ADMIN</p><h1>拾光管理后台</h1></div>
-      <nav className="main-nav" aria-label="主导航">
-        {([['dashboard', '/', '概览'], ['analytics', '/analytics', '分析'], ['images', '/images', '图片库'], ['orders', '/orders', '订单'], ['users', '/users', '成员'], ['settings', '/settings', '设置']] as const).map(([key, path, label]) => <a href={path} className={route === key ? 'active' : ''} aria-current={route === key ? 'page' : undefined} key={key} onClick={event => { event.preventDefault(); navigate(path) }}>{label}</a>)}
-      </nav>
-      <span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>
-    </header>
-    <main id="main-content" className="app-shell">
+    <div className="admin-frame">
+      <aside className="sidebar" aria-label="管理后台导航">
+        <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></a>
+        <button className="workspace-switcher" type="button" onClick={() => navigate('/')}><span className="workspace-icon">F</span><span><strong>{user?.email ?? 'Frame Admin'}</strong><small>Workspace</small></span><span className="workspace-tag">切换</span></button>
+        <span className="nav-label">WORKSPACE</span>
+        <nav className="side-nav" aria-label="主导航">
+          {legacyNavigationGroups().map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
+        </nav>
+        <div className="sidebar-bottom"><div className="studio-note"><span className="note-star" aria-hidden="true">✳</span><h2>Good times, captured.</h2><p>你的下一场精彩活动<br />从这里开始。</p></div><div className="profile"><span className="studio-avatar">{(user?.email?.slice(0, 2) ?? 'FS').toUpperCase()}</span><div><strong>{user?.email ?? '未登录'}</strong><small>{user?.role ?? 'Visitor'}</small></div></div></div>
+      </aside>
+      <div className="content-frame">
+        <header className="topbar">
+          <div className="breadcrumb"><span>Workspace</span><span className="slash">/</span><strong>{currentNavigation?.label ?? '概览'}</strong></div>
+          <div className="topbar-actions"><span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>{user && <button type="button" className="text-button" onClick={() => void handleLogout()}>退出登录</button>}</div>
+        </header>
+        <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
       <section className="hero-card">
         <div><p className="eyebrow">GO BACKEND MIGRATION</p><h2>{user ? `你好，${user.email ?? '管理员'}` : '独立部署控制台'}</h2><p>Web 前端只负责界面与 API/WS 调用，MQTT、数据和密钥由独立 Go 后端托管。</p></div>
@@ -181,17 +210,17 @@ export function App() {
         </form>
       </section>}
 
-      {route === 'images' && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
+      {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} />}
 
-      {route === 'users' && <UsersPage client={client} canRead={canReadUsers} />}
+      {['users', 'members'].includes(route) && <UsersPage client={client} canRead={canReadUsers} />}
 
-      {route === 'settings' && <SettingsPage client={client} canRead={canReadSettings} />}
+      {['settings', 'configuration'].includes(route) && <SettingsPage client={client} canRead={canReadSettings} />}
 
       {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} />}
 
-      {route === 'dashboard' && <>
+      {['dashboard', 'dealer'].includes(route) && <>
       <section className="dashboard-panel" aria-labelledby="dashboard-title" aria-busy={loading}>
         <div className="section-heading"><div><p className="eyebrow">DASHBOARD</p><h2 id="dashboard-title">运营概览</h2></div><span>{user?.role ?? '未登录'}</span></div>
         {dashboardError && <p className="inline-error" role="status">{dashboardError}</p>}
@@ -210,10 +239,14 @@ export function App() {
       </section>
       </>}
 
+      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'settings', 'configuration', 'analytics'].includes(route) && renderUnmigratedPage()}
+
       <section className="message-panel" aria-labelledby="message-title">
         <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span role="status">{state.messages.length} 条</span></div>
         {state.messages.length === 0 ? <p className="empty-state">等待设备事件或命令确认。</p> : <ul className="message-list">{state.messages.slice().reverse().map(message => <li key={message.id}><span className="message-dot" aria-hidden="true" /><div><strong>{message.message}</strong><time dateTime={new Date(message.at).toISOString()}>{new Date(message.at).toLocaleString()}</time></div><small>{message.type}</small></li>)}</ul>}
       </section>
-    </main>
+        </main>
+      </div>
+    </div>
   </>
 }

@@ -1,8 +1,31 @@
-export type AppRoute = 'dashboard' | 'images' | 'orders' | 'users' | 'settings' | 'analytics'
+export type AppRoute =
+  | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration'
+  | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle'
+  | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events'
+  | 'customer-print-settings' | 'images' | 'users' | 'settings' | 'mqtt-activity'
 
 export function routeForPath(path: string): AppRoute {
+  if (path === '/dealer' || path.startsWith('/dealer/')) return 'dealer'
+  if (path === '/settlements' || path.startsWith('/settlements/')) return 'settlements'
+  if (path === '/configuration' || path.startsWith('/configuration/')) return 'configuration'
+  if (path === '/service' || path.startsWith('/service/')) return 'service'
+  if (path === '/supplies' || path.startsWith('/supplies/')) return 'supplies'
+  if (path === '/operations' || path.startsWith('/operations/')) return 'operations'
+  if (path === '/devices' || path.startsWith('/devices/')) {
+    if (path.includes('/print-settings')) return 'customer-print-settings'
+    if (path.includes('/lifecycle')) return 'device-lifecycle'
+    return 'devices'
+  }
+  if (path === '/locations' || path.startsWith('/locations/')) return 'locations'
+  if (path === '/mqtt/activity' || path.startsWith('/mqtt/activity/')) return 'mqtt-activity'
+  if (path === '/photo-delivery' || path.startsWith('/photo-delivery/')) return 'photo-delivery'
+  if (path === '/photos' || path.startsWith('/photos/')) return 'photos'
   if (path === '/images' || path.startsWith('/images/')) return 'images'
-  if (path === '/orders' || path.startsWith('/orders/')) return 'orders'
+  if (path === '/orders' || path.startsWith('/orders/') || path === '/bookings' || path.startsWith('/bookings/')) return 'orders'
+  if (path === '/members' || path.startsWith('/members/')) return 'members'
+  if (path === '/platform' || path.startsWith('/platform/')) return 'platform'
+  if (path === '/audit' || path.startsWith('/audit/')) return 'audit'
+  if (path === '/events' || path.startsWith('/events/')) return 'events'
   if (path === '/users' || path.startsWith('/users/')) return 'users'
   if (path === '/settings' || path.startsWith('/settings/')) return 'settings'
   if (path === '/analytics' || path.startsWith('/analytics/')) return 'analytics'
