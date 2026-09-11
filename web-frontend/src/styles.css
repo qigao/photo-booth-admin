@@ -268,6 +268,19 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .service-form { display: grid; gap: 14px; }
 .service-form label { color: #5f675f; display: grid; font-size: .84rem; gap: 7px; }
 .service-quantity-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.delivery-filters { align-items: end; background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 14px; display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; padding: 12px; }
+.delivery-filters label { color: #5f675f; display: grid; font-size: .84rem; gap: 7px; min-width: min(100%, 220px); }
+.delivery-filters input, .delivery-filters select, .claim-link-field input { background: #fff; border: 1px solid #d6cfc1; border-radius: 10px; color: #26322f; font: inherit; min-height: 42px; padding: 8px 10px; }
+.claim-link-field { color: #5f675f; display: grid; font-size: .84rem; gap: 7px; margin-bottom: 18px; }
+.migration-note { background: #fff8e8; border-left: 3px solid #d59f5d; color: #665640; margin: 0 0 18px; padding: 10px 12px; }
+.delivery-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.delivery-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; padding: 16px; }
+.delivery-card h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.delivery-card p { color: #6e746e; font-size: .82rem; margin: 6px 0; }
+.delivery-facts { display: grid; gap: 8px; margin: 14px 0; }
+.delivery-facts div { display: grid; gap: 4px; grid-template-columns: minmax(90px, .6fr) minmax(0, 1.4fr); }
+.delivery-facts dt { color: #8a8c84; font-size: .75rem; }
+.delivery-facts dd { margin: 0; overflow-wrap: anywhere; }
 .credential-box { background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 12px; display: grid; gap: 8px; margin-top: 14px; padding: 12px; }
 .credential-box p { display: grid; gap: 4px; grid-template-columns: 90px minmax(0, 1fr); margin: 0; }
 .credential-box code { overflow-wrap: anywhere; }

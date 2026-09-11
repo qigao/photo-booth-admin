@@ -386,7 +386,7 @@ func main() {
 			customer.POST("/login", customerHandler.Login)
 			customer.GET("/me", customerHandler.Authenticate(), customerHandler.Me)
 			customer.POST("/logout", customerHandler.Authenticate(), customerHandler.Logout)
-			customer.POST("/operator/claims", api.AuthMiddleware(), api.RoleMiddleware("user", "admin"), customerHandler.IssueClaim)
+			customer.POST("/operator/claims", api.AuthMiddleware(), api.RoleMiddleware("user", "admin", "super_admin"), customerHandler.IssueClaim)
 			customer.POST("/claims", customerHandler.Authenticate(), customerHandler.Claim)
 			customer.GET("/albums", customerHandler.Authenticate(), customerHandler.Albums)
 			customer.GET("/albums/:id", customerHandler.Authenticate(), customerHandler.Album)
@@ -425,6 +425,8 @@ func main() {
 				admin.POST("/service/warranties", api.RoleMiddleware("admin", "super_admin"), api.SaveServiceWarranty)
 				admin.POST("/service/requests", api.RoleMiddleware("admin", "super_admin"), api.CreateServiceRequest)
 				admin.PATCH("/service/requests/:id/status", api.RoleMiddleware("admin", "super_admin"), api.UpdateServiceRequestStatus)
+				admin.GET("/photo-delivery", api.RoleMiddleware("admin", "super_admin"), api.ListPhotoDeliveryCollections)
+				admin.GET("/photo-delivery/:id", api.RoleMiddleware("admin", "super_admin"), api.GetPhotoDeliveryCollection)
 
 				// Station management
 				admin.GET("/stations", api.ListStations)
