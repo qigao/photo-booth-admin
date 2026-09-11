@@ -34,13 +34,17 @@ func defaultStationPrintSetting(deviceID, tenantID string) models.DevicePrintSet
 	return models.DevicePrintSetting{DeviceID: deviceID, TenantID: tenantID, Mode: "immediate", Copies: 2, Revision: 0}
 }
 
-func loadStationPrintSetting(db *gorm.DB, station models.Station) (models.DevicePrintSetting, error) {
+func loadDevicePrintSetting(db *gorm.DB, deviceID, tenantID string) (models.DevicePrintSetting, error) {
 	var setting models.DevicePrintSetting
-	err := db.Model(&models.DevicePrintSetting{}).Where("device_id = ? AND tenant_id = ?", station.ID, station.TenantID).First(&setting).Error
+	err := db.Model(&models.DevicePrintSetting{}).Where("device_id = ? AND tenant_id = ?", deviceID, tenantID).First(&setting).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return defaultStationPrintSetting(station.ID, station.TenantID), nil
+		return defaultStationPrintSetting(deviceID, tenantID), nil
 	}
 	return setting, err
+}
+
+func loadStationPrintSetting(db *gorm.DB, station models.Station) (models.DevicePrintSetting, error) {
+	return loadDevicePrintSetting(db, station.ID, station.TenantID)
 }
 
 func GetStationPrintSettings(c *gin.Context) {

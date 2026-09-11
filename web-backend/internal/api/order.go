@@ -203,6 +203,15 @@ func CreatePrintOrder(c *gin.Context) {
 		Order("updated_at DESC").
 		First(&defaultPrinter).Error; err == nil {
 		order.PrinterDeviceID = &defaultPrinter.ID
+		printSettings, settingsErr := loadDevicePrintSetting(tx, defaultPrinter.ID, tenantID)
+		if settingsErr != nil {
+			tx.Rollback()
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve printer settings"})
+			return
+		}
+		order.PrintMode = printSettings.Mode
+		order.PrintCopies = printSettings.Copies
+		order.PrintSettingsRevision = printSettings.Revision
 	}
 
 	if err := tx.Create(&order).Error; err != nil {

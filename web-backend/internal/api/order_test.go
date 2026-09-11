@@ -28,6 +28,7 @@ func setupOrderTestRouter() (*gin.Engine, func()) {
 		&models.Album{},
 		&models.Station{},
 		&models.PrinterDevice{},
+		&models.DevicePrintSetting{},
 		&models.PrintOrder{},
 		&models.PrintOrderItem{},
 		&models.PrintJob{},
@@ -178,6 +179,7 @@ func TestCreatePrintOrderAssignsDefaultPrinterDevice(t *testing.T) {
 		Status:     "active",
 		IsDefault:  true,
 	}).Error)
+	assert.NoError(t, database.DB.Create(&models.DevicePrintSetting{DeviceID: "printer-a", TenantID: "tenant-a", Mode: "deferred", Copies: 3, EnabledPrinter: true, Revision: 4}).Error)
 
 	reqBody := map[string]interface{}{
 		"items": []map[string]interface{}{
@@ -202,6 +204,9 @@ func TestCreatePrintOrderAssignsDefaultPrinterDevice(t *testing.T) {
 	if assert.NotNil(t, created.PrinterDeviceID) {
 		assert.Equal(t, "printer-a", *created.PrinterDeviceID)
 	}
+	assert.Equal(t, "deferred", created.PrintMode)
+	assert.Equal(t, 3, created.PrintCopies)
+	assert.Equal(t, 4, created.PrintSettingsRevision)
 	assert.Equal(t, 5.0, created.TotalAmount)
 
 	var jobs []models.PrintJob

@@ -404,7 +404,7 @@ func TestOperatorPrinterCodeBindsCustomerPrintRequestToActiveDevice(t *testing.T
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.Tenant{}, &models.User{}, &models.PrinterDevice{}, &models.Album{}, &models.Image{}, &models.PrintOrder{}, &models.PrintOrderItem{}, &models.Payment{}, &models.PrintJob{},
-		&models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerPrinterCode{}, &models.CustomerPrintRequest{},
+		&models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerPrinterCode{}, &models.CustomerPrintRequest{}, &models.DevicePrintSetting{},
 	))
 	tenant := models.Tenant{ID: "tenant-printer", Name: "Printer Tenant", Slug: "printer-tenant"}
 	operator := models.User{ID: "operator-printer", Email: "operator-printer@example.test", TenantID: tenant.ID, Role: "admin"}
@@ -412,11 +412,12 @@ func TestOperatorPrinterCodeBindsCustomerPrintRequestToActiveDevice(t *testing.T
 	album := models.Album{ID: "album-printer", Name: "Printer album", TenantID: tenant.ID, UserID: &operator.ID}
 	image := models.Image{ID: "image-printer", URL: "https://origin.example/photo.jpg", StorageKey: "images/printer.jpg", TenantID: tenant.ID, UserID: operator.ID}
 	payment := models.Payment{ID: "payment-printer", OrderID: "order-printer", TenantID: tenant.ID, Provider: "wechat", Currency: "CNY", Amount: 1, Status: "success"}
-	order := models.PrintOrder{ID: "order-printer", UserID: operator.ID, TenantID: tenant.ID, AlbumID: album.ID, PrinterDeviceID: &device.ID, PaymentID: payment.ID, Status: "paid", TotalAmount: 1}
+	order := models.PrintOrder{ID: "order-printer", UserID: operator.ID, TenantID: tenant.ID, AlbumID: album.ID, PrinterDeviceID: &device.ID, PrintMode: "deferred", PrintCopies: 1, PaymentID: payment.ID, Status: "paid", TotalAmount: 1}
 	item := models.PrintOrderItem{ID: "item-printer", PrintOrderID: order.ID, ImageID: image.ID, Quantity: 1, Size: "4x6"}
 	for _, value := range []any{&tenant, &operator, &device, &album, &image, &payment, &order, &item} {
 		require.NoError(t, db.Create(value).Error)
 	}
+	require.NoError(t, db.Create(&models.DevicePrintSetting{DeviceID: device.ID, TenantID: tenant.ID, Mode: "deferred", Copies: 1, EnabledPrinter: true}).Error)
 	identity := customeridentity.New(db, nil)
 	session, err := identity.Login("wechat", "printer-app", "printer-customer")
 	require.NoError(t, err)

@@ -440,6 +440,15 @@ func (h *CustomerHandler) IssuePrinterCode(c *gin.Context) {
 		customerError(c, http.StatusConflict, "conflict", "Printer is disabled")
 		return
 	}
+	settings, err := loadDevicePrintSetting(h.db, device.ID, device.TenantID)
+	if err != nil {
+		customerError(c, http.StatusInternalServerError, "unavailable", "Unable to load printer settings")
+		return
+	}
+	if !settings.EnabledPrinter {
+		customerError(c, http.StatusConflict, "conflict", "Printer is not enabled for customer printing")
+		return
+	}
 	token, err := customerClaimToken()
 	if err != nil {
 		customerError(c, http.StatusInternalServerError, "unavailable", "Unable to issue printer code")
@@ -465,6 +474,15 @@ func (h *CustomerHandler) Printer(c *gin.Context) {
 	device, err := h.customerPrinter(c.Param("token"))
 	if err != nil {
 		customerError(c, http.StatusNotFound, "not_found", "Printer unavailable")
+		return
+	}
+	settings, err := loadDevicePrintSetting(h.db, device.ID, device.TenantID)
+	if err != nil {
+		customerError(c, http.StatusInternalServerError, "unavailable", "Unable to load printer settings")
+		return
+	}
+	if settings.Mode != "deferred" {
+		customerError(c, http.StatusConflict, "conflict", "Order does not use customer-selected printing")
 		return
 	}
 	locationName := strings.TrimSpace(device.Store.Address)
@@ -516,6 +534,17 @@ func (h *CustomerHandler) Print(c *gin.Context) {
 		if order.Payment == nil || order.Payment.Status != "success" || len(order.Items) == 0 {
 			return gorm.ErrDuplicatedKey
 		}
+		printMode := order.PrintMode
+		if printMode != "immediate" && printMode != "deferred" {
+			printSettings, settingsErr := loadDevicePrintSetting(tx, device.ID, device.TenantID)
+			if settingsErr != nil {
+				return settingsErr
+			}
+			printMode = printSettings.Mode
+		}
+		if printMode != "deferred" {
+			return gorm.ErrDuplicatedKey
+		}
 		for _, item := range order.Items {
 			if strings.TrimSpace(item.Image.StorageKey) == "" {
 				return gorm.ErrDuplicatedKey
@@ -553,6 +582,10 @@ func (h *CustomerHandler) customerPrinter(token string) (*models.PrinterDevice, 
 	}
 	var device models.PrinterDevice
 	if err := h.db.Preload("Store").Where("id = ? AND tenant_id = ? AND status <> ?", code.DeviceID, code.TenantID, "disabled").First(&device).Error; err != nil {
+		return nil, gorm.ErrRecordNotFound
+	}
+	settings, err := loadDevicePrintSetting(h.db, device.ID, device.TenantID)
+	if err != nil || !settings.EnabledPrinter {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return &device, nil
@@ -742,7 +775,19 @@ func (h *CustomerHandler) customerAlbum(association models.CustomerAlbum) (gin.H
 	if order.PrinterDevice != nil && strings.TrimSpace(order.PrinterDevice.Name) != "" {
 		deviceName = order.PrinterDevice.Name
 	}
-	copies := 1
+	mode := order.PrintMode
+	if mode != "immediate" && mode != "deferred" {
+		mode = "immediate"
+		if order.PrinterDeviceID != nil && strings.TrimSpace(*order.PrinterDeviceID) != "" {
+			if setting, settingErr := loadDevicePrintSetting(h.db, strings.TrimSpace(*order.PrinterDeviceID), order.TenantID); settingErr == nil {
+				mode = setting.Mode
+			}
+		}
+	}
+	copies := order.PrintCopies
+	if copies < 1 {
+		copies = 1
+	}
 	for _, item := range order.Items {
 		if item.Quantity > copies {
 			copies = item.Quantity
@@ -758,7 +803,7 @@ func (h *CustomerHandler) customerAlbum(association models.CustomerAlbum) (gin.H
 		"photoCount":      len(order.Items),
 		"paid":            paid,
 		"ready":           paid && len(photoIndices) == len(order.Items) && order.Status != "cancelled",
-		"mode":            "immediate",
+		"mode":            mode,
 		"copies":          copies,
 		"paymentStatus":   paymentStatus,
 		"printState":      order.Status,
