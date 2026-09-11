@@ -522,7 +522,7 @@ func main() {
 		// Billing routes
 		billing := apiGroup.Group("/billing")
 		{
-			billing.GET("/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), api.GetTenantBilling)
+			billing.GET("/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant", "super_admin"), api.GetTenantBilling)
 		}
 
 		// Security & Audit routes
@@ -628,7 +628,7 @@ func main() {
 
 			// Payment History
 			payments.GET("/history", api.AuthMiddleware(), paymentHandler.ListUserPaymentHistory)
-			payments.GET("/history/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.ListTenantPaymentHistory)
+			payments.GET("/history/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant", "super_admin"), paymentHandler.ListTenantPaymentHistory)
 			payments.GET("/operations/system", api.AuthMiddleware(), api.SuperAdminMiddleware(), paymentHandler.GetSystemPaymentOperations)
 			payments.GET("/operations/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.GetTenantPaymentOperations)
 		}
