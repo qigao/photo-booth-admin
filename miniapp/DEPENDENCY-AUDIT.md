@@ -1,6 +1,6 @@
 # Miniapp dependency audit
 
-2026-09-11: production audit 0; full audit 18 (1 critical, 9 high, 8 moderate).
+2026-09-11: after adding UnoCSS/Taroify, production audit 2 (1 high, 1 low); full audit 20 (1 critical, 10 high, 8 moderate, 1 low).
 
 Direct advisory-bearing development dependencies (propagated parent findings are omitted below):
 
@@ -16,10 +16,10 @@ Direct advisory-bearing development dependencies (propagated parent findings are
 - `image-size` (high): [image-size: ICNS parser allows denial of service through an infinite loop](https://github.com/advisories/GHSA-w3rx-r6r6-pgpr); affected `<=2.0.2`.
 - `image-size` (high): [image-size: JXL and HEIF parsers allow denial of service through infinite loops](https://github.com/advisories/GHSA-5p2g-fcmc-qvqq); affected `<=2.0.2`.
 
-The package-lock pins the complete resolution. Build-only dependency findings remain disclosed; npm audit fix suggesting Taro downgrades is not applied. Both native production targets must be rebuilt after changing overrides.
+The package-lock pins the complete resolution. Build-only dependency findings remain disclosed; the production Vite findings are inherited from `@tarojs/plugin-framework-react@4.2.1`. `npm audit fix --force` suggests a Taro downgrade and is not applied. Both native production targets must be rebuilt after changing overrides.
 
 ## Verified compatible fix
 
 Pinned `http-cache-semantics` to4.2.0, removing its [cache-control parsing ReDoS advisory](https://github.com/advisories/GHSA-rc47-6667-2j5j). The legacy got8/cacheable-request2 consumer was exercised against a local HTTP server: the second request uses the stored response without another network request. UTF-8 query-string compatibility is also covered. Clean npm10 installation, all15 client tests, typecheck and both native builds are required for this override.
 
-`decode-uri-component`0.5.0 cannot be directly substituted: its ESM export is incompatible with the existing CommonJS query-string consumer (`decodeComponent is not a function`), reproduced in a focused test. That override was removed. Resolving this remaining advisory needs a coordinated consumer upgrade, not a global override. Current registry versions of decompress, git-clone and image-size still fall in their reported affected ranges. No claim is made that the remaining18 development findings are resolved.
+`decode-uri-component`0.5.0 cannot be directly substituted: its ESM export is incompatible with the existing CommonJS query-string consumer (`decodeComponent is not a function`), reproduced in a focused test. That override was removed. Resolving this remaining advisory needs a coordinated consumer upgrade, not a global override. Current registry versions of decompress, git-clone and image-size still fall in their reported affected ranges. No claim is made that the remaining findings are resolved.

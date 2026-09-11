@@ -18,7 +18,7 @@ npm run build:alipay
 
 产物分别为 `dist/weapp` 与 `dist/alipay`，两者可同时存在。未设置 origin 仍可检查编译，但实际请求会给出“请联系运营方设置 HTTPS API 地址并重新构建小程序”，不会模拟身份或使用测试 token。origin 必须是没有路径、查询或认证信息的 HTTPS origin。
 
-结构根据 npm `@tarojs/cli@4.2.1/templates/default` 的 React / TypeScript / Webpack5 模板与官方编译配置适配，仅保留两个目标平台。所有 Taro 包固定 4.2.1，React 18.3.1，TypeScript 5.9.2；依赖修复后的 Webpack 为 5.110.3。Taro 的旧 webpackbar 向新版 ProgressPlugin 传入废弃参数，因此只关闭构建进度条；编译检查保留。
+结构根据 npm `@tarojs/cli@4.2.1/templates/default` 的 React / TypeScript / Webpack5 模板与官方编译配置适配，仅保留两个目标平台。所有 Taro 包固定 4.2.1，React 18.3.1，TypeScript 5.9.2；依赖修复后的 Webpack 为 5.110.3。样式基础采用 `unocss@66.6.8` + `unocss-applet`，组件采用 `@taroify/core@0.9.2`，设计 token 位于 `src/app.scss`，UnoCSS 规则位于 `unocss.config.ts`。Taro 的旧 webpackbar 向新版 ProgressPlugin 传入废弃参数，因此只关闭构建进度条；编译检查保留。
 
 ## 平台开发工具配置
 
@@ -48,7 +48,7 @@ npm run build:alipay
 
 固定的 transitive overrides 修复 Swiper 原型污染、esbuild 开发服务跨域、qs 拒绝服务、UUID 越界、webpack/dev-server 漏洞、PostCSS 和 serialize-javascript。Swiper 12 的 override 只对本项目两个原生目标验证；未支持或验证 H5 构建。Webpack dev server 没有在此项目启动。
 
-`npm audit --omit=dev`：0。完整 `npm audit`：18 项（1 critical / 9 high / 8 moderate），仍来自 Taro CLI 的模板下载/诊断和附带测试工具，详情见 `DEPENDENCY-AUDIT.md`。未降级 Taro 或强制替换旧下载工具的主要 API 来掩盖这些结果；不要使用此 CLI 从不可信仓库下载模板。后续 Taro 更新需重新检查，已构建小程序不包含这些 Node 工具。
+`npm audit --omit=dev`：2 项（1 high / 1 low），来自 Taro React 运行时依赖链中的 Vite；完整 `npm audit`：20 项（1 critical / 10 high / 8 moderate / 1 low），仍主要来自 Taro CLI 的模板下载/诊断和附带测试工具，详情见 `DEPENDENCY-AUDIT.md`。未使用会降级 Taro 或产生 breaking change 的 `npm audit fix --force` 来掩盖这些结果；不要使用此 CLI 从不可信仓库下载模板。后续 Taro 更新需重新检查，已构建小程序不包含这些 Node 工具。
 
 ## 官方来源
 
