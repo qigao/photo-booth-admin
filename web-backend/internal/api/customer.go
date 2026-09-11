@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -54,7 +55,8 @@ func (h *CustomerHandler) Login(c *gin.Context) {
 	var request customerLoginRequest
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil || strings.TrimSpace(request.Provider) != request.Provider || strings.TrimSpace(request.Code) != request.Code {
+	var trailing any
+	if err := decoder.Decode(&request); err != nil || decoder.Decode(&trailing) != io.EOF || strings.TrimSpace(request.Provider) != request.Provider || strings.TrimSpace(request.Code) != request.Code {
 		customerError(c, http.StatusUnprocessableEntity, "invalid_request", "Invalid login request")
 		return
 	}

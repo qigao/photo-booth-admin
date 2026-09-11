@@ -107,4 +107,15 @@ func TestWechatCustomerAuthenticatorExchangesCodeWithoutReturningSessionKey(t *t
 	require.NotEqual(t, "do-not-forward", identity.Subject)
 }
 
+func TestCustomerLoginRejectsTrailingJSON(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := newCustomerAPIHandler(t)
+	r := gin.New()
+	r.POST("/api/customer/login", handler.Login)
+
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/customer/login", jsonBody(`{"provider":"wechat","code":"one"}{}`)))
+	require.Equal(t, http.StatusUnprocessableEntity, response.Code)
+}
+
 func jsonBody(value string) *strings.Reader { return strings.NewReader(value) }
