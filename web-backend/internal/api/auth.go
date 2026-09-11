@@ -16,10 +16,11 @@ import (
 )
 
 type LoginRequest struct {
-	Email      string `json:"email"`
-	Username   string `json:"username"`
-	TenantSlug string `json:"tenant_slug"`
-	Password   string `json:"password" binding:"required"`
+	Email        string `json:"email"`
+	Username     string `json:"username"`
+	OperatorSlug string `json:"operator_slug"`
+	TenantSlug   string `json:"tenant_slug"`
+	Password     string `json:"password" binding:"required"`
 }
 
 type PaymentAccessRequest struct {
@@ -48,9 +49,13 @@ func Login(c *gin.Context) {
 	if identifier == "" {
 		identifier = strings.TrimSpace(req.Email)
 	}
-	email, tenant, err := tenantLoginEmail(identifier, tenantSlugFromRequest(c, req.TenantSlug))
+	scopeSlug := strings.TrimSpace(req.OperatorSlug)
+	if scopeSlug == "" {
+		scopeSlug = strings.TrimSpace(req.TenantSlug)
+	}
+	email, tenant, err := tenantLoginEmail(identifier, tenantSlugFromRequest(c, scopeSlug))
 	if err != nil {
-		LogSecurityEvent(c, "", identifier, "", "login", "denied", "Invalid tenant or username")
+		LogSecurityEvent(c, "", identifier, "", "login", "denied", "Invalid operator or username")
 		c.JSON(tenantNotFoundStatus(err), gin.H{"error": "Invalid credentials"})
 		return
 	}
@@ -70,7 +75,7 @@ func Login(c *gin.Context) {
 		return
 	}
 	if tenant == nil && user.Role != "super_admin" {
-		LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "login", "denied", "Tenant context missing")
+		LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "login", "denied", "Operator context missing")
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
 		return
 	}
@@ -158,6 +163,7 @@ func authUserResponse(user models.User) gin.H {
 		"id":                       user.ID,
 		"email":                    user.Email,
 		"tenant_id":                user.TenantID,
+		"operator_id":              user.TenantID,
 		"role":                     user.Role,
 		"contact_name":             user.ContactName,
 		"phone":                    user.Phone,
@@ -287,8 +293,11 @@ func ListAllUsers(c *gin.Context) {
 
 	type UserWithTenant struct {
 		models.User
-		TenantName string `json:"tenant_name"`
-		TenantSlug string `json:"tenant_slug"`
+		TenantName   string `json:"tenant_name"`
+		TenantSlug   string `json:"tenant_slug"`
+		OperatorName string `json:"operator_name"`
+		OperatorSlug string `json:"operator_slug"`
+		OperatorID   string `json:"operator_id"`
 	}
 
 	var users []UserWithTenant
@@ -309,6 +318,9 @@ func ListAllUsers(c *gin.Context) {
 	}
 	for idx := range users {
 		users[idx].User = baseUsers[idx]
+		users[idx].OperatorID = users[idx].TenantID
+		users[idx].OperatorName = users[idx].TenantName
+		users[idx].OperatorSlug = users[idx].TenantSlug
 		sanitizeUserMQTT(&users[idx].User)
 	}
 

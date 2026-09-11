@@ -19,7 +19,7 @@ export function DevicesPage({ client, canManage, onCommand }: DevicesPageProps) 
   const load = () => {
     setLoading(true)
     setError('')
-    client.get<unknown>('/api/v1/tenant/stations').then(response => setDevices(normalizeLegacyDevicesResponse(response))).catch(cause => {
+    client.get<unknown>('/api/v1/operator/stations').then(response => setDevices(normalizeLegacyDevicesResponse(response))).catch(cause => {
       setError(cause instanceof ApiError && cause.status === 403 ? '当前角色没有设备查看权限。' : '设备列表暂不可用，请稍后重试。')
     }).finally(() => setLoading(false))
   }
@@ -38,7 +38,7 @@ export function DevicesPage({ client, canManage, onCommand }: DevicesPageProps) 
     setRegistering(true)
     setRegisterError('')
     try {
-      await client.post('/api/v1/tenant/stations', { name: form.name.trim(), type: form.model, location: form.location.trim(), serial: form.serial.trim() })
+      await client.post('/api/v1/operator/stations', { name: form.name.trim(), type: form.model, location: form.location.trim(), serial: form.serial.trim() })
       setRegisterOpen(false)
       setForm({ name: '', serial: '', model: 'booth', location: '' })
       load()

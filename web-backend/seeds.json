@@ -130,24 +130,24 @@
         { "id": "manage_users", "label": "User Governance", "description": "Invite, promote, and manage team members", "category": "Administration" },
         { "id": "payment_setup", "label": "Payment Integration", "description": "Configure WeChat and Alipay merchant settings", "category": "Administration" },
         { "id": "view_billing", "label": "Billing & Quotas", "description": "Access subscription, payment, and usage reports", "category": "Administration" },
-        { "id": "global_billing", "label": "Global Billing Reports", "description": "View cross-tenant financial data", "category": "Administration" },
-        { "id": "system_dashboard", "label": "Global Monitor", "description": "Multi-tenant system-wide overview", "category": "System Architecture" },
+        { "id": "global_billing", "label": "Global Billing Reports", "description": "View cross-operator financial data", "category": "Administration" },
+        { "id": "system_dashboard", "label": "Global Monitor", "description": "Multi-operator system-wide overview", "category": "System Architecture" },
         { "id": "access_control", "label": "Identity Matrix", "description": "Manage permissions and security policies", "category": "System Architecture" },
         { "id": "view_audit", "label": "Security Auditing", "description": "Access authentication and security logs", "category": "System Architecture" }
       ],
       "roles": [
         {
           "id": "user",
-          "label": "Tenant User",
+          "label": "Operator User",
           "color": "#10b981",
           "description": "Basic member with upload and viewing rights",
           "permissions": ["view_dashboard", "view_gallery", "upload", "manage_own_content"]
         },
         {
           "id": "admin",
-          "label": "Tenant Admin",
+          "label": "Operator Admin",
           "color": "#f59e0b",
-          "description": "Organization administrator with full tenant control",
+          "description": "Organization administrator with full operator control",
           "permissions": [
             "view_dashboard", "view_gallery", "upload", "manage_own_content",
             "view_analytics", "view_map", "manage_stations", "print_management",
@@ -172,7 +172,7 @@
           "id": "accountant",
           "label": "Financial Auditor",
           "color": "#ec4899",
-          "description": "Tenant finance role with payment and audit visibility",
+          "description": "Operator finance role with payment and audit visibility",
           "permissions": ["view_dashboard", "view_billing", "global_billing", "view_audit"]
         },
         {

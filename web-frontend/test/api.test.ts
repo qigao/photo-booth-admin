@@ -35,7 +35,7 @@ test('ApiClient sends JSON PUT requests with bearer credentials', async () => {
     },
   })
 
-  await client.put('/api/v1/tenant/settings', { name: 'Studio' })
+  await client.put('/api/v1/operator/settings', { name: 'Studio' })
 
   assert.equal(request?.method, 'PUT')
   assert.equal(request?.headers.get('content-type'), 'application/json')
@@ -56,13 +56,13 @@ test('ApiClient exposes backend error status and message', async () => {
   })
 })
 
-test('createLoginPayload trims identifiers and omits an empty tenant slug', () => {
-  assert.deepEqual(createLoginPayload({ email: '  admin@example.com ', password: 'secret', tenantSlug: '  frame-studio ' }), {
+test('createLoginPayload trims identifiers and omits an empty operator slug', () => {
+  assert.deepEqual(createLoginPayload({ email: '  admin@example.com ', password: 'secret', operatorSlug: '  frame-studio ' }), {
     email: 'admin@example.com',
     password: 'secret',
-    tenant_slug: 'frame-studio',
+    operator_slug: 'frame-studio',
   })
-  assert.deepEqual(createLoginPayload({ email: 'admin@example.com', password: 'secret', tenantSlug: ' ' }), {
+  assert.deepEqual(createLoginPayload({ email: 'admin@example.com', password: 'secret', operatorSlug: ' ' }), {
     email: 'admin@example.com',
     password: 'secret',
   })

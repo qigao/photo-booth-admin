@@ -16,15 +16,15 @@ export function resolveApiUrl(baseUrl: string, path: string): string {
 export type LoginCredentials = {
   email: string
   password: string
-  tenantSlug?: string
+  operatorSlug?: string
 }
 
-export function createLoginPayload(credentials: LoginCredentials): { email: string; password: string; tenant_slug?: string } {
-  const tenantSlug = credentials.tenantSlug?.trim()
+export function createLoginPayload(credentials: LoginCredentials): { email: string; password: string; operator_slug?: string } {
+  const operatorSlug = credentials.operatorSlug?.trim()
   return {
     email: credentials.email.trim(),
     password: credentials.password,
-    ...(tenantSlug ? { tenant_slug: tenantSlug } : {}),
+    ...(operatorSlug ? { operator_slug: operatorSlug } : {}),
   }
 }
 

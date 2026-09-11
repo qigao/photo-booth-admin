@@ -30,6 +30,16 @@ func TestTenantSlugFromRequestUsesExplicitOrHeaderSlug(t *testing.T) {
 	assert.Equal(t, "tenant-a", tenantSlugFromRequest(c, ""))
 }
 
+func TestTenantSlugFromRequestAcceptsOperatorHeaderAlias(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	req, _ := http.NewRequest(http.MethodPost, "/api/auth/login", nil)
+	req.Header.Set("X-Operator-Slug", "operator-a")
+	c.Request = req
+
+	assert.Equal(t, "operator-a", tenantSlugFromRequest(c, ""))
+}
+
 func TestNormalizeTenantSlugReservesFilesButNotLegacyS3(t *testing.T) {
 	_, err := normalizeTenantSlug("files")
 	assert.Error(t, err)

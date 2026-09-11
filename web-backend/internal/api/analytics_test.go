@@ -94,6 +94,8 @@ func TestGetAnalytics(t *testing.T) {
 	assert.Equal(t, float64(1), overview["billable_photos"])
 	assert.Equal(t, float64(1024), overview["storage_quota"])
 	assert.Equal(t, float64(1), overview["total_tags"])
+	assert.Equal(t, float64(0), overview["total_operators"])
+	assert.NotNil(t, resp["operators"])
 
 	topTags := resp["topTags"].([]interface{})
 	assert.Equal(t, 1, len(topTags))
@@ -139,6 +141,8 @@ func TestGetAnalyticsGlobalUserCountExcludesSuperAdminAndDeletedUsers(t *testing
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	overview := resp["overview"].(map[string]interface{})
 	assert.Equal(t, float64(2), overview["total_users"])
+	assert.Equal(t, float64(2), overview["total_operators"])
+	assert.NotNil(t, resp["operators"])
 }
 
 func TestGetAnalyticsRejectsPrinterStore(t *testing.T) {

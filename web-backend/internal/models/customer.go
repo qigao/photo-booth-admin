@@ -9,7 +9,7 @@ import (
 
 // CustomerAccount is the durable identity shared by a customer's platform logins.
 // It is intentionally separate from User: customers do not receive operator roles
-// or tenant-scoped administrative credentials.
+// or operator-scoped administrative credentials.
 type CustomerAccount struct {
 	ID         string         `gorm:"primaryKey" json:"id"`
 	MergedInto *string        `gorm:"index" json:"-"`

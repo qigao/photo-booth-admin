@@ -77,6 +77,9 @@ func tenantSlugFromRequest(c *gin.Context, explicit string) string {
 	if slug := strings.TrimSpace(explicit); slug != "" {
 		return slug
 	}
+	if slug := strings.TrimSpace(c.GetHeader("X-Operator-Slug")); slug != "" {
+		return slug
+	}
 	if slug := strings.TrimSpace(c.GetHeader("X-Tenant-Slug")); slug != "" {
 		return slug
 	}

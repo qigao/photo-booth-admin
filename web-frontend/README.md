@@ -16,4 +16,4 @@ npm run preview
 
 Only public origins belong in `VITE_*` variables. Never put JWT signing keys, MQTT credentials, storage credentials, or payment secrets in this package.
 
-The current build includes session bootstrap, Go analytics overview cards and detailed trends, tenant-scoped station status and commands, device realtime events and command acknowledgements, plus gallery, paginated order, role-aware member directory, and tenant settings views. Existing EJS pages remain in the legacy Node application while feature-by-feature SPA migration proceeds.
+The current build includes session bootstrap, Go analytics overview cards and detailed trends, operator-scoped station status and commands, device realtime events and command acknowledgements, plus gallery, paginated order, role-aware member directory, and operator settings views. Existing EJS pages remain in the legacy Node application while feature-by-feature SPA migration proceeds.

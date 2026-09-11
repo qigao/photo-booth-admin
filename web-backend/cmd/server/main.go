@@ -178,6 +178,9 @@ func installVersionedAPIAlias(r *gin.Engine) {
 		if suffix == "" {
 			suffix = "/"
 		}
+		if suffix == "/operator" || strings.HasPrefix(suffix, "/operator/") {
+			suffix = "/tenant" + strings.TrimPrefix(suffix, "/operator")
+		}
 		c.Request.URL.Path = "/api" + suffix
 		c.Request.URL.RawPath = ""
 		r.HandleContext(c)
@@ -405,7 +408,7 @@ func main() {
 			tenant.POST("/gallery/:slug/delivery-address", api.SubmitPublicDeliveryAddress)
 			tenant.POST("/gallery/:slug/cancel-payment/:id", paymentHandler.ClosePublicGalleryPayment)
 
-			// Tenant Admin routes (Disty managing their own tenant)
+			// Operator Admin routes (Disty managing their own operator)
 			admin := tenant.Group("")
 			admin.Use(api.AuthMiddleware(), api.AdminMiddleware())
 			{

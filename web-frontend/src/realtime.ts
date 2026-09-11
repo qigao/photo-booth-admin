@@ -1,14 +1,14 @@
 export type RealtimeEvent = {
   id: string
   type: string
-  tenantId?: string
+  operatorId?: string
   message?: string
   at?: number
   payload?: unknown
 }
 
 export type RealtimeMessage = Required<Pick<RealtimeEvent, 'id' | 'type'>> & {
-  tenantId?: string
+  operatorId?: string
   message: string
   at: number
 }
@@ -35,11 +35,11 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
 
   const directId = stringField(input.id)
   if (directId) {
-    const tenantId = stringField(input.tenantId)
+    const operatorId = stringField(input.operatorId) ?? stringField(input.tenantId)
     return {
       id: directId,
       type,
-      ...(tenantId ? { tenantId } : {}),
+      ...(operatorId ? { operatorId } : {}),
       message: stringField(input.message),
       at: typeof input.at === 'number' ? input.at : undefined,
     }
@@ -49,41 +49,41 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
   if (type === 'ack') {
     const id = stringField(input.payload.id)
     if (!id || typeof input.payload.ok !== 'boolean') return null
-    const tenantId = stringField(input.payload.tenant_id)
+    const operatorId = stringField(input.payload.operator_id) ?? stringField(input.payload.tenant_id)
     return {
       id,
       type,
-      ...(tenantId ? { tenantId } : {}),
+      ...(operatorId ? { operatorId } : {}),
       message: input.payload.ok ? '命令已确认' : `命令失败${stringField(input.payload.error) ? `：${stringField(input.payload.error)}` : ''}`,
       at: typeof input.payload.at === 'number' ? input.payload.at : 0,
     }
   }
 
   if (type !== 'device.runtime') return null
-  const tenantId = stringField(input.payload.tenant_id)
+  const operatorId = stringField(input.payload.operator_id) ?? stringField(input.payload.tenant_id)
   const deviceId = stringField(input.payload.device_id)
   const kind = stringField(input.payload.kind)
   const seenAt = stringField(input.payload.seen_at)
-  if (!tenantId || !deviceId || !kind || !seenAt) return null
+  if (!operatorId || !deviceId || !kind || !seenAt) return null
   const parsedAt = Date.parse(seenAt)
   return {
     id: `device.runtime:${deviceId}:${kind}:${seenAt}`,
     type,
-    tenantId,
+    operatorId,
     message: stringField(input.payload.message) ?? `${deviceId} ${kind} 状态更新`,
     at: Number.isNaN(parsedAt) ? 0 : parsedAt,
   }
 }
 
-export function reduceRealtime(state: RealtimeState, event: RealtimeEvent, tenantId?: string): RealtimeState {
+export function reduceRealtime(state: RealtimeState, event: RealtimeEvent, operatorId?: string): RealtimeState {
   if (!event.id || state.seen.includes(event.id)) return state
-  if (tenantId && event.tenantId && event.tenantId !== tenantId) return state
+  if (operatorId && event.operatorId && event.operatorId !== operatorId) return state
   if (event.type !== 'device.runtime' && event.type !== 'ack') return state
 
   const message: RealtimeMessage = {
     id: event.id,
     type: event.type,
-    tenantId: event.tenantId,
+    operatorId: event.operatorId,
     message: event.message ?? (event.type === 'ack' ? 'Command acknowledgement received' : 'Device status updated'),
     at: event.at ?? Date.now(),
   }

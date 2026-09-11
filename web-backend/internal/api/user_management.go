@@ -496,7 +496,7 @@ func normalizeManagedUserEmail(email, tenantID string) (string, error) {
 	}
 
 	if err := ensureTenantExists(strings.TrimSpace(tenantID)); err != nil {
-		return "", errors.New("tenant not found")
+		return "", errors.New("operator not found")
 	}
 	return managedLoginEmail(identifier), nil
 }
@@ -547,7 +547,7 @@ func resolveManagedTenantID(actorRole, currentTenantID, requestedTenantID string
 		return "", http.StatusForbidden, errors.New("Only admins can manage users")
 	}
 	if strings.TrimSpace(currentTenantID) == "" {
-		return "", http.StatusUnauthorized, errors.New("Tenant context missing")
+		return "", http.StatusUnauthorized, errors.New("Operator context missing")
 	}
 	return currentTenantID, http.StatusOK, nil
 }

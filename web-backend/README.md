@@ -16,10 +16,10 @@ The Go baseline routes remain available under `/api` for rollback compatibility.
 
 ## Runtime responsibilities
 
-- HTTP JSON API, authentication, tenant authorization, media and payment workflows;
+- HTTP JSON API, authentication, operator authorization, media and payment workflows;
 - opaque customer miniapp sessions, album claims, photo delivery, and account-link flows under `/api/v1/customer`; platform secrets stay server-side and customer sessions are separate from operator JWTs;
 - MQTT connection, topic validation, principal/ACL synchronization, expiry, tracing, outbox/reconnect and device commands;
-- authenticated tenant-scoped realtime WebSocket events.
+- authenticated operator-scoped realtime WebSocket events.
 
 The service must not serve the static SPA and must not expose MQTT passwords to browser clients. Configure CORS and WebSocket origins with the exact deployed frontend/miniapp origins.
 

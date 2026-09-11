@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/besscroft/picimpact/backend/internal/api"
@@ -302,15 +303,20 @@ func TestVersionedAPIAliasReachesLegacyRoute(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.GET("/api/ping", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+	r.GET("/api/tenant/ping", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true, "scope": "operator"}) })
 	installVersionedAPIAlias(r)
 
-	for _, path := range []string{"/api/ping", "/api/v1/ping"} {
+	for _, path := range []string{"/api/ping", "/api/v1/ping", "/api/v1/tenant/ping", "/api/v1/operator/ping"} {
 		t.Run(path, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, path, nil)
 			response := httptest.NewRecorder()
 			r.ServeHTTP(response, request)
 			assert.Equal(t, http.StatusOK, response.Code)
-			assert.JSONEq(t, `{"ok":true}`, response.Body.String())
+			if strings.Contains(path, "/tenant/") || strings.Contains(path, "/operator/") {
+				assert.JSONEq(t, `{"ok":true,"scope":"operator"}`, response.Body.String())
+			} else {
+				assert.JSONEq(t, `{"ok":true}`, response.Body.String())
+			}
 		})
 	}
 }

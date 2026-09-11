@@ -93,8 +93,23 @@ func TestLogin(t *testing.T) {
 		assert.NotNil(t, resp["token"])
 		user, _ := resp["user"].(map[string]any)
 		assert.Equal(t, true, user["password_change_required"])
+		assert.Equal(t, "def-tenant", user["operator_id"])
 		assert.NotEmpty(t, w.Result().Cookies())
 		assert.Equal(t, middleware.AuthCookieName, w.Result().Cookies()[0].Name)
+	})
+
+	t.Run("Operator slug is accepted as the public scope name", func(t *testing.T) {
+		reqBody := map[string]string{
+			"username":      "login",
+			"password":      pw,
+			"operator_slug": "default",
+		}
+		body, _ := json.Marshal(reqBody)
+		req, _ := http.NewRequest("POST", "/api/auth/login", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
 	})
 
 	t.Run("Failed Login - Wrong Password", func(t *testing.T) {

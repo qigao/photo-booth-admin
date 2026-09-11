@@ -14,6 +14,7 @@ import { SettingsPage } from './SettingsPage'
 import { createStationCommand, normalizeStationsResponse, stationCommands, stationStatus, type Station } from './stations'
 import { legacyNavigation, legacyNavigationGroups } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
+import { operatorTerminology } from './terminology'
 import { UsersPage } from './UsersPage'
 import './styles.css'
 
@@ -26,6 +27,7 @@ type SessionUser = {
   id?: string
   email?: string
   role?: string
+  operator_id?: string
   tenant_id?: string
 }
 
@@ -40,7 +42,7 @@ export function App() {
   const [commandState, setCommandState] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
-  const [credentials, setCredentials] = useState<LoginCredentials>({ email: '', password: '', tenantSlug: '' })
+  const [credentials, setCredentials] = useState<LoginCredentials>({ email: '', password: '', operatorSlug: '' })
   const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
   const client = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl, token: () => sessionStorage.getItem('frame.session') || '' }), [])
 
@@ -71,7 +73,8 @@ export function App() {
       socket.onmessage = event => {
         try {
           const normalized = normalizeRealtimeEvent(JSON.parse(event.data) as unknown)
-          if (normalized && (!user?.tenant_id || !normalized.tenantId || normalized.tenantId === user.tenant_id)) dispatch(normalized)
+          const operatorId = user?.operator_id ?? user?.tenant_id
+          if (normalized && (!operatorId || !normalized.operatorId || normalized.operatorId === operatorId)) dispatch(normalized)
         } catch { setError('实时消息格式无法识别') }
       }
       socket.onclose = () => { setConnected(false); if (!stopped) window.setTimeout(connect, 2000) }
@@ -79,7 +82,7 @@ export function App() {
     }
     connect()
     return () => { stopped = true; socket?.close() }
-  }, [user?.id, user?.tenant_id])
+  }, [user?.id, user?.operator_id, user?.tenant_id])
 
   const loadSession = async () => {
     try {
@@ -104,7 +107,7 @@ export function App() {
         return
       }
       try {
-        const stationResponse = await client.get<unknown>('/api/v1/tenant/stations')
+        const stationResponse = await client.get<unknown>('/api/v1/operator/stations')
         setStations(normalizeStationsResponse(stationResponse))
       } catch {
         setStationError('设备列表暂不可用')
@@ -153,7 +156,7 @@ export function App() {
     if (!command) return
     setCommandState(current => ({ ...current, [stationId]: '正在提交…' }))
     try {
-      await client.post(`/api/v1/tenant/stations/${encodeURIComponent(stationId)}/command`, command)
+      await client.post(`/api/v1/operator/stations/${encodeURIComponent(stationId)}/command`, command)
       setCommandState(current => ({ ...current, [stationId]: '已提交，等待设备确认' }))
     } catch (cause) {
       const message = cause instanceof ApiError ? cause.message : '命令提交失败'
@@ -209,8 +212,8 @@ export function App() {
           <input id="login-email" name="email" type="email" autoComplete="username" value={credentials.email} onChange={event => setCredentials(current => ({ ...current, email: event.target.value }))} required />
           <label htmlFor="login-password">密码</label>
           <input id="login-password" name="password" type="password" autoComplete="current-password" value={credentials.password} onChange={event => setCredentials(current => ({ ...current, password: event.target.value }))} required />
-          <label htmlFor="login-tenant">租户标识（可选）</label>
-          <input id="login-tenant" name="tenant_slug" autoComplete="organization" value={credentials.tenantSlug} onChange={event => setCredentials(current => ({ ...current, tenantSlug: event.target.value }))} />
+          <label htmlFor="login-operator">{operatorTerminology.identifierLabel}</label>
+          <input id="login-operator" name="operator_slug" autoComplete="organization" value={credentials.operatorSlug} onChange={event => setCredentials(current => ({ ...current, operatorSlug: event.target.value }))} />
           <button type="submit" className="primary-button" disabled={loading}>{loading ? '登录中…' : '登录'}</button>
         </form>
       </section>}
@@ -239,7 +242,7 @@ export function App() {
         {dashboardError && <p className="inline-error" role="status">{dashboardError}</p>}
         {loading ? <div className="card-grid" aria-label="正在加载统计数据">{Array.from({ length: 6 }, (_, index) => <div className="stat-card skeleton" key={index} />)}</div>
           : cards.length > 0 ? <div className="card-grid">{cards.map(card => <article className="stat-card" key={card.key}><span>{card.label}</span><strong>{card.value}</strong></article>)}</div>
-          : <p className="empty-state">登录后将显示当前租户的运营统计。</p>}
+          : <p className="empty-state">{operatorTerminology.analyticsEmpty}</p>}
       </section>
 
       <section className="stations-panel" aria-labelledby="stations-title" aria-busy={loading}>

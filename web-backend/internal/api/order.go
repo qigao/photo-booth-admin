@@ -92,7 +92,7 @@ func CreatePrintOrder(c *gin.Context) {
 	var tenant models.Tenant
 	if err := tx.Where("id = ?", tenantID).First(&tenant).Error; err != nil {
 		tx.Rollback()
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid tenant"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid operator"})
 		return
 	}
 

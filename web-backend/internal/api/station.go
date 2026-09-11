@@ -247,7 +247,7 @@ func dispatchBroadcastStationCommandForActor(actor stationCommandActor, input st
 	if actor.Role == "super_admin" {
 		var tenant models.Tenant
 		if err := database.DB.Select("id").Where("id = ?", tenantID).First(&tenant).Error; err != nil {
-			return tenantID, "", &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "Unknown tenant", Err: err}
+			return tenantID, "", &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "Unknown operator", Err: err}
 		}
 	}
 	resolvedPayload, err := resolvePersistedPricingCommandPayload(tenantID, input.Type, input.Payload)

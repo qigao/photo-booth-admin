@@ -32,7 +32,7 @@ func canManageTenantSettings(role string) bool {
 
 func requireTenantSettingsManager(c *gin.Context) bool {
 	if !canManageTenantSettings(c.GetString("user_role")) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Only tenant admins can access tenant settings"})
+		c.JSON(http.StatusForbidden, gin.H{"error": "Only operator admins can access operator settings"})
 		return false
 	}
 	return true
@@ -130,7 +130,7 @@ func GetTenantSettings(c *gin.Context) {
 
 	tenantID := GetTenantID(c)
 	if tenantID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Tenant context missing"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Operator context missing"})
 		return
 	}
 
@@ -150,7 +150,7 @@ func UpdateTenantSettings(c *gin.Context) {
 
 	tenantID := GetTenantID(c)
 	if tenantID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Tenant context missing"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Operator context missing"})
 		return
 	}
 
@@ -214,7 +214,7 @@ func UpdateTenantSettings(c *gin.Context) {
 		return tx.Model(&models.Tenant{}).Where("id = ?", tenantID).Updates(updates).Error
 	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update tenant settings"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update operator settings"})
 		return
 	}
 

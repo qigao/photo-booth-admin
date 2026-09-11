@@ -21,7 +21,7 @@ export function PrintSettingsPage({ client, deviceId, canManage, onBack }: Print
     let cancelled = false
     setLoading(true)
     setError('')
-    client.get<unknown>(`/api/v1/tenant/stations/${encodeURIComponent(deviceId)}/print-settings`).then(response => {
+    client.get<unknown>(`/api/v1/operator/stations/${encodeURIComponent(deviceId)}/print-settings`).then(response => {
       if (!cancelled) setSettings(normalizePrintSettings(response))
     }).catch(cause => {
       if (!cancelled) setError(cause instanceof ApiError && cause.status === 404 ? '设备不存在或已移除。' : '打印设置暂不可用，请稍后重试。')
@@ -37,7 +37,7 @@ export function PrintSettingsPage({ client, deviceId, canManage, onBack }: Print
     setSaved(false)
     setError('')
     try {
-      const response = await client.put<unknown>(`/api/v1/tenant/stations/${encodeURIComponent(deviceId)}/print-settings`, createPrintSettingsPayload(settings))
+      const response = await client.put<unknown>(`/api/v1/operator/stations/${encodeURIComponent(deviceId)}/print-settings`, createPrintSettingsPayload(settings))
       setSettings(normalizePrintSettings(response))
       setSaved(true)
     } catch (cause) {

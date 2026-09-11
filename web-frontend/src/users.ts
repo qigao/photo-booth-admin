@@ -2,7 +2,7 @@ export type ManagedUser = {
   id: string
   email: string
   role: string
-  tenant_id: string
+  operator_id: string
   contact_name: string
   phone: string
   created_at: string
@@ -20,7 +20,7 @@ export function normalizeUsersResponse(payload: unknown): ManagedUser[] {
       id: value.id.trim(),
       email: value.email.trim(),
       role: value.role.trim(),
-      tenant_id: typeof value.tenant_id === 'string' ? value.tenant_id.trim() : '',
+      operator_id: typeof value.operator_id === 'string' ? value.operator_id.trim() : (typeof value.tenant_id === 'string' ? value.tenant_id.trim() : ''),
       contact_name: typeof value.contact_name === 'string' ? value.contact_name.trim() : '',
       phone: typeof value.phone === 'string' ? value.phone.trim() : '',
       created_at: typeof value.created_at === 'string' ? value.created_at : '',

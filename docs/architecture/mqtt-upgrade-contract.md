@@ -22,9 +22,9 @@ Supported baseline command types include `start_app`, `stop_app`, `restart_app`,
 - Outbound messages receive a positive `expires_at` Unix timestamp when absent; expired inbound messages are rejected.
 - Device commands use QoS 1. Event messages use the Go service's topic-derived QoS policy.
 - Topic filters are validated according to MQTT wildcard placement rules.
-- Principal/ACL scope is derived from tenant, group, device, and policy role; a browser or miniapp cannot select another tenant's topic.
+- Principal/ACL scope is derived from operator, group, device, and policy role; the persisted `tenant_id` is the compatibility name. A browser or miniapp cannot select another operator's topic.
 - Outbox records are retried on reconnect and traced for inbound/outbound diagnostics.
-- Browser realtime is a separate authenticated application WebSocket. It receives tenant-scoped `device.runtime` events and sends typed `station.command` or `station.command.broadcast` envelopes. It is not a browser MQTT credential channel.
+- Browser realtime is a separate authenticated application WebSocket. It receives operator-scoped `device.runtime` events and sends typed `station.command` or `station.command.broadcast` envelopes. It is not a browser MQTT credential channel.
 
 ## Compatibility test vectors
 
@@ -34,7 +34,7 @@ The migration must test at least:
 2. valid station command envelope and operation correlation;
 3. expired envelope rejection;
 4. wildcard/foreign/unknown topic rejection;
-5. tenant-scoped `device.runtime` WebSocket delivery;
+5. operator-scoped `device.runtime` WebSocket delivery;
 6. reconnect/outbox replay without duplicate command completion.
 
 Any legacy Node message accepted during migration must be translated into this contract, logged with a compatibility marker, and covered by a removal ticket. Silent protocol forks are not allowed.

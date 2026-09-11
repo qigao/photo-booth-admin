@@ -47,7 +47,8 @@ func GetAnalytics(c *gin.Context) {
 		TotalTags      int64   `json:"total_tags"`
 		TotalUsers     int64   `json:"total_users,omitempty"`
 		TotalStations  int64   `json:"total_stations,omitempty"`
-		TotalTenants   int64   `json:"total_tenants,omitempty"`
+		TotalTenants   int64   `json:"total_tenants,omitempty"` // compatibility name; product term is operator
+		TotalOperators int64   `json:"total_operators"`
 		TotalPrints    int64   `json:"total_prints"`
 		TotalSpent     float64 `json:"total_spent"`
 		TotalFees      float64 `json:"total_gateway_fees"`
@@ -58,9 +59,9 @@ func GetAnalytics(c *gin.Context) {
 
 	var stations []models.Station
 
-	var tenantDistribution []Distribution
+	var operatorDistribution []Distribution
 
-	// Dynamic scoping: Global Admin sees everything, Tenant Admin sees tenant-wide, User sees only their own
+	// Dynamic scoping: Global Admin sees everything, Operator Admin sees operator-wide, User sees only their own
 	imgQuery := database.DB.Model(&models.Image{})
 	albumQuery := database.DB.Model(&models.Album{})
 	tagQuery := database.DB.Model(&models.Tag{})
@@ -137,15 +138,16 @@ func GetAnalytics(c *gin.Context) {
 			stationQuery = stationQuery.Where("tenant_id = ?", tenantID)
 		} else {
 			database.DB.Model(&models.Tenant{}).Count(&stats.TotalTenants)
+			stats.TotalOperators = stats.TotalTenants
 
-			// Top Tenants by Image Count
+			// Top Operators by Image Count (the SQL table remains tenants for compatibility)
 			database.DB.Model(&models.Image{}).
 				Select("tenants.name as name, COUNT(images.id) as value").
 				Joins("JOIN tenants ON tenants.id = images.tenant_id").
 				Group("tenants.name").
 				Order("value DESC").
 				Limit(5).
-				Scan(&tenantDistribution)
+				Scan(&operatorDistribution)
 		}
 
 		userQuery.Count(&stats.TotalUsers)
@@ -153,7 +155,7 @@ func GetAnalytics(c *gin.Context) {
 		stats.TotalStations = int64(len(stations))
 
 		if !isGlobalAdmin {
-			// Top Stores by Image Count within tenant
+			// Top Stores by Image Count within operator
 			database.DB.Model(&models.Image{}).
 				Select("users.email as name, COUNT(images.id) as value").
 				Joins("JOIN users ON users.id = images.user_id").
@@ -161,7 +163,7 @@ func GetAnalytics(c *gin.Context) {
 				Group("users.email").
 				Order("value DESC").
 				Limit(5).
-				Scan(&tenantDistribution)
+				Scan(&operatorDistribution)
 		}
 	}
 
@@ -220,8 +222,8 @@ func GetAnalytics(c *gin.Context) {
 	if topTags == nil {
 		topTags = []Distribution{}
 	}
-	if tenantDistribution == nil {
-		tenantDistribution = []Distribution{}
+	if operatorDistribution == nil {
+		operatorDistribution = []Distribution{}
 	}
 	if billableSizes == nil {
 		billableSizes = []Distribution{}
@@ -248,7 +250,7 @@ func GetAnalytics(c *gin.Context) {
 			Having("COUNT(*) > 5").
 			Count(&securityStats.BruteForceAlert)
 
-		// Super User: Compare each tenant by income (Financial Truth from Payments)
+		// Super User: Compare each operator by income (Financial Truth from Payments)
 		database.DB.Model(&models.Payment{}).
 			Select("tenants.name as name, SUM(payments.amount) as value").
 			Joins("JOIN tenants ON tenants.id = payments.tenant_id").
@@ -262,7 +264,7 @@ func GetAnalytics(c *gin.Context) {
 			Where("status = ?", "success").
 			Select("COALESCE(SUM(service_fee), 0)").Row().Scan(&stats.TotalFees)
 	} else if isAdmin {
-		// Tenant Admin / Accountant: Compare each node (store) by income
+		// Operator Admin / Accountant: Compare each node (store) by income
 		database.DB.Model(&models.Payment{}).
 			Select("users.email as name, SUM(payments.amount) as value").
 			Joins("JOIN print_orders ON print_orders.id = payments.order_id").
@@ -304,7 +306,8 @@ func GetAnalytics(c *gin.Context) {
 		"trends":              monthlyUploads,
 		"formats":             formatDistribution,
 		"topTags":             topTags,
-		"tenants":             tenantDistribution,
+		"tenants":             operatorDistribution, // compatibility name
+		"operators":           operatorDistribution,
 		"security":            securityStats,
 		"income_distribution": incomeDistribution,
 		"recent_activity":     recentActivity,
