@@ -163,6 +163,8 @@ func Migrate() error {
 		&models.PrintOrderItem{},
 		&models.PrintJob{},
 		&models.PrintFulfillment{},
+		&models.OperationAlert{},
+		&models.OperationTicket{},
 		&models.CustomerAccount{},
 		&models.CustomerPlatformIdentity{},
 		&models.CustomerSession{},

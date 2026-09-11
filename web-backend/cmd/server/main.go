@@ -414,6 +414,12 @@ func main() {
 			{
 				admin.GET("/settings", api.GetTenantSettings)
 				admin.PUT("/settings", api.UpdateTenantSettings)
+				admin.GET("/operations", api.RoleMiddleware("admin", "super_admin"), api.ListOperations)
+				admin.POST("/operations/tickets", api.RoleMiddleware("admin", "super_admin"), api.CreateOperationTicket)
+				admin.PATCH("/operations/tickets/:id/status", api.RoleMiddleware("admin", "super_admin"), api.UpdateOperationTicketStatus)
+				admin.PATCH("/operations/tickets/:id/assignee", api.RoleMiddleware("admin", "super_admin"), api.AssignOperationTicket)
+				admin.PATCH("/operations/alerts/:id/acknowledge", api.RoleMiddleware("admin", "super_admin"), api.AcknowledgeOperationAlert)
+				admin.PATCH("/operations/alerts/:id/silence", api.RoleMiddleware("admin", "super_admin"), api.SilenceOperationAlert)
 
 				// Station management
 				admin.GET("/stations", api.ListStations)

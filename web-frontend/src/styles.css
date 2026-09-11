@@ -235,6 +235,20 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .detail-list small { color: #81867f; overflow-wrap: anywhere; text-align: right; }
 .order-detail-page .detail-actions { align-items: center; margin-top: 6px; }
 .order-detail-page .detail-actions > span { color: #6e746e; font-size: .84rem; margin-right: 4px; }
+.operation-toolbar { align-items: end; background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 14px; display: flex; gap: 10px; margin-bottom: 18px; padding: 12px; }
+.operation-toolbar label, .operation-form label { color: #5f675f; display: grid; font-size: .84rem; gap: 7px; }
+.operation-toolbar select, .operation-form input, .operation-form select, .operation-form textarea { background: #fff; border: 1px solid #d6cfc1; border-radius: 10px; color: #26322f; font: inherit; min-height: 42px; padding: 8px 10px; }
+.operation-toolbar select:focus-visible, .operation-form input:focus-visible, .operation-form select:focus-visible, .operation-form textarea:focus-visible { border-color: #2f5d50; outline: 3px solid #d59f5d; outline-offset: 2px; }
+.operation-list { display: grid; gap: 0; }
+.operation-row { align-items: center; border-bottom: 1px solid #f0ece4; display: flex; gap: 16px; justify-content: space-between; padding: 14px 0; }
+.operation-row:last-child { border-bottom: 0; }
+.operation-row > div:first-child { display: grid; gap: 4px; min-width: 0; }
+.operation-row strong { overflow-wrap: anywhere; }
+.operation-row span, .operation-row small { color: #6e746e; font-size: .8rem; overflow-wrap: anywhere; }
+.operation-row .detail-actions { align-items: center; flex: 0 0 auto; }
+.operation-row .detail-actions select { background: #fff; border: 1px solid #d6cfc1; border-radius: 10px; color: #2f5d50; font: inherit; min-height: 40px; padding: 8px 10px; }
+.operation-form { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.operation-form label:nth-child(n+3), .operation-form .primary-button { grid-column: 1 / -1; }
 .credential-box { background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 12px; display: grid; gap: 8px; margin-top: 14px; padding: 12px; }
 .credential-box p { display: grid; gap: 4px; grid-template-columns: 90px minmax(0, 1fr); margin: 0; }
 .credential-box code { overflow-wrap: anywhere; }

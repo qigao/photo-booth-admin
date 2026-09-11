@@ -16,12 +16,14 @@ The Go baseline routes remain available under `/api` for rollback compatibility.
 
 ## Runtime responsibilities
 
-- HTTP JSON API, authentication, operator authorization, media and payment workflows;
+- HTTP JSON API, authentication, operator authorization, media, payment, and operations workflows;
 - opaque customer miniapp sessions, album claims, photo delivery, and account-link flows under `/api/v1/customer`; platform secrets stay server-side and customer sessions are separate from operator JWTs;
 - MQTT connection, topic validation, principal/ACL synchronization, expiry, tracing, outbox/reconnect and device commands;
 - authenticated operator-scoped realtime WebSocket events.
 
 The service must not serve the static SPA and must not expose MQTT passwords to browser clients. Configure CORS and WebSocket origins with the exact deployed frontend/miniapp origins.
+
+The operator operations contract is available under `/api/v1/operator/operations`: it refreshes persisted offline alerts from station heartbeats and supports scoped work-order creation, assignment, state transitions, acknowledgement, and silence deadlines. It is deliberately separate from the payment/MQTT message contract; payment uplink/downlink behavior remains owned by the existing Go payment implementation.
 
 ## Configuration
 
