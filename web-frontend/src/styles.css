@@ -317,6 +317,13 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .trace-direction.outbound { background: #eee9f4; color: #66517a; }
 .legacy-table code { color: #6e746e; display: block; font-size: .7rem; max-width: 260px; overflow-wrap: anywhere; }
 .legacy-table td small { color: #8a8c84; display: block; font-size: .7rem; margin-top: 5px; }
+.configuration-editor { background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 16px; margin: 18px 0 24px; padding: 18px; }
+.configuration-editor h3, .configuration-page > section > h3 { margin: 0 0 10px; }
+.configuration-scope { color: #5f675f; display: grid; font-size: .88rem; gap: 7px; margin-bottom: 16px; max-width: 420px; }
+.configuration-scope select { background: #fff; border: 1px solid #d6cfc1; border-radius: 10px; color: #26322f; font: inherit; min-height: 44px; padding: 10px 12px; }
+.configuration-preview { background: #f8f5ef; box-shadow: none; margin: 20px 0; }
+.configuration-preview pre { background: #26322f; border-radius: 12px; color: #f8f5ef; max-height: 300px; overflow: auto; padding: 14px; white-space: pre-wrap; word-break: break-word; }
+.plain-list { color: #5f675f; display: grid; gap: 6px; margin: 16px 0; padding-left: 20px; }
 .payload-dialog pre { background: #26322f; border-radius: 12px; color: #f8f5ef; max-height: 360px; overflow: auto; padding: 16px; white-space: pre-wrap; }
 @media (prefers-reduced-motion: no-preference) { .skeleton { animation: shimmer 1.6s ease-in-out infinite; } }
 @keyframes shimmer { to { background-position: -200% 0; } }

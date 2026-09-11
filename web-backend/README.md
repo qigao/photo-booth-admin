@@ -29,6 +29,8 @@ The service-center contract is available under `/api/v1/operator/service`: it se
 
 The supplies contract is available under `/api/v1/operator/supplies`: it keeps physical and simulation inventories, model capacity profiles, device load inspections/replacements, optimistic revisions, and append-only history separate. Automatic device observations are read from canonical Go `DeviceRecord` payloads; partial observations remain unknown and are never converted into guessed copy counts. Replacement deducts location stock and records both inventory snapshots in one transaction.
 
+Versioned configuration publication is available under `/api/v1/operator/configuration`: drafts use revision CAS, previews calculate affected devices, publication creates immutable versions and default/location bindings, and each physical device receives a canonical MQTT `config_update`. Deployment status advances from `sent` only from device command events (`acknowledged`/`applied`).
+
 ## Configuration
 
 `.env.example` is a deployment shape reference; `.env.dev.example` is for disposable local development. Production values belong in server-side environment/secret injection. `DATABASE_URL`, storage credentials, payment credentials, JWT/OIDC secrets, Flowie management credentials, and MQTT credentials must never be committed or bundled into frontend assets.

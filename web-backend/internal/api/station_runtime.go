@@ -233,6 +233,9 @@ func reconcileStationCommandApplication(owner resourcescope.DeviceOwner, eventTy
 				return err
 			}
 		}
+		if err := reconcileConfigurationDeploymentTx(tx, command, dispatchStatus, resultMessageID, detailString(details, "error", "message", "reason")); err != nil {
+			return fmt.Errorf("update configuration deployment: %w", err)
+		}
 
 		updates := map[string]interface{}{"status": dispatchStatus, "last_error": nil}
 		if dispatchStatus == "failed" {

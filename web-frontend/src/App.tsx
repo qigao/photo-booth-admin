@@ -26,7 +26,7 @@ import { usernameFromStoredIdentifier } from './users'
 import { OperatorsPage } from './OperatorsPage'
 import { LocationsPage } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
-import { PaymentConfigsPage } from './PaymentConfigsPage'
+import { ConfigurationPage } from './ConfigurationPage'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
@@ -266,7 +266,7 @@ export function App() {
 
       {route === 'settings' && <SettingsPage client={client} canRead={canReadSettings} />}
 
-      {route === 'configuration' && <PaymentConfigsPage client={client} canManage={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'configuration' && <ConfigurationPage client={client} canManage={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} />}
 

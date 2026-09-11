@@ -433,6 +433,12 @@ func main() {
 				admin.POST("/stations/:id/lifecycle/:action", api.RoleMiddleware("admin", "super_admin"), api.UpdateDeviceLifecycle)
 				admin.GET("/photo-delivery", api.RoleMiddleware("admin", "super_admin"), api.ListPhotoDeliveryCollections)
 				admin.GET("/photo-delivery/:id", api.RoleMiddleware("admin", "super_admin"), api.GetPhotoDeliveryCollection)
+				admin.GET("/configuration", api.RoleMiddleware("admin", "super_admin"), api.ListConfiguration)
+				admin.POST("/configuration/drafts", api.RoleMiddleware("admin", "super_admin"), api.SaveConfigurationDraft)
+				admin.GET("/configuration/drafts/:id/preview", api.RoleMiddleware("admin", "super_admin"), api.PreviewConfigurationDraft)
+				admin.POST("/configuration/drafts/:id/publish", api.RoleMiddleware("admin", "super_admin"), api.PublishConfigurationDraft)
+				admin.POST("/configuration/deployments/:id/retry", api.RoleMiddleware("admin", "super_admin"), api.RetryConfigurationDeployment)
+				admin.POST("/configuration/deployments/:id/rollback", api.RoleMiddleware("admin", "super_admin"), api.RollbackConfigurationDeployment)
 
 				// Station management
 				admin.GET("/stations", api.ListStations)
