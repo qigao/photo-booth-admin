@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { PlatformStore } from '../src/store.js';
+import { createApp } from '../src/app.js';
+
+test('browser album owner explicitly connects a verified miniapp account with cookie and CSRF proof', async () => {
+  const store = new PlatformStore(':memory:');
+  const workspace = store.createWorkspace('Browser link'), actor = store.createUser({ email: 'browser-link@test.com', passwordHash: 'unused', workspaceId: workspace.id, role: 'admin' });
+  const location = store.devices.addLocation(actor, { name: 'Shop' }), device = store.devices.register(actor, { name: 'Booth', serial: randomUUID(), model: 'Mini', locationId: location.id });
+  const orderId = randomUUID();
+  store.telemetry.ingest(device, { v: 1, id: randomUUID(), type: 'order', orderId, transactionId: randomUUID(), amountMinor: 100, currency: 'CNY', paidAt: Date.now(), photoCount: 1, photos: [`${workspace.id}/${device.id}/${orderId}/one.jpg`] }, Date.now(), 'simulation');
+  const owner = store.customerPrint.createCustomer(), stranger = store.customerPrint.createCustomer();
+  store.customerPrint.claimAlbum(owner.id, store.customerPrint.issueAlbumClaim(actor, orderId).token);
+  const server = createApp({ store, miniappAuth: { configured: () => true, exchange: async provider => ({ provider, appId: 'verified-app', subject: 'verified-person' }) }, photoReader: async () => ({ body: Buffer.from('saved-photo'), contentType: 'image/jpeg' }) }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const headers = { Cookie: `customer_session=${owner.token}` };
+  const post = (path: string, fields: Record<string, string>, extra = headers) => fetch(base + path, { method: 'POST', headers: extra, body: new URLSearchParams(fields), redirect: 'manual' });
+  const login = async () => { const result = await fetch(base + '/api/customer/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'wechat', code: randomUUID() }) }); assert.equal(result.status, 200); return await result.json() as { token: string; customerId: string }; };
+  try {
+    assert.equal((await fetch(base + '/customer/account-link')).status, 401);
+    assert.equal((await fetch(base + '/customer/account-link', { headers })).status, 200);
+    assert.equal((await post('/customer/account-link', { _csrf: 'wrong' })).status, 403);
+    assert.equal((await post('/customer/account-link', { _csrf: owner.csrf }, { ...headers, Origin: 'https://attacker.example' } as typeof headers)).status, 403);
+    const issued = await post('/customer/account-link', { _csrf: owner.csrf });
+    assert.equal(issued.status, 200);
+    assert.equal(issued.headers.get('cache-control'), 'no-store');
+    const html = await issued.text();
+    const token = /id="link-token"[^>]*value="([A-Za-z0-9_-]{43})"/.exec(html)?.[1];
+    const statusPath = /href="(\/customer\/account-link\/[a-f0-9-]+)"/.exec(html)?.[1];
+    assert.ok(token); assert.ok(statusPath);
+    assert.equal((await fetch(base + statusPath, { headers: { Cookie: `customer_session=${stranger.token}` } })).status, 404);
+    assert.equal((await post(statusPath + '/confirm', { _csrf: owner.csrf })).status, 409);
+    const joining = await login();
+    assert.notEqual(joining.customerId, owner.id);
+    assert.equal((await fetch(base + '/api/customer/links/join', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })).status, 401);
+    const joined = await fetch(base + '/api/customer/links/join', { method: 'POST', headers: { Authorization: `Bearer ${joining.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    assert.equal(joined.status, 200);
+    const status = await (await fetch(base + statusPath, { headers })).text();
+    assert.match(status, /WeChat/); assert.doesNotMatch(status, new RegExp(token));
+    assert.equal((await post(statusPath + '/confirm', { _csrf: stranger.csrf }, { Cookie: `customer_session=${stranger.token}` })).status, 404);
+    assert.equal((await post(statusPath + '/confirm', { _csrf: 'wrong' })).status, 403);
+    assert.equal((await post(statusPath + '/confirm', { _csrf: owner.csrf })).status, 303);
+    assert.equal(store.customerIdentity.session(joining.token), null);
+    const restored = await login(); assert.equal(restored.customerId, owner.id);
+    const albums = await fetch(base + '/api/customer/albums', { headers: { Authorization: `Bearer ${restored.token}` } });
+    assert.equal(albums.status, 200); assert.match(await albums.text(), new RegExp(orderId));
+    const photo = await fetch(base + `/customer/albums/${orderId}/photos/0`, { headers });
+    assert.equal(await photo.text(), 'saved-photo');
+    assert.match(await (await fetch(base + statusPath, { headers })).text(), /Account connected/);
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); store.close(); }
+});

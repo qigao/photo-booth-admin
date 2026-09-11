@@ -32,6 +32,7 @@ export interface User {
   workspaceId: string;
   workspaceName: string;
   role: Role;
+  mustChangePassword?: number;
 }
 export interface UserCredential extends User { passwordHash: string; }
 export interface Session { tokenHash: string; csrf: string; expiresAt: number; user: User | null; }

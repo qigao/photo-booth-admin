@@ -15,7 +15,7 @@ test('MQTT monitor is bounded, workspace-scoped and omits arbitrary payload stri
     store.telemetry.received(device, { v: 1, id: randomUUID(), type: 'heartbeat', availability: 'available', health: 'healthy', firmware: password, config: password }, false);
     const entries = store.telemetry.traffic(ws.id);
     assert.equal(entries.length, 2);
-    assert.match(entries[0].summary, /duplicate ignored/);
+    assert.match(entries[0].summary, /Event ignored: duplicate or unavailable/);
     assert.doesNotMatch(JSON.stringify(entries), new RegExp(password));
     assert.deepEqual(store.telemetry.traffic('foreign'), []);
     assert.throws(() => store.telemetry.received(device, { type: 'CONNECT', password }, true));

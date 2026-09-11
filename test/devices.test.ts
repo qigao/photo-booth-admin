@@ -1,3 +1,4 @@
+import { removeDealerMigrations } from './schema-fixtures.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PlatformStore } from '../src/store.js';
@@ -30,9 +31,9 @@ test('device registry isolates workspaces and supports credential rotation and r
     assert.throws(() => store.devices.register(admin, input), /serial/i);
     assert.throws(() => store.devices.register(other, { ...input, locationId: otherLocation.id }), /serial/i);
     assert.throws(() => store.devices.register(admin, { ...input, serial: 'PB-002', locationId: otherLocation.id }), /Location/);
-    assert.throws(() => store.devices.register(viewer, { ...input, serial: 'PB-003' }), /Administrator/);
-    assert.throws(() => store.devices.update(viewer, device.id, { name: 'Not allowed', locationId: location.id }), /Administrator/);
-    assert.throws(() => store.devices.revokeCredential(viewer, device.id), /Administrator/);
+    assert.throws(() => store.devices.register(viewer, { ...input, serial: 'PB-003' }), /Permission/);
+    assert.throws(() => store.devices.update(viewer, device.id, { name: 'Not allowed', locationId: location.id }), /Permission/);
+    assert.throws(() => store.devices.revokeCredential(viewer, device.id), /Permission/);
     assert.throws(() => store.devices.update(other, device.id, { name: 'stolen', locationId: otherLocation.id }), /not found/);
     const secret = store.devices.issueCredential(admin, device.id);
     assert.equal(store.devices.authenticate(device.id, secret)?.id, device.id);
@@ -63,7 +64,7 @@ test('migration preserves existing users and bookings; device credentials persis
     store.close();
     // Reconstruct the previous version's database by removing only the new empty tables.
     const previous = new DatabaseSync(file);
-    try { previous.exec('DROP TABLE device_events; DROP TABLE device_commands; DROP TABLE devices; DROP TABLE locations; DELETE FROM schema_migrations WHERE version>=2;'); }
+    try { removeDealerMigrations(previous); previous.exec('DROP TABLE device_events; DROP TABLE device_commands; DROP TABLE devices; DROP TABLE locations; DELETE FROM schema_migrations WHERE version>=2;'); }
     finally { previous.close(); }
     store = new PlatformStore(file);
     assert.equal(store.session(session.token)?.user?.id, actor.id);
@@ -137,7 +138,7 @@ test('device HTTP routes enforce role, CSRF, validation and workspace boundaries
         if (/method="post"/.test(form[0])) assert.match(form[0], /action="\/logout"/, `${page}: management form outside modal`);
       }
     }
-    for (const operation of ['edit', 'diagnostic', 'connection', 'simulation', 'delete']) {
+    for (const operation of ['edit', 'diagnostic', 'connection', 'delete']) {
       const path = url + '/actions/' + operation;
       const actionHtml = await (await req(path)).text();
       assert.match(actionHtml.match(/<dialog[^>]*data-device-modal[\s\S]*?<\/dialog>/)![0], /data-device-content/);

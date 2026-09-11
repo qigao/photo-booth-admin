@@ -239,6 +239,42 @@ test('malformed upgrade addresses receive 400 without crashing the server', () =
   assert.doesNotThrow(() => execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: process.cwd(), timeout: 5000, stdio: 'pipe' }));
 });
 
+test('connection resets after rejected raw upgrades cannot terminate the runtime process', () => {
+  // Use a child process so an unhandled raw Socket error is observed as a process crash.
+  // Inject ECONNRESET on the real server socket after rejection, before it finishes closing.
+  const script = `
+    import { createServer } from 'node:http';
+    import { connect } from 'node:net';
+    import { once } from 'node:events';
+    import assert from 'node:assert/strict';
+    import { PlatformStore } from './src/store.ts';
+    import { attachRuntime } from './src/devices/runtime.ts';
+    const store = new PlatformStore(':memory:');
+    const server = createServer((_req, res) => res.end('still alive'));
+    const runtime = await attachRuntime(server, store);
+    let rejected = 0;
+    server.on('upgrade', (_req, socket) => {
+      assert.equal(socket.writableEnded, true, 'runtime rejected the upgrade before ownership transfer');
+      rejected++;
+      socket.destroy(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }));
+    });
+    server.listen(0, '127.0.0.1'); await once(server, 'listening');
+    const port = server.address().port;
+    for (const [path, origin] of [['//[','http://localhost'], ['/events','http://localhost'], ['/events','https://wrong.example'], ['/unknown','http://localhost']]) {
+      const socket = connect(port, '127.0.0.1'); socket.on('error', () => {});
+      const closed = new Promise(resolve => socket.once('close', resolve));
+      await once(socket, 'connect');
+      socket.write(['GET '+path+' HTTP/1.1','Host: localhost','Origin: '+origin,'Connection: Upgrade','Upgrade: websocket','Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==','Sec-WebSocket-Version: 13','',''].join(String.fromCharCode(13,10)));
+      socket.resume(); await closed;
+    }
+    assert.equal(rejected, 4);
+    assert.equal(await (await fetch('http://127.0.0.1:'+port)).text(), 'still alive');
+    assert.equal(runtime.health(), 'healthy');
+    await runtime.close(); await new Promise(resolve => server.close(resolve)); store.close();
+  `;
+  assert.doesNotThrow(() => execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { cwd: process.cwd(), timeout: 5000, stdio: 'pipe' }));
+});
+
 test('rejected raw MQTT CONNECT closes server-side instead of consuming a socket slot', async () => {
   const { attachRuntime } = await import('../src/devices/runtime.js');
   const store = new PlatformStore(':memory:');

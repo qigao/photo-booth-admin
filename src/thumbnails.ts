@@ -4,6 +4,8 @@ import { RegistryError } from './devices/types.js';
 export class Thumbnails {
  private readonly cache=new Map<string,{body:Buffer;expires:number}>();
  private readonly pending=new Map<string,Promise<Buffer>>();
+ private epoch=0;
+ invalidate(key:string):void {this.epoch++;const cached=this.cache.get(key);if(cached){this.bytes-=cached.body.length;this.cache.delete(key);}}
  private bytes=0;
  private active=0;
  private readonly waiters:(()=>void)[]=[];
@@ -14,16 +16,16 @@ export class Thumbnails {
   if(cached){this.bytes-=cached.body.length;this.cache.delete(key);}
   const existing=this.pending.get(key);if(existing)return existing;
   if(this.pending.size>=16)throw new RegistryError(429,'Thumbnail generation is busy. Try again.');
-  const task=this.generate(key);this.pending.set(key,task);
+  const task=this.generate(key,this.epoch);this.pending.set(key,task);
   try{return await task;}finally{this.pending.delete(key);}
  }
- private async generate(key:string) {
+ private async generate(key:string,epoch:number) {
   if(this.active>=2)await new Promise<void>(resolve=>this.waiters.push(resolve));
   else this.active++;
-  try { return await this.process(key); }
+  try { return await this.process(key,epoch); }
   finally{const next=this.waiters.shift();if(next)next();else this.active--;}
  }
- private async process(key:string) {
+ private async process(key:string,epoch:number) {
   const image=await this.read(key);
   if(image.body.byteLength>10*1024*1024)throw new Error('Image too large');
   const bytes=Buffer.from(image.body);
@@ -34,7 +36,7 @@ export class Thumbnails {
   while(this.cache.size && (this.cache.size>=128 || this.bytes+body.length>8*1024*1024)) {
    const key=this.cache.keys().next().value!;this.bytes-=this.cache.get(key)!.body.length;this.cache.delete(key);
   }
-  if(body.length<=8*1024*1024){this.cache.set(key,{body,expires:this.now()+60000});this.bytes+=body.length;}
+  if(epoch===this.epoch && body.length<=8*1024*1024){this.cache.set(key,{body,expires:this.now()+60000});this.bytes+=body.length;}
   return body;
  }
 }

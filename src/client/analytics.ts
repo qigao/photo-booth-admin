@@ -30,7 +30,7 @@ if (analysisRoot) {
     const values = { refunds: money(data.refundMinor), net: money(data.netMinor), revenue: new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(data.revenueMinor / 100), payments: String(data.payments),
       uptime: sum('onlineMs') + sum('offlineMs') ? `${(100 * sum('onlineMs') / (sum('onlineMs') + sum('offlineMs'))).toFixed(1)}%` : 'No observations', faults: String(hours(sum('faultMs'))) };
     for (const [key,value] of Object.entries(values)) analysisRoot.querySelector<HTMLElement>(`[data-analysis-kpi="${key}"]`)!.textContent = value;
-    analysisRoot.querySelector<HTMLElement>('[data-analysis-context]')!.textContent = `${data.filters.source === 'simulation' ? 'SIMULATED DATA' : 'DEVICE-REPORTED DATA'} · ${data.filters.from} – ${data.filters.to} · ${currency} · ${data.filters.period} · ${data.rows.length} devices`;
+    analysisRoot.querySelector<HTMLElement>('[data-analysis-context]')!.textContent = `${data.filters.from} – ${data.filters.to} · ${currency} · ${data.filters.period} · ${data.rows.length} devices`;
     const labels = data.buckets.map(bucket => bucket.label);
     const xAxis = { type: 'category' as const, data: labels, axisLabel: { rotate: labels.length > 12 ? 35 : 0 } };
     draw('revenue', { xAxis, yAxis: { type: 'value', name: currency }, legend: { data: ['Payments','Refunds','Net'] }, series: [
@@ -47,14 +47,6 @@ if (analysisRoot) {
     ] });
     const faulty = [...data.rows].sort((a,b) => b.faultMs-a.faultMs).slice(0,20);
     draw('faults', { xAxis: { type: 'category', data: faulty.map(row => row.name), axisLabel: { rotate: 25, width: 110, overflow: 'truncate' } }, yAxis: { type: 'value', name: 'Fault hours' }, series: [{ name: 'Fault hours', type: 'bar', itemStyle: { color: '#b65757' }, data: faulty.map(row => hours(row.faultMs)) }] });
-    const links = analysisRoot.querySelector<HTMLElement>('[data-device-data-links]')!;
-    links.replaceChildren();
-    const query = new URLSearchParams({from:data.filters.from,to:data.filters.to,source:data.filters.source,currency,period:data.filters.period});
-    for (const device of data.rows) {
-      const link = document.createElement('a'); link.className = 'btn btn-outline';
-      link.href = `/devices/${encodeURIComponent(device.id)}/data?${query}`;
-      link.textContent = `${device.name} · View data`; links.append(link);
-    }
     status.textContent = typeof echarts === 'undefined' ? 'Charts unavailable. Open a device data page to inspect its history.' : data.payments || data.refunds || sum('onlineMs') ? 'Analysis updated.' : 'No payment or online observations for these filters. Unknown time is not treated as downtime.';
   };
   const periodButtons = analysisRoot.querySelectorAll<HTMLInputElement>('[data-period]');

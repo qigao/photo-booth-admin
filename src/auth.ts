@@ -2,6 +2,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { Express, Request, Response, RequestHandler } from 'express';
 import type { PlatformStore } from './store.js';
 import type { Session, User } from './types.js';
+import type { Permission } from './permissions.js';
 
 const cookieName = 'frame_session';
 const derive = (password: string, salt: string) => new Promise<Buffer>((resolve, reject) => {
@@ -69,16 +70,18 @@ export function installAuth(app: Express, store: PlatformStore, options: { secur
     // Unknown users incur the same password derivation cost without disclosing account existence.
     const dummyHash = `scrypt:${'0'.repeat(32)}:${'0'.repeat(128)}`;
     const valid = await verifyPassword(typeof password === 'string' ? password : '', credential?.passwordHash ?? dummyHash);
-    if (!credential || !valid) {
+    const created=credential && valid ? store.createVerifiedSession(credential.id,credential.passwordHash) : null;
+    if (!credential || !created) {
       if (credential) store.recordAudit(credential, 'auth.login', credential.id, 'failed');
       res.status(401).render('login', { csrf: session!.csrf, error: 'Email or password is incorrect.' }); return;
     }
     store.revokeSession(token(req));
-    const created = store.createSession(credential.id);
     store.recordAudit(credential, 'auth.login', credential.id, 'succeeded');
     setCookie(res, created);
-    res.redirect(303, '/');
+    res.redirect(303, credential.mustChangePassword ? '/password' : '/');
   });
+
+  app.all('/join/:invitation', (_req,res)=>{res.status(404).send('Not found');});
 
   app.use((req, res, next) => {
     const session = sessionFor(req);
@@ -89,10 +92,34 @@ export function installAuth(app: Express, store: PlatformStore, options: { secur
     }
     res.locals.user = session.user;
     res.locals.csrf = session.csrf;
+    res.locals.isPlatformAdmin = store.platform.isAdmin(session.user.id);
+    res.locals.memberRoleLabel = [...new Set(store.memberships.grants(session.user.id,session.user.workspaceId).map(g=>g.role==='legacy_viewer'?'Legacy read access':g.role.replaceAll('_',' ')))].join(', ');
+    res.locals.can = (permission: Permission, locationId?: string) => store.can(session.user!, permission, locationId);
+    res.locals.canAny = (permission: Permission) => { const scope = store.scope(session.user!, permission); return scope === null || scope.length > 0; };
+    res.locals.memberships = store.memberships.memberships(session.user.id).filter(m => m.status === 'active');
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !validCsrf(req, session)) {
       res.status(403).send('Form expired or invalid. Reload the page and try again.'); return;
     }
+    if(session.user.mustChangePassword && !['/password','/logout'].includes(req.path)) {
+      if(req.get('HX-Request'))res.set('HX-Redirect','/password').status(200).send('Change your initial password');
+      else res.redirect(303,'/password');
+      return;
+    }
     next();
+  });
+
+  app.get('/password', (_req,res)=>res.render('password',{error:null}));
+  app.post('/password', async(req,res)=>{
+    try{
+      if(!store.consumeLimit(`password-change:${currentUser(res).id}`,10,15*60_000)){res.status(429).render('password',{error:'Too many attempts. Try again later.'});return;}
+      const credential=store.credential(currentUser(res).email)!;
+      const password=req.body?.password;
+      if(typeof password!=='string'||password!==req.body?.confirmation)throw new Error('Passwords do not match');
+      if(!credential.mustChangePassword && (typeof req.body?.currentPassword!=='string'||!await verifyPassword(req.body.currentPassword,credential.passwordHash)))throw new Error('Current password is incorrect');
+      if(await verifyPassword(password,credential.passwordHash))throw new Error('Choose a different password');
+      store.changePassword(token(req),credential.passwordHash,await hashPassword(password));
+      res.redirect(303,'/');
+    }catch(error){res.status(422).render('password',{error:error instanceof Error?error.message:'Unable to change password'});}
   });
 
   app.post('/logout', (req, res) => {
@@ -100,5 +127,11 @@ export function installAuth(app: Express, store: PlatformStore, options: { secur
     store.revokeSession(token(req));
     res.clearCookie(cookieName, cookieOptions);
     res.redirect(303, '/login');
+  });
+  app.post('/workspace', (req, res, next) => {
+    try {
+      store.switchWorkspace(token(req), String(req.body?.workspaceId ?? ''));
+      res.redirect(303, '/');
+    } catch (error) { res.status(403).send('Workspace unavailable'); }
   });
 }

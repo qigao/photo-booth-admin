@@ -1,3 +1,4 @@
+import { removeDealerMigrations } from './schema-fixtures.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -60,7 +61,7 @@ test('analytics migration preserves registrations and persists reports across re
     const workspace=store.createWorkspace('Persist');const actor=store.createUser({email:'a@example.com',passwordHash:'test',role:'admin',workspaceId:workspace.id});
     const site=store.devices.addLocation(actor,{name:'Site'});const device=store.devices.register(actor,{name:'Device',serial:'PERSIST',model:'Mini',locationId:site.id});
     const credential=store.devices.issueCredential(actor,device.id);store.close();
-    const previous=new DatabaseSync(file);previous.exec('DROP TABLE order_collection_deletions; DROP TABLE order_photo_deletions; DROP TABLE device_orders; DROP TABLE reported_refunds; DROP TABLE reported_payments; DROP TABLE device_online_spans; DROP TABLE analytics_coverage; DROP TABLE analytics_demo_devices; DELETE FROM schema_migrations WHERE version>=6;');previous.close();
+    const previous=new DatabaseSync(file);removeDealerMigrations(previous); previous.exec('DROP TABLE order_collection_deletions; DROP TABLE order_photo_deletions; DROP TABLE device_orders; DROP TABLE reported_refunds; DROP TABLE reported_payments; DROP TABLE device_online_spans; DROP TABLE analytics_coverage; DROP TABLE analytics_demo_devices; DELETE FROM schema_migrations WHERE version>=6;');previous.close();
     store=new PlatformStore(file);assert.ok(store.devices.authenticate(device.id,credential));
     store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:999,currency:'CNY',occurredAt:Date.now()-1000});
     store.close();store=new PlatformStore(file);
@@ -113,7 +114,7 @@ test('analytics HTTP access is workspace-scoped, supports viewers and escapes em
   const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try{
     assert.equal((await fetch(base+'/analytics/data',{redirect:'manual'})).status,303);
-    const response=await fetch(base+'/analytics',{headers:{Cookie:`frame_session=${session.token}`}});
+    const response=await fetch(base+'/analytics?source=simulation',{headers:{Cookie:`frame_session=${session.token}`}});
     assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
     const html=await response.text();assert.doesNotMatch(html,/<script>alert\(1\)<\/script>/);
     const embedded=html.match(/id="analytics-data">([\s\S]*?)<\/script>/)![1];
@@ -139,8 +140,11 @@ test('real MQTT payment uploads persist and legacy CLI simulation stays separate
   const publish=(value:object)=>client.publishAsync(topic,JSON.stringify(value),{qos:1});
   try{
     await publish({v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'sim-1',config:'1'});
-    await publish({v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:2500,currency:'CNY',occurredAt:Date.now()});
-    assert.equal(store.analytics.report(actor.workspaceId,{source:'simulation'}).revenueMinor,2500);
+    // Reports use a half-open interval. Keep the receipt strictly before its query cutoff,
+    // even when a fast broker roundtrip completes within the same millisecond.
+    const simulatedAt=Date.now();
+    await publish({v:1,id:randomUUID(),type:'payment',transactionId:randomUUID(),amountMinor:2500,currency:'CNY',occurredAt:simulatedAt});
+    assert.equal(store.analytics.report(actor.workspaceId,{source:'simulation'},Math.max(Date.now(),simulatedAt+1)).revenueMinor,2500);
     assert.equal(store.analytics.report(actor.workspaceId,{source:'device'}).revenueMinor,0);
     await publish({v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'device-1',config:'1'});
     const transactionId=randomUUID();
@@ -227,10 +231,10 @@ test('device data page defaults to real reports and links from aggregate analysi
     const path=`/devices/${devices[2].id}/data`;
     assert.equal((await fetch(base+path,{redirect:'manual'})).status,303);
     const response=await fetch(base+path,{headers});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
-    const html=await response.text();assert.match(html,/DEVICE-REPORTED DATA/);assert.match(html,/No device-reported transactions/);assert.doesNotMatch(html,/<script>alert/);
+    const html=await response.text();assert.match(html,/Device data/);assert.match(html,/No\s+transactions/);assert.doesNotMatch(html,/<script>alert/);
     const simulated=await (await fetch(base+path+'?source=simulation&period=week',{headers})).text();
-    assert.match(simulated,/SIMULATED DATA/);assert.match(simulated,/Transaction history/);assert.match(simulated,/rel="next"/);assert.match(simulated,/href="\/devices" aria-current="page"/);
-    const analysis=await(await fetch(base+'/analytics',{headers})).text();assert.doesNotMatch(analysis,/data-analysis-rows|data-analysis-periods|View period data/);assert.ok(analysis.includes(path+'?'));
+    assert.match(simulated,/Device data/);assert.match(simulated,/Transaction history/);assert.match(simulated,/rel="next"/);assert.match(simulated,/href="\/devices" aria-current="page"/);
+    const analysis=await(await fetch(base+'/analytics?source=simulation',{headers})).text();assert.doesNotMatch(analysis,/data-analysis-rows|data-analysis-periods|View period data/);assert.ok(!analysis.includes(path+'?'));
     const manage=await(await fetch(base+`/devices/${devices[2].id}`,{headers})).text();assert.ok(manage.includes(`href="${path}"`));
     const other=store.createUser({email:'foreign@example.com',passwordHash:'test',role:'viewer',workspaceId:store.createWorkspace('Other').id});const foreign=store.createSession(other.id);
     assert.equal((await fetch(base+path,{headers:{Cookie:`frame_session=${foreign.token}`}})).status,404);

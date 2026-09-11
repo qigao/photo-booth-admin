@@ -20,6 +20,8 @@ if (mapElement && typeof L !== 'undefined') {
   let devices: MappedDevice[] = [];
   let dirty = false, busy = false, popupOpen = false, generation = 0;
   let returnFocus: HTMLElement | null = null;
+  const popupFocus = new WeakMap<HTMLElement, () => HTMLElement | null>();
+  let popupReturnFocus: () => HTMLElement | null = () => mapElement;
   const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement;
   const button = (label: string, run: () => void) => { const node = document.createElement('button'); node.type = 'button'; node.className = 'btn btn-ghost btn-sm'; node.textContent = label; node.onclick = run; return node; };
   const input = (name: string) => editor?.elements.namedItem(name) as HTMLInputElement | null;
@@ -30,9 +32,9 @@ if (mapElement && typeof L !== 'undefined') {
   let disposed = false;
   const text = (tag: string, value: string) => { const node = document.createElement(tag); node.textContent = value; return node; };
   const state = (site: MappedLocation) => site.operatingStatus !== 'active' ? 'paused' : site.offline || site.attention ? 'attention' : site.total && site.online === site.total && !site.unknown ? 'online' : 'unknown';
-  const statusText = (site: MappedLocation) => `${site.online}/${site.total} online · ${site.offline} offline/stale · ${site.attention} alerts · ${devices.filter(device => device.locationId === site.id && device.firmwareVersion?.startsWith('sim-')).length} simulated`;
+  const statusText = (site: MappedLocation) => `${site.online}/${site.total} online · ${site.offline} offline/stale · ${site.attention} alerts`;
   const siteStatus = (site: MappedLocation) => { const node = text('p', statusText(site)); node.dataset.siteStatus = site.id; return node; };
-  const deviceStatus = (device: MappedDevice) => `${device.connectionState} · ${device.health}${device.firmwareVersion?.startsWith('sim-') ? ' · Simulated' : ''}`;
+  const deviceStatus = (device: MappedDevice) => `${device.connectionState} · ${device.health}`;
   const render = () => {
     markers.clearLayers();
     const cards = document.querySelector<HTMLElement>('[data-location-cards]')!;
@@ -52,9 +54,15 @@ if (mapElement && typeof L !== 'undefined') {
         const symbol = state(site) === 'attention' ? '▲' : state(site) === 'paused' ? '■' : state(site) === 'online' ? '●' : '○';
         const marker = L.marker(point, { title: `${site.name}: ${statusText(site)}`, alt: site.name, icon: L.divIcon({ className: `location-pin status-${state(site)}`, html: symbol, iconSize: [30, 30], iconAnchor: [15, 15] }) });
         const popup = siteActions(site);
+        popupFocus.set(popup, () => marker.getElement() ?? mapElement);
         marker.bindPopup(popup).addTo(markers);
-        const focus = document.createElement('button'); focus.type = 'button'; focus.className = 'btn btn-ghost btn-sm'; focus.textContent = 'Show on map'; focus.onclick = () => { map.setView(point, 15); marker.openPopup(); mapElement.scrollIntoView({ block: 'nearest' }); }; content.append(focus);
-      } else content.append(text('small', 'Not positioned'), button(manager ? 'Location actions' : 'View status', () => { L.popup().setLatLng(map.getCenter()).setContent(siteActions(site)).openOn(map); mapElement.scrollIntoView({ block: 'nearest' }); }));
+        const focus = document.createElement('button'); focus.type = 'button'; focus.className = 'btn btn-ghost btn-sm'; focus.textContent = 'Show on map'; focus.onclick = () => { document.querySelector<HTMLDialogElement>('#locations-dialog')?.close(); map.setView(point, 15); marker.openPopup(); mapElement.scrollIntoView({ block: 'nearest' }); }; content.append(focus);
+      } else content.append(text('small', 'Not positioned'), button(manager ? 'Location actions' : 'View status', () => {
+        document.querySelector<HTMLDialogElement>('#locations-dialog')?.close();
+        const popup = siteActions(site);
+        popupFocus.set(popup, () => document.querySelector<HTMLElement>('[data-event-kind="locations"]') ?? mapElement);
+        L.popup().setLatLng(map.getCenter()).setContent(popup).openOn(map); mapElement.scrollIntoView({ block: 'nearest' });
+      }));
       cards.append(content);
     }
     if (!locations.length) cards.append(text('p', 'No locations yet. Add a venue to begin.'));
@@ -101,7 +109,7 @@ if (mapElement && typeof L !== 'undefined') {
   const show = (title: string, mode: 'location' | 'device' | 'list') => {
     if (!manager || !canSwitch()) return false;
     generation++; dirty = false; errorBox!.textContent = '';
-    if (!manager.open) returnFocus = document.activeElement as HTMLElement;
+    if (!manager.open) returnFocus = document.activeElement?.closest('.leaflet-popup') ? popupReturnFocus() : document.activeElement as HTMLElement;
     map.closePopup(); clearPin();
     editor!.hidden = mode !== 'location'; deviceEditor!.hidden = mode !== 'device'; deviceList!.hidden = mode !== 'list';
     document.getElementById('map-manager-title')!.textContent = title;
@@ -110,8 +118,10 @@ if (mapElement && typeof L !== 'undefined') {
   };
   const close = () => {
     if (!manager || !canSwitch()) return;
-    generation++; dirty = false; manager.close(); clearPin(); map.closePopup();
+    generation++; manager.close(); clearPin(); map.closePopup();
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); else mapElement.focus({ preventScroll: true });
+    // Closing and restoring focus can emit the input's final change event.
+    dirty = false;
     void refresh();
   };
   const editLocation = (site: MappedLocation | null, point?: import('leaflet').LatLng) => {
@@ -141,6 +151,7 @@ if (mapElement && typeof L !== 'undefined') {
     if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Session expired or action not permitted. Reload and try again.');
     const result = await response.json() as { ok?: boolean; error?: string };
     if (!response.ok || !result.ok) throw new Error(result.error || 'Unable to save changes');
+    document.body.dispatchEvent(new CustomEvent('locationschanged'));
   };
   const deleteItem = async (kind: 'locations' | 'devices', id: string, name: string) => {
     if (!canSwitch() || !window.confirm(`Delete ${name}? ${kind === 'devices' ? 'Its credential will stop working. History will be preserved.' : 'Move or delete its devices first. History will be preserved.'}`)) return;
@@ -180,7 +191,26 @@ if (mapElement && typeof L !== 'undefined') {
     }
     return popup;
   };
-  map.on('popupopen', event => { popupOpen = true; event.popup.getElement()?.querySelector<HTMLElement>('button,a')?.focus(); });
+  map.on('popupopen', event => {
+    popupOpen = true;
+    const element = event.popup.getElement(), content = event.popup.getContent();
+    if (!element) return;
+    const focusTarget = content instanceof HTMLElement ? popupFocus.get(content) : undefined;
+    popupReturnFocus = focusTarget ?? (() => mapElement);
+    const dismiss = () => {
+      map.closePopup(event.popup);
+      const target = focusTarget?.();
+      (target?.isConnected ? target : mapElement).focus({ preventScroll: true });
+    };
+    // Leaflet's map keyboard handler stops listening when focus enters the popup.
+    element.onkeydown = keyboard => {
+      if (keyboard.key !== 'Escape') return;
+      keyboard.preventDefault(); keyboard.stopPropagation(); dismiss();
+    };
+    const closeButton = element.querySelector<HTMLElement>('.leaflet-popup-close-button');
+    if (closeButton) closeButton.onclick = dismiss;
+    element.querySelector<HTMLElement>('button,a')?.focus();
+  });
   map.on('popupclose', () => { popupOpen = false; });
   if (editor) {
     const readCoordinates = () => {
@@ -238,13 +268,27 @@ if (mapElement && typeof L !== 'undefined') {
     });
   }
   let lastData = '', initial = mapElement.dataset.initialLocation;
+  let accessRevision: string | undefined, accessEpoch = 0, accessEnded = false;
+  const clearAccess = () => {
+    accessEpoch++; generation++; initial = ''; lastData = ''; fitted = false;
+    map.closePopup(); manager?.close(); clearPin();
+    editor?.reset(); deviceEditor?.reset(); deviceList?.replaceChildren(); dirty = false;
+    locations = []; devices = []; markers.clearLayers();
+    document.querySelector('[data-location-cards]')?.replaceChildren();
+    document.querySelector('[data-fleet-summary]')!.textContent = '—';
+  };
   const refresh = async () => {
-    if (disposed || document.hidden) return;
+    if (disposed || accessEnded || document.hidden) return;
+    const epoch = accessEpoch;
     try {
       const response = await fetch('/locations/map', { signal: AbortSignal.timeout(8000) });
+      if (disposed || accessEnded || epoch !== accessEpoch) return;
+      if (response.status === 401 || response.status === 403 || (response.redirected && new URL(response.url).pathname === '/login')) {
+        clearAccess(); message.textContent = 'Map access ended. Reload to sign in or check your permissions.'; return;
+      }
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Session expired');
       const data = await response.json() as { locations: MappedLocation[]; devices: MappedDevice[] };
-      if (disposed) return;
+      if (disposed || accessEnded || epoch !== accessEpoch) return;
       devices = data.devices;
       if (manager?.open || popupOpen) {
         // Update text only while an operator is using controls; preserve their draft and focus.
@@ -262,7 +306,7 @@ if (mapElement && typeof L !== 'undefined') {
       if (serialized !== lastData) { locations = data.locations; render(); lastData = serialized; }
       if (initial) { const site = locations.find(site => site.id === initial); initial = ''; if (site && manager) editLocation(site); }
       if (!pin && !manager?.open) message.textContent = `Status updated ${new Date().toLocaleTimeString()}. Select a location to view its devices.`;
-    } catch { if (!disposed) message.textContent = 'Status could not refresh; displayed counts may be out of date. Reload to retry or sign in.'; }
+    } catch { if (!disposed && !accessEnded && epoch === accessEpoch) message.textContent = 'Status could not refresh; displayed counts may be out of date. Reload to retry or sign in.'; }
   };
   const resize = new ResizeObserver(() => map.invalidateSize({ pan: false })); resize.observe(mapElement);
   document.addEventListener('device-management-changed', () => {
@@ -271,7 +315,22 @@ if (mapElement && typeof L !== 'undefined') {
     void refresh();
   });
   void refresh();
-  const timer = window.setInterval(() => void refresh(), 5000);
+  document.addEventListener('fleet-events', event => {
+    const snapshot = (event as CustomEvent<{accessRevision: string}>).detail;
+    if (accessEnded) return;
+    if (accessRevision !== snapshot.accessRevision) {
+      // Draft/focus preservation must never retain data from an old access scope.
+      const initialSelection = accessRevision === undefined ? mapElement.dataset.initialLocation : '';
+      clearAccess();
+      initial = initialSelection;
+      accessRevision = snapshot.accessRevision;
+    }
+    if(!manager?.open && !popupOpen)void refresh();
+  });
+  document.addEventListener('fleet-access-ended', () => {
+    accessEnded = true; clearAccess(); message.textContent = 'Session ended. Reload to sign in.';
+  });
+  const timer = window.setInterval(() => void refresh(), 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
   window.addEventListener('pagehide', () => { disposed = true; clearInterval(timer); resize.disconnect(); picker?.remove(); map.remove(); });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

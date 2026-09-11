@@ -1,0 +1,91 @@
+@mixin design-tokens {
+  --black: #000;
+  --white: #fff;
+  --gray-1: #f7f8fa;
+  --gray-2: #f2f3f5;
+  --gray-3: #e5e6eb;
+  --gray-4: #c9cdd4;
+  --gray-5: #a9aeb8;
+  --gray-6: #86909c;
+  --gray-7: #6b7785;
+  --gray-8: #4e5969;
+  --gray-9: #272e3b;
+  --gray-10: #1d2129;
+  --red-1: #fff1f0;
+  --red: #ff6b6b;
+  --blue-1: #e8f3ff;
+  --blue-2: #bedaff;
+  --blue-3: #94bfff;
+  --blue-4: #6aa1ff;
+  --blue-5: #4080ff;
+  --blue-6: #165dff;
+  --blue-7: #0e42d2;
+  --blue-8: #072ca6;
+  --blue-9: #031a79;
+  --blue-10: #000d4d;
+  --orange: #f77234;
+  --green-6: #9fd71d;
+  --primary-color: var(--blue-6);
+  --success-color: var(--green-6);
+  --danger-color: var(--red);
+  --warning-color: var(--orange);
+  --text-color: var(--gray-10);
+  --background-color: #f9fafc;
+  --text-link-color: #576b95;
+  --padding-base: 8px;
+  --padding-xs: 16px;
+  --padding-sm: 28px;
+  --padding-md: 32px;
+  --padding-lg: 40px;
+  --padding-xl: 56px;
+  --font-size-xs: 24px;
+  --font-size-sm: 28px;
+  --font-size-md: 30px;
+  --font-size-base: 36px;
+  --font-size-lg: 40px;
+  --font-size-xl: 48px;
+  --border-radius-sm: 8px;
+  --border-radius-md: 12px;
+  --border-radius-lg: 24px;
+  --border-radius-max: 999px;
+  --disabled-opacity: .5;
+  --base-font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Segoe UI, Arial, Roboto, "PingFang SC", "Microsoft Yahei", sans-serif;
+}
+
+/* #ifndef h5 */
+page { @include design-tokens; }
+/* #endif */
+/* #ifdef h5 */
+page, :root { @include design-tokens; }
+/* #endif */
+
+page { background: var(--background-color); color: var(--text-color); font-family: var(--base-font-family); font-size: var(--font-size-md); line-height: 1.6; }
+.page-card { box-sizing: border-box; }
+.page-action { margin-top: var(--padding-xs); }
+.page-error { overflow-wrap: anywhere; }
+.page-notice { overflow-wrap: anywhere; }
+.page-code { word-break: break-all; }
+.page-photo { box-sizing: border-box; }
+.page-thumbnail { outline: 1px solid rgba(0, 0, 0, .1); }
+
+/* Transitional selectors keep the existing business pages stable while their
+   markup moves to UnoCSS and Taroify incrementally. */
+.page { box-sizing: border-box; margin: 0 auto; max-width: 960px; padding: 40px 32px calc(48px + env(safe-area-inset-bottom)); }
+.card { box-sizing: border-box; background: var(--white); border-radius: var(--border-radius-lg); box-shadow: 0 4px 16px rgba(0, 0, 0, .04); margin: 28px 0; padding: 32px; }
+.heading { color: var(--gray-10); font-size: var(--font-size-lg); font-weight: 600; margin-bottom: 16px; }
+.muted, .subtitle { color: var(--gray-6); font-size: var(--font-size-sm); }
+.actions { display: flex; flex-direction: column; gap: 16px; }
+.section { margin-top: 40px; }
+.notice { background: var(--blue-1); border-radius: var(--border-radius-md); margin: 24px 0; padding: 24px; }
+.badge { display: inline-block; background: var(--gray-2); border-radius: var(--border-radius-md); margin-top: 16px; padding: 4px 16px; }
+.error { background: #fff1f0; border-radius: var(--border-radius-md); color: var(--danger-color); margin: 24px 0; overflow-wrap: anywhere; padding: 24px; }
+button:not(.taroify-button) { background: var(--gray-2); border-radius: var(--border-radius-md); color: var(--text-color); font-size: var(--font-size-md); line-height: 1.5; margin: 24px 0 0; min-height: 88px; padding: 16px 24px; white-space: normal; }
+button:not(.taroify-button).primary { background: var(--primary-color); color: var(--white); }
+button:not(.taroify-button).quiet { background: transparent; color: var(--text-link-color); }
+button:not(.taroify-button)[disabled] { opacity: var(--disabled-opacity); }
+input { background: var(--gray-1); border: 2px solid var(--gray-4); border-radius: var(--border-radius-md); font-size: var(--font-size-md); margin-top: 12px; min-height: 88px; padding: 8px 16px; }
+label { display: block; margin-top: 24px; }
+.code { display: block; word-break: break-all; padding: 24px 0; }
+.photo-grid { display: flex; flex-wrap: wrap; gap: 24px; }
+.photo { box-sizing: border-box; margin: 16px 0; min-height: 180px; width: calc(50% - 12px); }
+.thumbnail { border: 1px solid rgba(0, 0, 0, .1); border-radius: var(--border-radius-md); height: 220px; outline: 1px solid rgba(0, 0, 0, .1); width: 100%; }
