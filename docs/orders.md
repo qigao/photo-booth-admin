@@ -88,3 +88,12 @@ Thumbnails use an in-process 60-second LRU cache capped at 128 entries/8 MiB. At
 **View photos** opens the selected collection with one full-size photo at a time, Previous/Next buttons, a selectable thumbnail strip, and Zoom in/Fit image. Arrow keys switch photos except in forms; in the focused zoomed viewport they pan. Boundary buttons remain focusable. Original image requests occur only for the current selection. Order metadata is collapsed below the viewer; single-photo and collection deletion stay in the same modal. Pending deletion rows retain retry controls.
 
 An additional three-photo simulated collection was uploaded and reported through MQTT to demonstrate navigation. Its local manifest is `data/demo-photos/viewer-collection.json`. Live PNG-to-WebP checks returned 640×480 thumbnails, with a 2.16 MB source reduced to about 28 KiB. The application has no connected browser for live interaction/visual verification.
+
+
+### Album loading and session revocation
+
+Opening a collection modal suppresses background card-cover requests until the modal closes. Only the selected full-size image gets a source URL; that image uses eager loading and high fetch priority. The normal card gallery resumes on close.
+
+Thumbnail, original-preview and customer-photo endpoints share an unfinished read of the same S3 key. The shared reader admits at most16 distinct pending keys and removes entries on both success and failure. It does not retain original photo bytes after a read completes; the existing bounded thumbnail cache remains separate. Every route retains its own authorization checks. Admin original/thumbnail/download routes recheck the exact session after asynchronous storage work, so logout or workspace switching cannot release an in-flight response to the old session.
+
+This reduces unnecessary transfers; it does not establish a fixed S3 latency bound. The local live-image acceptance environment uses FRAME_PHOTO_HTTP_TIMEOUT_MS=60000 after observed15-second timeouts on large PNGs. Actual image delivery still depends on the storage/network path.

@@ -12,6 +12,7 @@ import { installServiceCenterRoutes } from './service-center-routes.js';
 import { installPhotoClaimRoutes } from './photo-claim-routes.js';
 import { installPhotoDeliveryAdminRoutes } from './photo-delivery-admin-routes.js';
 import { Thumbnails } from './thumbnails.js';
+import { sharePhotoReads } from './photo-reads.js';
 import { installConfigurationRoutes } from './configuration-routes.js';
 import { installSuppliesRoutes } from './supplies-routes.js';
 import { installDeviceLifecycleRoutes } from './device-lifecycle-routes.js';
@@ -38,6 +39,7 @@ export interface AppOptions { miniappAuth?:MiniappAuth; store: PlatformStore; he
 
 export function createApp({ store, health, miniappAuth=configuredMiniappAuth(), secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
   validatePublicOrigin(publicOrigin, secureCookies);
+  if (photoReader) photoReader = sharePhotoReads(photoReader);
   const app = express();
   const healthMonitor=health??new HealthMonitor({database:()=>store.databaseHealth(),payment:()=> 'unconfigured'});
   const thumbnails=photoReader?new Thumbnails(photoReader):undefined;
