@@ -1,16 +1,29 @@
-import { useEffect, useMemo, useReducer, useState } from 'react'
-import { ApiClient, ApiError } from './api'
-import { initialRealtimeState, reduceRealtime, type RealtimeState } from './realtime'
+import { useEffect, useMemo, useReducer, useState, type FormEvent } from 'react'
+import { ApiClient, ApiError, createLoginPayload, type LoginCredentials } from './api'
+import { dashboardCards, type DashboardResponse, type DashboardOverview } from './dashboard'
+import { initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
 const wsBaseUrl = import.meta.env.VITE_WS_BASE_URL || apiBaseUrl.replace(/^http/, 'ws')
+const analyticsRoles = new Set(['admin', 'accountant', 'super_admin'])
+
+type SessionUser = {
+  id?: string
+  email?: string
+  role?: string
+  tenant_id?: string
+}
 
 export function App() {
   const [state, dispatch] = useReducer((current: RealtimeState, event: Parameters<typeof reduceRealtime>[1]) => reduceRealtime(current, event), initialRealtimeState)
-  const [user, setUser] = useState<{ email?: string; role?: string } | null>(null)
+  const [user, setUser] = useState<SessionUser | null>(null)
+  const [overview, setOverview] = useState<DashboardOverview | null>(null)
   const [error, setError] = useState('')
+  const [dashboardError, setDashboardError] = useState('')
+  const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
+  const [credentials, setCredentials] = useState<LoginCredentials>({ email: '', password: '', tenantSlug: '' })
   const client = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl, token: () => sessionStorage.getItem('frame.session') || '' }), [])
 
   useEffect(() => {
@@ -18,43 +31,112 @@ export function App() {
     let stopped = false
     const connect = () => {
       if (stopped) return
-      socket = new WebSocket(`${wsBaseUrl.replace(/\/$/, '')}/api/ws`)
+      const token = sessionStorage.getItem('frame.session')?.trim()
+      if (!token) {
+        setConnected(false)
+        return
+      }
+      const query = token ? `?token=${encodeURIComponent(token)}` : ''
+      socket = new WebSocket(`${wsBaseUrl.replace(/\/$/, '')}/api/ws${query}`)
       socket.onopen = () => setConnected(true)
       socket.onmessage = event => {
-        try { dispatch(JSON.parse(event.data) as Parameters<typeof reduceRealtime>[1]) } catch { setError('实时消息格式无法识别') }
+        try {
+          const normalized = normalizeRealtimeEvent(JSON.parse(event.data) as unknown)
+          if (normalized && (!user?.tenant_id || !normalized.tenantId || normalized.tenantId === user.tenant_id)) dispatch(normalized)
+        } catch { setError('实时消息格式无法识别') }
       }
       socket.onclose = () => { setConnected(false); if (!stopped) window.setTimeout(connect, 2000) }
       socket.onerror = () => socket?.close()
     }
     connect()
     return () => { stopped = true; socket?.close() }
-  }, [])
+  }, [user?.id, user?.tenant_id])
 
   const loadSession = async () => {
     try {
       setError('')
-      const result = await client.get<{ user?: { email?: string; role?: string } }>('/api/auth/me')
-      setUser(result.user ?? null)
+      setDashboardError('')
+      setLoading(true)
+      const result = await client.get<SessionUser>('/api/auth/me')
+      setUser(result)
+      if (!analyticsRoles.has(result.role ?? '')) {
+        setOverview(null)
+        return
+      }
+      try {
+        const analytics = await client.get<DashboardResponse>('/api/auth/analytics')
+        setOverview(analytics.overview)
+      } catch {
+        setDashboardError('统计数据暂不可用，但实时消息仍会继续接收')
+      }
     } catch (cause) {
+      setUser(null)
+      setOverview(null)
       setError(cause instanceof ApiError && cause.status === 401 ? '请先登录后访问管理后台' : '后端暂不可用，请稍后重试')
+    } finally {
+      setLoading(false)
     }
   }
 
   useEffect(() => { void loadSession() }, [])
 
-  return <main className="app-shell">
+  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    try {
+      setError('')
+      setLoading(true)
+      const result = await client.post<{ token: string; user?: SessionUser }>('/api/auth/login', createLoginPayload(credentials))
+      if (!result.token) throw new Error('登录响应缺少会话令牌')
+      sessionStorage.setItem('frame.session', result.token)
+      setUser(result.user ?? null)
+      await loadSession()
+      setCredentials(current => ({ ...current, password: '' }))
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : '登录失败，请检查账号和密码')
+      setLoading(false)
+    }
+  }
+
+  const cards = overview ? dashboardCards(overview) : []
+
+  return <>
+    <a className="skip-link" href="#main-content">跳到主要内容</a>
     <header className="topbar">
       <div><p className="eyebrow">PICIMPACT ADMIN</p><h1>拾光管理后台</h1></div>
       <span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>
     </header>
-    {error && <div className="notice" role="alert">{error}</div>}
-    <section className="hero-card">
-      <div><p className="eyebrow">GO BACKEND MIGRATION</p><h2>{user ? `你好，${user.email ?? '管理员'}` : '独立部署控制台'}</h2><p>Web 前端只负责界面与 API/WS 调用，MQTT、数据和密钥由独立 Go 后端托管。</p></div>
-      <button type="button" className="primary-button" onClick={() => void loadSession()}>刷新会话</button>
-    </section>
-    <section className="message-panel" aria-labelledby="message-title">
-      <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span>{state.messages.length} 条</span></div>
-      {state.messages.length === 0 ? <p className="empty-state">等待设备事件或命令确认。</p> : <ul className="message-list">{state.messages.slice().reverse().map(message => <li key={message.id}><span className="message-dot" aria-hidden="true" /><div><strong>{message.message}</strong><time>{new Date(message.at).toLocaleString()}</time></div><small>{message.type}</small></li>)}</ul>}
-    </section>
-  </main>
+    <main id="main-content" className="app-shell">
+      {error && <div className="notice" role="alert">{error}</div>}
+      <section className="hero-card">
+        <div><p className="eyebrow">GO BACKEND MIGRATION</p><h2>{user ? `你好，${user.email ?? '管理员'}` : '独立部署控制台'}</h2><p>Web 前端只负责界面与 API/WS 调用，MQTT、数据和密钥由独立 Go 后端托管。</p></div>
+        <button type="button" className="primary-button" onClick={() => void loadSession()} disabled={loading}>{loading ? '加载中…' : user ? '刷新会话' : '重新检查'}</button>
+      </section>
+
+      {!user && !loading && <section className="login-card" aria-labelledby="login-title">
+        <div className="section-heading"><div><p className="eyebrow">SIGN IN</p><h2 id="login-title">登录管理后台</h2></div></div>
+        <form className="login-form" onSubmit={handleLogin}>
+          <label htmlFor="login-email">邮箱</label>
+          <input id="login-email" name="email" type="email" autoComplete="username" value={credentials.email} onChange={event => setCredentials(current => ({ ...current, email: event.target.value }))} required />
+          <label htmlFor="login-password">密码</label>
+          <input id="login-password" name="password" type="password" autoComplete="current-password" value={credentials.password} onChange={event => setCredentials(current => ({ ...current, password: event.target.value }))} required />
+          <label htmlFor="login-tenant">租户标识（可选）</label>
+          <input id="login-tenant" name="tenant_slug" autoComplete="organization" value={credentials.tenantSlug} onChange={event => setCredentials(current => ({ ...current, tenantSlug: event.target.value }))} />
+          <button type="submit" className="primary-button" disabled={loading}>{loading ? '登录中…' : '登录'}</button>
+        </form>
+      </section>}
+
+      <section className="dashboard-panel" aria-labelledby="dashboard-title" aria-busy={loading}>
+        <div className="section-heading"><div><p className="eyebrow">DASHBOARD</p><h2 id="dashboard-title">运营概览</h2></div><span>{user?.role ?? '未登录'}</span></div>
+        {dashboardError && <p className="inline-error" role="status">{dashboardError}</p>}
+        {loading ? <div className="card-grid" aria-label="正在加载统计数据">{Array.from({ length: 6 }, (_, index) => <div className="stat-card skeleton" key={index} />)}</div>
+          : cards.length > 0 ? <div className="card-grid">{cards.map(card => <article className="stat-card" key={card.key}><span>{card.label}</span><strong>{card.value}</strong></article>)}</div>
+          : <p className="empty-state">登录后将显示当前租户的运营统计。</p>}
+      </section>
+
+      <section className="message-panel" aria-labelledby="message-title">
+        <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span role="status">{state.messages.length} 条</span></div>
+        {state.messages.length === 0 ? <p className="empty-state">等待设备事件或命令确认。</p> : <ul className="message-list">{state.messages.slice().reverse().map(message => <li key={message.id}><span className="message-dot" aria-hidden="true" /><div><strong>{message.message}</strong><time dateTime={new Date(message.at).toISOString()}>{new Date(message.at).toLocaleString()}</time></div><small>{message.type}</small></li>)}</ul>}
+      </section>
+    </main>
+  </>
 }

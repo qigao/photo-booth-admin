@@ -20,6 +20,61 @@ export type RealtimeState = {
 
 export const initialRealtimeState: RealtimeState = { messages: [], seen: [] }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
+  if (!isRecord(input)) return null
+  const type = stringField(input.type)
+  if (!type) return null
+
+  const directId = stringField(input.id)
+  if (directId) {
+    const tenantId = stringField(input.tenantId)
+    return {
+      id: directId,
+      type,
+      ...(tenantId ? { tenantId } : {}),
+      message: stringField(input.message),
+      at: typeof input.at === 'number' ? input.at : undefined,
+    }
+  }
+
+  if (!isRecord(input.payload)) return null
+  if (type === 'ack') {
+    const id = stringField(input.payload.id)
+    if (!id || typeof input.payload.ok !== 'boolean') return null
+    const tenantId = stringField(input.payload.tenant_id)
+    return {
+      id,
+      type,
+      ...(tenantId ? { tenantId } : {}),
+      message: input.payload.ok ? '命令已确认' : `命令失败${stringField(input.payload.error) ? `：${stringField(input.payload.error)}` : ''}`,
+      at: typeof input.payload.at === 'number' ? input.payload.at : 0,
+    }
+  }
+
+  if (type !== 'device.runtime') return null
+  const tenantId = stringField(input.payload.tenant_id)
+  const deviceId = stringField(input.payload.device_id)
+  const kind = stringField(input.payload.kind)
+  const seenAt = stringField(input.payload.seen_at)
+  if (!tenantId || !deviceId || !kind || !seenAt) return null
+  const parsedAt = Date.parse(seenAt)
+  return {
+    id: `device.runtime:${deviceId}:${kind}:${seenAt}`,
+    type,
+    tenantId,
+    message: stringField(input.payload.message) ?? `${deviceId} ${kind} 状态更新`,
+    at: Number.isNaN(parsedAt) ? 0 : parsedAt,
+  }
+}
+
 export function reduceRealtime(state: RealtimeState, event: RealtimeEvent, tenantId?: string): RealtimeState {
   if (!event.id || state.seen.includes(event.id)) return state
   if (tenantId && event.tenantId && event.tenantId !== tenantId) return state

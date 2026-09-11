@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ApiClient, ApiError, resolveApiUrl } from '../src/api'
+import { ApiClient, ApiError, createLoginPayload, resolveApiUrl } from '../src/api'
 
 test('resolveApiUrl joins a backend origin and versioned path safely', () => {
   assert.equal(resolveApiUrl('https://api.example.test/', '/api/v1/auth/me'), 'https://api.example.test/api/v1/auth/me')
@@ -34,5 +34,17 @@ test('ApiClient exposes backend error status and message', async () => {
     assert.equal(error.status, 401)
     assert.equal(error.message, 'session expired')
     return true
+  })
+})
+
+test('createLoginPayload trims identifiers and omits an empty tenant slug', () => {
+  assert.deepEqual(createLoginPayload({ email: '  admin@example.com ', password: 'secret', tenantSlug: '  frame-studio ' }), {
+    email: 'admin@example.com',
+    password: 'secret',
+    tenant_slug: 'frame-studio',
+  })
+  assert.deepEqual(createLoginPayload({ email: 'admin@example.com', password: 'secret', tenantSlug: ' ' }), {
+    email: 'admin@example.com',
+    password: 'secret',
   })
 })

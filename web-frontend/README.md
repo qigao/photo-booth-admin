@@ -16,4 +16,4 @@ npm run preview
 
 Only public origins belong in `VITE_*` variables. Never put JWT signing keys, MQTT credentials, storage credentials, or payment secrets in this package.
 
-The current build is the migration shell: it verifies the independent API and realtime message boundary and renders the message bar. Existing EJS pages remain in the legacy Node application while feature-by-feature SPA migration proceeds.
+The current build includes session bootstrap, Go analytics overview cards, tenant-scoped device realtime events and command acknowledgements. Existing EJS pages remain in the legacy Node application while feature-by-feature SPA migration proceeds.

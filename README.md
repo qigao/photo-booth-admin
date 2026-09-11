@@ -45,7 +45,7 @@ The legacy compiled server expects `legacy-node/views/`, `legacy-node/public/`, 
 - daisyUI supplies buttons, cards, form inputs/selects, tables, status badges, alerts and the native dialog's modal styling.
 - `legacy-node/src/styles.css` configures Tailwind source scanning and the shared `frame` daisyUI theme. Change its tokens to customize component colors and radii.
 - `legacy-node/public/styles.css` retains the studio layout, typography, responsive rules and decorative artwork.
-- Alpine.js controls navigation and opens/closes the native dialog; HTMX continues to request server-rendered booking fragments and submit forms.
+- The migration source uses Alpine.js for navigation/dialogs and HTMX for server-rendered fragments. The new `web-frontend` SPA does not load either library.
 
 ## Features
 
@@ -90,7 +90,7 @@ Orders come from MQTT reports and include authenticated machine IDs and photo re
 
 Payment processing, real hardware integration, account recovery/MFA and PicImpact integration are not implemented. This is a single-host foundation, not a horizontally scaled deployment. For HTTPS deployment set `NODE_ENV=production` and `FRAME_PUBLIC_ORIGIN=https://your-host` (origin only) behind an HTTPS reverse proxy; cookies are then Secure. Back up SQLite consistently using SQLite backup tooling or stop the process before copying the database; WAL files may contain recent writes. Restrict access to the database and backups because they contain account and booking data. Fonts use Google Fonts with local sans-serif fallbacks; scripts are served locally.
 
-The legacy Node application remains rooted at `src/`, `views/` and `public/` until the migration is complete. Its paths are not the deployment contract for the new products. Go backend ownership is documented in [`web-backend/README.md`](web-backend/README.md), and the SPA ownership in [`web-frontend/README.md`](web-frontend/README.md).
+The legacy Node application remains rooted at `legacy-node/src/`, `legacy-node/views/` and `legacy-node/public/` until the migration is complete. Its paths are not the deployment contract for the new products. Go backend ownership is documented in [`web-backend/README.md`](web-backend/README.md), and the SPA ownership in [`web-frontend/README.md`](web-frontend/README.md).
 
 References: [HTMX documentation](https://htmx.org/docs/), [Alpine state](https://alpinejs.dev/directives/data), and [daisyUI with the Tailwind CLI](https://daisyui.com/docs/install/cli/).
 
