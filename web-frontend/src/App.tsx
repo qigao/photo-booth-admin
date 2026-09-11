@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useReducer, useState, type FormEvent } from 'react'
 import { ApiClient, ApiError, createLoginPayload, type LoginCredentials } from './api'
 import { dashboardCards, type DashboardResponse, type DashboardOverview } from './dashboard'
+import { GalleryPage } from './GalleryPage'
+import { OrdersPage } from './OrdersPage'
 import { initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
+import { routeForPath, type AppRoute } from './routes'
 import { createStationCommand, normalizeStationsResponse, stationCommands, stationStatus, type Station } from './stations'
 import './styles.css'
 
@@ -29,7 +32,19 @@ export function App() {
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
   const [credentials, setCredentials] = useState<LoginCredentials>({ email: '', password: '', tenantSlug: '' })
+  const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
   const client = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl, token: () => sessionStorage.getItem('frame.session') || '' }), [])
+
+  useEffect(() => {
+    const handlePopState = () => setRoute(routeForPath(window.location.pathname))
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  const navigate = (path: string) => {
+    window.history.pushState({}, '', path)
+    setRoute(routeForPath(path))
+  }
 
   useEffect(() => {
     let socket: WebSocket | undefined
@@ -128,11 +143,16 @@ export function App() {
   }
 
   const cards = overview ? dashboardCards(overview) : []
+  const canReadGallery = ['user', 'admin', 'super_admin'].includes(user?.role ?? '')
+  const canReadOrders = ['user', 'admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
 
   return <>
     <a className="skip-link" href="#main-content">跳到主要内容</a>
     <header className="topbar">
       <div><p className="eyebrow">PICIMPACT ADMIN</p><h1>拾光管理后台</h1></div>
+      <nav className="main-nav" aria-label="主导航">
+        {([['dashboard', '/', '概览'], ['images', '/images', '图片库'], ['orders', '/orders', '订单']] as const).map(([key, path, label]) => <a href={path} className={route === key ? 'active' : ''} aria-current={route === key ? 'page' : undefined} key={key} onClick={event => { event.preventDefault(); navigate(path) }}>{label}</a>)}
+      </nav>
       <span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>
     </header>
     <main id="main-content" className="app-shell">
@@ -155,6 +175,11 @@ export function App() {
         </form>
       </section>}
 
+      {route === 'images' && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
+
+      {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} />}
+
+      {route === 'dashboard' && <>
       <section className="dashboard-panel" aria-labelledby="dashboard-title" aria-busy={loading}>
         <div className="section-heading"><div><p className="eyebrow">DASHBOARD</p><h2 id="dashboard-title">运营概览</h2></div><span>{user?.role ?? '未登录'}</span></div>
         {dashboardError && <p className="inline-error" role="status">{dashboardError}</p>}
@@ -171,6 +196,7 @@ export function App() {
             : stations.length === 0 ? <p className="empty-state">还没有注册设备。</p>
               : <div className="station-grid">{stations.map(station => { const status = stationStatus(station); const commandMessage = commandState[station.id]; const sending = commandMessage === '正在提交…'; return <article className="station-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.id}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>位置</dt><dd>{station.location || '未设置'}</dd></div><div><dt>类型</dt><dd>{station.type || 'booth'}</dd></div><div><dt>最近心跳</dt><dd>{station.last_seen ? new Date(station.last_seen).toLocaleString() : '暂无记录'}</dd></div></dl><div className="station-actions">{stationCommands.map(command => <button type="button" className="secondary-button" key={command.type} disabled={sending} onClick={() => void sendStationCommand(station.id, command.type)}>{sending ? '提交中…' : command.label}</button>)}</div>{commandMessage && <p className="command-status" role="status">{commandMessage}</p>}</article> })}</div>}
       </section>
+      </>}
 
       <section className="message-panel" aria-labelledby="message-title">
         <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span role="status">{state.messages.length} 条</span></div>
