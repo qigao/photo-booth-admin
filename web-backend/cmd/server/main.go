@@ -417,6 +417,7 @@ func main() {
 
 				// Station management
 				admin.GET("/stations", api.ListStations)
+				admin.GET("/stations/:id", api.GetStation)
 				admin.GET("/stations/:id/mqtt-credentials", api.GetStationMQTTCredentials)
 				admin.GET("/stations/:id/print-settings", api.GetStationPrintSettings)
 				admin.POST("/stations", api.CreateStation)

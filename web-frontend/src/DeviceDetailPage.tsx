@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
-import { normalizeDeviceDetailResponse, type DeviceDetail } from './devices'
+import { normalizeDeviceDetail, type DeviceDetail } from './devices'
 
 type DeviceCredential = { username: string; token: string; client_id: string }
 type DeviceDetailPageProps = { client: ApiClient; deviceId: string; canManage: boolean; onBack: () => void; onCommand: (deviceId: string, type: string) => Promise<void> }
@@ -24,8 +24,8 @@ export function DeviceDetailPage({ client, deviceId, canManage, onBack, onComman
     setLoading(true)
     setError('')
     try {
-      const response = await client.get<unknown>('/api/v1/operator/stations')
-      const next = normalizeDeviceDetailResponse(response, deviceId)
+      const response = await client.get<unknown>(`/api/v1/operator/stations/${encodeURIComponent(deviceId)}`)
+      const next = normalizeDeviceDetail(response)
       if (!next) throw new ApiError('Station not found', 404)
       setDevice(next)
       setForm({ name: next.name, serial: next.serial, type: next.model, location: next.locationName })

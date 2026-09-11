@@ -327,6 +327,38 @@ func ListStations(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"stations": stations})
 }
 
+// GetStation returns one station belonging to the current scope.
+func GetStation(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "station id is required"})
+		return
+	}
+
+	var station models.Station
+	if err := stationScopeDB(c, strings.TrimSpace(c.DefaultQuery("scope", "tenant"))).Where("id = ?", id).First(&station).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Station not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch station"})
+		return
+	}
+
+	stationList := []models.Station{station}
+	if err := mqttsync.AttachStoredPrincipalsToStations(database.DB, stationList); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load station MQTT credentials", "details": err.Error()})
+		return
+	}
+	station = stationList[0]
+	sanitizeStationMQTT(&station)
+	c.JSON(http.StatusOK, station)
+}
+
 // GetStationMQTTCredentials returns the station MQTT credentials for manual device provisioning.
 func GetStationMQTTCredentials(c *gin.Context) {
 	if !requireStationManager(c) {

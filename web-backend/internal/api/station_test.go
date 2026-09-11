@@ -88,6 +88,32 @@ func TestListStations(t *testing.T) {
 	}
 }
 
+func TestGetStation(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	r.GET("/api/tenant/stations/:id", withStationActor(tenantID, "admin"), GetStation)
+
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "Lobby booth", Serial: "PB-001", TenantID: tenantID, Location: "Lobby"}).Error)
+	assert.NoError(t, database.DB.Create(&models.MQTTPrincipal{
+		ID: "mqtt-station-s1", TenantID: tenantID, OwnerType: models.MQTTPrincipalOwnerStation,
+		OwnerID: "s1", Username: "s1", Password: "station-secret", Enabled: true,
+		SyncStatus: models.MQTTPrincipalSyncSynced,
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/tenant/stations/s1", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var station models.Station
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &station))
+	assert.Equal(t, "s1", station.ID)
+	assert.Equal(t, "Lobby booth", station.Name)
+	assert.Equal(t, "Lobby", station.Location)
+	assert.NotNil(t, station.MQTT)
+	assert.Empty(t, station.MQTT.Username)
+	assert.Empty(t, station.MQTT.Password)
+}
+
 func TestGetStationMQTTCredentials(t *testing.T) {
 	r, tenantID := setupStationTestRouter(t)
 
