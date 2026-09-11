@@ -42,6 +42,7 @@
     "webpack": "$webpack",
     "postcss": "8.5.28",
     "serialize-javascript": "7.0.5",
-    "glob@>=10.2.0 <10.5.0": "10.5.0"
+    "glob@>=10.2.0 <10.5.0": "10.5.0",
+    "http-cache-semantics": "4.2.0"
   }
 }

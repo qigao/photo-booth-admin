@@ -40,7 +40,7 @@ npm run build:alipay
 
 ## 验证范围与待办
 
-已运行 TypeScript 检查、13 项 Node/tsx 单元测试、两个实际生产构建。测试覆盖二维码来源与路径限制、冷/热启动查询、平台选择、JSON POST 空对象、Bearer header、401、并发账户切换、旧响应丢弃、禁止隐式重试。生产依赖审计为零漏洞。
+已运行 TypeScript 检查、15 项 Node/tsx 单元测试、两个实际生产构建。测试覆盖二维码来源与路径限制、冷/热启动查询、平台选择、JSON POST 空对象、Bearer header、401、并发账户切换、旧响应丢弃、禁止隐式重试。生产依赖审计为零漏洞。
 
 尚未进行真实平台开发工具、真机、VoiceOver / TalkBack 的验证；没有登录平台账号、真实付款、上传审核包或发布。发布前需要使用各自真实 appId、服务端密钥、HTTPS 域名配置进行两套独立联调，验证登录/撤销/重新登录相册恢复、领取/打印取消和确认、模拟付款最终状态、双账户关联及过期、网络故障、二维码冷/热启动、图片地址过期、字号放大和原生确认框可读性。不要将当前模拟付款作为真实收款功能提交。
 
@@ -48,7 +48,7 @@ npm run build:alipay
 
 固定的 transitive overrides 修复 Swiper 原型污染、esbuild 开发服务跨域、qs 拒绝服务、UUID 越界、webpack/dev-server 漏洞、PostCSS 和 serialize-javascript。Swiper 12 的 override 只对本项目两个原生目标验证；未支持或验证 H5 构建。Webpack dev server 没有在此项目启动。
 
-`npm audit --omit=dev`：0。完整 `npm audit`：19 项（1 critical / 12 high / 6 moderate），仍来自 Taro CLI 的模板下载/诊断和附带测试工具，详情见 `DEPENDENCY-AUDIT.md`。未降级 Taro 或强制替换旧下载工具的主要 API 来掩盖这些结果；不要使用此 CLI 从不可信仓库下载模板。后续 Taro 更新需重新检查，已构建小程序不包含这些 Node 工具。
+`npm audit --omit=dev`：0。完整 `npm audit`：18 项（1 critical / 9 high / 8 moderate），仍来自 Taro CLI 的模板下载/诊断和附带测试工具，详情见 `DEPENDENCY-AUDIT.md`。未降级 Taro 或强制替换旧下载工具的主要 API 来掩盖这些结果；不要使用此 CLI 从不可信仓库下载模板。后续 Taro 更新需重新检查，已构建小程序不包含这些 Node 工具。
 
 ## 官方来源
 
@@ -63,3 +63,5 @@ npm run build:alipay
 仓库根目录提供 `npm run miniapp:preflight`。服务端环境文件的加载方式和变量见 [配置说明](../docs/mini-programs.md#read-only-configuration-preflight)。命令不会输出密钥，也不会上传小程序。退出码 0 仅表示配置结构通过检查，不代表真实登录或发布通过。
 
 两端分别按 [真机验收表](../docs/miniapp-native-acceptance.md) 留存结果。客户端构建只传公开 API 地址，服务端密钥环境文件不要交给小程序构建或开发工具。
+
+HTTP 缓存规则依赖已固定到修复版本 4.2.0；新增旧调用方缓存命中与 UTF-8 参数兼容测试。URL 解码库新版与旧 CommonJS 调用方不兼容，未强行替换，详见依赖审计记录。

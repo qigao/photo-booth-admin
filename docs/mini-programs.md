@@ -61,9 +61,9 @@ Each platform needs its own registered app, developer-tool import, configured HT
 ## Verification
 
 - Backend:368 tests; Chrome browser:36 tests, including the legacy account-link modal flow.
-- Native client:13 tests, TypeScript checks, and both weapp/alipay production builds.
+- Native client:15 tests, TypeScript checks, and both weapp/alipay production builds.
 - Migration29 to30 rehearsed against a verified backup; all77 historical business tables preserved, integrity and foreign-key checks passed.
-- Independent final security review found no remaining blocking defects. Production dependency audits are clean;19 development-toolchain findings remain documented in [DEPENDENCY-AUDIT.md](../miniapp/DEPENDENCY-AUDIT.md). Native login/device acceptance and publishing are pending actual platform configuration.
+- Independent final security review found no remaining blocking defects. Production dependency audits are clean;18 development-toolchain findings remain documented in [DEPENDENCY-AUDIT.md](../miniapp/DEPENDENCY-AUDIT.md). Native login/device acceptance and publishing are pending actual platform configuration.
 
 ## Read-only configuration preflight
 
