@@ -6,6 +6,7 @@ import { GalleryPage } from './GalleryPage'
 import { OrdersPage } from './OrdersPage'
 import { DevicesPage } from './DevicesPage'
 import { MQTTActivityPage } from './MQTTActivityPage'
+import { AuditPage } from './AuditPage'
 import { initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import { routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
@@ -226,6 +227,8 @@ export function App() {
 
       {route === 'mqtt-activity' && <MQTTActivityPage client={client} canRead={stationRoles.has(user?.role ?? '')} />}
 
+      {route === 'audit' && <AuditPage client={client} canRead={user?.role === 'super_admin'} />}
+
       {['dashboard', 'dealer'].includes(route) && <>
       <section className="dashboard-panel" aria-labelledby="dashboard-title" aria-busy={loading}>
         <div className="section-heading"><div><p className="eyebrow">DASHBOARD</p><h2 id="dashboard-title">运营概览</h2></div><span>{user?.role ?? '未登录'}</span></div>
@@ -245,7 +248,7 @@ export function App() {
       </section>
       </>}
 
-      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'settings', 'configuration', 'analytics', 'devices', 'mqtt-activity'].includes(route) && renderUnmigratedPage()}
+      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'settings', 'configuration', 'analytics', 'devices', 'mqtt-activity', 'audit'].includes(route) && renderUnmigratedPage()}
 
       <section className="message-panel" aria-labelledby="message-title">
         <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span role="status">{state.messages.length} 条</span></div>

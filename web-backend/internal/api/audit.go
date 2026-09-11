@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -34,14 +35,32 @@ func ListAuditLogs(c *gin.Context) {
 	if tenantID := c.Query("tenant_id"); tenantID != "" {
 		query = query.Where("tenant_id = ?", tenantID)
 	}
-	if userID := c.Query("user_id"); userID != "" {
+	userID := c.Query("user_id")
+	if userID == "" {
+		userID = c.Query("actor_id")
+	}
+	if userID == "" {
+		userID = c.Query("actorId")
+	}
+	if userID != "" {
 		query = query.Where("user_id = ?", userID)
 	}
 	if action := c.Query("action"); action != "" {
 		query = query.Where("action LIKE ?", "%"+action+"%")
 	}
-	if status := c.Query("status"); status != "" {
+	status := c.Query("status")
+	if status == "" {
+		status = c.Query("outcome")
+	}
+	if status != "" {
 		query = query.Where("status = ?", status)
+	}
+	resource := strings.TrimSpace(c.Query("resource"))
+	if resource == "" {
+		resource = strings.TrimSpace(c.Query("target"))
+	}
+	if resource != "" {
+		query = query.Where("resource = ?", resource)
 	}
 	if ip := c.Query("ip_address"); ip != "" {
 		query = query.Where("ip_address = ?", ip)
@@ -49,10 +68,18 @@ func ListAuditLogs(c *gin.Context) {
 	if email := c.Query("email"); email != "" {
 		query = query.Where("user_email LIKE ?", "%"+email+"%")
 	}
-	if startDate := c.Query("start_date"); startDate != "" {
+	startDate := c.Query("start_date")
+	if startDate == "" {
+		startDate = c.Query("from")
+	}
+	if startDate != "" {
 		query = query.Where("created_at >= ?", startDate)
 	}
-	if endDate := c.Query("end_date"); endDate != "" {
+	endDate := c.Query("end_date")
+	if endDate == "" {
+		endDate = c.Query("to")
+	}
+	if endDate != "" {
 		query = query.Where("created_at <= ?", endDate+" 23:59:59")
 	}
 
