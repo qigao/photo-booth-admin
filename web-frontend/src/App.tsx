@@ -18,6 +18,7 @@ import { operatorTerminology } from './terminology'
 import { UsersPage } from './UsersPage'
 import { OperatorsPage } from './OperatorsPage'
 import { LocationsPage } from './LocationsPage'
+import { SettlementsPage } from './SettlementsPage'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
@@ -172,6 +173,7 @@ export function App() {
   const canReadUsers = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadSettings = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
+  const canReadSettlements = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
   const printSettingsDeviceId = route === 'customer-print-settings' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const renderUnmigratedPage = () => {
@@ -223,6 +225,8 @@ export function App() {
       {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} />}
+
+      {route === 'settlements' && <SettlementsPage client={client} canRead={canReadSettlements} />}
 
       {['users', 'members'].includes(route) && <UsersPage client={client} canRead={canReadUsers} canManage={canReadUsers} isPlatformAdmin={user?.role === 'super_admin'} />}
 

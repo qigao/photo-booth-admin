@@ -1,0 +1,19 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { normalizeBilling, normalizePayments, paymentProvider, paymentStatus } from '../src/settlements'
+
+test('normalizes Go billing usage for the operator settlement summary', () => {
+  assert.deepEqual(normalizeBilling({ plan: 'pro', status: 'active', storage_quota: 1000, storage_used: 250, usage_percent: 25, next_billing: '2026-10-01T00:00:00Z' }), {
+    plan: 'pro', status: 'active', storageQuota: 1000, storageUsed: 250, usagePercent: 25, nextBilling: '2026-10-01T00:00:00Z',
+  })
+})
+
+test('normalizes paginated payment history and labels known providers/statuses', () => {
+  const result = normalizePayments({ total: 1, page: 2, page_size: 20, payments: [{ id: 'pay-1', order_id: 'order-1', amount: 12.5, currency: 'CNY', provider: 'wechat', status: 'success', created_at: '2026-09-11T01:00:00Z' }, { id: '', order_id: 'bad' }] })
+  assert.equal(result.total, 1)
+  assert.equal(result.page, 2)
+  assert.equal(result.pageSize, 20)
+  assert.deepEqual(result.payments[0], { id: 'pay-1', order_id: 'order-1', amount: 12.5, currency: 'CNY', provider: 'wechat', status: 'success', created_at: '2026-09-11T01:00:00Z', user_email: '', store_email: '' })
+  assert.equal(paymentProvider(result.payments[0]), '微信支付')
+  assert.equal(paymentStatus(result.payments[0]), '已支付')
+})
