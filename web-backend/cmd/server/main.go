@@ -297,7 +297,7 @@ func main() {
 	api.SetPrintJobDownloadStorage(storageSvc)
 	paymentSvc := payment.NewService()
 	paymentHandler := api.NewPaymentHandler(paymentSvc)
-	customerHandler := api.NewCustomerHandler(customeridentity.New(database.DB, nil), api.NewEnvCustomerAuthenticator())
+	customerHandler := api.NewCustomerHandler(customeridentity.New(database.DB, nil), api.NewEnvCustomerAuthenticator(), storageSvc)
 
 	// Initialize Gin router
 	r := gin.Default()
