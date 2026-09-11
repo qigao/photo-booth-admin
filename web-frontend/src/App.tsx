@@ -6,6 +6,7 @@ import { OrdersPage } from './OrdersPage'
 import { initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import { routeForPath, type AppRoute } from './routes'
 import { createStationCommand, normalizeStationsResponse, stationCommands, stationStatus, type Station } from './stations'
+import { UsersPage } from './UsersPage'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
@@ -145,13 +146,14 @@ export function App() {
   const cards = overview ? dashboardCards(overview) : []
   const canReadGallery = ['user', 'admin', 'super_admin'].includes(user?.role ?? '')
   const canReadOrders = ['user', 'admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
+  const canReadUsers = ['admin', 'super_admin'].includes(user?.role ?? '')
 
   return <>
     <a className="skip-link" href="#main-content">跳到主要内容</a>
     <header className="topbar">
       <div><p className="eyebrow">PICIMPACT ADMIN</p><h1>拾光管理后台</h1></div>
       <nav className="main-nav" aria-label="主导航">
-        {([['dashboard', '/', '概览'], ['images', '/images', '图片库'], ['orders', '/orders', '订单']] as const).map(([key, path, label]) => <a href={path} className={route === key ? 'active' : ''} aria-current={route === key ? 'page' : undefined} key={key} onClick={event => { event.preventDefault(); navigate(path) }}>{label}</a>)}
+        {([['dashboard', '/', '概览'], ['images', '/images', '图片库'], ['orders', '/orders', '订单'], ['users', '/users', '成员']] as const).map(([key, path, label]) => <a href={path} className={route === key ? 'active' : ''} aria-current={route === key ? 'page' : undefined} key={key} onClick={event => { event.preventDefault(); navigate(path) }}>{label}</a>)}
       </nav>
       <span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>
     </header>
@@ -178,6 +180,8 @@ export function App() {
       {route === 'images' && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} />}
+
+      {route === 'users' && <UsersPage client={client} canRead={canReadUsers} />}
 
       {route === 'dashboard' && <>
       <section className="dashboard-panel" aria-labelledby="dashboard-title" aria-busy={loading}>
