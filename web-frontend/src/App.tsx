@@ -7,6 +7,7 @@ import { OrdersPage } from './OrdersPage'
 import { OperationsPage } from './OperationsPage'
 import { ServicePage } from './ServicePage'
 import { PhotoDeliveryPage } from './PhotoDeliveryPage'
+import { SuppliesPage } from './SuppliesPage'
 import { DevicesPage } from './DevicesPage'
 import { DeviceDetailPage } from './DeviceDetailPage'
 import { MQTTActivityPage } from './MQTTActivityPage'
@@ -183,6 +184,8 @@ export function App() {
   const canManageService = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadPhotoDelivery = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canManagePhotoDelivery = ['admin', 'super_admin'].includes(user?.role ?? '')
+  const canReadSupplies = ['admin', 'super_admin'].includes(user?.role ?? '')
+  const canManageSupplies = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadUsers = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadSettings = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
@@ -248,6 +251,8 @@ export function App() {
 
       {route === 'photo-delivery' && <PhotoDeliveryPage client={client} canRead={canReadPhotoDelivery} canManage={canManagePhotoDelivery} />}
 
+      {route === 'supplies' && <SuppliesPage client={client} canRead={canReadSupplies} canManage={canManageSupplies} />}
+
       {route === 'settlements' && <SettlementsPage client={client} canRead={canReadSettlements} />}
 
       {['users', 'members'].includes(route) && <UsersPage client={client} canRead={canReadUsers} canManage={canReadUsers} isPlatformAdmin={user?.role === 'super_admin'} />}
@@ -289,7 +294,7 @@ export function App() {
       </section>
       </>}
 
-      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'operations', 'service', 'photo-delivery', 'devices', 'mqtt-activity', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'mqtt-activity', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
       <section className="message-panel" aria-labelledby="message-title">
         <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span role="status">{state.messages.length} 条</span></div>

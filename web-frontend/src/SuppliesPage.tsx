@@ -1,0 +1,86 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { ApiError, type ApiClient } from './api'
+import { normalizeSuppliesResponse, suppliesConfidenceLabel, suppliesStatusLabel, type SuppliesResponse, type SupplyDevice, type SupplyProfile } from './supplies'
+
+type SuppliesPageProps = { client: ApiClient; canRead: boolean; canManage: boolean }
+const empty: SuppliesResponse = { source: 'device', locations: [], devices: [], inventory: [], profiles: [], history: [], contractNote: '' }
+
+function date(value: string | null): string { return value ? new Date(value).toLocaleString() : '时间未知' }
+function message(cause: unknown, fallback: string): string { return cause instanceof ApiError ? cause.message : fallback }
+
+export function SuppliesPage({ client, canRead, canManage }: SuppliesPageProps) {
+  const [data, setData] = useState(empty)
+  const [source, setSource] = useState<'device' | 'simulation'>('device')
+  const [view, setView] = useState<'devices' | 'stock' | 'history' | 'models'>('devices')
+  const [location, setLocation] = useState('')
+  const [model, setModel] = useState('')
+  const [status, setStatus] = useState('all')
+  const [selected, setSelected] = useState<SupplyDevice | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [reason, setReason] = useState('')
+  const [paper, setPaper] = useState('')
+  const [ribbon, setRibbon] = useState('')
+  const [paperDelta, setPaperDelta] = useState('')
+  const [ribbonDelta, setRibbonDelta] = useState('')
+  const [stockTarget, setStockTarget] = useState<{ locationId: string; model: string; revision: number } | null>(null)
+  const [profile, setProfile] = useState<SupplyProfile | null>(null)
+
+  const load = () => {
+    if (!canRead) { setLoading(false); return }
+    setLoading(true); setError('')
+    const query = new URLSearchParams({ source })
+    if (location) query.set('location_id', location)
+    if (model) query.set('model', model)
+    client.get<unknown>(`/api/v1/operator/supplies?${query}`).then(value => setData(normalizeSuppliesResponse(value))).catch(cause => setError(message(cause, '耗材数据暂不可用，请稍后重试'))).finally(() => setLoading(false))
+  }
+
+  useEffect(() => { load() }, [canRead, client, source, location, model])
+  const models = useMemo(() => Array.from(new Set([...data.profiles.map(item => item.model), ...data.devices.map(item => item.model), ...data.inventory.map(item => item.model)].filter(Boolean))).sort(), [data])
+  const devices = data.devices.filter(item => status === 'all' || (status === 'low' && item.low) || (status === 'uncertain' && item.confidence === 'uncertain') || (status === 'unknown' && item.available_copies === null) || (status === 'healthy' && !item.low && item.available_copies !== null && item.confidence !== 'uncertain'))
+  const selectedInventory = stockTarget ? data.inventory.find(item => item.location_id === stockTarget.locationId && item.model === stockTarget.model) : null
+
+  const submitLoad = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); if (!selected) return
+    const action = ((event.nativeEvent as SubmitEvent).submitter?.getAttribute('data-action') || 'inspect') as 'inspect' | 'replace'
+    setSaving(true); setError(''); setNotice('')
+    try {
+      await client.post(`/api/v1/operator/supplies/devices/${encodeURIComponent(selected.device_id)}/${action}`, { source, paper: Number(paper), ribbon: Number(ribbon), reason, expected_revision: selected.load_revision })
+      setNotice(action === 'replace' ? '耗材已更换，位置库存已同步扣减。' : '人工盘点已记录。'); setPaper(''); setRibbon(''); setReason(''); setSelected(null); load()
+    } catch (cause) { setError(message(cause, '耗材记录保存失败，请检查版本和库存后重试')) } finally { setSaving(false) }
+  }
+
+  const adjustStock = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); if (!stockTarget) return
+    setSaving(true); setError(''); setNotice('')
+    try {
+      await client.post('/api/v1/operator/supplies/stock', { location_id: stockTarget.locationId, model: stockTarget.model, source, paper_delta: Number(paperDelta), ribbon_delta: Number(ribbonDelta), reason, expected_revision: stockTarget.revision })
+      setNotice('位置库存已调整。'); setPaperDelta(''); setRibbonDelta(''); setReason(''); setStockTarget(null); load()
+    } catch (cause) { setError(message(cause, '库存调整失败，请检查版本和数量后重试')) } finally { setSaving(false) }
+  }
+
+  const saveProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); if (!profile) return
+    const form = new FormData(event.currentTarget)
+    setSaving(true); setError(''); setNotice('')
+    try {
+      await client.post('/api/v1/operator/supplies/profiles', { model: profile.model, source, paper_capacity: Number(form.get('paper_capacity')), ribbon_capacity: Number(form.get('ribbon_capacity')), paper_per_copy: Number(form.get('paper_per_copy')), ribbon_per_copy: Number(form.get('ribbon_per_copy')), low_threshold_percent: Number(form.get('low_threshold_percent')), reason: String(form.get('reason') || ''), expected_revision: profile.revision })
+      setNotice('机型容量配置已保存。'); setProfile(null); load()
+    } catch (cause) { setError(message(cause, '机型配置保存失败，请重试')) } finally { setSaving(false) }
+  }
+
+  if (!canRead) return <section className="page-panel" aria-labelledby="supplies-title"><div className="section-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="supplies-title">耗材</h2></div></div><p className="empty-state">当前角色没有耗材查看权限。</p></section>
+  return <section className="page-panel supplies-page" aria-labelledby="supplies-title" aria-busy={loading}>
+    <header className="page-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="supplies-title">耗材</h2><p className="page-description">监控设备耗材、管理位置库存并查看记录。缺失或不完整的设备观测保持为未知。</p></div><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</button></header>
+    {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}
+    <div className="migration-note">{data.contractNote || '设备观测来自 Go 后端的 canonical device records；系统不会根据缺失字段推测剩余数量。'}</div>
+    <nav className="workspace-tabs" aria-label="耗材工作区"><button type="button" className={view === 'devices' ? 'active' : ''} onClick={() => setView('devices')}>设备</button><button type="button" className={view === 'stock' ? 'active' : ''} onClick={() => setView('stock')}>库存</button><button type="button" className={view === 'history' ? 'active' : ''} onClick={() => setView('history')}>历史</button><button type="button" className={view === 'models' ? 'active' : ''} onClick={() => setView('models')}>机型</button></nav>
+    <div className="device-filters supplies-filters"><label>数据来源<select className="filter-select" value={source} onChange={event => setSource(event.target.value as 'device' | 'simulation')}><option value="device">真实设备</option><option value="simulation">模拟数据</option></select></label><label>位置<select className="filter-select" value={location} onChange={event => setLocation(event.target.value)}><option value="">全部位置</option>{data.locations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>机型<select className="filter-select" value={model} onChange={event => setModel(event.target.value)}><option value="">全部机型</option>{models.map(item => <option value={item} key={item}>{item}</option>)}</select></label>{view === 'devices' && <label>状态<select className="filter-select" value={status} onChange={event => setStatus(event.target.value)}><option value="all">全部状态</option><option value="low">库存偏低</option><option value="uncertain">需要复核</option><option value="unknown">未知</option><option value="healthy">阈值内</option></select></label>}</div>
+    {loading ? <div className="device-table-skeleton skeleton" aria-label="正在加载耗材数据" /> : view === 'devices' ? <div className="supplies-grid">{devices.length === 0 ? <p className="empty-state">当前范围没有设备耗材记录。</p> : devices.map(item => <article className="supply-card" key={item.device_id}><div className="section-heading"><div><h3>{item.device_name || item.device_id}</h3><p>{item.location_name || '未设置位置'} · {item.model || '未知机型'}</p></div><span className={`status-badge ${item.low || item.confidence === 'uncertain' ? 'attention' : item.available_copies === null ? 'unknown' : 'online'}`}>{suppliesStatusLabel(item)}</span></div><dl className="service-facts"><div><dt>可打印份数</dt><dd>{item.available_copies === null ? '未知' : item.available_copies}</dd></div><div><dt>纸张 / 色带</dt><dd>{item.paper_remaining ?? '未知'} / {item.ribbon_remaining ?? '未知'}</dd></div><div><dt>观测可信度</dt><dd>{suppliesConfidenceLabel(item.confidence)} · {item.provenance}</dd></div><div><dt>最近记录</dt><dd>{date(item.observed_at)}</dd></div></dl>{canManage && <button type="button" className="secondary-button" onClick={() => { setSelected(item); setPaper(String(item.paper_remaining ?? '')); setRibbon(String(item.ribbon_remaining ?? '')) }}>查看 / 记录耗材</button>}</article>)}</div> : view === 'stock' ? <div className="detail-card"><div className="section-heading"><div><h3>位置库存</h3><p>正数记录到货，负数用于修正盘点；库存不能变为负数。</p></div></div><div className="table-scroll"><table className="legacy-table"><thead><tr><th>位置 / 机型</th><th>纸张</th><th>色带打印次数</th><th>操作</th></tr></thead><tbody>{data.inventory.map(item => <tr key={item.id || `${item.location_id}-${item.model}`}><th>{item.location_id}<small>{item.model}</small></th><td>{item.paper}</td><td>{item.ribbon}</td><td>{canManage && <button type="button" className="secondary-button" onClick={() => setStockTarget({ locationId: item.location_id, model: item.model, revision: item.revision })}>调整库存</button>}</td></tr>)}{data.inventory.length === 0 && <tr><td colSpan={4}>当前范围没有库存记录。</td></tr>}</tbody></table></div></div> : view === 'models' ? <div className="detail-card"><div className="section-heading"><div><h3>机型容量</h3><p>配置每份照片消耗量，系统只用完整观测计算可打印份数。</p></div></div><div className="table-scroll"><table className="legacy-table"><thead><tr><th>机型</th><th>纸张容量 / 每份</th><th>色带容量 / 每份</th><th>低库存阈值</th><th>操作</th></tr></thead><tbody>{data.profiles.map(item => <tr key={item.id || `${item.model}-${item.source}`}><th>{item.model}<small>{item.source}</small></th><td>{item.paper_capacity} / {item.paper_per_copy}</td><td>{item.ribbon_capacity} / {item.ribbon_per_copy}</td><td>{item.low_threshold_percent}%</td><td>{canManage && <button type="button" className="secondary-button" onClick={() => setProfile(item)}>编辑</button>}</td></tr>)}{canManage && <tr><td colSpan={5}><button type="button" className="primary-button" onClick={() => setProfile({ id: '', tenant_id: '', model: '', source, paper_capacity: 0, ribbon_capacity: 0, paper_per_copy: 1, ribbon_per_copy: 1, low_threshold_percent: 10, revision: 0 })}>配置新机型</button></td></tr>}</tbody></table></div></div> : <div className="detail-card"><div className="section-heading"><div><h3>耗材历史</h3><p>所有配置、库存和盘点变更均保留原因与版本。</p></div></div><div className="table-scroll"><table className="legacy-table"><thead><tr><th>时间</th><th>动作</th><th>位置 / 机型</th><th>原因</th></tr></thead><tbody>{data.history.map(item => <tr key={item.id}><td>{date(item.created_at)}</td><td>{item.action}</td><td>{item.location_id || '—'}<small>{item.model}</small></td><td>{item.reason}</td></tr>)}{data.history.length === 0 && <tr><td colSpan={4}>当前范围没有历史记录。</td></tr>}</tbody></table></div></div>}
+    {selected && <div className="dialog-backdrop" role="presentation"><div className="inline-dialog" role="dialog" aria-modal="true" aria-labelledby="supply-load-title"><div className="dialog-heading"><h3 id="supply-load-title">{selected.device_name || selected.device_id} · 记录耗材</h3><button type="button" className="text-button" onClick={() => setSelected(null)}>关闭</button></div><p>检查会记录当前数量；更换会从对应位置库存扣减相同数量，并执行版本校验。</p><form className="operation-form" onSubmit={event => void submitLoad(event)}><label>纸张张数<input type="number" min="0" value={paper} onChange={event => setPaper(event.target.value)} required /></label><label>色带打印次数<input type="number" min="0" value={ribbon} onChange={event => setRibbon(event.target.value)} required /></label><label>原因<textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={1000} required /></label><div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setSelected(null)}>取消</button><button type="submit" data-action="inspect" className="secondary-button" disabled={saving}>记录盘点</button><button type="submit" data-action="replace" className="primary-button" disabled={saving}>更换并扣减库存</button></div></form></div></div>}
+    {stockTarget && <div className="dialog-backdrop"><div className="inline-dialog" role="dialog" aria-modal="true" aria-labelledby="stock-title"><div className="dialog-heading"><h3 id="stock-title">调整位置库存</h3><button type="button" className="text-button" onClick={() => setStockTarget(null)}>关闭</button></div><p>{stockTarget.locationId} · {stockTarget.model}。版本 {stockTarget.revision}。</p><form className="operation-form" onSubmit={adjustStock}><label>纸张变化<input type="number" step="1" value={paperDelta} onChange={event => setPaperDelta(event.target.value)} required /></label><label>色带变化<input type="number" step="1" value={ribbonDelta} onChange={event => setRibbonDelta(event.target.value)} required /></label><label>原因<textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={1000} required /></label><div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setStockTarget(null)}>取消</button><button type="submit" className="primary-button" disabled={saving}>保存库存调整</button></div></form>{selectedInventory && <p className="inline-info">当前库存：纸张 {selectedInventory.paper}，色带 {selectedInventory.ribbon}</p>}</div></div>}
+    {profile && <div className="dialog-backdrop"><div className="inline-dialog" role="dialog" aria-modal="true" aria-labelledby="profile-title"><div className="dialog-heading"><h3 id="profile-title">配置机型容量</h3><button type="button" className="text-button" onClick={() => setProfile(null)}>关闭</button></div><form className="operation-form" onSubmit={saveProfile}><label>机型<input value={profile.model} onChange={event => setProfile({ ...profile, model: event.target.value })} maxLength={100} required /></label><label>纸张容量<input name="paper_capacity" type="number" min="1" defaultValue={profile.paper_capacity} required /></label><label>色带容量<input name="ribbon_capacity" type="number" min="1" defaultValue={profile.ribbon_capacity} required /></label><label>每份纸张<input name="paper_per_copy" type="number" min="1" defaultValue={profile.paper_per_copy} required /></label><label>每份色带<input name="ribbon_per_copy" type="number" min="1" defaultValue={profile.ribbon_per_copy} required /></label><label>低库存阈值 %<input name="low_threshold_percent" type="number" min="0" max="100" defaultValue={profile.low_threshold_percent} required /></label><label>原因<textarea name="reason" maxLength={1000} required /></label><div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setProfile(null)}>取消</button><button type="submit" className="primary-button" disabled={saving}>保存容量配置</button></div></form></div></div>}
+  </section>
+}

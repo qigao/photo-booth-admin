@@ -276,6 +276,15 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .delivery-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .delivery-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; padding: 16px; }
 .delivery-card h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.supplies-page .workspace-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+.supplies-page .workspace-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; color: #6e746e; cursor: pointer; font: inherit; padding: 9px 12px; }
+.supplies-page .workspace-tabs button.active { border-bottom-color: #2f5d50; color: #2f5d50; font-weight: 700; }
+.supplies-filters { grid-template-columns: repeat(4, minmax(140px, 1fr)); }
+.supplies-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.supply-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; padding: 16px; }
+.supply-card h3 { margin: 0 0 6px; overflow-wrap: anywhere; }
+.supply-card p { color: #6e746e; font-size: .82rem; margin: 6px 0; }
+.supplies-replace-button { margin-top: 12px; width: 100%; }
 .delivery-card p { color: #6e746e; font-size: .82rem; margin: 6px 0; }
 .delivery-facts { display: grid; gap: 8px; margin: 14px 0; }
 .delivery-facts div { display: grid; gap: 4px; grid-template-columns: minmax(90px, .6fr) minmax(0, 1.4fr); }

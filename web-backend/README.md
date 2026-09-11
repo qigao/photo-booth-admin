@@ -27,6 +27,8 @@ The operator operations contract is available under `/api/v1/operator/operations
 
 The service-center contract is available under `/api/v1/operator/service`: it separates physical and simulation records, exposes operator-scoped device warranties with append-only revisions, and supports replenishment requests with the legacy state flow `submitted -> confirmed -> shipped -> received` plus rejection/cancellation paths. Location-only requests are validated against visible station locations before persistence.
 
+The supplies contract is available under `/api/v1/operator/supplies`: it keeps physical and simulation inventories, model capacity profiles, device load inspections/replacements, optimistic revisions, and append-only history separate. Automatic device observations are read from canonical Go `DeviceRecord` payloads; partial observations remain unknown and are never converted into guessed copy counts. Replacement deducts location stock and records both inventory snapshots in one transaction.
+
 ## Configuration
 
 `.env.example` is a deployment shape reference; `.env.dev.example` is for disposable local development. Production values belong in server-side environment/secret injection. `DATABASE_URL`, storage credentials, payment credentials, JWT/OIDC secrets, Flowie management credentials, and MQTT credentials must never be committed or bundled into frontend assets.
