@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/api"
 	"github.com/besscroft/picimpact/backend/internal/database"
@@ -298,6 +299,15 @@ func main() {
 	paymentSvc := payment.NewService()
 	paymentHandler := api.NewPaymentHandler(paymentSvc)
 	customerHandler := api.NewCustomerHandler(customeridentity.New(database.DB, nil), api.NewEnvCustomerAuthenticator(), storageSvc)
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if err := customerHandler.ProcessPendingPayments(100); err != nil {
+				log.Printf("Customer payment processor deferred: %v", err)
+			}
+		}
+	}()
 
 	// Initialize Gin router
 	r := gin.Default()

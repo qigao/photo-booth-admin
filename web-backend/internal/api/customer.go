@@ -268,8 +268,6 @@ func (h *CustomerHandler) Payment(c *gin.Context) {
 
 	var request models.CustomerPaymentRequest
 	var paymentRec models.Payment
-	var realtimePayload map[string]interface{}
-	var shouldNotify bool
 	err = h.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("customer_id = ? AND request_key = ?", customerID, input.RequestKey).First(&request).Error; err == nil {
 			if request.OrderID != association.OrderID || request.Provider != provider {
@@ -309,28 +307,9 @@ func (h *CustomerHandler) Payment(c *gin.Context) {
 		request = models.CustomerPaymentRequest{
 			TenantID: association.TenantID, OrderID: association.OrderID, CustomerID: customerID,
 			RequestKey: input.RequestKey, Provider: provider, AmountMinor: int64(order.TotalAmount*100 + 0.5),
-			Currency: currency, Status: "confirmed", ExpiresAt: now.Add(10 * time.Minute),
+			Currency: currency, Status: "pending", ExpiresAt: now.Add(10 * time.Minute),
 		}
 		if err := tx.Create(&request).Error; err != nil {
-			return err
-		}
-		externalID := "CUSTOMER_SIMULATED_" + request.ID
-		if err := tx.Create(&models.PaymentLog{PaymentID: paymentRec.ID, Provider: provider, SourceID: request.ID, RawData: `{"simulated":true,"source":"customer"}`, Status: "customer_simulated_success"}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&models.Payment{}).Where("id = ?", paymentRec.ID).Updates(map[string]any{"status": "success", "provider": provider, "currency": currency, "external_id": externalID, "raw_callback": `{"simulated":true,"source":"customer"}`, "updated_at": now}).Error; err != nil {
-			return err
-		}
-		paymentRec.Status = "success"
-		paymentRec.Provider = provider
-		paymentRec.Currency = currency
-		paymentRec.ExternalID = externalID
-		shouldNotify, err = settleSuccessfulOrderPayment(tx, &paymentRec, order.ID, order.TenantID, now)
-		if err != nil {
-			return err
-		}
-		if shouldNotify {
-			realtimePayload, err = enqueuePaymentStatusUpdate(tx, &paymentRec, provider, "success", externalID, order.ID, order.TenantID, request.ID)
 			return err
 		}
 		return nil
@@ -345,11 +324,91 @@ func (h *CustomerHandler) Payment(c *gin.Context) {
 		}
 		return
 	}
-	if shouldNotify {
-		requestDeviceCommandFlush()
-		broadcastPaymentStatusUpdate(paymentRec.TenantID, realtimePayload)
-	}
 	c.JSON(http.StatusOK, gin.H{"id": request.ID, "status": request.Status})
+}
+
+// ProcessPendingPayments is the trusted backend phase for customer payment
+// simulation. The HTTP/miniapp request only creates a durable pending record;
+// this processor rechecks ownership and immutable order money before applying
+// the same payment_update MQTT event used by provider callbacks.
+func (h *CustomerHandler) ProcessPendingPayments(limit int) error {
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	var requests []models.CustomerPaymentRequest
+	if err := h.db.Where("status = ?", "pending").Order("created_at ASC, id ASC").Limit(limit).Find(&requests).Error; err != nil {
+		return err
+	}
+	for index := range requests {
+		requestID := requests[index].ID
+		var paymentRec models.Payment
+		var realtimePayload map[string]interface{}
+		shouldNotify := false
+		err := h.db.Transaction(func(tx *gorm.DB) error {
+			var request models.CustomerPaymentRequest
+			if err := tx.Where("id = ?", requestID).First(&request).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return nil
+				}
+				return err
+			}
+			if request.Status != "pending" {
+				return nil
+			}
+			now := time.Now()
+			if !request.ExpiresAt.After(now) {
+				return tx.Model(&request).Updates(map[string]any{"status": "expired", "updated_at": now}).Error
+			}
+			var association models.CustomerAlbum
+			if err := tx.Where("tenant_id = ? AND order_id = ? AND customer_id = ?", request.TenantID, request.OrderID, request.CustomerID).First(&association).Error; err != nil {
+				return tx.Model(&request).Updates(map[string]any{"status": "failed", "updated_at": now}).Error
+			}
+			var order models.PrintOrder
+			if err := tx.Where("id = ? AND tenant_id = ?", request.OrderID, request.TenantID).First(&order).Error; err != nil {
+				return tx.Model(&request).Updates(map[string]any{"status": "failed", "updated_at": now}).Error
+			}
+			if request.AmountMinor != int64(order.TotalAmount*100+0.5) {
+				return tx.Model(&request).Updates(map[string]any{"status": "failed", "updated_at": now}).Error
+			}
+			var payment models.Payment
+			if err := tx.Where("order_id = ? AND tenant_id = ? AND provider = ?", order.ID, order.TenantID, request.Provider).Order("created_at ASC, id ASC").First(&payment).Error; err != nil {
+				return tx.Model(&request).Updates(map[string]any{"status": "failed", "updated_at": now}).Error
+			}
+			if payment.Status == "success" {
+				return tx.Model(&request).Updates(map[string]any{"status": "confirmed", "updated_at": now}).Error
+			}
+			externalID := "CUSTOMER_SIMULATED_" + request.ID
+			if err := tx.Create(&models.PaymentLog{PaymentID: payment.ID, Provider: payment.Provider, SourceID: request.ID, RawData: `{"simulated":true,"source":"customer"}`, Status: "customer_simulated_success"}).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&models.Payment{}).Where("id = ? AND tenant_id = ? AND status = ?", payment.ID, payment.TenantID, "pending").Updates(map[string]any{"status": "success", "external_id": externalID, "raw_callback": `{"simulated":true,"source":"customer"}`, "updated_at": now}).Error; err != nil {
+				return err
+			}
+			payment.Status, payment.ExternalID = "success", externalID
+			paymentRec = payment
+			notify, settleErr := settleSuccessfulOrderPayment(tx, &paymentRec, order.ID, order.TenantID, now)
+			shouldNotify = notify
+			if settleErr != nil {
+				return settleErr
+			}
+			if shouldNotify {
+				payload, enqueueErr := enqueuePaymentStatusUpdate(tx, &paymentRec, payment.Provider, "success", externalID, order.ID, order.TenantID, request.ID)
+				realtimePayload = payload
+				if enqueueErr != nil {
+					return enqueueErr
+				}
+			}
+			return tx.Model(&request).Updates(map[string]any{"status": "confirmed", "updated_at": now}).Error
+		})
+		if err != nil {
+			return err
+		}
+		if shouldNotify {
+			requestDeviceCommandFlush()
+			broadcastPaymentStatusUpdate(paymentRec.TenantID, realtimePayload)
+		}
+	}
+	return nil
 }
 
 func (h *CustomerHandler) IssuePrinterCode(c *gin.Context) {

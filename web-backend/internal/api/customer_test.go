@@ -17,8 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/customeridentity"
+	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
 	"github.com/besscroft/picimpact/backend/internal/services/storage"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -200,7 +202,7 @@ func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
 	paymentRequest.Header.Set("Authorization", "Bearer "+session.Token)
 	r.ServeHTTP(paymentResponse, paymentRequest)
 	require.Equal(t, http.StatusOK, paymentResponse.Code)
-	require.Contains(t, paymentResponse.Body.String(), `"status":"confirmed"`)
+	require.Contains(t, paymentResponse.Body.String(), `"status":"pending"`)
 	var paymentBody struct {
 		ID     string `json:"id"`
 		Status string `json:"status"`
@@ -217,6 +219,13 @@ func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(repeatPayment.Body.Bytes(), &repeatPaymentBody))
 	require.Equal(t, paymentBody.ID, repeatPaymentBody.ID)
+	var pendingRequest models.CustomerPaymentRequest
+	require.NoError(t, db.First(&pendingRequest, "id = ?", paymentBody.ID).Error)
+	require.Equal(t, "pending", pendingRequest.Status)
+	var pendingPayment models.Payment
+	require.NoError(t, db.Where("order_id = ?", order.ID).First(&pendingPayment).Error)
+	require.Equal(t, "pending", pendingPayment.Status)
+	require.NoError(t, handler.ProcessPendingPayments(10))
 	var payment models.Payment
 	require.NoError(t, db.Where("order_id = ?", order.ID).First(&payment).Error)
 	var paymentLogs []models.PaymentLog
@@ -236,6 +245,48 @@ func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
 	r.ServeHTTP(photoResponse, photoRequest)
 	require.Equal(t, http.StatusOK, photoResponse.Code)
 	require.Contains(t, photoResponse.Body.String(), "https://cdn.example.test/images/customer.jpg")
+}
+
+func TestCustomerPaymentProcessorPublishesReferencePaymentUpdate(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open("file:customer-payment-mqtt-test?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.Tenant{}, &models.User{}, &models.Station{}, &models.MQTTPrincipal{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentLog{}, &models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerPaymentRequest{}, &models.DeviceCommandOutbox{},
+	))
+	originalDB := database.DB
+	database.DB = db
+	defer func() { database.DB = originalDB }()
+	require.NoError(t, deviceoutbox.Configure(db, func(context.Context, string, []byte) error { return nil }, deviceoutbox.Options{MaxPendingCommands: 10, TTL: time.Hour}))
+	tenant := models.Tenant{ID: "tenant-payment-mqtt", Name: "Payment MQTT", Slug: "payment-mqtt", RegionID: "beijing", GroupID: "payment-group"}
+	operator := models.User{ID: "operator-payment-mqtt", Email: "operator-payment-mqtt@example.test", TenantID: tenant.ID, Role: "admin"}
+	station := models.Station{ID: "station-payment-mqtt", Name: "Payment Station", TenantID: tenant.ID, Status: "online"}
+	order := models.PrintOrder{ID: "order-payment-mqtt", UserID: operator.ID, DeviceID: station.ID, TenantID: tenant.ID, Status: "created", TotalAmount: 12.5}
+	payment := models.Payment{ID: "payment-payment-mqtt", OrderID: order.ID, TenantID: tenant.ID, Provider: "wechat", Currency: "CNY", Amount: 12.5, Status: "pending"}
+	identity := customeridentity.New(db, nil)
+	session, err := identity.Login("wechat", "app-payment-mqtt", "subject-payment-mqtt")
+	require.NoError(t, err)
+	request := models.CustomerPaymentRequest{ID: "request-payment-mqtt", TenantID: tenant.ID, OrderID: order.ID, CustomerID: session.CustomerID, RequestKey: "payment-mqtt-key", Provider: "wechat", AmountMinor: 1250, Currency: "CNY", Status: "pending", ExpiresAt: time.Now().Add(time.Hour)}
+	principal := models.MQTTPrincipal{ID: station.ID, TenantID: tenant.ID, OwnerType: models.MQTTPrincipalOwnerStation, OwnerID: station.ID, Username: "station-payment-mqtt", Enabled: true, SyncStatus: models.MQTTPrincipalSyncSynced}
+	for _, value := range []any{&tenant, &operator, &station, &principal, &order, &payment, &request, &models.CustomerAlbum{TenantID: tenant.ID, OrderID: order.ID, CustomerID: session.CustomerID, OperatorID: operator.ID}} {
+		require.NoError(t, db.Create(value).Error)
+	}
+	handler := NewCustomerHandler(identity, fakeCustomerAuthenticator{})
+	require.NoError(t, handler.ProcessPendingPayments(10))
+	var confirmed models.CustomerPaymentRequest
+	require.NoError(t, db.First(&confirmed, "id = ?", request.ID).Error)
+	require.Equal(t, "confirmed", confirmed.Status)
+	var envelopeRecord models.DeviceCommandOutbox
+	require.NoError(t, db.First(&envelopeRecord, "message_id = ?", "payment:"+payment.ID+":success").Error)
+	require.Equal(t, "booth/groups/payment-group/devices/station-payment-mqtt/camera/command", envelopeRecord.Topic)
+	var envelope map[string]any
+	require.NoError(t, json.Unmarshal(envelopeRecord.PayloadJSON, &envelope))
+	require.Equal(t, "picimpact.payment.v1", envelope["schema"])
+	require.Equal(t, "payment_update", envelope["type"])
+	payload := envelope["payload"].(map[string]any)
+	require.Equal(t, payment.ID, payload["payment_id"])
+	require.Equal(t, order.ID, payload["order_id"])
+	require.Equal(t, "success", payload["status"])
 }
 
 func TestOperatorCanIssueOneExpiringAlbumClaimPerOrder(t *testing.T) {
