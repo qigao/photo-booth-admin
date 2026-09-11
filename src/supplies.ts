@@ -4,6 +4,25 @@ import type { Permission } from './permissions.js';
 import type { User } from './types.js';
 import { RegistryError } from './devices/types.js';
 export type SupplySource = 'device' | 'simulation';
+export const supplyHistoryActions = ['configure','stock','service-receipt','replace','inspect','observation','ignored'] as const;
+export type SupplyView = 'devices' | 'stock' | 'history' | 'models';
+export interface SupplyWorkspaceQuery {
+    source: SupplySource; view: SupplyView; locationId: string; model: string; q: string;
+    status: 'all'|'low'|'uncertain'|'unknown'|'healthy'; historyAction: string;
+    page: number; pageSize: number; detailPage: number; from?: string; to?: string;
+}
+export interface SupplyPage<T> { rows:T[]; total:number; page:number; pages:number; pageSize:number; }
+export function supplyHistoryRange(from = '', to = '') {
+    const date=(value:string)=>{
+        if(!/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/.test(value))throw new RegistryError(422,'Invalid history date');
+        const time=Date.parse(value+'T00:00:00.000Z');
+        if(!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==value)throw new RegistryError(422,'Invalid history date');
+        return time-8*3600000;
+    };
+    const start=from?date(from):null,end=to?date(to)+86400000:null;
+    if(start!==null&&end!==null&&start>=end)throw new RegistryError(422,'Invalid history date range');
+    return {start,end};
+}
 export interface SupplyProfile {
     workspaceId: string;
     model: string;
@@ -250,6 +269,59 @@ export class SuppliesStore {
         }>(r)).filter(r => scope === null || scope.includes(r.locationId));
     }
     private snapshot(d: Device, src: SupplySource): DeviceSupply { const l = this.current(d, src), p = l?.profile ?? this.profile(d.workspace_id, d.model, src), copies = l ? this.copies(l) : null; return { deviceId: d.id, deviceName: d.name, model: d.model, locationId: d.location_id, locationName: d.location_name, source: src, profile: p, loadId: l?.id ?? null, paperRemaining: l && l.confidence !== 'uncertain' ? l.paper : null, ribbonRemaining: l && l.confidence !== 'uncertain' ? l.ribbon : null, availableCopies: copies, observedAt: l?.observedAt ?? null, provenance: l?.provenance ?? 'unknown', confidence: l?.confidence ?? 'unknown', low: copies !== null && !!p && copies <= Math.min(Math.floor(p.paperCapacity / p.paperPerCopy), Math.floor(p.ribbonCapacity / p.ribbonPerCopy)) * p.lowThresholdPercent / 100, history: [], alerts: [] }; }
+    /** Receipt existence only permits UI context clamping; applyManual still authenticates the full retry. */
+    hasManualOperation(workspaceId:string,requestKey:unknown):boolean {
+        return typeof requestKey==='string'&&Boolean(this.db.prepare('SELECT 1 FROM supplies_manual_operations WHERE workspace_id=? AND request_key=?').get(workspaceId,requestKey));
+    }
+    /** Operational readers are separate from report/detail, whose MQTT/domain contracts stay unchanged. */
+    workspace(actor:User,query:SupplyWorkspaceQuery,scope:readonly string[]|null,selectedId?:string,clamp=false) {
+        source(query.source);
+        if(!['devices','stock','history','models'].includes(query.view)||!['all','low','uncertain','unknown','healthy'].includes(query.status)||![10,25,50].includes(query.pageSize)||![query.page,query.detailPage].every(n=>Number.isSafeInteger(n)&&n>=1)||[query.q,query.locationId,query.model].some(value=>typeof value!=='string'||value.length>256||/[\x00-\x1f]/.test(value))||(query.historyAction!==''&&!supplyHistoryActions.includes(query.historyAction as typeof supplyHistoryActions[number])))fail('Invalid supplies query');
+        const range=supplyHistoryRange(query.from,query.to);
+        const allowed=(locationId?:string)=>{try{this.authorize(actor,'supplies.read',locationId);return true;}catch(error){if(error instanceof RegistryError&&error.status===403)return false;throw error;}};
+        const all=scope===null&&allowed();
+        const candidates=this.db.prepare('SELECT location_id FROM devices WHERE workspace_id=? UNION SELECT location_id FROM supplies_inventory WHERE workspace_id=? UNION SELECT location_id FROM supplies_history WHERE workspace_id=?').all(actor.workspaceId,actor.workspaceId,actor.workspaceId);
+        const locations=candidates.map(row=>String(row.location_id)).filter(locationId=>(scope===null||scope.includes(locationId))&&(locationId?allowed(locationId):all));
+        const locationJson=JSON.stringify(locations);
+        const selectedDevice=selectedId?this.device(actor.workspaceId,selectedId):null;
+        if(selectedDevice&&(!locations.includes(selectedDevice.location_id)||!allowed(selectedDevice.location_id)))fail('Device not found',404);
+        const selected=selectedDevice?this.snapshot(selectedDevice,query.source):null;
+        const empty=<T>():SupplyPage<T>=>({rows:[],total:0,page:1,pages:1,pageSize:query.pageSize});
+        const result={devices:empty<DeviceSupply>(),inventory:empty<SupplyInventory>(),history:empty<SupplyHistory>(),profiles:empty<SupplyProfile>(),summary:{total:0,low:0,uncertain:0,unknown:0},models:[] as string[],configModels:[] as string[],selected};
+        const pageFor=(total:number,requested:number)=>{const pages=Math.max(1,Math.ceil(total/query.pageSize));if(requested>pages&&!clamp)fail('Supplies page out of range');return {total,pages,page:Math.min(requested,pages),pageSize:query.pageSize};};
+        const modelRows=this.db.prepare(`SELECT model FROM devices WHERE workspace_id=? AND deleted_at IS NULL AND location_id IN (SELECT value FROM json_each(?)) UNION SELECT model FROM supplies_inventory WHERE workspace_id=? AND source=? AND location_id IN (SELECT value FROM json_each(?)) UNION SELECT json_extract(payload,'$.model') model FROM supplies_history WHERE workspace_id=? AND source=? AND location_id IN (SELECT value FROM json_each(?))`).all(actor.workspaceId,locationJson,actor.workspaceId,query.source,locationJson,actor.workspaceId,query.source,locationJson);
+        const modelNames=modelRows.map(row=>row.model).filter((model):model is string=>typeof model==='string');
+        // Profiles belong to the workspace, not a location. A new stock pair may have no device/history yet.
+        const readable=all||locations.length>0||(scope!==null&&scope.some(locationId=>allowed(locationId)));
+        result.configModels=readable?this.db.prepare('SELECT model FROM supplies_profiles WHERE workspace_id=? AND source=? ORDER BY model').all(actor.workspaceId,query.source).map(row=>String(row.model)):[];
+        result.models=[...new Set([...modelNames,...result.configModels])].sort();
+        if(selected&&query.view!=='history')return result;
+        if(!selected&&query.view==='devices'){
+            // Summary/status uses each current load's own profile and confidence, never lingering alerts.
+            // No history is loaded; inactive views never take this device-snapshot path.
+            const devices=this.db.prepare(`SELECT id FROM devices WHERE workspace_id=? AND deleted_at IS NULL AND location_id IN (SELECT value FROM json_each(?)) AND (?='' OR location_id=?) AND (?='' OR model=?) AND (?='' OR instr(lower(id||' '||name||' '||serial||' '||model),lower(?))>0) ORDER BY name COLLATE NOCASE,id`).all(actor.workspaceId,locationJson,query.locationId,query.locationId,query.model,query.model,query.q,query.q).map(row=>this.snapshot(this.device(actor.workspaceId,String(row.id)),query.source));
+            result.summary={total:devices.length,low:devices.filter(d=>d.low).length,uncertain:devices.filter(d=>d.confidence==='uncertain').length,unknown:devices.filter(d=>d.confidence==='unknown'||(d.availableCopies===null&&d.confidence!=='uncertain')).length};
+            const filtered=devices.filter(d=>query.status==='all'||(query.status==='low'?d.low:query.status==='uncertain'?d.confidence==='uncertain':query.status==='unknown'?d.confidence==='unknown'||(d.availableCopies===null&&d.confidence!=='uncertain'):d.availableCopies!==null&&!d.low&&d.confidence!=='uncertain'));
+            const page=pageFor(filtered.length,query.page);result.devices={...page,rows:filtered.slice((page.page-1)*query.pageSize,page.page*query.pageSize)};
+        }else if(query.view==='stock'){
+            const where=`workspace_id=? AND source=? AND location_id IN (SELECT value FROM json_each(?)) AND (?='' OR location_id=?) AND (?='' OR model=?) AND (?='' OR instr(lower(model||' '||location_id||' '||COALESCE((SELECT name FROM locations l WHERE l.workspace_id=supplies_inventory.workspace_id AND l.id=supplies_inventory.location_id),'')),lower(?))>0)`;
+            const params=[actor.workspaceId,query.source,locationJson,query.locationId,query.locationId,query.model,query.model,query.q,query.q];
+            const page=pageFor(Number(this.db.prepare(`SELECT COUNT(*) n FROM supplies_inventory WHERE ${where}`).get(...params)!.n),query.page);
+            result.inventory={...page,rows:this.db.prepare(`SELECT workspace_id workspaceId,location_id locationId,model,source,paper,ribbon FROM supplies_inventory WHERE ${where} ORDER BY location_id,model LIMIT ? OFFSET ?`).all(...params,query.pageSize,(page.page-1)*query.pageSize) as unknown as SupplyInventory[]};
+        }else if(query.view==='models'){
+            const where=`workspace_id=? AND source=? AND model IN (SELECT value FROM json_each(?)) AND (?='' OR model=?) AND (?='' OR instr(lower(model),lower(?))>0)`;
+            const params=[actor.workspaceId,query.source,JSON.stringify(result.configModels),query.model,query.model,query.q,query.q];
+            const page=pageFor(Number(this.db.prepare(`SELECT COUNT(*) n FROM supplies_profiles WHERE ${where}`).get(...params)!.n),query.page);
+            result.profiles={...page,rows:this.db.prepare(`SELECT payload FROM supplies_profiles WHERE ${where} ORDER BY model LIMIT ? OFFSET ?`).all(...params,query.pageSize,(page.page-1)*query.pageSize).map(row=>parse<SupplyProfile>(row))};
+        }else if(query.view==='history'){
+            const locationId=selected?.locationId??query.locationId,model=selected?'':query.model,q=selected?'':query.q,deviceId=selected?.deviceId??'';
+            const where=`workspace_id=? AND source=? AND location_id IN (SELECT value FROM json_each(?)) AND (?='' OR location_id=?) AND (?='' OR device_id=?) AND (?='' OR json_extract(payload,'$.model')=?) AND (?='' OR json_extract(payload,'$.action')=?) AND (? IS NULL OR json_extract(payload,'$.at')>=?) AND (? IS NULL OR json_extract(payload,'$.at')<?) AND (?='' OR instr(lower(COALESCE(device_id,'')||' '||COALESCE(json_extract(payload,'$.model'),'')||' '||json_extract(payload,'$.reason')||' '||json_extract(payload,'$.action')),lower(?))>0)`;
+            const params=[actor.workspaceId,query.source,locationJson,locationId,locationId,deviceId,deviceId,model,model,query.historyAction,query.historyAction,range.start,range.start,range.end,range.end,q,q];
+            const page=pageFor(Number(this.db.prepare(`SELECT COUNT(*) n FROM supplies_history WHERE ${where}`).get(...params)!.n),selected?query.detailPage:query.page);
+            result.history={...page,rows:this.db.prepare(`SELECT payload FROM supplies_history WHERE ${where} ORDER BY json_extract(payload,'$.at') DESC,rowid DESC LIMIT ? OFFSET ?`).all(...params,query.pageSize,(page.page-1)*query.pageSize).map(row=>parse<SupplyHistory>(row))};
+        }
+        return result;
+    }
     report(ws: string, input: Record<string, unknown> = {}, scope: readonly string[] | null = null, _now = Date.now()) { const src = source(input.source ?? 'device'), loc = typeof input.locationId === 'string' && input.locationId ? input.locationId : null, id = typeof input.deviceId === 'string' && input.deviceId ? input.deviceId : null; const model = typeof input.model === 'string' && input.model ? input.model : null; const allowed = (locationId: string) => (scope === null || scope.includes(locationId)) && (!loc || locationId === loc); const devices = this.db.prepare('SELECT id FROM devices WHERE workspace_id=? AND deleted_at IS NULL').all(ws).map(r => this.device(ws, String(r.id))).filter(d => allowed(d.location_id) && (!id || d.id === id) && (!model || d.model === model)).map(d => this.snapshot(d, src)); const history = this.rows<SupplyHistory>('supplies_history', ws, scope).filter(h => allowed(h.locationId) && h.source === src && (!id || h.deviceId === id) && (!model || h.model === model)).slice(0, 200); const alerts = this.rows<SupplyAlert>('supplies_alerts', ws, scope).filter(a => allowed(a.locationId) && a.source === src && (!id || a.deviceId === id) && (!model || a.model === model)); const inventory = this.db.prepare('SELECT * FROM supplies_inventory WHERE workspace_id=? AND source=?').all(ws, src).filter(r => allowed(String(r.location_id)) && (!model || r.model === model)).map(r => this.stock(ws, String(r.location_id), String(r.model), src)); const profiles = this.db.prepare('SELECT payload FROM supplies_profiles WHERE workspace_id=? AND source=?').all(ws, src).map(r => parse<SupplyProfile>(r)); return { devices, profiles, inventory, history, alerts }; }
     detail(actor: User, deviceId: string, src: SupplySource, now = Date.now()) { return this.tx(() => { const d = this.device(actor.workspaceId, deviceId); this.authorize(actor, 'supplies.read', d.location_id); const s = this.snapshot(d, source(src)); const report = this.report(actor.workspaceId, { deviceId, source: src }, [d.location_id], now); s.history = report.history; s.alerts = report.alerts; return s; }); }
     private seen(d: Device, id: string, src: SupplySource) { return this.db.prepare('INSERT OR IGNORE INTO supplies_evidence VALUES (?,?,?)').run(d.id, src, id).changes === 0; }

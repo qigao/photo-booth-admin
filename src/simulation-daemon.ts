@@ -48,7 +48,7 @@ export function startSimulationDaemon(store: PlatformStore, simulation: Simulati
                             continue;
                         const summary = store.workflows.summary(actor.workspaceId, order.orderId);
                         if (!summary.channelPayments.length)
-                            store.workflows.simulatePayment(actor, order.orderId, { requestKey: `daemon:${order.orderId}` });
+                            store.customerPrint.requestAutomationPayment(actor, order.orderId, { requestKey: `daemon:${order.orderId}` });
                         const job = store.printJobs.summary(actor.workspaceId, order.orderId);
                         if (job?.state === 'awaiting_plan')
                             store.printJobs.plan(actor, order.orderId, copies, 'Configured demonstration package');

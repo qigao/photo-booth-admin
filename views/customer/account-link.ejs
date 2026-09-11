@@ -1,0 +1,43 @@
+<%- include('head') %>
+<h1><%= title %></h1>
+<p>Keep access to these albums when you sign in through WeChat or Alipay.</p>
+<% if (!link || ['expired','cancelled'].includes(link.status)) { %>
+<section class="card">
+  <h2><%= link ? 'This connection request has ended' : 'Connect an account you own' %></h2>
+  <p>Open the Frame mini-program and sign in. Then scan the code created here, or enter its connection token on the account linking page. Return here to review and confirm.</p>
+  <button type="button" class="btn btn-primary" onclick="document.getElementById('create-link-dialog').showModal()">Create connection code</button>
+  <dialog id="create-link-dialog" aria-labelledby="create-link-title">
+    <h2 id="create-link-title">Create an account connection?</h2>
+    <p>The code lasts five minutes. Only share it with your own mini-program account. Creating a new code cancels your previous request.</p>
+    <p>After you confirm, both accounts share their albums and connected sign-ins. This cannot be undone here.</p>
+    <form method="post" action="/customer/account-link"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-primary">Create code</button></form>
+    <form method="dialog" class="actions"><button class="btn btn-outline" autofocus>Cancel</button></form>
+  </dialog>
+</section>
+<% } else if (link.status === 'confirmed') { %>
+<section class="card"><h2>Account connected</h2><p>Sign in again in the mini-program to see your albums. Your photos remain available in this browser too.</p></section>
+<% } else { %>
+<section class="card">
+  <h2><%= link.status === 'joined' ? 'Review the connected sign-in' : 'Waiting for your mini-program account' %></h2>
+  <% if (token) { %>
+  <div role="img" aria-label="Scan this connection code using the Frame mini-program"><%- qr %></div>
+  <label for="link-token">Connection token</label><input id="link-token" type="text" value="<%= token %>" readonly autocomplete="off" spellcheck="false" style="width:100%;box-sizing:border-box" onclick="this.select()">
+  <p>This token is shown only now. Copy it before leaving this page if you need to enter it manually.</p>
+  <% } %>
+  <p>Expires: <time datetime="<%= new Date(link.expiresAt).toISOString() %>"><%= new Date(link.expiresAt).toISOString().replace('T',' ').replace(/\.\d+Z$/,' UTC') %></time></p>
+  <% if (link.status === 'joined') { %>
+  <p>Sign-ins to connect: <strong><%= link.otherProviders.map(provider=>provider === 'wechat' ? 'WeChat' : provider === 'alipay' ? 'Alipay' : provider).join(', ') || 'No platform sign-in' %></strong>.</p>
+  <p>Continue only if you just joined this request from your own mini-program account. Otherwise let this request expire.</p>
+  <button type="button" class="btn btn-primary" onclick="document.getElementById('confirm-link-dialog').showModal()">Review and connect</button>
+  <dialog id="confirm-link-dialog" aria-labelledby="confirm-link-title">
+    <h2 id="confirm-link-title">Connect these accounts permanently?</h2>
+    <p>Both accounts will share all albums and connected sign-ins. The mini-program account will be signed out and must sign in again. This cannot be undone here.</p>
+    <form method="post" action="/customer/account-link/<%= encodeURIComponent(link.id) %>/confirm"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-primary">Confirm account connection</button></form>
+    <form method="dialog" class="actions"><button class="btn btn-outline" autofocus>Cancel</button></form>
+  </dialog>
+  <% } else { %><p>After joining in the mini-program, refresh the status here. Scanning alone does not connect the accounts.</p><% } %>
+  <div class="actions"><a class="btn btn-outline" href="/customer/account-link/<%= encodeURIComponent(link.id) %>">Refresh connection status</a></div>
+</section>
+<% } %>
+<div class="actions"><a class="btn btn-outline" href="/customer/albums">Back to my albums</a></div>
+<%- include('foot') %>

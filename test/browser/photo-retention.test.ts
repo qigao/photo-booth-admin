@@ -16,3 +16,22 @@ test('retention modals reject held cleanup and resume interrupted deletion witho
   fail=false;await page.goto(path);await page.getByRole('button',{name:'Retry cleanup',exact:true}).click();const retry=page.getByRole('dialog',{name:'Retry pending cleanup',exact:true});await retry.getByRole('checkbox').check();await Promise.all([page.waitForNavigation(),retry.getByRole('button',{name:'Confirm cleanup',exact:true}).click()]);assert.equal(store.orders.get(owner.workspaceId,id).collectionState,'deleted');assert.deepEqual(store.orders.get(owner.workspaceId,id).photoStates,{0:'deleted',1:'deleted'});assert.deepEqual(calls,[keys[0],keys[1],keys[1]]);assert.match(await page.locator('main').innerText(),/Collection status: deleted/);assert.equal(await page.getByRole('button',{name:'Retry cleanup',exact:true}).count(),0);assert.deepEqual(errors,[]);
  }finally{await browser?.close();await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
 });
+
+test('delivery list filters and pages retain context through collection management on mobile',{timeout:30000},async()=>{
+ const store=new PlatformStore(':memory:'),owner=store.createUser({email:'delivery-list@test.com',passwordHash:'unused',workspaceId:store.createWorkspace('Delivery list').id,role:'admin'}),site=store.devices.addLocation(owner,{name:'Shop'}),device=store.devices.register(owner,{name:'Blue booth',serial:'BLUE-1',model:'Mini',locationId:site.id});
+ for(let i=0;i<12;i++){const id=`album-${String(i).padStart(2,'0')}`;store.orders.ingest(device,{orderId:id,transactionId:id,amountMinor:100,currency:'CNY',paidAt:Date.now(),photoCount:1,photos:[`${owner.workspaceId}/${device.id}/${id}/one.jpg`]},'device',1000+i);}
+ const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;let browser:Awaited<ReturnType<typeof chromium.launch>>|undefined;
+ try{
+  browser=await chromium.launch(process.env.FRAME_BROWSER_EXECUTABLE?{executablePath:process.env.FRAME_BROWSER_EXECUTABLE,headless:true}:process.env.FRAME_BROWSER_CHANNEL==='chrome'?{channel:'chrome',headless:true}:{headless:true});
+  const context=await browser.newContext({viewport:{width:390,height:844}}),session=store.createSession(owner.id);await context.addCookies([{name:'frame_session',value:session.token,url:base,httpOnly:true,sameSite:'Lax'}]);
+  const page=await context.newPage();page.setDefaultTimeout(6000);const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(base+'/photo-delivery');await page.getByLabel('Search collections').fill('Blue');await page.getByLabel('Rows per page').selectOption('10');await page.getByRole('button',{name:'Apply filters',exact:true}).click();
+  assert.match(await page.getByRole('navigation',{name:'Collection pages'}).innerText(),/Page 1 of 2/);assert.equal(await page.locator('main tbody tr').count(),10);
+  await page.getByRole('link',{name:'Next page',exact:true}).click();assert.equal(await page.locator('main tbody tr').count(),2);
+  await page.getByRole('link',{name:'Manage collection',exact:true}).first().click();assert.match(page.url(),/q=Blue/);assert.match(page.url(),/page=2/);
+  const holdButton=page.getByRole('button',{name:'Change retention hold',exact:true});await holdButton.focus();await page.keyboard.press('Enter');const hold=page.getByRole('dialog',{name:'Change retention hold',exact:true});await hold.waitFor({state:'visible'});await page.keyboard.press('Escape');await hold.waitFor({state:'hidden'});await holdButton.locator(':scope:focus').waitFor({state:'visible'});
+  await page.getByRole('link',{name:'Back to delivery list'}).click();assert.match(page.url(),/page=2/);assert.equal(await page.getByLabel('Search collections').inputValue(),'Blue');
+  await page.getByLabel('Retention state').selectOption('held');await page.getByRole('button',{name:'Apply filters',exact:true}).click();assert.match(await page.locator('main').innerText(),/No collections match/);assert.doesNotMatch(page.url(),/page=2/);
+  assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth<=innerWidth'));assert.deepEqual(errors,[]);
+ }finally{await browser?.close();await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
+});

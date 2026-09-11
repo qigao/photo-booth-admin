@@ -175,3 +175,42 @@ test('issuance limits each order to 20 currently active links and frees revoked 
         f.delivery.issue(f.actor, f.orderId, { download: false, ttlSeconds: 60 }, f.now + 60000);
     } finally { f.close(); }
 });
+
+test('operational collections include scoped share-only readers with stable searchable retention pages', () => {
+ const f=fixture();try{
+  const staff=f.store.createUser({email:'delivery-share@test.com',passwordHash:'unused',workspaceId:f.actor.workspaceId,role:'viewer'});
+  f.store.memberships.setMember(f.actor,staff.id,'clerk',[f.device.locationId]);
+  for(let i=0;i<27;i++){const id=`search-${String(i).padStart(2,'0')}`;f.store.orders.ingest(f.device,{orderId:id,transactionId:id,amountMinor:100,currency:'CNY',paidAt:f.now,photoCount:1,photos:[`${f.actor.workspaceId}/${f.device.id}/${id}/a.jpg`]},'device',f.now);}
+  f.delivery.setPolicy(f.actor,{revision:0,claimTTLSeconds:60,signedTTLSeconds:30,retentionDays:1});
+  f.delivery.hold(f.actor,'search-00',true,'Legal preservation');
+  const options={source:'device' as const,q:'search-',status:'all' as const,page:1,pageSize:10};
+  const first=f.delivery.collections(staff,null,options,f.now+86400000),second=f.delivery.collections(staff,null,{...options,page:2},f.now+86400000);
+  assert.equal(first.total,27);assert.equal(first.pages,3);assert.equal(first.rows.length,10);
+  assert.deepEqual(first.rows.map(row=>row.order.orderId),Array.from({length:10},(_,i)=>`search-${String(26-i).padStart(2,'0')}`));
+  assert.equal(new Set([...first.rows,...second.rows].map(row=>row.order.orderId)).size,20);
+  assert.equal(f.delivery.collections(staff,null,{...options,status:'held'},f.now+86400000).rows[0].holdReason,'Legal preservation');
+  assert.equal(f.delivery.collections(staff,null,{...options,status:'eligible'},f.now+86400000).total,26);
+  assert.equal(f.delivery.collections(staff,null,{...options,status:'retained'},f.now).total,26);
+  assert.equal(f.delivery.collections(staff,[],options).total,0);
+  assert.equal(f.delivery.collections(staff,null,{...options,q:'DELIVERY'},f.now).total,28);
+  assert.throws(()=>f.delivery.beginCleanup(staff,'search-01',1,f.now+86400000),/Permission/);
+  f.delivery.beginCleanup(f.actor,'search-01',1,f.now+86400000);
+  assert.equal(f.delivery.collections(staff,null,{...options,status:'pending'},f.now).total,1);
+  f.store.orders.finishDelete(f.actor,'search-01',0);f.store.orders.finishCollectionDelete(f.actor,'search-01');
+  assert.equal(f.delivery.collections(staff,null,{...options,status:'deleted'},f.now).total,1);
+  assert.equal(f.delivery.collections(staff,null,{...options,status:'pending'},f.now).total,0);
+  for(const change of [{page:0},{page:4},{pageSize:11},{q:'x'.repeat(201)},{status:'bad'}])assert.throws(()=>f.delivery.collections(staff,null,{...options,...change} as typeof options),/Invalid|range/);
+ }finally{f.close();}
+});
+
+test('claim pagination counts full history and revocation is independently scoped to its order',()=>{
+ const f=fixture();try{
+  const issued:ReturnType<PhotoDeliveryStore['issue']>[]=[];for(let i=0;i<56;i++)issued.push(f.delivery.issue(f.actor,f.orderId,{download:false,ttlSeconds:60},f.now+i*61000));
+  const page=f.delivery.claimsPage(f.actor,f.orderId,6,10,f.now+57*61000);
+  assert.equal(page.total,56);assert.equal(page.rows.length,6);assert.equal(page.pages,6);
+  assert.throws(()=>f.delivery.revoke(f.actor,issued[0].claim.id,'other-order'),/not found/);
+  f.delivery.revoke(f.actor,issued[0].claim.id,f.orderId);
+  assert.ok(f.delivery.claimsPage(f.actor,f.orderId,6,10,f.now+57*61000).rows.some(row=>row.id===issued[0].claim.id&&row.revokedAt!==null));
+  assert.throws(()=>f.delivery.claimsPage(f.actor,f.orderId,7,10),/range/);
+ }finally{f.close();}
+});

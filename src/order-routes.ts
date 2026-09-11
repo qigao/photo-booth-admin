@@ -1,11 +1,16 @@
 import { Thumbnails } from './thumbnails.js';
-import type { Express } from 'express';
+import type { Express, Request, Response } from 'express';
 import { requirePermission } from './access.js';
 import { currentUser, requireAdmin } from './auth.js';
 import type { PlatformStore } from './store.js';
 import { RegistryError } from './devices/types.js';
 import type { PhotoSigner, PhotoReader, PhotoDeleter } from './order-photos.js';
 export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?: PhotoSigner, readPhoto?: PhotoReader, deletePhoto?: PhotoDeleter,cache?:Thumbnails,deleting=new Set<string>()) {
+  const recheckSession=(req:Request,res:Response)=>{
+    const token=(req.headers.cookie??'').split(';').map(value=>value.trim()).find(value=>value.startsWith('frame_session='))?.slice(14)??'';
+    const active=store.session(token)?.user,original=currentUser(res);
+    if(!active||active.mustChangePassword||active.id!==original.id||active.workspaceId!==original.workspaceId)throw new RegistryError(401,'Session expired. Please sign in.');
+  };
   const thumbnails=cache??(readPhoto?new Thumbnails(readPhoto):undefined);
   app.get('/booths',(_req,res)=>res.redirect(303,'/photos'));
   app.post('/bookings',requireAdmin,(_req,res)=>res.status(405).set('Allow','GET').send('Orders are reported through MQTT.'));
@@ -32,6 +37,7 @@ export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?:
       if(!signPhoto) throw new RegistryError(503,'Photo access is not configured.');
       let url: string;
       try { url=await signPhoto(key,store.photoDelivery.policy(currentUser(res).workspaceId).signedTTLSeconds); } catch { throw new RegistryError(503,'Photo access is temporarily unavailable.'); }
+      recheckSession(req,res);
       store.orders.photo(currentUser(res).workspaceId,req.params.orderId,Number(req.params.index),false,store.scope(currentUser(res),req.path.endsWith('/preview')?'photo.view':'photo.download'));
       if(new URL(url).protocol!=='https:') throw new RegistryError(503,'Photo access is temporarily unavailable.');
       store.recordAudit(currentUser(res),'photo.download',`${req.params.orderId}:${req.params.index}`,'signed');
@@ -46,6 +52,7 @@ export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?:
       if(!thumbnails)throw new RegistryError(503,'Photo preview is not configured.');
       if(!store.consumeLimit(`photo-thumbnail:${user.id}`,240,60000))throw new RegistryError(429,'Too many thumbnail requests');
       const body=await thumbnails.get(key);
+      recheckSession(req,res);
       store.orders.photo(user.workspaceId,req.params.orderId,index,false,store.scope(user,'photo.view'));
       store.recordAudit(user,'photo.view',`${req.params.orderId}:${index}`,'thumbnail');
       res.set({'Cache-Control':'no-store','Content-Type':'image/webp','Referrer-Policy':'no-referrer'}).send(body);
@@ -59,6 +66,7 @@ export function installOrderRoutes(app: Express,store: PlatformStore,signPhoto?:
       if(!store.consumeLimit(`photo-preview:${currentUser(res).id}`,120,60000)) throw new RegistryError(429,'Too many photo previews');
       let photo;
       try{photo=await readPhoto(key);}catch{throw new RegistryError(503,'Photo preview unavailable. Try downloading the photo.');}
+      recheckSession(req,res);
       // A deletion may have started while storage was being read.
       store.orders.photo(currentUser(res).workspaceId,req.params.orderId,Number(req.params.index),false,store.scope(currentUser(res),req.path.endsWith('/preview')?'photo.view':'photo.download'));
       store.recordAudit(currentUser(res),'photo.view',`${req.params.orderId}:${req.params.index}`,'preview');

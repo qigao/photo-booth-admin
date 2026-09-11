@@ -8,32 +8,69 @@ import type { PlatformStore } from './store.js';
 const localDate=(at:number)=>new Date(at+8*3_600_000).toISOString().slice(0,10);
 const csvCell=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)?String(value):'"'+String(value??'').replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"';
 
+const billStates=['draft','reviewed','payable','paid','simulated_paid','settled_zero'];
+export function settlementContext(input:Record<string,unknown>):Record<string,string> {
+ for(const key of Object.keys(input))if(/[\[\]]/.test(key))throw new RegistryError(422,'Invalid nested settlement query');
+ if(input.case!==undefined&&(typeof input.case!=='string'||!input.case||input.case.length>128))throw new RegistryError(422,'Invalid settlement case');
+ const result:Record<string,string>={from:localDate(Date.now()-29*86400000),to:localDate(Date.now()),currency:'CNY',source:'channel',view:'bills',status:'',caseStatus:'',page:'1',casePage:'1',differencePage:'1',reportPage:'1',pageSize:'25',locationId:''};
+ for(const key of Object.keys(result))if(input[key]!==undefined){if(typeof input[key]!=='string')throw new RegistryError(422,'Invalid settlement '+key);result[key]=input[key];}
+ const choices:Record<string,string[]>={view:['bills','reconciliation','cases'],source:['channel','simulation'],currency:['CNY','USD','EUR'],status:['',...billStates],caseStatus:['','open','submitted','resolved'],pageSize:['10','25','50']};
+ for(const [key,values] of Object.entries(choices))if(!values.includes(result[key]!))throw new RegistryError(422,'Invalid settlement '+key);
+ for(const key of ['page','casePage','differencePage','reportPage'])if(!/^[1-9]\d{0,5}$/.test(result[key]!))throw new RegistryError(422,'Invalid settlement '+key);
+ if(result.locationId!.length>128||/[\x00-\x1f]/.test(result.locationId!))throw new RegistryError(422,'Invalid settlement location');
+ for(const key of ['from','to']){const value=result[key]!;if(/^\d+$/.test(value)){if(!Number.isSafeInteger(Number(value))||Number(value)>8640000000000000)throw new RegistryError(422,'Invalid settlement date');}else if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)throw new RegistryError(422,'Invalid settlement date');}
+ if(/^\d+$/.test(result.from!)!==/^\d+$/.test(result.to!))throw new RegistryError(422,'Use matching settlement date formats');
+ const start=/^\d+$/.test(result.from!)?Number(result.from):Date.parse(result.from+'T00:00:00+08:00');
+ const end=/^\d+$/.test(result.to!)?Number(result.to):Date.parse(result.to+'T00:00:00+08:00')+86400000;
+ if(start>=end)throw new RegistryError(422,'Invalid settlement period');
+ return result;
+}
+export function settlementPage<T>(rows:readonly T[],pageValue:string,sizeValue:string){
+ const page=Number(pageValue),pageSize=Number(sizeValue),pages=Math.max(1,Math.ceil(rows.length/pageSize));
+ if(!Number.isSafeInteger(page)||page<1||page>pages||![10,25,50].includes(pageSize))throw new RegistryError(422,'Settlement page out of range');
+ return {rows:rows.slice((page-1)*pageSize,page*pageSize),total:rows.length,page,pages,pageSize};
+}
+
 export function installSettlementRoutes(app:Express,store:PlatformStore):void {
-  const filtersFor=(req:Request)=>{
-    const filters={from:localDate(Date.now()-29*86400000),to:localDate(Date.now()),currency:'CNY',source:'channel',...req.query};
-    if(typeof filters.source!=='string'||!['channel','simulation'].includes(filters.source))throw new RegistryError(422,'Choose channel evidence or simulation');
-    if(typeof filters.currency!=='string'||!['CNY','USD','EUR'].includes(filters.currency))throw new RegistryError(422,'Choose a supported currency');
-    return filters;
+  const filtersFor=(req:Request)=>settlementContext(req.query);
+  const returnContext=(req:Request,res:Response,clamp=true)=>{
+    const actor=currentUser(res),scope=store.scope(actor,'settlement.read'),context=filtersFor(req),size=Number(context.pageSize);
+    const bound=(key:string,pages:number)=>{if(!clamp&&Number(context[key])>pages)throw new RegistryError(422,'Settlement page out of range');context[key]=String(Math.min(Number(context[key]),pages));};
+    const billPage=store.settlements.list(actor.workspaceId,{...context,page:'1'},scope);
+    bound('page',billPage.pages);
+    const cases=store.settlements.cases.list(actor.workspaceId,scope,context).filter(c=>!context.caseStatus||c.status===context.caseStatus);
+    bound('casePage',Math.max(1,Math.ceil(cases.length/size)));
+    const differences=store.settlements.reconciliation(actor.workspaceId,context,scope);
+    bound('differencePage',Math.max(1,Math.ceil(differences.total/size)));
+    try{bound('reportPage',Math.max(1,Math.ceil(store.settlements.report(actor.workspaceId,context,scope).rows.length/size)));}catch(error){if(!(error instanceof RegistryError)||error.status!==409)throw error;context.reportPage='1';}
+    return new URLSearchParams(context).toString();
   };
   const render=(req:Request,res:Response,selectedId?:string,error:string|null=null,caseId?:string)=>{
     const actor=currentUser(res),scope=store.scope(actor,'settlement.read'),filters=filtersFor(req);
     const selected=selectedId&&!caseId&&typeof req.query.case!=='string'?store.settlements.bill(actor.workspaceId,selectedId,scope):null;
     const selectedCase=caseId||typeof req.query.case==='string'?store.settlements.cases.get(actor.workspaceId,caseId||String(req.query.case),scope):null;
-    if(selectedCase){filters.source=selectedCase.source;filters.currency=selectedCase.currency;}
-    if(selected){filters.source=selected.source;filters.currency=selected.currency;filters.from=localDate(selected.from);filters.to=localDate(selected.to-1);}
+    if(selectedCase){if(req.query.source===undefined)filters.source=selectedCase.source;if(req.query.currency===undefined)filters.currency=selectedCase.currency;}
+    if(selected){if(req.query.source===undefined)filters.source=selected.source;if(req.query.currency===undefined)filters.currency=selected.currency;if(req.query.from===undefined)filters.from=localDate(selected.from);if(req.query.to===undefined)filters.to=localDate(selected.to-1);}
     let report:ReturnType<typeof store.settlements.report>&{unavailable?:boolean};
     try {report=store.settlements.report(actor.workspaceId,filters,scope);}
     catch(error){if(!(error instanceof RegistryError)||error.status!==409)throw error;report={rows:[],note:'Totals cannot be calculated: '+error.message,unavailable:true};}
-    const cases=store.settlements.cases.list(actor.workspaceId,scope,filters),casePage=Number(req.query.casePage??1),casePages=Math.max(1,Math.ceil(cases.length/50));
-    if(!Number.isSafeInteger(casePage)||casePage<1||casePage>casePages)throw new RegistryError(422,'Invalid case page');
+    const cases=store.settlements.cases.list(actor.workspaceId,scope,filters);
+    const caseResult=settlementPage(cases.filter(c=>!filters.caseStatus||c.status===filters.caseStatus),filters.casePage!,filters.pageSize!);
+    const allDifferences=store.settlements.reconciliation(actor.workspaceId,filters,scope);
+    const reconciliation=settlementPage([...allDifferences.rows].sort((a,b)=>a.orderId.localeCompare(b.orderId)||a.type.localeCompare(b.type)||a.locationId.localeCompare(b.locationId)),filters.differencePage!,filters.pageSize!);
+    const reportPage=settlementPage([...report.rows].sort((a,b)=>a.locationId.localeCompare(b.locationId)),filters.reportPage!,filters.pageSize!);
+    const totals:Record<string,number>={};
+    for(const key of ['grossMinor','refundMinor','netMinor','feesMinor','dueMinor','pendingMinor','paidMinor','simulatedPaidMinor'] as const){totals[key]=0;for(const row of report.rows){const next=totals[key]!+row[key];if(!Number.isSafeInteger(next))throw new RegistryError(409,'Period totals exceed safe financial limits');totals[key]=next;}}
+    const contextQuery=(changes:Record<string,string>={})=>new URLSearchParams({...filters,...changes}).toString();
+    const contextUrl=(path='/settlements',changes:Record<string,string>={})=>path+'?'+contextQuery(changes);
     res.render('settlements/page',{
-      filters, selected, error, requestKey:randomUUID(), adjustments:selectedId?store.settlements.adjustments(actor.workspaceId,selectedId,scope):[],
+      filters, contextQuery, contextUrl, totals, reportPage, caseResult, selected, error, requestKey:randomUUID(), adjustments:selectedId?store.settlements.adjustments(actor.workspaceId,selectedId,scope):[],
       locations:store.devices.locations(actor.workspaceId,scope),
       rules:store.settlements.rules(actor.workspaceId,scope),
       result:store.settlements.list(actor.workspaceId,filters,scope),
       report,
-      reconciliation:store.settlements.reconciliation(actor.workspaceId,filters,scope),
-      cases,casePage,casePages,caseRows:cases.slice((casePage-1)*50,casePage*50).map(c=>store.settlements.cases.get(actor.workspaceId,c.id,scope)),selectedCase,
+      reconciliation,
+      cases,caseRows:filters.view==='cases'?caseResult.rows.map(c=>store.settlements.cases.get(actor.workspaceId,c.id,scope)):[],selectedCase,
       caseActorLabel:(id:string|undefined)=>{if(!id)return 'Unassigned';const participant=store.user(id);return participant?.workspaceId===actor.workspaceId?participant.email:id;},
       billCases:selected?store.settlements.billCases(selected):[],
       billEvidenceGaps:selected?store.settlements.billEvidenceGaps(selected):[],
@@ -43,13 +80,14 @@ export function installSettlementRoutes(app:Express,store:PlatformStore):void {
   app.post(['/settlement-cases','/settlement-cases/:id/:action'],requirePermission(store,'settlement.review'),(req,res,next)=>{
     const actor=currentUser(res);let caseId=req.params.id?String(req.params.id):undefined;
     try{
+      returnContext(req,res,false);
       if(caseId){
         store.settlements.cases.get(actor.workspaceId,caseId,store.scope(actor,'settlement.review'));
         store.settlements.cases.change(actor,caseId,String(req.params.action),{...req.body,revision:Number(req.body.revision)});
       }else caseId=store.settlements.cases.open(actor,req.body).id;
-      res.redirect(303,'/settlements?case='+encodeURIComponent(caseId));
+      res.redirect(303,'/settlements?'+returnContext(req,res)+'&case='+encodeURIComponent(caseId));
     }catch(error){
-      if(error instanceof RegistryError&&[409,422].includes(error.status)){res.status(error.status);try{render(req,res,undefined,error.message,caseId);}catch(renderError){next(renderError);}}
+      if(error instanceof RegistryError&&[409,422].includes(error.status)){res.status(error.status);try{render(req,res,undefined,error.message,caseId);}catch(renderError){if(renderError instanceof RegistryError)res.status(renderError.status).send(renderError.message);else next(renderError);}}
       else if(error instanceof RegistryError)res.status(error.status).send(error.message);else next(error);
     }
   });
@@ -82,6 +120,7 @@ export function installSettlementRoutes(app:Express,store:PlatformStore):void {
   app.post(['/settlements/rules','/settlements/sync','/settlements/bills','/settlements/:id/:action'],requirePermission(store,'settlement.review'),(req,res,next)=>{
     let selectedId:string|undefined;
     try {
+      returnContext(req,res,false);
       const actor=currentUser(res);
       if(req.path==='/settlements/rules') {
         const raw=req.body.effectiveAt;
@@ -109,11 +148,11 @@ export function installSettlementRoutes(app:Express,store:PlatformStore):void {
           default:throw new RegistryError(404,'Settlement action not found');
         }
       }
-      res.redirect(303,selectedId?`/settlements/${encodeURIComponent(selectedId)}`:'/settlements');
+      res.redirect(303,(selectedId?`/settlements/${encodeURIComponent(selectedId)}`:'/settlements')+'?'+returnContext(req,res));
     } catch(error) {
       if(error instanceof RegistryError && [409,422].includes(error.status)) {
         res.status(error.status);
-        try {render(req,res,selectedId,error.message);}catch(renderError){next(renderError);}
+        try {render(req,res,selectedId,error.message);}catch(renderError){if(renderError instanceof RegistryError)res.status(renderError.status).send(renderError.message);else next(renderError);}
       } else if(error instanceof RegistryError)res.status(error.status).send(error.message);else next(error);
     }
   });

@@ -55,8 +55,8 @@ test('supplies HTTP isolates scope/source, requires CSRF, escapes evidence and m
     const firstLoad = store.supplies.detail(owner, device.id, 'device').loadId;
     let page = await (await request(path)).text(); assert.match(page, /80/); assert.match(page, /manual/i);
     assert.equal((await request(path + '/inspect', { source: 'device', paper: '30', ribbon: '15', reason: 'Counted inventory' })).status, 303);
-    page = await (await request(path)).text(); assert.match(page, /Low supplies/); assert.match(page, /Counted inventory/);
-    const dashboard = await (await request('/supplies')).text(); assert.match(dashboard, /&lt;img/); assert.doesNotMatch(dashboard, /<img src=x/);
+    page = await (await request(path)).text(); assert.match(page, /Low supplies/); assert.match(await (await request(path+'?view=history')).text(), /Counted inventory/);
+    const dashboard = await (await request('/supplies?view=history')).text(); assert.match(dashboard, /&lt;img/); assert.doesNotMatch(dashboard, /<img src=x/);
     const simulated = await (await request(path + '?source=simulation')).text(); assert.match(simulated, /Records/); assert.match(simulated, /Unknown/); assert.doesNotMatch(simulated, /Counted inventory/);
     assert.doesNotMatch(page, /mqttPassword|credentialHash|passwordHash/);
     assert.equal((await request(path + '/replace', { source: 'device', paper: '', ribbon: '10', reason: 'Missing number' })).status, 422);
@@ -66,10 +66,10 @@ test('supplies HTTP isolates scope/source, requires CSRF, escapes evidence and m
     assert.ok(current.loadId); assert.ok(current.observedAt);
     store.supplies.ingestReport(device, { id: 'ui-counted', loadId: current.loadId, sequence: 1, paperRemaining: 90, ribbonRemaining: 70, printCounter: 10, occurredAt: current.observedAt + 1 }, 'device');
     store.supplies.ingestReport(device, { id: 'ui-reset', loadId: current.loadId, sequence: 2, paperRemaining: 95, ribbonRemaining: 75, printCounter: 1, occurredAt: current.observedAt + 2 }, 'device');
-    const uncertain = await (await request(path)).text(); assert.match(uncertain, /Uncertain — inspect supplies/); assert.match(uncertain, /counter reset/);
+    const uncertain = await (await request(path)).text(); assert.match(uncertain, /Uncertain — inspect supplies/); assert.match(await (await request(path+'?view=history')).text(), /counter reset/);
     assert.match(uncertain, /<td>Unknown<\/td><td>Unknown<\/td><td>Unknown/);
     store.supplies.ingestReport(device, { id: 'ui-old-load', loadId: firstLoad!, sequence: 3, paperRemaining: 100, ribbonRemaining: 80, printCounter: 11, occurredAt: current.observedAt + 3 }, 'device');
-    assert.match(await (await request(path)).text(), /load mismatch/);
+    assert.match(await (await request(path+'?view=history')).text(), /load mismatch/);
     store.memberships.setMember(owner, staff.id, 'operations', [b.id]);
     assert.equal((await request(path)).status, 404);
     assert.ok([403, 404].includes((await request(path + '/inspect', { source: 'device', paper: '1', ribbon: '1', reason: 'Revoked' })).status));

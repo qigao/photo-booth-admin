@@ -126,7 +126,7 @@ test('two-dealer pilot covers direct accounts, every role, MQTT replay, separate
       const period={source:'simulation',currency:'CNY',from:day(Date.now()-86400000),to:day(Date.now()+86400000)};
       const reconcile=()=>store.settlements.reconciliation(owner.user.workspaceId,period,store.scope(finance.user,'settlement.read'));
       assert.deepEqual(reconcile().rows.map(row=>[row.type,row.orderId]),[['unconfirmed_payment',selected.orderId]]);
-      const exceptions=await request(finance.session,'/settlements?'+new URLSearchParams(period));
+      const exceptions=await request(finance.session,'/settlements?'+new URLSearchParams({...period,view:'reconciliation'}));
       assert.equal(exceptions.status,200);const exceptionsHtml=await exceptions.text();
       assert.ok(exceptionsHtml.includes(selected.orderId));assert.ok(!exceptionsHtml.includes(records[0][1].orderId));assert.ok(!exceptionsHtml.includes(records[1][0].orderId));
       assert.equal((await request(owner.session,orderPath+'/simulate-payment',{requestKey:'pilot-payment',_csrf:'invalid'})).status,403);
@@ -151,7 +151,7 @@ test('two-dealer pilot covers direct accounts, every role, MQTT replay, separate
       assert.deepEqual(reconcile().rows,[]);
       assert.deepEqual(store.settlements.reconciliation(owner.user.workspaceId,period,null).rows.map(row=>[row.type,row.orderId]),[['unconfirmed_payment',records[0][1].orderId]]);
       const created=await request(finance.session,'/settlements/bills',{requestKey:'pilot-bill',locationId,currency:'CNY',source:'simulation',from:day(Date.now()-86400000),to:day(Date.now()+86400000)});
-      assert.equal(created.status,303);billId=created.headers.get('location')!.split('/').pop()!;
+      assert.equal(created.status,303);billId=new URL(created.headers.get('location')!,'http://localhost').pathname.split('/').pop()!;
       const bill=store.settlements.bill(owner.user.workspaceId,billId,null);
       assert.equal(bill.entries.length,2);assert.equal(bill.totals.grossMinor,2500);assert.equal(bill.totals.refundMinor,1000);assert.equal(bill.totals.feesMinor,25);assert.equal(bill.totals.dueMinor,1475);
       assert.equal((await request(roster[1].finance.session,`/settlements/${billId}`)).status,404);
