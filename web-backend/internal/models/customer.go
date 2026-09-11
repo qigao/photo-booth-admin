@@ -84,6 +84,25 @@ func (a *CustomerAlbum) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
+type CustomerAccountLink struct {
+	ID          string     `gorm:"primaryKey" json:"id"`
+	TokenHash   string     `gorm:"type:char(64);not null;uniqueIndex" json:"-"`
+	InitiatorID string     `gorm:"not null;index" json:"initiator_id"`
+	OtherID     *string    `gorm:"index" json:"-"`
+	Status      string     `gorm:"type:varchar(16);not null;index" json:"status"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ExpiresAt   time.Time  `gorm:"not null;index" json:"expires_at"`
+	ConfirmedAt *time.Time `json:"-"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+func (l *CustomerAccountLink) BeforeCreate(tx *gorm.DB) error {
+	if l.ID == "" {
+		l.ID = uuid.New().String()
+	}
+	return nil
+}
+
 func (s *CustomerSession) BeforeCreate(tx *gorm.DB) error {
 	if s.ID == "" {
 		s.ID = uuid.New().String()

@@ -336,6 +336,58 @@ func (h *CustomerHandler) IssueClaim(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"token": token, "expiresAt": expiresAt})
 }
 
+func (h *CustomerHandler) CreateAccountLink(c *gin.Context) {
+	if !emptyCustomerObject(c) {
+		return
+	}
+	link, err := h.identities.CreateLink(customerSession(c).CustomerID)
+	if err != nil {
+		customerLinkError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": link.ID, "token": link.Token, "expiresAt": link.ExpiresAt})
+}
+
+func (h *CustomerHandler) JoinAccountLink(c *gin.Context) {
+	var input struct {
+		Token string `json:"token"`
+	}
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	var trailing any
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(&trailing) != io.EOF || !customeridentity.ValidToken(input.Token) {
+		customerError(c, http.StatusUnprocessableEntity, "invalid_request", "Invalid account link")
+		return
+	}
+	link, err := h.identities.JoinLink(customerSession(c).CustomerID, input.Token)
+	if err != nil {
+		customerLinkError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": link.ID, "status": link.Status})
+}
+
+func (h *CustomerHandler) GetAccountLink(c *gin.Context) {
+	link, err := h.identities.Link(customerSession(c).CustomerID, c.Param("id"))
+	if err != nil {
+		customerLinkError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": link.ID, "status": link.Status, "expiresAt": link.ExpiresAt, "otherProviders": link.OtherProviders})
+}
+
+func (h *CustomerHandler) ConfirmAccountLink(c *gin.Context) {
+	if !emptyCustomerObject(c) {
+		return
+	}
+	link, err := h.identities.ConfirmLink(customerSession(c).CustomerID, c.Param("id"))
+	if err != nil {
+		customerLinkError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": link.ID, "status": link.Status})
+}
+
 func (h *CustomerHandler) findCustomerAlbum(customerID, orderID string) (*models.CustomerAlbum, error) {
 	var association models.CustomerAlbum
 	if err := h.db.Where("customer_id = ? AND order_id = ?", customerID, strings.TrimSpace(orderID)).First(&association).Error; err != nil {
@@ -404,6 +456,31 @@ func customerNotFound(c *gin.Context, err error, message string) {
 		return
 	}
 	customerError(c, http.StatusInternalServerError, "unavailable", message)
+}
+
+func emptyCustomerObject(c *gin.Context) bool {
+	decoder := json.NewDecoder(c.Request.Body)
+	decoder.DisallowUnknownFields()
+	var value map[string]any
+	var trailing any
+	if err := decoder.Decode(&value); err != nil || decoder.Decode(&trailing) != io.EOF || value == nil || len(value) != 0 {
+		customerError(c, http.StatusUnprocessableEntity, "invalid_request", "Invalid request")
+		return false
+	}
+	return true
+}
+
+func customerLinkError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, customeridentity.ErrLinkUnavailable):
+		customerError(c, http.StatusNotFound, "not_found", "Account link is unavailable")
+	case errors.Is(err, customeridentity.ErrLinkConflict):
+		customerError(c, http.StatusConflict, "conflict", "Account link conflicts")
+	case errors.Is(err, customeridentity.ErrLinkNotReady):
+		customerError(c, http.StatusConflict, "conflict", "Account link is not ready")
+	default:
+		customerError(c, http.StatusServiceUnavailable, "unavailable", "Account link is unavailable")
+	}
 }
 
 func safeCustomerPhotoURL(value string) bool {

@@ -2,9 +2,13 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -232,6 +236,79 @@ func TestOperatorCanIssueOneExpiringAlbumClaimPerOrder(t *testing.T) {
 	var pending int64
 	require.NoError(t, db.Model(&models.CustomerAlbumClaim{}).Where("order_id = ? AND consumed_by IS NULL", "order-claim").Count(&pending).Error)
 	require.Equal(t, int64(1), pending)
+}
+
+func TestCustomerAccountLinkRoutesRequireExplicitConfirmation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open("file:customer-link-api-test?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAccountLink{}, &models.CustomerAlbum{}, &models.CustomerAlbumClaim{}))
+	identity := customeridentity.New(db, nil)
+	first, err := identity.Login("wechat", "wechat-app", "link-first")
+	require.NoError(t, err)
+	second, err := identity.Login("alipay", "alipay-app", "link-second")
+	require.NoError(t, err)
+	handler := NewCustomerHandler(identity, fakeCustomerAuthenticator{})
+	r := gin.New()
+	r.POST("/api/customer/links", handler.Authenticate(), handler.CreateAccountLink)
+	r.POST("/api/customer/links/join", handler.Authenticate(), handler.JoinAccountLink)
+	r.GET("/api/customer/links/:id", handler.Authenticate(), handler.GetAccountLink)
+	r.POST("/api/customer/links/:id/confirm", handler.Authenticate(), handler.ConfirmAccountLink)
+
+	create := httptest.NewRecorder()
+	createRequest := httptest.NewRequest(http.MethodPost, "/api/customer/links", jsonBody(`{}`))
+	createRequest.Header.Set("Authorization", "Bearer "+first.Token)
+	r.ServeHTTP(create, createRequest)
+	require.Equal(t, http.StatusOK, create.Code)
+	var link struct {
+		ID    string `json:"id"`
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(create.Body.Bytes(), &link))
+
+	join := httptest.NewRecorder()
+	joinRequest := httptest.NewRequest(http.MethodPost, "/api/customer/links/join", jsonBody(`{"token":"`+link.Token+`"}`))
+	joinRequest.Header.Set("Authorization", "Bearer "+second.Token)
+	r.ServeHTTP(join, joinRequest)
+	require.Equal(t, http.StatusOK, join.Code)
+
+	state := httptest.NewRecorder()
+	stateRequest := httptest.NewRequest(http.MethodGet, "/api/customer/links/"+link.ID, nil)
+	stateRequest.Header.Set("Authorization", "Bearer "+first.Token)
+	r.ServeHTTP(state, stateRequest)
+	require.Equal(t, http.StatusOK, state.Code)
+	require.Contains(t, state.Body.String(), `"status":"joined"`)
+
+	confirm := httptest.NewRecorder()
+	confirmRequest := httptest.NewRequest(http.MethodPost, "/api/customer/links/"+link.ID+"/confirm", jsonBody(`{}`))
+	confirmRequest.Header.Set("Authorization", "Bearer "+first.Token)
+	r.ServeHTTP(confirm, confirmRequest)
+	require.Equal(t, http.StatusOK, confirm.Code)
+	require.Contains(t, confirm.Body.String(), `"status":"confirmed"`)
+}
+
+func TestAlipayCustomerAuthenticatorRequiresValidServerKeyPair(t *testing.T) {
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	privatePEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(privateKey)})
+	publicBytes, err := x509.MarshalPKIXPublicKey(&privateKey.PublicKey)
+	require.NoError(t, err)
+	publicPEM := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: publicBytes})
+
+	auth := newCustomerAuthenticator(map[string]string{
+		"FRAME_ALIPAY_APP_ID":      "alipay-app",
+		"FRAME_ALIPAY_PRIVATE_KEY": string(privatePEM),
+		"FRAME_ALIPAY_PUBLIC_KEY":  string(publicPEM),
+		"FRAME_ALIPAY_PRODUCTION":  "false",
+	}, http.DefaultClient, "https://openapi.example.test/gateway.do")
+	require.True(t, auth.Configured("alipay"))
+
+	invalid := newCustomerAuthenticator(map[string]string{
+		"FRAME_ALIPAY_APP_ID":      "alipay-app",
+		"FRAME_ALIPAY_PRIVATE_KEY": "not-a-key",
+		"FRAME_ALIPAY_PUBLIC_KEY":  "not-a-key",
+	}, http.DefaultClient, "https://openapi.example.test/gateway.do")
+	require.False(t, invalid.Configured("alipay"))
 }
 
 var _ storage.Storage = customerTestStorage{}

@@ -167,6 +167,7 @@ func Migrate() error {
 		&models.CustomerSession{},
 		&models.CustomerAlbumClaim{},
 		&models.CustomerAlbum{},
+		&models.CustomerAccountLink{},
 	}
 
 	for _, model := range modelList {

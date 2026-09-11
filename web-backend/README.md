@@ -17,7 +17,7 @@ The Go baseline routes remain available under `/api` for rollback compatibility.
 ## Runtime responsibilities
 
 - HTTP JSON API, authentication, tenant authorization, media and payment workflows;
-- opaque customer miniapp sessions and the first `/api/v1/customer` authentication slice; platform secrets stay server-side and customer sessions are separate from operator JWTs;
+- opaque customer miniapp sessions, album claims, photo delivery, and account-link flows under `/api/v1/customer`; platform secrets stay server-side and customer sessions are separate from operator JWTs;
 - MQTT connection, topic validation, principal/ACL synchronization, expiry, tracing, outbox/reconnect and device commands;
 - authenticated tenant-scoped realtime WebSocket events.
 
@@ -29,4 +29,4 @@ The service must not serve the static SPA and must not expose MQTT passwords to 
 
 `/health` is a process liveness probe. `/ready` is a core readiness probe: it returns 200 only when the application database can be pinged and the MQTT service is connected, otherwise it returns 503 with only non-sensitive component statuses.
 
-The customer authentication contract is available at `/api/v1/customer/config`, `/api/v1/customer/login`, `/api/v1/customer/me`, and `/api/v1/customer/logout`. WeChat code exchange is wired to the official server-side `jscode2session` endpoint. Alipay identity exchange remains disabled until its server-side signing adapter is migrated; the config endpoint reports that provider as unavailable rather than accepting unverified identity input.
+The customer contract currently covers `/api/v1/customer/{config,login,me,logout}`, album claim/list/detail/photo routes, and explicit two-account link routes. WeChat code exchange uses the official server-side `jscode2session` endpoint. Alipay exchange uses the Go Pay RSA response-verification adapter when `FRAME_ALIPAY_APP_ID`, `FRAME_ALIPAY_PRIVATE_KEY`, and `FRAME_ALIPAY_PUBLIC_KEY` are configured; otherwise the config endpoint reports that provider as unavailable rather than accepting unverified identity input. Printer-code, payment-request, and final miniapp cutover remain rollout gates until their semantics are mapped to the Go print/payment state machines.

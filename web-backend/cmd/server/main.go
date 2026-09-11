@@ -378,6 +378,10 @@ func main() {
 			customer.GET("/albums", customerHandler.Authenticate(), customerHandler.Albums)
 			customer.GET("/albums/:id", customerHandler.Authenticate(), customerHandler.Album)
 			customer.GET("/albums/:id/photos/:index", customerHandler.Authenticate(), customerHandler.Photo)
+			customer.POST("/links", customerHandler.Authenticate(), customerHandler.CreateAccountLink)
+			customer.POST("/links/join", customerHandler.Authenticate(), customerHandler.JoinAccountLink)
+			customer.GET("/links/:id", customerHandler.Authenticate(), customerHandler.GetAccountLink)
+			customer.POST("/links/:id/confirm", customerHandler.Authenticate(), customerHandler.ConfirmAccountLink)
 		}
 
 		// Tenant routes (Distributor Management)
