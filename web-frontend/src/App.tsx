@@ -2,11 +2,13 @@ import { useEffect, useMemo, useReducer, useState, type FormEvent } from 'react'
 import { ApiClient, ApiError, createLoginPayload, type LoginCredentials } from './api'
 import { dashboardCards, type DashboardResponse, type DashboardOverview } from './dashboard'
 import { initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
+import { normalizeStationsResponse, stationStatus, type Station } from './stations'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
 const wsBaseUrl = import.meta.env.VITE_WS_BASE_URL || apiBaseUrl.replace(/^http/, 'ws')
 const analyticsRoles = new Set(['admin', 'accountant', 'super_admin'])
+const stationRoles = new Set(['admin', 'super_admin'])
 
 type SessionUser = {
   id?: string
@@ -19,8 +21,10 @@ export function App() {
   const [state, dispatch] = useReducer((current: RealtimeState, event: Parameters<typeof reduceRealtime>[1]) => reduceRealtime(current, event), initialRealtimeState)
   const [user, setUser] = useState<SessionUser | null>(null)
   const [overview, setOverview] = useState<DashboardOverview | null>(null)
+  const [stations, setStations] = useState<Station[] | null>(null)
   const [error, setError] = useState('')
   const [dashboardError, setDashboardError] = useState('')
+  const [stationError, setStationError] = useState('')
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
   const [credentials, setCredentials] = useState<LoginCredentials>({ email: '', password: '', tenantSlug: '' })
@@ -56,6 +60,7 @@ export function App() {
     try {
       setError('')
       setDashboardError('')
+      setStationError('')
       setLoading(true)
       const result = await client.get<SessionUser>('/api/auth/me')
       setUser(result)
@@ -69,9 +74,20 @@ export function App() {
       } catch {
         setDashboardError('统计数据暂不可用，但实时消息仍会继续接收')
       }
+      if (!stationRoles.has(result.role ?? '')) {
+        setStations(null)
+        return
+      }
+      try {
+        const stationResponse = await client.get<unknown>('/api/tenant/stations')
+        setStations(normalizeStationsResponse(stationResponse))
+      } catch {
+        setStationError('设备列表暂不可用')
+      }
     } catch (cause) {
       setUser(null)
       setOverview(null)
+      setStations(null)
       setError(cause instanceof ApiError && cause.status === 401 ? '请先登录后访问管理后台' : '后端暂不可用，请稍后重试')
     } finally {
       setLoading(false)
@@ -131,6 +147,15 @@ export function App() {
         {loading ? <div className="card-grid" aria-label="正在加载统计数据">{Array.from({ length: 6 }, (_, index) => <div className="stat-card skeleton" key={index} />)}</div>
           : cards.length > 0 ? <div className="card-grid">{cards.map(card => <article className="stat-card" key={card.key}><span>{card.label}</span><strong>{card.value}</strong></article>)}</div>
           : <p className="empty-state">登录后将显示当前租户的运营统计。</p>}
+      </section>
+
+      <section className="stations-panel" aria-labelledby="stations-title" aria-busy={loading}>
+        <div className="section-heading"><div><p className="eyebrow">STATIONS</p><h2 id="stations-title">设备状态</h2></div><span>{stations ? `${stations.length} 台` : '仅管理员'}</span></div>
+        {stationError && <p className="inline-error" role="status">{stationError}</p>}
+        {loading ? <div className="station-grid" aria-label="正在加载设备列表">{Array.from({ length: 3 }, (_, index) => <div className="station-card skeleton" key={index} />)}</div>
+          : stations === null ? <p className="empty-state">当前角色没有设备管理权限。</p>
+            : stations.length === 0 ? <p className="empty-state">还没有注册设备。</p>
+              : <div className="station-grid">{stations.map(station => { const status = stationStatus(station); return <article className="station-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.id}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>位置</dt><dd>{station.location || '未设置'}</dd></div><div><dt>类型</dt><dd>{station.type || 'booth'}</dd></div><div><dt>最近心跳</dt><dd>{station.last_seen ? new Date(station.last_seen).toLocaleString() : '暂无记录'}</dd></div></dl></article> })}</div>}
       </section>
 
       <section className="message-panel" aria-labelledby="message-title">

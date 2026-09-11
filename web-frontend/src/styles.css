@@ -34,6 +34,22 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .stat-card strong { color: #2f5d50; font-size: clamp(1.3rem, 3vw, 1.85rem); letter-spacing: -.04em; overflow-wrap: anywhere; }
 .skeleton { background: linear-gradient(100deg, #fffdf9 30%, #f1ece3 45%, #fffdf9 60%); background-size: 200% 100%; }
 .inline-error { background: #fff5df; border: 1px solid #ecd6a6; border-radius: 10px; color: #79592a; margin: 0 0 16px; padding: 10px 12px; }
+.stations-panel { background: #fffdf9; border: 1px solid #e4ddd1; border-radius: 24px; box-shadow: 0 16px 48px #75654b12; margin-bottom: 24px; padding: 24px; }
+.stations-panel > .section-heading { margin-bottom: 20px; }
+.station-grid { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.station-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; min-height: 160px; padding: 18px; }
+.station-heading { align-items: flex-start; display: flex; gap: 12px; justify-content: space-between; }
+.station-heading h3 { font-size: 1.05rem; margin: 0 0 6px; overflow-wrap: anywhere; }
+.station-id { color: #8a8c84; display: block; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .72rem; overflow-wrap: anywhere; }
+.status-badge { align-items: center; border-radius: 999px; display: inline-flex; flex: 0 0 auto; font-size: .76rem; gap: 6px; padding: 6px 9px; }
+.status-badge.online { background: #e7f1e7; color: #397044; }
+.status-badge.offline { background: #f2eee8; color: #716b61; }
+.status-badge.fault { background: #f9e4df; color: #9a4030; }
+.status-badge.unknown { background: #eee9f4; color: #66517a; }
+.status-dot { background: currentColor; border-radius: 50%; height: 7px; width: 7px; }
+.station-card dl { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 24px 0 0; }
+.station-card dt { color: #8a8c84; font-size: .72rem; margin-bottom: 4px; }
+.station-card dd { font-size: .85rem; margin: 0; overflow-wrap: anywhere; }
 .message-panel { padding: 24px; }
 .section-heading { border-bottom: 1px solid #ece6db; padding-bottom: 18px; }
 .section-heading > span { color: #8a674a; font-size: .9rem; }
@@ -47,6 +63,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .message-list small { color: #8a674a; margin-inline-start: auto; }
 @media (prefers-reduced-motion: no-preference) { .skeleton { animation: shimmer 1.6s ease-in-out infinite; } }
 @keyframes shimmer { to { background-position: -200% 0; } }
-@media (max-width: 760px) { .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .card-grid, .station-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .app-shell, .topbar { width: min(100% - 24px, 1120px); } .app-shell { padding-top: 20px; } .topbar { align-items: flex-start; flex-direction: column; margin-top: 20px; } .hero-card { align-items: flex-start; flex-direction: column; } .primary-button { width: 100%; } .dashboard-panel, .message-panel { padding: 18px; } }
-@media (max-width: 430px) { .card-grid { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .stations-panel { padding: 18px; } .station-card dl { grid-template-columns: 1fr; margin-top: 18px; } }
+@media (max-width: 430px) { .card-grid, .station-grid { grid-template-columns: 1fr; } }
