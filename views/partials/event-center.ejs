@@ -2,9 +2,9 @@
 <aside class="event-dock" aria-label="Activity windows" x-data="eventDock" @notification-page.window="open($event.detail.link,$ajax)">
  <div x-show="!hidden" class="event-launchers">
  <% [['mqtt','activity','MQTT activity','mqtt.read'],['notifications','bell','Operations notifications','ticket.read'],['locations','location','Locations','location.read'],['devices','device','Devices','device.read']].forEach(([kind,icon,label,permission])=>{if(!canAny(permission))return; %>
- <a class="btn btn-ghost btn-square event-launcher" href="/events/panel/<%= kind %>" aria-label="<%= label %>" title="<%= label %>" data-event-kind="<%= kind %>" @click.prevent="open($el,$ajax)"><svg aria-hidden="true"><use href="#<%= icon %>"/></svg><span class="event-count" data-event-count="<%= kind %>" hidden></span></a>
+ <a class="btn btn-ghost btn-square event-launcher" href="/events/panel/<%= kind %>" aria-label="<%= label %>" title="<%= label %>" data-event-kind="<%= kind %>" data-event-launcher="<%= kind %>" data-event-label="<%= label %>" @click.prevent="open($el,$ajax)"><svg aria-hidden="true"><use href="#<%= icon %>"/></svg><span class="event-count" data-event-count="<%= kind %>" aria-hidden="true" hidden></span></a>
  <% }); %>
- </div>
+ </div><span class="sr-only" data-event-notification-status role="status" aria-live="polite" aria-atomic="true"></span>
  <button type="button" class="btn btn-ghost btn-square" @click="hidden=!hidden" :aria-label="hidden?'Show activity windows':'Hide activity windows'" :aria-expanded="!hidden" title="Show / hide activity windows"><svg aria-hidden="true"><use :href="hidden?'#grid':'#close'"/></svg></button>
 </aside>
 <dialog class="event-dialog" id="event-dialog" aria-labelledby="event-title"><div class="dialog-heading"><h2 id="event-title">Activity</h2><button type="button" class="btn btn-ghost btn-square" data-event-close aria-label="Close activity window">×</button></div><p class="event-connection" data-event-connection role="status">Connecting…</p><div id="event-content" x-merge="update"><p>Loading…</p></div></dialog>
