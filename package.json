@@ -25,7 +25,8 @@
     "device:simulate": "tsx src/simulator.ts",
     "analytics:demo": "tsx src/analytics-demo.ts",
     "orders:simulate": "tsx src/order-demo.ts",
-    "miniapp:verify": "npm --prefix miniapp run typecheck && npm --prefix miniapp test && npm --prefix miniapp run build:weapp && npm --prefix miniapp run build:alipay"
+    "miniapp:verify": "npm --prefix miniapp run typecheck && npm --prefix miniapp test && npm --prefix miniapp run build:weapp && npm --prefix miniapp run build:alipay",
+    "miniapp:preflight": "tsx src/miniapp-preflight-cli.ts"
   },
   "engines": {
     "node": ">=22.13"

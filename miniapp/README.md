@@ -57,3 +57,9 @@ npm run build:alipay
 - [Taro 4.2.1 官方 npm 包](https://www.npmjs.com/package/@tarojs/cli/v/4.2.1)
 - [微信 wx.login](https://developers.weixin.qq.com/miniprogram/dev/api/open-api/login/wx.login.html)
 - [支付宝 my.getAuthCode](https://opendocs.alipay.com/mini/api/openapi-authorize)
+
+## 联调配置预检
+
+仓库根目录提供 `npm run miniapp:preflight`。服务端环境文件的加载方式和变量见 [配置说明](../docs/mini-programs.md#read-only-configuration-preflight)。命令不会输出密钥，也不会上传小程序。退出码 0 仅表示配置结构通过检查，不代表真实登录或发布通过。
+
+两端分别按 [真机验收表](../docs/miniapp-native-acceptance.md) 留存结果。客户端构建只传公开 API 地址，服务端密钥环境文件不要交给小程序构建或开发工具。

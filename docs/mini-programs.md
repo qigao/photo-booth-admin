@@ -64,3 +64,19 @@ Each platform needs its own registered app, developer-tool import, configured HT
 - Native client:13 tests, TypeScript checks, and both weapp/alipay production builds.
 - Migration29 to30 rehearsed against a verified backup; all77 historical business tables preserved, integrity and foreign-key checks passed.
 - Independent final security review found no remaining blocking defects. Production dependency audits are clean;19 development-toolchain findings remain documented in [DEPENDENCY-AUDIT.md](../miniapp/DEPENDENCY-AUDIT.md). Native login/device acceptance and publishing are pending actual platform configuration.
+
+## Read-only configuration preflight
+
+From the repository root, run `npm run miniapp:preflight` with the server environment already loaded. To load a protected local environment file explicitly:
+
+```powershell
+node --env-file=C:/projects/photo-booth/admin/data/miniapp.env --import tsx src/miniapp-preflight-cli.ts
+```
+
+The file stays outside source control. Alongside the server credentials listed above, set `FRAME_MINIAPP_API_ORIGIN` to the same HTTPS origin as `FRAME_PUBLIC_ORIGIN`, and `FRAME_MINIAPP_PHOTO_ORIGIN` to the actual origin returned by signed-photo URLs (for example `https://files.my-photo.xyz`). The photo origin can differ from `FRAME_S3_ENDPOINT`; this check does not assume a bucket addressing style. These release-preparation checks require DNS domains and the default HTTPS port.
+
+The command only reads configuration and parses key material locally. It does not open a database, contact providers, change developer-tool projects or upload a package. Exit0 means the checked configuration is present and structurally valid; exit1 means missing/invalid configuration; exit2 means unsupported CLI arguments. Output contains fixed diagnostic messages and accepted public domains, never credential values or parser errors. `releaseVerified` is always false. A passing result cannot verify credentials, domain ownership/registration, backend reachability, built bundle configuration or a published app.
+
+Pass only public `FRAME_MINIAPP_API_ORIGIN` to the client build process. Keep the credential environment file confined to server/preflight processes; do not copy it to miniapp sources or upload it to developer tools.
+
+Use [miniapp-native-acceptance.md](miniapp-native-acceptance.md) to record separate device evidence for each platform. Missing credentials and unperformed native checks remain open in Issue125.
