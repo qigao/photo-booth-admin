@@ -24,6 +24,24 @@ test('ApiClient sends bearer credentials and parses JSON responses', async () =>
   assert.equal(request?.credentials, 'include')
 })
 
+test('ApiClient sends JSON PUT requests with bearer credentials', async () => {
+  let request: Request | undefined
+  const client = new ApiClient({
+    baseUrl: 'https://api.example.test',
+    token: () => 'session-token',
+    fetcher: async (input, init) => {
+      request = new Request(input, init)
+      return new Response(JSON.stringify({ status: 'success' }), { status: 200 })
+    },
+  })
+
+  await client.put('/api/tenant/settings', { name: 'Studio' })
+
+  assert.equal(request?.method, 'PUT')
+  assert.equal(request?.headers.get('content-type'), 'application/json')
+  assert.deepEqual(await request?.json(), { name: 'Studio' })
+})
+
 test('ApiClient exposes backend error status and message', async () => {
   const client = new ApiClient({
     baseUrl: 'https://api.example.test',

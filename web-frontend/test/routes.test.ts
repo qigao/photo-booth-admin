@@ -7,5 +7,6 @@ test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/images'), 'images')
   assert.equal(routeForPath('/orders'), 'orders')
   assert.equal(routeForPath('/users'), 'users')
+  assert.equal(routeForPath('/settings'), 'settings')
   assert.equal(routeForPath('/unknown'), 'dashboard')
 })
