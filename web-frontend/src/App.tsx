@@ -16,6 +16,7 @@ import { legacyNavigation, legacyNavigationGroups } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
 import { UsersPage } from './UsersPage'
+import { usernameFromStoredIdentifier } from './users'
 import { OperatorsPage } from './OperatorsPage'
 import { LocationsPage } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
@@ -175,6 +176,7 @@ export function App() {
   const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const canReadSettlements = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
+  const displayUsername = usernameFromStoredIdentifier(user?.email ?? '')
   const printSettingsDeviceId = route === 'customer-print-settings' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const renderUnmigratedPage = () => {
     const capability = legacyCapability(currentNavigation?.capability ?? route)
@@ -190,12 +192,12 @@ export function App() {
     <div className="admin-frame">
       <aside className="sidebar" aria-label="管理后台导航">
         <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></a>
-        <button className="workspace-switcher" type="button" onClick={() => navigate('/')}><span className="workspace-icon">F</span><span><strong>{user?.email ?? 'Frame Admin'}</strong><small>Workspace</small></span><span className="workspace-tag">切换</span></button>
+        <button className="workspace-switcher" type="button" onClick={() => navigate('/')}><span className="workspace-icon">F</span><span><strong>{displayUsername || 'Frame Admin'}</strong><small>Workspace</small></span><span className="workspace-tag">切换</span></button>
         <span className="nav-label">WORKSPACE</span>
         <nav className="side-nav" aria-label="主导航">
           {legacyNavigationGroups().map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
         </nav>
-        <div className="sidebar-bottom"><div className="studio-note"><span className="note-star" aria-hidden="true">✳</span><h2>Good times, captured.</h2><p>你的下一场精彩活动<br />从这里开始。</p></div><div className="profile"><span className="studio-avatar">{(user?.email?.slice(0, 2) ?? 'FS').toUpperCase()}</span><div><strong>{user?.email ?? '未登录'}</strong><small>{user?.role ?? 'Visitor'}</small></div></div></div>
+        <div className="sidebar-bottom"><div className="studio-note"><span className="note-star" aria-hidden="true">✳</span><h2>Good times, captured.</h2><p>你的下一场精彩活动<br />从这里开始。</p></div><div className="profile"><span className="studio-avatar">{(displayUsername.slice(0, 2) || 'FS').toUpperCase()}</span><div><strong>{displayUsername || '未登录'}</strong><small>{user?.role ?? 'Visitor'}</small></div></div></div>
       </aside>
       <div className="content-frame">
         <header className="topbar">
@@ -205,7 +207,7 @@ export function App() {
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
       <section className="hero-card">
-        <div><p className="eyebrow">GO BACKEND MIGRATION</p><h2>{user ? `你好，${user.email ?? '管理员'}` : '独立部署控制台'}</h2><p>Web 前端只负责界面与 API/WS 调用，MQTT、数据和密钥由独立 Go 后端托管。</p></div>
+        <div><p className="eyebrow">GO BACKEND MIGRATION</p><h2>{user ? `你好，${displayUsername || '管理员'}` : '独立部署控制台'}</h2><p>Web 前端只负责界面与 API/WS 调用，MQTT、数据和密钥由独立 Go 后端托管。</p></div>
         <button type="button" className="primary-button" onClick={() => void loadSession()} disabled={loading}>{loading ? '加载中…' : user ? '刷新会话' : '重新检查'}</button>
       </section>
 
