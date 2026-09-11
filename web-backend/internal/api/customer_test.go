@@ -2,15 +2,20 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/customeridentity"
+	"github.com/besscroft/picimpact/backend/internal/services/storage"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -117,5 +122,118 @@ func TestCustomerLoginRejectsTrailingJSON(t *testing.T) {
 	r.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/customer/login", jsonBody(`{"provider":"wechat","code":"one"}{}`)))
 	require.Equal(t, http.StatusUnprocessableEntity, response.Code)
 }
+
+type customerTestStorage struct{}
+
+func (customerTestStorage) Upload(context.Context, string, io.Reader, int64, string) (string, error) {
+	return "", nil
+}
+func (customerTestStorage) Delete(context.Context, string) error { return nil }
+func (customerTestStorage) GetURL(context.Context, string) (string, error) {
+	return "https://cdn.example.test/photo.jpg", nil
+}
+func (customerTestStorage) Get(context.Context, string) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("photo")), nil
+}
+func (customerTestStorage) GeneratePresignedPutURL(context.Context, string, string) (string, error) {
+	return "", nil
+}
+func (customerTestStorage) GeneratePresignedGetURL(_ context.Context, key string) (string, error) {
+	return "https://cdn.example.test/" + key, nil
+}
+
+func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open("file:customer-album-test?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&models.Tenant{}, &models.User{}, &models.Album{}, &models.Image{}, &models.PrintOrder{}, &models.PrintOrderItem{}, &models.Payment{},
+		&models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerAlbumClaim{},
+	))
+	tenant := models.Tenant{ID: "tenant-customer", Name: "Customer Tenant", Slug: "customer-tenant"}
+	operator := models.User{ID: "operator-customer", Email: "operator@example.test", TenantID: tenant.ID, Role: "admin"}
+	album := models.Album{ID: "album-customer", Name: "Customer album", TenantID: tenant.ID, UserID: &operator.ID}
+	image := models.Image{ID: "image-customer", URL: "https://origin.example/photo.jpg", StorageKey: "images/customer.jpg", TenantID: tenant.ID, UserID: operator.ID}
+	order := models.PrintOrder{ID: "order-customer", UserID: operator.ID, TenantID: tenant.ID, AlbumID: album.ID, Status: "paid", TotalAmount: 12.5}
+	item := models.PrintOrderItem{ID: "item-customer", PrintOrderID: order.ID, ImageID: image.ID, Quantity: 2, Size: "4x6"}
+	require.NoError(t, db.Create(&tenant).Error)
+	require.NoError(t, db.Create(&operator).Error)
+	require.NoError(t, db.Create(&album).Error)
+	require.NoError(t, db.Create(&image).Error)
+	require.NoError(t, db.Create(&order).Error)
+	require.NoError(t, db.Create(&item).Error)
+	claimValue := strings.Repeat("c", 43)
+	sum := sha256.Sum256([]byte(claimValue))
+	require.NoError(t, db.Create(&models.CustomerAlbumClaim{ID: "claim-customer", TokenHash: hex.EncodeToString(sum[:]), TenantID: tenant.ID, OrderID: order.ID, IssuerID: operator.ID, ExpiresAt: time.Now().Add(time.Hour)}).Error)
+
+	identity := customeridentity.New(db, nil)
+	session, err := identity.Login("wechat", "app-id", "subject-customer")
+	require.NoError(t, err)
+	handler := NewCustomerHandler(identity, fakeCustomerAuthenticator{}, customerTestStorage{})
+	r := gin.New()
+	r.POST("/api/customer/claims", handler.Authenticate(), handler.Claim)
+	r.GET("/api/customer/albums", handler.Authenticate(), handler.Albums)
+	r.GET("/api/customer/albums/:id/photos/:index", handler.Authenticate(), handler.Photo)
+
+	claimResponse := httptest.NewRecorder()
+	claimRequest := httptest.NewRequest(http.MethodPost, "/api/customer/claims", jsonBody(`{"token":"ccccccccccccccccccccccccccccccccccccccccccc"}`))
+	claimRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(claimResponse, claimRequest)
+	require.Equal(t, http.StatusOK, claimResponse.Code)
+	require.Contains(t, claimResponse.Body.String(), order.ID)
+
+	albumsResponse := httptest.NewRecorder()
+	albumsRequest := httptest.NewRequest(http.MethodGet, "/api/customer/albums", nil)
+	albumsRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(albumsResponse, albumsRequest)
+	require.Equal(t, http.StatusOK, albumsResponse.Code)
+	require.Contains(t, albumsResponse.Body.String(), `"photoCount":1`)
+	require.Contains(t, albumsResponse.Body.String(), `"amountMinor":1250`)
+
+	photoResponse := httptest.NewRecorder()
+	photoRequest := httptest.NewRequest(http.MethodGet, "/api/customer/albums/"+order.ID+"/photos/0", nil)
+	photoRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(photoResponse, photoRequest)
+	require.Equal(t, http.StatusOK, photoResponse.Code)
+	require.Contains(t, photoResponse.Body.String(), "https://cdn.example.test/images/customer.jpg")
+}
+
+func TestOperatorCanIssueOneExpiringAlbumClaimPerOrder(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open("file:customer-operator-claim-test?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}, &models.Album{}, &models.PrintOrder{}, &models.CustomerAccount{}, &models.CustomerAlbumClaim{}, &models.CustomerAlbum{}))
+	operator := models.User{ID: "operator-claim", Email: "operator-claim@example.test", TenantID: "tenant-claim", Role: "admin"}
+	require.NoError(t, db.Create(&models.Tenant{ID: "tenant-claim", Name: "Claims", Slug: "claims"}).Error)
+	require.NoError(t, db.Create(&operator).Error)
+	require.NoError(t, db.Create(&models.Album{ID: "album-claim", Name: "Claim album", TenantID: operator.TenantID, UserID: &operator.ID}).Error)
+	require.NoError(t, db.Create(&models.PrintOrder{ID: "order-claim", UserID: operator.ID, TenantID: operator.TenantID, AlbumID: "album-claim", Status: "created"}).Error)
+	handler := NewCustomerHandler(customeridentity.New(db, nil), fakeCustomerAuthenticator{})
+	r := gin.New()
+	r.POST("/api/customer/operator/claims", func(c *gin.Context) {
+		c.Set("user_id", operator.ID)
+		c.Set("user_role", operator.Role)
+		c.Set("tenant_id", operator.TenantID)
+		handler.IssueClaim(c)
+	})
+
+	first := httptest.NewRecorder()
+	r.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "/api/customer/operator/claims", jsonBody(`{"orderId":"order-claim"}`)))
+	require.Equal(t, http.StatusOK, first.Code)
+	var firstBody struct {
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &firstBody))
+	require.Len(t, firstBody.Token, 43)
+
+	second := httptest.NewRecorder()
+	r.ServeHTTP(second, httptest.NewRequest(http.MethodPost, "/api/customer/operator/claims", jsonBody(`{"orderId":"order-claim"}`)))
+	require.Equal(t, http.StatusOK, second.Code)
+	var pending int64
+	require.NoError(t, db.Model(&models.CustomerAlbumClaim{}).Where("order_id = ? AND consumed_by IS NULL", "order-claim").Count(&pending).Error)
+	require.Equal(t, int64(1), pending)
+}
+
+var _ storage.Storage = customerTestStorage{}
 
 func jsonBody(value string) *strings.Reader { return strings.NewReader(value) }

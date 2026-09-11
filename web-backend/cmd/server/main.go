@@ -373,6 +373,11 @@ func main() {
 			customer.POST("/login", customerHandler.Login)
 			customer.GET("/me", customerHandler.Authenticate(), customerHandler.Me)
 			customer.POST("/logout", customerHandler.Authenticate(), customerHandler.Logout)
+			customer.POST("/operator/claims", api.AuthMiddleware(), api.RoleMiddleware("user", "admin"), customerHandler.IssueClaim)
+			customer.POST("/claims", customerHandler.Authenticate(), customerHandler.Claim)
+			customer.GET("/albums", customerHandler.Authenticate(), customerHandler.Albums)
+			customer.GET("/albums/:id", customerHandler.Authenticate(), customerHandler.Album)
+			customer.GET("/albums/:id/photos/:index", customerHandler.Authenticate(), customerHandler.Photo)
 		}
 
 		// Tenant routes (Distributor Management)

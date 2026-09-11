@@ -47,6 +47,43 @@ type CustomerSession struct {
 	UpdatedAt  time.Time       `json:"updated_at"`
 }
 
+type CustomerAlbumClaim struct {
+	ID         string     `gorm:"primaryKey" json:"id"`
+	TokenHash  string     `gorm:"type:char(64);not null;uniqueIndex" json:"-"`
+	TenantID   string     `gorm:"not null;index" json:"tenant_id"`
+	OrderID    string     `gorm:"not null;index" json:"order_id"`
+	IssuerID   string     `gorm:"not null;index" json:"issuer_id"`
+	ExpiresAt  time.Time  `gorm:"not null;index" json:"expires_at"`
+	ConsumedBy *string    `gorm:"index" json:"-"`
+	ConsumedAt *time.Time `json:"-"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+func (c *CustomerAlbumClaim) BeforeCreate(tx *gorm.DB) error {
+	if c.ID == "" {
+		c.ID = uuid.New().String()
+	}
+	return nil
+}
+
+type CustomerAlbum struct {
+	ID         string    `gorm:"primaryKey" json:"id"`
+	TenantID   string    `gorm:"not null;index;uniqueIndex:idx_customer_album_order,priority:1" json:"tenant_id"`
+	OrderID    string    `gorm:"not null;index;uniqueIndex:idx_customer_album_order,priority:2;uniqueIndex:idx_customer_album_customer_order,priority:2" json:"order_id"`
+	CustomerID string    `gorm:"not null;index;uniqueIndex:idx_customer_album_customer_order,priority:1" json:"customer_id"`
+	OperatorID string    `gorm:"not null;index" json:"operator_id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+func (a *CustomerAlbum) BeforeCreate(tx *gorm.DB) error {
+	if a.ID == "" {
+		a.ID = uuid.New().String()
+	}
+	return nil
+}
+
 func (s *CustomerSession) BeforeCreate(tx *gorm.DB) error {
 	if s.ID == "" {
 		s.ID = uuid.New().String()

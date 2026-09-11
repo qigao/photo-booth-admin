@@ -57,6 +57,10 @@ func New(db *gorm.DB, now Clock) *Service {
 	return &Service{db: db, now: now}
 }
 
+func (s *Service) Database() *gorm.DB {
+	return s.db
+}
+
 func (s *Service) Login(provider, appID, subject string) (IssuedSession, error) {
 	if !validIdentity(provider, appID, subject) {
 		return IssuedSession{}, ErrInvalidIdentity
@@ -192,7 +196,15 @@ func validToken(value string) bool {
 	return err == nil
 }
 
+func ValidToken(value string) bool {
+	return validToken(value)
+}
+
 func hashToken(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
+}
+
+func HashToken(value string) string {
+	return hashToken(value)
 }
