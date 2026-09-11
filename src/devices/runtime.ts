@@ -260,7 +260,12 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   store.devices.on('credential', credentialChanged);
   options.simulation?.on('credential', credentialChanged);
   const upgrade = (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
-    const reject = (status: number) => { socket.end(`HTTP/1.1 ${status} Rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); };
+    const reject = (status: number) => {
+      // HTTP relinquishes the upgraded socket; rejected requests never reach ws's error handler.
+      // A peer can reset while this rejection is being written or the socket is closing.
+      socket.on('error', () => socket.destroy());
+      socket.end(`HTTP/1.1 ${status} Rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    };
     if (stopping) { reject(503); return; }
     let url: URL;
     try {
