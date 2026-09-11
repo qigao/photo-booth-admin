@@ -83,7 +83,7 @@ export function DeviceDetailPage({ client, deviceId, canManage, onBack, onComman
   if (!device) return <section className="page-panel" aria-labelledby="device-detail-title"><button className="secondary-button" type="button" onClick={onBack}>返回设备</button><h2 id="device-detail-title">设备详情</h2><p className="inline-error" role="alert">{error || '设备不存在。'}</p></section>
 
   return <section className="page-panel device-detail-page" aria-labelledby="device-detail-title" aria-busy={working}>
-    <nav className="device-data-links" aria-label="设备导航"><button className="secondary-button" type="button" onClick={onBack}>← 返回设备</button><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/print-settings`}>打印设置</a><span className="secondary-button" aria-disabled="true">生命周期（待迁移）</span></nav>
+    <nav className="device-data-links" aria-label="设备导航"><button className="secondary-button" type="button" onClick={onBack}>← 返回设备</button><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/print-settings`}>打印设置</a><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/supplies`}>耗材</a><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/lifecycle`}>生命周期</a></nav>
     <header className="page-heading"><div><p className="eyebrow">DEVICE</p><h2 id="device-detail-title">{device.name}</h2><p className="page-description">{device.model} · {device.serial}</p></div><span className={`status-badge ${device.status === 'online' ? 'online' : device.status === 'fault' ? 'attention' : 'unknown'}`}>{device.status || 'unknown'}</span></header>
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="device-detail-grid">

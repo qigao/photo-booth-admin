@@ -194,6 +194,7 @@ export function App() {
   const displayUsername = usernameFromStoredIdentifier(user?.email ?? '')
   const printSettingsDeviceId = route === 'customer-print-settings' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const deviceDetailId = route === 'devices' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
+  const supplyDeviceId = route === 'supplies' && window.location.pathname.split('/').includes('devices') ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
   const orderDetailId = route === 'orders' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
   const renderUnmigratedPage = () => {
     const capability = legacyCapability(currentNavigation?.capability ?? route)
@@ -251,7 +252,7 @@ export function App() {
 
       {route === 'photo-delivery' && <PhotoDeliveryPage client={client} canRead={canReadPhotoDelivery} canManage={canManagePhotoDelivery} />}
 
-      {route === 'supplies' && <SuppliesPage client={client} canRead={canReadSupplies} canManage={canManageSupplies} />}
+      {route === 'supplies' && <SuppliesPage client={client} canRead={canReadSupplies} canManage={canManageSupplies} deviceId={supplyDeviceId || undefined} />}
 
       {route === 'settlements' && <SettlementsPage client={client} canRead={canReadSettlements} />}
 

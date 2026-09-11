@@ -253,6 +253,7 @@ func ListSupplyRecords(c *gin.Context) {
 	}
 	locationFilter := strings.TrimSpace(c.Query("location_id"))
 	modelFilter := strings.TrimSpace(c.Query("model"))
+	deviceFilter := strings.TrimSpace(c.Query("device_id"))
 	tenantID := strings.TrimSpace(c.Query("tenant_id"))
 	if c.GetString("user_role") != "super_admin" {
 		tenantID = GetTenantID(c)
@@ -269,6 +270,9 @@ func ListSupplyRecords(c *gin.Context) {
 	locations := map[string]gin.H{}
 	devices := make([]gin.H, 0, len(stations))
 	for _, station := range stations {
+		if deviceFilter != "" && station.ID != deviceFilter {
+			continue
+		}
 		if locationFilter != "" && strings.TrimSpace(station.Location) != locationFilter {
 			continue
 		}

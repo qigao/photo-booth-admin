@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { normalizeSuppliesResponse, suppliesConfidenceLabel, suppliesStatusLabel, type SuppliesResponse, type SupplyDevice, type SupplyProfile } from './supplies'
 
-type SuppliesPageProps = { client: ApiClient; canRead: boolean; canManage: boolean }
+type SuppliesPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; deviceId?: string }
 const empty: SuppliesResponse = { source: 'device', locations: [], devices: [], inventory: [], profiles: [], history: [], contractNote: '' }
 
 function date(value: string | null): string { return value ? new Date(value).toLocaleString() : '时间未知' }
 function message(cause: unknown, fallback: string): string { return cause instanceof ApiError ? cause.message : fallback }
 
-export function SuppliesPage({ client, canRead, canManage }: SuppliesPageProps) {
+export function SuppliesPage({ client, canRead, canManage, deviceId }: SuppliesPageProps) {
   const [data, setData] = useState(empty)
   const [source, setSource] = useState<'device' | 'simulation'>('device')
   const [view, setView] = useState<'devices' | 'stock' | 'history' | 'models'>('devices')
@@ -34,12 +34,13 @@ export function SuppliesPage({ client, canRead, canManage }: SuppliesPageProps) 
     const query = new URLSearchParams({ source })
     if (location) query.set('location_id', location)
     if (model) query.set('model', model)
+    if (deviceId) query.set('device_id', deviceId)
     client.get<unknown>(`/api/v1/operator/supplies?${query}`).then(value => setData(normalizeSuppliesResponse(value))).catch(cause => setError(message(cause, '耗材数据暂不可用，请稍后重试'))).finally(() => setLoading(false))
   }
 
-  useEffect(() => { load() }, [canRead, client, source, location, model])
+  useEffect(() => { load() }, [canRead, client, source, location, model, deviceId])
   const models = useMemo(() => Array.from(new Set([...data.profiles.map(item => item.model), ...data.devices.map(item => item.model), ...data.inventory.map(item => item.model)].filter(Boolean))).sort(), [data])
-  const devices = data.devices.filter(item => status === 'all' || (status === 'low' && item.low) || (status === 'uncertain' && item.confidence === 'uncertain') || (status === 'unknown' && item.available_copies === null) || (status === 'healthy' && !item.low && item.available_copies !== null && item.confidence !== 'uncertain'))
+  const devices = (deviceId ? data.devices.filter(item => item.device_id === deviceId) : data.devices).filter(item => status === 'all' || (status === 'low' && item.low) || (status === 'uncertain' && item.confidence === 'uncertain') || (status === 'unknown' && item.available_copies === null) || (status === 'healthy' && !item.low && item.available_copies !== null && item.confidence !== 'uncertain'))
   const selectedInventory = stockTarget ? data.inventory.find(item => item.location_id === stockTarget.locationId && item.model === stockTarget.model) : null
 
   const submitLoad = async (event: FormEvent<HTMLFormElement>) => {

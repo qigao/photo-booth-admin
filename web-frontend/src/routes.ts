@@ -14,6 +14,7 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/devices' || path.startsWith('/devices/')) {
     if (path.includes('/print-settings')) return 'customer-print-settings'
     if (path.includes('/lifecycle')) return 'device-lifecycle'
+    if (path.includes('/supplies')) return 'supplies'
     return 'devices'
   }
   if (path === '/locations' || path.startsWith('/locations/')) return 'locations'
