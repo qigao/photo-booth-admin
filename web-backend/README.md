@@ -24,4 +24,6 @@ The service must not serve the static SPA and must not expose MQTT passwords to 
 
 ## Configuration
 
-`.env.dev.example` is a non-secret shape reference. Production values belong in server-side environment/secret injection. `DATABASE_URL`, storage credentials, payment credentials, JWT/OIDC secrets, Flowie management credentials, and MQTT credentials must never be committed or bundled into frontend assets.
+`.env.example` is a deployment shape reference; `.env.dev.example` is for disposable local development. Production values belong in server-side environment/secret injection. `DATABASE_URL`, storage credentials, payment credentials, JWT/OIDC secrets, Flowie management credentials, and MQTT credentials must never be committed or bundled into frontend assets.
+
+`/health` is a process liveness probe. `/ready` is a core readiness probe: it returns 200 only when the application database can be pinged and the MQTT service is connected, otherwise it returns 503 with only non-sensitive component statuses.

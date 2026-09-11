@@ -186,6 +186,23 @@ func installVersionedAPIAlias(r *gin.Engine) {
 	r.Any("/api/v1/*path", alias)
 }
 
+func readinessStatus(databaseReady, mqttReady bool) (int, gin.H) {
+	checks := gin.H{
+		"database": map[string]string{"status": "unavailable"},
+		"mqtt":     map[string]string{"status": "disconnected"},
+	}
+	if databaseReady {
+		checks["database"] = map[string]string{"status": "ready"}
+	}
+	if mqttReady {
+		checks["mqtt"] = map[string]string{"status": "connected"}
+	}
+	if databaseReady && mqttReady {
+		return 200, gin.H{"status": "ready", "checks": checks}
+	}
+	return 503, gin.H{"status": "not_ready", "checks": checks}
+}
+
 func main() {
 	// Load environment variables for bootstrap
 	if err := godotenv.Load(); err != nil {
@@ -294,6 +311,17 @@ func main() {
 	// Health check
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{"status": "ok"})
+	})
+	r.GET("/ready", func(c *gin.Context) {
+		databaseReady := false
+		if database.DB != nil {
+			if sqlDB, err := database.DB.DB(); err == nil {
+				databaseReady = sqlDB.Ping() == nil
+			}
+		}
+		mqttReady := messaging.GlobalMQTT != nil && messaging.GlobalMQTT.IsConnected()
+		status, body := readinessStatus(databaseReady, mqttReady)
+		c.JSON(status, body)
 	})
 
 	r.GET("/s/:token", shareLinkHandler.ResolveShareLink)

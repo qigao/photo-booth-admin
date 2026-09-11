@@ -10,6 +10,8 @@ A photo-booth admin product with three independently deployable units: the Taro 
 - `web-frontend/` builds a static `dist/` artifact for its own CDN or web server. It calls the separately deployed backend through `VITE_API_BASE_URL` and `VITE_WS_BASE_URL`.
 - `web-backend/` builds the Go HTTP/MQTT service for its own server/container. It owns the database, storage, payments, MQTT credentials, ACLs, outbox and realtime WebSocket.
 
+Deploy these units independently: serve `web-frontend/dist/` from the static web server/CDN, run `web-backend` as the API/MQTT service on its backend server, and publish `miniapp/dist/weapp` or `miniapp/dist/alipay` through the corresponding platform tooling. The SPA uses the versioned `/api/v1` and `/api/v1/ws` contract; the Go service retains `/api` as a rollback alias. Backend secrets never belong in the frontend or miniapp build environment.
+
 See [the independent deployment boundary](docs/architecture/independent-deployment.md) and [the MQTT upgrade contract](docs/architecture/mqtt-upgrade-contract.md). The Go source was copied from `C:\projects\photo-booth\PicImpact\backend` without its local `.env`, databases, uploads, caches or binaries; that reference checkout is not modified.
 
 ## Run

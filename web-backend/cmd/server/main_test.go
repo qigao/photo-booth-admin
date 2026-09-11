@@ -313,6 +313,27 @@ func TestVersionedAPIAliasReachesLegacyRoute(t *testing.T) {
 	}
 }
 
+func TestReadinessStatusRequiresDatabaseAndMQTT(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		database   bool
+		mqtt       bool
+		wantStatus int
+		wantValue  string
+	}{
+		{name: "ready", database: true, mqtt: true, wantStatus: http.StatusOK, wantValue: "ready"},
+		{name: "database unavailable", database: false, mqtt: true, wantStatus: http.StatusServiceUnavailable, wantValue: "not_ready"},
+		{name: "mqtt unavailable", database: true, mqtt: false, wantStatus: http.StatusServiceUnavailable, wantValue: "not_ready"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, body := readinessStatus(tc.database, tc.mqtt)
+			assert.Equal(t, tc.wantStatus, status)
+			assert.Equal(t, tc.wantValue, body["status"])
+			assert.NotContains(t, body, "MQTT_PASSWORD")
+		})
+	}
+}
+
 func bearerTokenForRole(t *testing.T, role string) string {
 	t.Helper()
 
