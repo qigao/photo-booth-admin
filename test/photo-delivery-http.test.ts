@@ -37,7 +37,9 @@ test('delivery admin scopes claims, validates forms, preserves secrets and confi
   assert.equal((await request('/photo-delivery/policy',{revision:'0',claimTTLSeconds:'86400',signedTTLSeconds:'60',retentionDays:'1'},true)).status,403);
   assert.equal((await request('/photo-delivery/policy',{revision:'0',claimTTLSeconds:'86400',signedTTLSeconds:'60',retentionDays:'1'})).status,303);
   assert.equal((await request('/photo-delivery/policy',{revision:'0',claimTTLSeconds:'86400',signedTTLSeconds:'60',retentionDays:'1'})).status,409);
-  html=await (await request('/photo-delivery?source=device')).text();assert.ok(!html.includes('simulation-order'));assert.match(html,/Retention preview/);
+  html=await (await request('/photo-delivery?source=device')).text();assert.ok(!html.includes('simulation-order'));assert.match(html,/Collections/);
+  html=await (await request('/photo-delivery?q=delivery-order',undefined,true)).text();assert.match(html,/delivery-order/);assert.doesNotMatch(html,/hidden-order|Review cleanup|Edit policy/);
+  for(const query of ['pageSize=11','status=invalid','q[x]=x','q=a&q=b','claimPage=0'])assert.equal((await request('/photo-delivery?'+query)).status,422,query);
   assert.equal((await request('/bookings/delivery-order/delivery/hold',{held:'true',reason:''})).status,422);
   assert.equal((await request('/bookings/delivery-order/delivery/hold',{held:'true',reason:'Customer request'})).status,303);
   assert.equal((await request('/bookings/delivery-order/delivery/cleanup',{revision:'1',confirm:'cleanup'})).status,409);
@@ -53,10 +55,25 @@ test('delivery admin scopes claims, validates forms, preserves secrets and confi
    store.orders.ingest(device,{orderId:id,transactionId:id,amountMinor:100,currency:'CNY',paidAt:Date.now(),photoCount:1,photos:[`${workspace.id}/${device.id}/${id}/1.png`]},'simulation',Date.now());
   }
   html=await (await request('/photo-delivery?source=simulation')).text();
-  assert.match(html,/source=simulation&amp;page=2/);assert.ok(!html.includes('page-order-50'));
-  response=await request('/photo-delivery?source=simulation&page=2');assert.equal(response.status,200);html=await response.text();
-  assert.match(html,/page-order-50/);assert.match(html,/Page 2 of 2/);assert.ok(!html.includes('hidden-order'));
+  assert.match(html,/page=2/);assert.ok(!html.includes('page-order-00'));assert.match(html,/page-order-50/);
+  response=await request('/photo-delivery?source=simulation&page=3');assert.equal(response.status,200);html=await response.text();
+  assert.match(html,/page-order-00/);assert.match(html,/Page 3 of 3/);assert.ok(!html.includes('hidden-order'));
   assert.equal((await request('/bookings/page-order-50/delivery/hold',{held:'true',reason:'Last page hold'})).status,303);
   html=await (await request('/bookings/page-order-50/delivery')).text();assert.match(html,/Last page hold/);assert.match(html,/Current retention hold: Held/);
+  const context='source=simulation&q=page-order&status=held&page=1&pageSize=10';
+  html=await (await request('/photo-delivery?'+context)).text();assert.match(html,/delivery\?source=simulation&amp;q=page-order&amp;status=held&amp;page=1&amp;pageSize=10/);
+  response=await request('/bookings/page-order-50/delivery/hold?'+context,{held:'false',reason:'Released'});
+  assert.equal(response.status,303);assert.match(response.headers.get('location')!,/source=simulation&q=page-order&status=held&page=1&pageSize=10/);
+  assert.equal((await request(response.headers.get('location')!)).status,200);
+  // A status mutation removes the only row from the last filtered page; preserve context and clamp page.
+  for(let i=0;i<11;i++)store.photoDelivery.hold(owner,`page-order-${String(i).padStart(2,'0')}`,true,'Preserve');
+  response=await request('/bookings/page-order-00/delivery/hold?source=simulation&q=page-order&status=held&page=2&pageSize=10',{held:'false',reason:'Released'});
+  assert.equal(response.status,303);assert.match(response.headers.get('location')!,/page=1/);assert.equal((await request(response.headers.get('location')!)).status,200);
+  const history=[];for(let i=0;i<56;i++)history.push(store.photoDelivery.issue(owner,'page-order-50',{download:false,ttlSeconds:60},Date.now()-60*86400000+i*61000));
+  const claimContext='source=simulation&q=page-order&status=all&page=2&pageSize=10&claimPage=6';
+  html=await (await request('/bookings/page-order-50/delivery?'+claimContext)).text();assert.match(html,/Page 6 of 6/);assert.match(html,/Revoke claim 56/);
+  response=await request(`/bookings/page-order-50/delivery/claims/${history[0].claim.id}/revoke?${claimContext}`,{confirm:'revoke'});
+  assert.equal(response.status,303);assert.match(response.headers.get('location')!,/page=2&pageSize=10&claimPage=6/);
+  response=await request('/bookings/page-order-50/delivery/claims?'+claimContext,{download:'false'});assert.equal(response.status,200);html=await response.text();assert.match(html,/shown only once/);assert.match(html,/page=2&amp;pageSize=10&amp;claimPage=6/);
  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
 });

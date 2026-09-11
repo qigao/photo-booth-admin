@@ -18,11 +18,16 @@ test('notification modal marks per-user read via Alpine AJAX and opens the speci
  try{
   browser=await chromium.launch(process.env.FRAME_BROWSER_EXECUTABLE?{executablePath:process.env.FRAME_BROWSER_EXECUTABLE,headless:true}:process.env.FRAME_BROWSER_CHANNEL==='chrome'?{channel:'chrome',headless:true}:{headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'}),session=store.createSession(actor.id);await context.addCookies([{name:'frame_session',value:session.token,url:base,httpOnly:true,sameSite:'Lax'}]);const page=await context.newPage();page.setDefaultTimeout(5000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(base+'/operations');await page.getByRole('link',{name:'Operations notifications',exact:true}).click();const panel=page.getByRole('dialog',{name:'Operations notifications',exact:true});await panel.getByText('Page 1 of 1',{exact:true}).waitFor();
+  await page.goto(base+'/operations');await page.getByRole('link',{name:/^Operations notifications/}).click();const panel=page.getByRole('dialog',{name:'Operations notifications',exact:true});await panel.getByText('Page 1 of 1',{exact:true}).waitFor();
+  await page.getByRole('link',{name:'Operations notifications, 100 unread',exact:true}).waitFor();
+  await page.evaluate("(()=>{const form=document.createElement('form');document.body.append(form);form.dispatchEvent(new CustomEvent('ajax:error',{bubbles:true,composed:true,cancelable:true,detail:{}}));form.remove()})()");
+  assert.equal((await panel.locator('[data-event-connection]').textContent())?.trim(),'Connected');
   for(let i=0;i<61;i++){lastAt+=1000;observe(lastAt);if(store.operations.notificationPage(actor,null).unread>100)break;}
   unread=store.operations.notificationPage(actor,null).unread;assert.ok(unread>100);
   await panel.getByText('Older notifications',{exact:true}).waitFor();
   await panel.getByText('Older notifications',{exact:true}).click();await panel.getByText('Page 2 of 2',{exact:true}).waitFor();
+  assert.equal(await panel.getByRole('link',{name:'Operations notifications',exact:true}).count(),0);
+  assert.equal(await panel.getByRole('link',{name:'Newer notifications',exact:true}).count(),1);
   const message=panel.locator('[data-notification-id]').first(),id=await message.getAttribute('data-notification-id');assert.ok(id);await message.click();const detail=page.locator('#event-message');await detail.getByRole('button',{name:'Mark as read',exact:true}).click();await detail.getByText('Marked as read.',{exact:true}).waitFor();
   assert.equal(store.operations.notificationPage(actor,null).unread,unread-1);assert.equal(new URL(page.url()).pathname,'/operations');
   const target=await detail.getByRole('link',{name:'Open alert',exact:true}).getAttribute('href');assert.ok(target?.startsWith('/operations?id='));

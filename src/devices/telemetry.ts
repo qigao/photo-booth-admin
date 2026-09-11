@@ -1,3 +1,4 @@
+import type { CustomerPrintStore } from '../customer-print.js';
 import type { ConfigurationStore, ConfigurationReceipt } from '../configuration.js';
 import type { SuppliesStore } from '../supplies.js';
 import type { OrderStore, OrderReport } from '../orders.js';
@@ -29,6 +30,7 @@ type Event = { v: 1; id: string } & (
   { type: 'heartbeat'; availability: string; health: string; firmware: string; config: string; capabilities?: DeviceCapability[]; components?: DeviceComponents; printProtocol?:1; configCapabilities?: string[] }
   | ({ type: 'order' } & OrderReport)
   | ({ type: 'payment' } & PaymentReport)
+  | { type: 'payment.request'; orderId: string; provider: 'alipay' | 'wechat' | 'paypal'; requestKey: string }
   | ({ type: 'refund' } & RefundReport)
   | { type:'supplies';loadId:string;sequence:number;paperRemaining:number;ribbonRemaining:number;printCounter:number;occurredAt:number }
   | ({ type:'configuration' } & ConfigurationReceipt)
@@ -60,6 +62,9 @@ export function parseEvent(value: unknown): Event {
       keys.push('capabilities');
       valid &&= Array.isArray(e.capabilities) && e.capabilities.length <= 2 && e.capabilities.every(capability => capability === 'retry-upload' || capability === 'reprint') && new Set(e.capabilities).size === e.capabilities.length;
     }
+  } else if (e.type === 'payment.request') {
+    keys = keys.concat(['orderId', 'provider', 'requestKey']);
+    valid &&= uuid(e.orderId) && uuid(e.requestKey) && typeof e.provider === 'string' && ['alipay', 'wechat', 'paypal'].includes(e.provider);
   } else if (e.type === 'payment' || e.type === 'refund') {
     if (e.type === 'refund') { keys.push('paymentTransactionId'); valid &&= uuid(e.paymentTransactionId); }
     keys = keys.concat(['transactionId', 'amountMinor', 'currency', 'occurredAt']);
@@ -105,7 +110,7 @@ export function parseEvent(value: unknown): Event {
 export class TelemetryStore extends EventEmitter {
   private readonly trafficEntries: TrafficEntry[] = [];
   private trafficSequence = 0;
-  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly workflow?: OrderWorkflowStore, private readonly supplies?: SuppliesStore, private readonly configuration?: ConfigurationStore, private readonly printJobs?:PrintJobStore) { super(); }
+  constructor(private readonly db: DatabaseSync, private readonly audit: (actor: User, action: string, target: string, outcome: string) => void, private readonly analytics: AnalyticsStore, private readonly orders: OrderStore, private readonly authorize: (actor: User, permission: Permission, locationId?: string)=>void = actor => { if(actor.role!=='admin') throw new RegistryError(403,'Administrator role required'); }, private readonly workflow?: OrderWorkflowStore, private readonly supplies?: SuppliesStore, private readonly configuration?: ConfigurationStore, private readonly printJobs?:PrintJobStore, private readonly customerPrint?:CustomerPrintStore) { super(); }
   traffic(workspaceId: string): TrafficEntry[] {
     return this.trafficEntries.filter(entry => entry.workspaceId === workspaceId).slice(-100).reverse().map(entry => ({ ...entry }));
   }
@@ -122,7 +127,7 @@ export class TelemetryStore extends EventEmitter {
     if(!applied){this.appendTraffic(device,'RX',event.type,'Event ignored: duplicate or unavailable');return;}
     // Only controlled protocol fields. Never retain CONNECT, raw payloads, firmware or free-text results.
     const summary = event.type === 'order' ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · ${event.photoCount} photos · order received` : (event.type === 'payment' || event.type === 'refund') ? `${event.currency} ${(event.amountMinor / 100).toFixed(2)} · reported ${event.type}` : event.type === 'heartbeat' ? `${event.availability} · ${event.health}`
-      : event.type==='configuration' ? `Configuration ${event.status}` : event.type==='supplies' ? 'Consumables observation received' : event.type === 'offline' ? 'Offline message accepted' : event.type === 'fulfillment' ? `${event.stage} · ${event.status}`
+      : event.type==='payment.request' ? 'Simulated payment requested' : event.type==='configuration' ? `Configuration ${event.status}` : event.type==='supplies' ? 'Consumables observation received' : event.type === 'offline' ? 'Offline message accepted' : event.type === 'fulfillment' ? `${event.stage} · ${event.status}`
       : `${event.commandId} · ${event.type === 'ack' ? 'acknowledged' : event.outcome}`;
     this.appendTraffic(device, 'RX', event.type, `${summary}${applied ? '' : ' · duplicate ignored'}`);
   }
@@ -233,7 +238,8 @@ export class TelemetryStore extends EventEmitter {
         if(event.type==='order' && this.db.prepare('SELECT 1 FROM device_orders WHERE device_id=? AND workspace_id<>? AND order_id=?').get(device.id,device.workspaceId,event.orderId))quarantineReason='Order belongs to a previous owner';
       }
       if(cutoff>0 && event.type==='refund' && !this.db.prepare('SELECT 1 FROM reported_payments WHERE device_id=? AND workspace_id=? AND transaction_id=?').get(device.id,device.workspaceId,event.paymentTransactionId))quarantineReason='Original payment unavailable in current ownership';
-      if(cutoff>0 && event.type==='fulfillment' && !this.db.prepare('SELECT 1 FROM device_orders WHERE device_id=? AND workspace_id=? AND order_id=?').get(device.id,device.workspaceId,event.orderId))quarantineReason='Original order unavailable in current ownership';
+      const managedPrintReceipt = event.type === 'fulfillment' && event.stage === 'print' && this.printJobs?.acceptsReceipt(device,event.orderId,event.operationId,source);
+      if(cutoff>0 && event.type==='fulfillment' && !managedPrintReceipt && !this.db.prepare('SELECT 1 FROM device_orders WHERE device_id=? AND workspace_id=? AND order_id=?').get(device.id,device.workspaceId,event.orderId))quarantineReason='Original order unavailable in current ownership';
       // Returning to the same dealer creates a new custody epoch. Workspace equality
       // alone cannot authorize new receipts against facts from its earlier tenure.
       const arrival=this.db.prepare("SELECT MAX(completed_at) AS cutoff FROM device_transfers WHERE device_id=? AND target_workspace_id=? AND status='completed'").get(device.id,device.workspaceId)?.cutoff;
@@ -252,6 +258,11 @@ export class TelemetryStore extends EventEmitter {
         this.db.prepare('INSERT INTO device_event_quarantine(device_id,workspace_id,location_id,event_id,received_at,source,reason,payload) VALUES (?,?,?,?,?,?,?,?)').run(device.id,device.workspaceId,String(registered.location_id),event.id,now,source,quarantineReason,payload);
         this.audit({id:'system:mqtt',workspaceId:device.workspaceId} as User,'device.event.quarantined',event.id,quarantineReason);
         return false;
+      }
+      if(event.type==='payment.request') {
+        if(!this.customerPrint)throw new Error('Payment requests unavailable');
+        this.customerPrint.requestDevicePayment(device,event.orderId,event.provider,event.requestKey,source);
+        return true;
       }
       if(event.type==='configuration') {if(!this.configuration)throw new Error('Configuration tracking unavailable');return this.configuration.receipt(device,event,source,now);}
       if(event.type==='supplies') {if(!this.supplies)throw new Error('Supplies tracking unavailable');return this.supplies.ingestReport(device,event,source,now);}

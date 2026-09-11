@@ -1,0 +1,40 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { parseScan, launchScan, providerFor, sessionAfterStatus, validOrigin } from '../src/core'
+const origin = 'https://photos.example.com', token = 'abcDEF0123456789_-'
+test('accepts only scoped supported customer paths', () => {
+ assert.deepEqual(parseScan(`${origin}/customer/claim/${token}`, origin), {kind:'claim',token})
+ assert.equal(parseScan(`/customer/printer/${token}`, origin).kind, 'printer')
+ for (const input of [`http://photos.example.com/customer/claim/${token}`,`https://evil.test/customer/claim/${token}`,`${origin}.evil.test/customer/claim/${token}`,`/customer/claim/${token}?next=evil`,`/customer/claim/../${token}`,`//evil.test/customer/claim/${token}`]) assert.throws(() => parseScan(input, origin))
+})
+test('binding tokens accepted only by deliberate link input', () => { assert.throws(() => parseScan(token,origin)); assert.equal(parseScan(token,origin,true).kind,'link') })
+test('launch query decoding and malformed inputs', () => { assert.equal(launchScan({q:encodeURIComponent(`${origin}/customer/claim/${token}`)},origin)?.token,token); assert.throws(()=>launchScan({q:'%'},origin)); assert.equal(launchScan({},origin),null) })
+test('platform payment identity and auth expiry do not fall back', () => { assert.equal(providerFor('weapp'),'wechat'); assert.equal(providerFor('alipay'),'alipay'); assert.throws(()=>providerFor('h5')); assert.equal(sessionAfterStatus('secret',401),''); assert.equal(sessionAfterStatus('secret',403),'secret'); assert.equal(validOrigin('http://localhost'),false) })
+
+import { captureLaunch, takeLaunch } from '../src/launch'
+test('cold and warm launch tickets remain pending until login consumes them once', () => {
+ captureLaunch({kind:'link',token})
+ assert.deepEqual(takeLaunch(origin),{kind:'link',token})
+ assert.equal(takeLaunch(origin),null)
+ captureLaunch({qrCode:`${origin}/customer/printer/${token}`})
+ captureLaunch(undefined)
+ assert.equal(takeLaunch(origin)?.kind,'printer')
+ assert.equal(takeLaunch(origin),null)
+})
+test('launch does not promote arbitrary raw token into account authorization', () => {
+ assert.throws(()=>launchScan({scene:token},origin))
+ assert.throws(()=>launchScan({kind:'admin',token},origin))
+ assert.equal(parseScan(`${origin}/customer/link/${token}`,origin).kind,'link')
+})
+
+import { commitLogin } from '../src/core'
+test('late login cannot overwrite first completed login or a changed account',()=>{
+ let stored=''
+ const read=()=>stored,write=(value:string)=>{stored=value}
+ const first='first_login_token_123456',second='second_login_token_12345'
+ commitLogin('',first,read,write)
+ assert.throws(()=>commitLogin('',second,read,write),/账户已变化/)
+ assert.equal(stored,first)
+ assert.throws(()=>commitLogin(first,undefined,read,write),/响应无效/)
+ assert.equal(stored,first)
+})

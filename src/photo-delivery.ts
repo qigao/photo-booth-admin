@@ -33,6 +33,11 @@ export interface PhotoRetentionRow {
     eligible: boolean;
     exclusionReason: string | null;
 }
+export type PhotoRetentionStatus = 'all' | 'eligible' | 'held' | 'pending' | 'retained' | 'deleted';
+export interface PhotoCollectionQuery { source: DataSource; q: string; status: PhotoRetentionStatus; page: number; pageSize: number; }
+function pagination(page: number, pageSize: number) {
+    if (!Number.isSafeInteger(page) || page < 1 || ![10,25,50].includes(pageSize)) throw new RegistryError(422,'Invalid delivery page');
+}
 const claimColumns = 'id,workspace_id AS workspaceId,order_id AS orderId,location_id AS locationId,source,issuer_id AS issuerId,download,created_at AS createdAt,expires_at AS expiresAt,revoked_at AS revokedAt';
 const decodeClaim = (row: unknown): PhotoClaim => { const c = row as PhotoClaim; return { ...c, download: Boolean(c.download) }; };
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -65,7 +70,15 @@ export class PhotoDeliveryStore {
         this.authorize(actor, 'photo.download', order.locationId); if (order.collectionState || !order.photos.some((_, index) => !order.photoStates[index]))
         throw new RegistryError(409, 'Collection unavailable'); const active = this.db.prepare('SELECT COUNT(*) AS count FROM photo_claims WHERE workspace_id=? AND order_id=? AND revoked_at IS NULL AND expires_at>?').get(actor.workspaceId, orderId, now); if (Number(active?.count) >= 20) throw new RegistryError(409, 'This order already has 20 active links; revoke a link before creating another'); const ttl = input.ttlSeconds ?? this.policy(actor.workspaceId).claimTTLSeconds; bounded(ttl, 60, 2592000); const token = randomBytes(32).toString('base64url'), claim: PhotoClaim = { id: randomUUID(), workspaceId: actor.workspaceId, orderId, locationId: order.locationId, source: order.source, issuerId: actor.id, download: input.download, createdAt: now, expiresAt: now + ttl * 1000, revokedAt: null }; this.db.prepare('INSERT INTO photo_claims(id,token_hash,workspace_id,order_id,location_id,source,issuer_id,download,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(claim.id, digest(token), claim.workspaceId, orderId, claim.locationId, claim.source, actor.id, Number(claim.download), now, claim.expiresAt); this.audit(actor, 'photo.claim.issued', claim.id, 'succeeded'); return { token, claim }; }); }
     list(actor: User, orderId: string, now = Date.now()): PhotoClaim[] { this.authorize(actor, 'photo.share', this.orders.get(actor.workspaceId, orderId).locationId); return this.db.prepare(`SELECT ${claimColumns} FROM photo_claims WHERE workspace_id=? AND order_id=? ORDER BY CASE WHEN revoked_at IS NULL AND expires_at>? THEN 0 ELSE 1 END,created_at DESC,id LIMIT 50`).all(actor.workspaceId, orderId, now).map(decodeClaim); }
-    revoke(actor: User, id: string): void { this.transaction(() => { const row = this.db.prepare(`SELECT ${claimColumns} FROM photo_claims WHERE workspace_id=? AND id=?`).get(actor.workspaceId, id); if (!row)
+    claimsPage(actor: User, orderId: string, page = 1, pageSize = 25, now = Date.now()) {
+        pagination(page,pageSize);
+        this.authorize(actor,'photo.share',this.orders.get(actor.workspaceId,orderId).locationId);
+        const total=Number(this.db.prepare('SELECT COUNT(*) AS n FROM photo_claims WHERE workspace_id=? AND order_id=?').get(actor.workspaceId,orderId)!.n),pages=Math.max(1,Math.ceil(total/pageSize));
+        if(page>pages)throw new RegistryError(422,'Claim page out of range');
+        const rows=this.db.prepare(`SELECT ${claimColumns} FROM photo_claims WHERE workspace_id=? AND order_id=? ORDER BY CASE WHEN revoked_at IS NULL AND expires_at>? THEN 0 ELSE 1 END,created_at DESC,id LIMIT ? OFFSET ?`).all(actor.workspaceId,orderId,now,pageSize,(page-1)*pageSize).map(decodeClaim);
+        return {rows,total,page,pages,pageSize};
+    }
+    revoke(actor: User, id: string, expectedOrderId?: string): void { this.transaction(() => { const row = this.db.prepare(`SELECT ${claimColumns} FROM photo_claims WHERE workspace_id=? AND id=?`).get(actor.workspaceId, id); if (!row || (expectedOrderId !== undefined && row.orderId !== expectedOrderId))
         throw invalid(); const claim = decodeClaim(row); this.authorize(actor, 'photo.share', claim.locationId); if (claim.revokedAt !== null)
         return; this.db.prepare('UPDATE photo_claims SET revoked_at=? WHERE id=?').run(Date.now(), id); this.audit(actor, 'photo.claim.revoked', id, 'succeeded'); }); }
     private issuer(claim: PhotoClaim): User { const row = this.db.prepare("SELECT u.id,u.email,u.role,w.id AS workspaceId,w.name AS workspaceName FROM users u JOIN memberships m ON m.user_id=u.id AND m.workspace_id=? AND m.status='active' JOIN workspaces w ON w.id=m.workspace_id WHERE u.id=?").get(claim.workspaceId, claim.issuerId); if (!row)
@@ -101,6 +114,25 @@ export class PhotoDeliveryStore {
         const order = this.orders.get(actor.workspaceId, orderId);
         this.authorize(actor, 'photo.delete', order.locationId);
         return this.retention(actor.workspaceId, order, this.policy(actor.workspaceId), now);
+    }
+    /** Read-only operational projection; it never grants cleanup authority. */
+    collections(actor: User, scope: readonly string[] | null, query: PhotoCollectionQuery, now = Date.now()) {
+        pagination(query.page,query.pageSize);
+        if(!['device','simulation'].includes(query.source)||typeof query.q!=='string'||query.q.length>200||/[\x00-\x1f]/.test(query.q)||!['all','eligible','held','pending','retained','deleted'].includes(query.status))throw new RegistryError(422,'Invalid collection filters');
+        const locations=scope===null?null:JSON.stringify(scope),policy=this.policy(actor.workspaceId);
+        const allowed=(permission:Permission,locationId:string)=>{try{this.authorize(actor,permission,locationId);return true;}catch(error){if(error instanceof RegistryError&&error.status===403)return false;throw error;}};
+        const authorized=this.db.prepare('SELECT DISTINCT location_id FROM device_orders WHERE workspace_id=? AND (? IS NULL OR location_id IN (SELECT value FROM json_each(?)))').all(actor.workspaceId,locations,locations).map(row=>String(row.location_id)).filter(locationId=>allowed('photo.delete',locationId)||(allowed('photo.share',locationId)&&allowed('photo.view',locationId)));
+        // State filtering is a read projection only. beginCleanup rechecks the authoritative retention rules.
+        const from=`FROM device_orders o JOIN reported_payments p ON p.workspace_id=o.workspace_id AND p.transaction_id=o.transaction_id LEFT JOIN order_collection_deletions c ON c.workspace_id=o.workspace_id AND c.order_id=o.order_id LEFT JOIN photo_retention_holds h ON h.workspace_id=o.workspace_id AND h.order_id=o.order_id`;
+        const where=`o.workspace_id=? AND p.source=? AND o.location_id IN (SELECT value FROM json_each(?)) AND (?='' OR instr(lower(o.order_id || ' ' || o.device_id || ' ' || o.device_name || ' ' || o.device_serial),lower(?))>0) AND (?='all' OR CASE WHEN c.status='deleted' THEN 'deleted' WHEN c.status='pending' THEN 'pending' WHEN h.held=1 THEN 'held' WHEN ? IS NOT NULL AND o.received_at+?*86400000<=? THEN 'eligible' ELSE 'retained' END=?)`;
+        const params=[actor.workspaceId,query.source,JSON.stringify(authorized),query.q,query.q,query.status,policy.retentionDays,policy.retentionDays,now,query.status];
+        const total=Number(this.db.prepare(`SELECT COUNT(*) AS n ${from} WHERE ${where}`).get(...params)!.n);
+        const pages=Math.max(1,Math.ceil(total/query.pageSize));
+        if(query.page>pages)throw new RegistryError(422,'Collection page out of range');
+        // Normal browsing is newest first; cleanup eligibility is an oldest-due-first work queue.
+        const direction=query.status==='eligible'?'ASC':'DESC';
+        const rows=this.db.prepare(`SELECT o.order_id ${from} WHERE ${where} ORDER BY o.received_at ${direction},o.order_id ${direction} LIMIT ? OFFSET ?`).all(...params,query.pageSize,(query.page-1)*query.pageSize).map(row=>this.retention(actor.workspaceId,this.orders.get(actor.workspaceId,String(row.order_id)),policy,now));
+        return {rows,total,pages,page:query.page,pageSize:query.pageSize,policy};
     }
     preview(actor: User, scope: readonly string[] | null, source: DataSource, now = Date.now(), page = 1): {
         policy: PhotoDeliveryPolicy;

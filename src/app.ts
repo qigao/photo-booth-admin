@@ -1,3 +1,6 @@
+import { configuredMiniappAuth, type MiniappAuth } from './miniapp-auth.js';
+import { installMiniappRoutes } from './miniapp-routes.js';
+import { installCustomerPrintRoutes, installPrintSettingsRoutes } from './customer-print-routes.js';
 import { installEventRoutes, eventSnapshot } from './event-center.js';
 import {installAuditRoutes} from './audit-routes.js';
 import { validatePublicOrigin } from './deployment.js';
@@ -9,6 +12,7 @@ import { installServiceCenterRoutes } from './service-center-routes.js';
 import { installPhotoClaimRoutes } from './photo-claim-routes.js';
 import { installPhotoDeliveryAdminRoutes } from './photo-delivery-admin-routes.js';
 import { Thumbnails } from './thumbnails.js';
+import { sharePhotoReads } from './photo-reads.js';
 import { installConfigurationRoutes } from './configuration-routes.js';
 import { installSuppliesRoutes } from './supplies-routes.js';
 import { installDeviceLifecycleRoutes } from './device-lifecycle-routes.js';
@@ -31,16 +35,18 @@ import { installAuth, currentUser } from './auth.js';
 import { root } from './paths.js';
 import { installDeviceRoutes } from './devices/routes.js';
 
-export interface AppOptions { store: PlatformStore; health?:HealthMonitor; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
+export interface AppOptions { miniappAuth?:MiniappAuth; store: PlatformStore; health?:HealthMonitor; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
 
-export function createApp({ store, health, secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
+export function createApp({ store, health, miniappAuth=configuredMiniappAuth(), secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
   validatePublicOrigin(publicOrigin, secureCookies);
+  if (photoReader) photoReader = sharePhotoReads(photoReader);
   const app = express();
   const healthMonitor=health??new HealthMonitor({database:()=>store.databaseHealth(),payment:()=> 'unconfigured'});
   const thumbnails=photoReader?new Thumbnails(photoReader):undefined;
   const deleting=new Set<string>();
   store.orders.setPhotoInvalidator(key=>thumbnails?.invalidate(key));
   app.disable('x-powered-by');
+  app.set('publicOrigin', publicOrigin);
   app.set('view engine', 'ejs'); app.set('views', join(root, 'views'));
   // Authenticate and scope-check before accepting a larger private ticket attachment.
   app.post('/operations/tickets/:id/attachments', (req, res, next) => {
@@ -72,8 +78,21 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   app.get('/vendor/alpine-ajax.js', (_, res) => res.sendFile(join(root, 'node_modules/@imacrayon/alpine-ajax/dist/cdn.min.js')));
   app.get('/vendor/alpine.js', (_, res) => res.sendFile(join(root, 'node_modules/alpinejs/dist/cdn.min.js')));
   app.use('/vendor/leaflet', express.static(join(root, 'node_modules/leaflet/dist')));
+  installMiniappRoutes(app,store,miniappAuth,photoSigner);
   installPhotoClaimRoutes(app,store,photoSigner,photoReader,thumbnails);
+  installCustomerPrintRoutes(app,store,photoSigner,photoReader,secureCookies,req=>{
+    const authorization=req.get('authorization')??'';
+    if(authorization.length>1024||!/^Basic [A-Za-z0-9+/]+={0,2}$/.test(authorization))throw new RegistryError(401,'Device authentication required');
+    const decoded=Buffer.from(authorization.slice(6),'base64').toString('utf8'),separator=decoded.indexOf(':');
+    if(separator<1)throw new RegistryError(401,'Device authentication required');
+    const id=decoded.slice(0,separator),password=decoded.slice(separator+1);
+    if(!store.consumeLimit(`device-material-auth:${id}`,60,60000))throw new RegistryError(429,'Please try again later');
+    const lease=simulation?.authenticate(id,password),device=lease?.device??store.devices.authenticate(id,password);
+    if(!device)throw new RegistryError(401,'Device authentication required');
+    return {device,source:lease||store.analytics.isDemo(device.id)||device.firmwareVersion?.startsWith('sim-')?'simulation':'device'};
+  });
   installAuth(app, store, { secureCookies, publicOrigin });
+  installPrintSettingsRoutes(app,store);
   app.use((req,res,next)=>{
     const displaySource=process.env.FRAME_DATA_SOURCE==='simulation'?'simulation':'device';
     res.locals.displaySource=displaySource;

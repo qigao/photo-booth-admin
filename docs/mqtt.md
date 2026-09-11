@@ -1,6 +1,6 @@
 # MQTT device loop (provisional v1)
 
-This milestone provides an embedded Aedes broker and a simulator. No physical camera, printer or payment hardware has been integrated. Confirm hardware capabilities before adding operations. Only a read-only `diagnostic` command is accepted.
+This milestone provides an embedded Aedes broker and a simulator. No physical camera, printer or payment hardware has been integrated. Confirm hardware capabilities before adding operations. Supported operations are capability- and permission-gated; current payment-request and managed-print integration is described in [Customer printing](customer-printing.md).
 
 ## Start simulation from the UI
 
@@ -78,3 +78,8 @@ The v1 uplink also accepts validated `payment` events. See [analytics.md](analyt
 Payment and refund report schemas, retry requirements and analytics behavior are documented in [Analytics](analytics.md#payment-uplink-contract).
 
 Order uplinks and private S3 photo references: [MQTT orders](orders.md).
+
+
+## Customer payment and deferred print integration
+
+See [Customer printing](customer-printing.md#payment-request-uplink) for `payment.request`, backend-only payment confirmation, deferred target printers and authenticated S3 manifests. Device-reported payment telemetry does not grant printing entitlement.

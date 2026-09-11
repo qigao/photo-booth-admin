@@ -6,6 +6,10 @@ import { RegistryError, type Device } from './devices/types.js';
 type Source = 'device' | 'simulation';
 type AttemptState = 'queued' | 'sent' | 'running' | 'unknown' | 'succeeded' | 'failed' | 'cancelled';
 export interface PrintAttempt {
+    targetDeviceId?: string;
+    targetLocationId?: string;
+    targetOwnershipId?: number | null;
+    manifestKeys?: string[];
     id: string;
     jobId: string;
     actorId: string;
@@ -22,6 +26,14 @@ export interface PrintAttempt {
     supplyLoadId: string | null;
 }
 interface Job {
+    mode?: 'immediate' | 'deferred';
+    sourceOwnershipStartedAt?: number;
+    targetDeviceId?: string;
+    targetLocationId?: string;
+    targetOwnershipId?: number | null;
+    targetOwnershipStartedAt?: number;
+    manifestKeys?: string[];
+    releaseKey?: string;
     ownershipId: number | null;
     id: string;
     workspaceId: string;
@@ -51,6 +63,7 @@ export interface PrintSummary extends Job {
     }[];
 }
 export interface PrintEnvelope {
+    manifestPath?: string;
     v: 1;
     type: 'print.execute' | 'print.query';
     id: string;
@@ -95,14 +108,18 @@ export class PrintJobStore {
         if (!row)
             fail('Order not found', 404);
         const snapshot = JSON.parse(String(row!.pricing_snapshot_json));
+        const printSnapshot = JSON.parse(String(row!.print_snapshot_json ?? 'null'));
         const ownership = this.db.prepare('SELECT id FROM device_ownership_history WHERE device_id=? AND workspace_id=? AND location_id=? AND start_at<=? AND (end_at IS NULL OR end_at>?) ORDER BY id DESC LIMIT 1').get(String(row!.device_id), actor.workspaceId, String(row!.location_id), Number(row!.received_at), Number(row!.received_at));
         const job: Job = { ownershipId: ownership ? Number(ownership.id) : null, id: randomUUID(), workspaceId: actor.workspaceId, locationId: String(row!.location_id), deviceId: String(row!.device_id), orderId, source: row!.source as Source, actorId: actor.id, expectedCopies: Number.isSafeInteger(snapshot?.copies) && snapshot.copies >= 1 && snapshot.copies <= 100 ? snapshot.copies : null, createdAt: now };
+        job.mode = printSnapshot?.mode === 'deferred' ? 'deferred' : 'immediate';
+        if(job.mode==='deferred')job.sourceOwnershipStartedAt=printSnapshot.ownershipStartedAt;
+        if (printSnapshot && job.expectedCopies === null) job.expectedCopies = Number.isSafeInteger(printSnapshot.copies) && printSnapshot.copies >= 1 && printSnapshot.copies <= 100 ? printSnapshot.copies : null;
         this.db.prepare('INSERT INTO print_jobs(id,workspace_id,order_id,payload) VALUES (?,?,?,?)').run(job.id, job.workspaceId, orderId, JSON.stringify(job));
-        if (job.expectedCopies !== null && this.confirmed(job) && !this.refundHeld(job.workspaceId, orderId))
+        if (job.mode !== 'deferred' && job.expectedCopies !== null && this.confirmed(job) && !this.refundHeld(job.workspaceId, orderId))
             this.createAttempt(job, actor, 'initial', 'Confirmed payment', job.expectedCopies, now);
         this.audit(actor, 'order.print.created', job.id, 'awaiting fulfillment');
     }
-    private createAttempt(job: Job, actor: User, key: string, why: string, copies: number, now: number) { const a: PrintAttempt = { id: randomUUID(), jobId: job.id, actorId: actor.id, key, reason: why, copies, state: 'queued', createdAt: now, sentAt: null, lastSentAt: null, printedCopies: null, wastedCopies: null, finishedAt: null, supplyLoadId: null }; this.db.prepare('INSERT INTO print_attempts(id,job_id,payload) VALUES (?,?,?)').run(a.id, job.id, JSON.stringify(a)); this.audit(actor, 'order.print.queued', a.id, why); return a; }
+    private createAttempt(job: Job, actor: User, key: string, why: string, copies: number, now: number) { const a: PrintAttempt = { id: randomUUID(), jobId: job.id, actorId: actor.id, key, reason: why, copies, state: 'queued', createdAt: now, sentAt: null, lastSentAt: null, printedCopies: null, wastedCopies: null, finishedAt: null, supplyLoadId: null, ...(job.mode === 'deferred' ? {targetDeviceId:job.targetDeviceId,targetLocationId:job.targetLocationId,targetOwnershipId:job.targetOwnershipId,manifestKeys:job.manifestKeys} : {}) }; this.db.prepare('INSERT INTO print_attempts(id,job_id,payload) VALUES (?,?,?)').run(a.id, job.id, JSON.stringify(a)); this.audit(actor, 'order.print.queued', a.id, why); return a; }
     status(ws: string, orderId: string, now = Date.now()): Omit<PrintSummary, 'consumables'> | null {
         const job = this.job(ws, orderId);
         if (!job)
@@ -113,18 +130,19 @@ export class PrintJobStore {
         const printedCopies = uncertain ? null : completed.reduce((sum, a) => sum + a.printedCopies!, 0), wastedCopies = uncertain ? null : completed.reduce((sum, a) => sum + a.wastedCopies!, 0);
         const remainingCopies = job.expectedCopies === null || printedCopies === null ? null : Math.max(0, job.expectedCopies - printedCopies);
         const live = attempts.find(a => !terminal(a.state));
-        const state = refundHeld ? 'refund_hold' : !this.confirmed(job) ? 'payment_issue' : live ? (live.sentAt !== null && now - live.sentAt >= 30000 ? 'unknown' : live.state) : uncertain ? 'unknown' : job.expectedCopies === null ? 'awaiting_plan' : remainingCopies === 0 ? 'completed' : printedCopies! > 0 ? 'partial' : 'needs_print';
+        const state = refundHeld ? 'refund_hold' : !this.confirmed(job) ? 'payment_issue' : live ? (live.sentAt !== null && now - live.sentAt >= 30000 ? 'unknown' : live.state) : uncertain ? 'unknown' : job.mode === 'deferred' && !job.releaseKey ? 'awaiting_scan' : job.expectedCopies === null ? 'awaiting_plan' : remainingCopies === 0 ? 'completed' : printedCopies! > 0 ? 'partial' : 'needs_print';
         return { ...job, attempts, state, printedCopies, wastedCopies, remainingCopies, refundHeld };
     }
     summary(ws: string, orderId: string, now = Date.now()): PrintSummary | null {
         const job = this.status(ws, orderId, now);
         if (!job) return null;
         const number = (value: unknown) => typeof value === 'number' ? value : null;
-        const consumables = this.db.prepare("SELECT payload FROM supplies_history WHERE workspace_id=? AND location_id=? AND device_id=? AND source=? AND json_extract(payload,'$.observation.orderId')=? ORDER BY rowid LIMIT 1000").all(ws, job.locationId, job.deviceId, job.source, orderId).map(row => { const h = JSON.parse(String(row.payload)); return { operationId: String(h.observation.operationId ?? ''), reason: String(h.reason), at: Number(h.at), paperBefore: number(h.before?.paper), paperAfter: number(h.after?.paper), ribbonBefore: number(h.before?.ribbon), ribbonAfter: number(h.after?.ribbon) }; });
+        const consumables = this.db.prepare("SELECT payload FROM supplies_history WHERE workspace_id=? AND location_id=? AND device_id=? AND source=? AND json_extract(payload,'$.observation.orderId')=? ORDER BY rowid LIMIT 1000").all(ws, job.targetLocationId ?? job.locationId, job.targetDeviceId ?? job.deviceId, job.source, orderId).map(row => { const h = JSON.parse(String(row.payload)); return { operationId: String(h.observation.operationId ?? ''), reason: String(h.reason), at: Number(h.at), paperBefore: number(h.before?.paper), paperAfter: number(h.after?.paper), ribbonBefore: number(h.before?.ribbon), ribbonAfter: number(h.after?.ribbon) }; });
         return { ...job, consumables };
     }
     assertPlanEligible(actor: User, orderId: string): void {
         const job = this.authorized(actor, orderId);
+        if (job.mode === 'deferred') fail('Deferred printing requires customer release');
         if (job.expectedCopies !== null)
         fail('Print plan is already fixed'); if (this.refundHeld(job.workspaceId, orderId))
         fail('Printing is on refund hold'); if (!this.confirmed(job))
@@ -134,11 +152,13 @@ export class PrintJobStore {
     }
     assertRetryEligible(actor: User, orderId: string, now = Date.now()): void {
         const job = this.authorized(actor, orderId), summary = this.summary(actor.workspaceId, orderId, now)!;
+        if (job.mode === 'deferred' && !job.releaseKey) fail('Deferred printing requires customer release');
         if (summary.refundHeld) fail('Printing is on refund hold');
         if (!this.confirmed(job)) fail('Reconcile confirmed payment first');
         if (summary.attempts.some(a => !terminal(a.state))) fail('Existing print result is pending or unknown; query the original attempt');
         if (summary.remainingCopies === null) fail('Print quantity is unknown; reconcile device evidence');
         if (summary.remainingCopies === 0) fail('All requested copies are already printed');
+        if(job.mode==='deferred')this.materialKeys(job);
         const blocked = this.deviceBlock(job);
         if (blocked) fail(blocked);
     }
@@ -177,19 +197,81 @@ export class PrintJobStore {
         if (job && this.attempts(job.id).some(a => !terminal(a.state) && a.sentAt !== null))
             fail('Print result is pending or unknown. Reconcile the original attempt before refund processing');
     }
-    private deviceBlock(job: Job, requireProtocol = true): string | null {
-        const current = this.db.prepare('SELECT location_id,print_protocol,deleted_at,lifecycle_state FROM devices WHERE id=? AND workspace_id=?').get(job.deviceId, job.workspaceId);
+    private materialKeys(job: Job): string[] {
+        const row = this.db.prepare('SELECT photo_count,photos_json FROM device_orders WHERE workspace_id=? AND order_id=?').get(job.workspaceId,job.orderId);
+        const keys = row ? JSON.parse(String(row.photos_json)) as string[] : [];
+        if (!row || Number(row.photo_count) < 1 || keys.length !== Number(row.photo_count) || keys.some(key => !key.startsWith(`${job.workspaceId}/${job.deviceId}/${job.orderId}/`))) fail('All order photos must be uploaded before printing');
+        if (this.db.prepare('SELECT 1 FROM order_collection_deletions WHERE workspace_id=? AND order_id=? UNION ALL SELECT 1 FROM order_photo_deletions WHERE workspace_id=? AND order_id=? LIMIT 1').get(job.workspaceId,job.orderId,job.workspaceId,job.orderId)) fail('Order photos are deleted or awaiting deletion');
+        if (job.manifestKeys && JSON.stringify(job.manifestKeys) !== JSON.stringify(keys)) fail('Print materials no longer match the released album');
+        return keys;
+    }
+    releaseDeferred(actor: User, orderId: string, targetDeviceId: string, requestKey: string, now = Date.now()): PrintAttempt {
+        return this.tx(() => {
+            const job = this.authorized(actor,orderId);
+            if (job.mode !== 'deferred') fail('Order does not use deferred printing');
+            if (typeof requestKey !== 'string' || !requestKey.trim() || requestKey.length > 128) fail('Invalid print request key',422);
+            if (job.releaseKey) {
+                if (job.releaseKey !== requestKey || job.targetDeviceId !== targetDeviceId) fail('Initial print entitlement was already released');
+                return this.attempts(job.id).find(a=>a.key==='initial')!;
+            }
+            if (!this.confirmed(job)) fail('Reconcile confirmed payment first');
+            if (this.refundHeld(job.workspaceId,orderId)) fail('Printing is on refund hold');
+            if (job.expectedCopies === null) fail('Print quantity is unknown');
+            if (this.attempts(job.id).length) fail('Initial print entitlement was already used');
+            const target = this.db.prepare('SELECT location_id,ownership_started_at FROM devices WHERE workspace_id=? AND id=? AND deleted_at IS NULL').get(job.workspaceId,targetDeviceId);
+            if (!target) fail('Target printer is not available in this dealer',403);
+            this.authorize(actor,'order.manage',String(target.location_id));
+            const ownership=this.db.prepare('SELECT id FROM device_ownership_history WHERE device_id=? AND end_at IS NULL').get(targetDeviceId);
+            job.targetDeviceId=targetDeviceId;job.targetLocationId=String(target.location_id);job.targetOwnershipId=ownership?Number(ownership.id):null;job.targetOwnershipStartedAt=Number(target.ownership_started_at);
+            const blocked=this.deviceBlock(job);if(blocked)fail(blocked);
+            job.manifestKeys=this.materialKeys(job);job.releaseKey=requestKey;
+            this.db.prepare('UPDATE print_jobs SET payload=? WHERE id=?').run(JSON.stringify(job),job.id);
+            return this.createAttempt(job,actor,'initial','Customer selected printer',job.expectedCopies,now);
+        });
+    }
+    printMaterials(device: Pick<Device,'id'|'workspaceId'>, source: Source, orderId: string, attemptId: string): {key:string;index:number}[] {
+        const job=this.job(device.workspaceId,orderId);
+        if(!job || job.mode!=='deferred' || !job.releaseKey || job.targetDeviceId!==device.id || job.source!==source) fail('Print material target scope mismatch',403);
+        const attempt=this.attempts(job.id).find(a=>a.id===attemptId);
+        if(!attempt || terminal(attempt.state)) fail('Print material attempt is no longer active',403);
+        const blocked=this.deviceBlock(job);if(blocked)fail(blocked,403);
+        const actor=this.user(attempt.actorId);
+        if(!actor||actor.mustChangePassword)fail('Print material operator is no longer authorized',403);
+        this.authorize({...actor,workspaceId:job.workspaceId},'order.manage',job.locationId);
+        this.authorize({...actor,workspaceId:job.workspaceId},'order.manage',job.targetLocationId!);
+        if(!this.confirmed(job)||this.refundHeld(job.workspaceId,orderId))fail('Print material entitlement is unavailable',403);
+        return this.materialKeys(job).map((key,index)=>({key,index}));
+    }
+    acceptsReceipt(device: Pick<Device,'id'|'workspaceId'>,orderId:string,operationId:string,source?:Source): boolean {
+        const job=this.job(device.workspaceId,orderId);
+        if(!job || (job.targetDeviceId??job.deviceId)!==device.id || (source!==undefined&&job.source!==source))return false;
+        if(!this.attempts(job.id).some(a=>a.id===operationId))return false;
+        return job.mode!=='deferred' || (!!job.releaseKey&&!this.deviceBlock(job,false,true));
+    }
+    private deviceBlock(job: Job, requireProtocol = true, receiptOnly = false): string | null {
+        const current = this.db.prepare('SELECT location_id,ownership_started_at,print_protocol,deleted_at,lifecycle_state FROM devices WHERE id=? AND workspace_id=?').get(job.deviceId, job.workspaceId);
         if (!current || current.deleted_at !== null) return 'Order device is no longer available';
         const ownership = this.db.prepare('SELECT id FROM device_ownership_history WHERE device_id=? AND end_at IS NULL').get(job.deviceId);
         if (job.ownershipId !== (ownership ? Number(ownership.id) : null))
             return 'Device ownership has changed since this order';
         if (current.location_id !== job.locationId) return 'Device has moved since this order';
-        if (current.lifecycle_state === 'disabled') return 'Order device is disabled';
-        if (requireProtocol && current.print_protocol !== 1) return 'Device does not support the managed print protocol';
+        if (!receiptOnly && current.lifecycle_state === 'disabled') return 'Order device is disabled';
+        if (job.mode === 'deferred') {
+            if(job.sourceOwnershipStartedAt!==Number(current.ownership_started_at))return 'Source device ownership has changed';
+            if(!job.targetDeviceId)return 'Deferred printing requires customer release';
+            const target=this.db.prepare('SELECT d.location_id,d.ownership_started_at,d.print_protocol,d.lifecycle_state,d.observation_source,s.enabled_printer,s.ownership_started_at settings_ownership,s.location_id settings_location FROM devices d LEFT JOIN device_print_settings s ON s.workspace_id=d.workspace_id AND s.device_id=d.id WHERE d.id=? AND d.workspace_id=? AND d.deleted_at IS NULL').get(job.targetDeviceId,job.workspaceId);
+            if(!target)return 'Target printer is no longer available';
+            const targetOwnership=this.db.prepare('SELECT id FROM device_ownership_history WHERE device_id=? AND end_at IS NULL').get(job.targetDeviceId);
+            if(job.targetOwnershipId!==(targetOwnership?Number(targetOwnership.id):null)||job.targetOwnershipStartedAt!==Number(target.ownership_started_at)||target.location_id!==job.targetLocationId)return 'Target printer ownership has changed';
+            if(receiptOnly)return null;
+            if(target.enabled_printer!==1||target.settings_ownership!==target.ownership_started_at||target.settings_location!==target.location_id||target.lifecycle_state==='disabled')return 'Target printer is disabled or settings no longer match custody';
+            if(target.observation_source!==job.source)return 'Target printer source does not match order';
+            if(requireProtocol&&target.print_protocol!==1)return 'Target printer does not support the managed print protocol';
+        } else if (requireProtocol && current.print_protocol !== 1) return 'Device does not support the managed print protocol';
         return null;
     }
     private deliverable(device: Pick<Device, 'workspaceId' | 'id'>, source: Source, a: PrintAttempt, job: Job): boolean {
-        if (this.deviceBlock(job) || job.deviceId !== device.id || job.workspaceId !== device.workspaceId || job.source !== source || terminal(a.state))
+        if (this.deviceBlock(job) || (job.targetDeviceId ?? job.deviceId) !== device.id || job.workspaceId !== device.workspaceId || job.source !== source || terminal(a.state))
             return false;
         // Querying an uncertain attempt is read-only and must continue during a refund hold.
         if (a.sentAt !== null)
@@ -199,6 +281,8 @@ export class PrintJobStore {
             return false;
         try {
             this.authorize({ ...user, workspaceId: job.workspaceId }, 'order.manage', job.locationId);
+            if(job.targetLocationId)this.authorize({ ...user, workspaceId: job.workspaceId }, 'order.manage', job.targetLocationId);
+            if(job.mode==='deferred')this.materialKeys(job);
         }
         catch {
             return false;
@@ -206,7 +290,7 @@ export class PrintJobStore {
         return this.confirmed(job) && !this.refundHeld(job.workspaceId, job.orderId);
     }
     commands(device: Pick<Device, 'workspaceId' | 'id'>, source: Source, now = Date.now()): PrintEnvelope[] {
-        const rows = this.db.prepare("SELECT j.payload FROM print_jobs j WHERE j.workspace_id=? AND json_extract(j.payload,'$.deviceId')=? AND EXISTS (SELECT 1 FROM print_attempts a WHERE a.job_id=j.id AND json_extract(a.payload,'$.state') NOT IN ('succeeded','failed','cancelled')) ORDER BY j.rowid LIMIT 100").all(device.workspaceId, device.id);
+        const rows = this.db.prepare("SELECT j.payload FROM print_jobs j WHERE j.workspace_id=? AND COALESCE(json_extract(j.payload,'$.targetDeviceId'),json_extract(j.payload,'$.deviceId'))=? AND EXISTS (SELECT 1 FROM print_attempts a WHERE a.job_id=j.id AND json_extract(a.payload,'$.state') NOT IN ('succeeded','failed','cancelled')) ORDER BY j.rowid LIMIT 100").all(device.workspaceId, device.id);
         const pending = rows.flatMap(r => { const job = JSON.parse(String(r.payload)) as Job; return this.attempts(job.id).filter(a => !terminal(a.state)).map(a => ({ job, a })); });
         // One active operation per printer, including operations awaiting a lost result.
         const next = pending.find(x => x.a.sentAt !== null) ?? pending.find(x => this.deliverable(device, source, x.a, x.job));
@@ -215,14 +299,17 @@ export class PrintJobStore {
         const { job, a } = next;
         if (!this.deliverable(device, source, a, job) || a.lastSentAt !== null && now - a.lastSentAt < 5000)
             return [];
-        return [{ v: 1, type: a.sentAt === null ? 'print.execute' : 'print.query', id: a.id, jobId: job.id, orderId: job.orderId, copies: a.copies, expiresAt: now + 30000 }];
+        return [{ v: 1, type: a.sentAt === null ? 'print.execute' : 'print.query', id: a.id, jobId: job.id, orderId: job.orderId, copies: a.copies, expiresAt: now + 30000, ...(job.mode==='deferred'?{manifestPath:this.manifestPath(job,a)}:{}) }];
     }
+    private manifestPath(job: Job,a: PrintAttempt) { return `/device-print/${encodeURIComponent(job.orderId)}/${encodeURIComponent(a.id)}/materials`; }
     forwarded(device: Pick<Device, 'workspaceId' | 'id'>, source: Source, input: PrintEnvelope, now = Date.now()): boolean {
         return this.tx(() => {
             const job = this.job(device.workspaceId, input.orderId);
             if (!job)
                 return false;
             const a = this.attempts(job.id).find(x => x.id === input.id);
+            if(a && job.mode==='deferred' && input.manifestPath!==this.manifestPath(job,a))return false;
+            if(job.mode!=='deferred' && input.manifestPath!==undefined)return false;
             if (!a || !this.deliverable(device, source, a, job) || input.v !== 1 || input.jobId !== job.id || input.copies !== a.copies || input.type !== (a.sentAt === null ? 'print.execute' : 'print.query') || !Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now || input.expiresAt > now + 30000)
                 return false;
             a.lastSentAt = now;
@@ -251,7 +338,7 @@ export class PrintJobStore {
         const a = this.attempts(job.id).find(a => a.id === event.operationId);
         if (!a)
             fail('Print receipt does not match a managed attempt');
-        if (job.deviceId !== device.id || job.source !== source)
+        if (!this.acceptsReceipt(device,event.orderId,event.operationId,source))
             fail('Print receipt scope mismatch', 403);
         if (terminal(a.state))
             return;

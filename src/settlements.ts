@@ -464,11 +464,13 @@ export class SettlementStore {
             where.push('from_at<?');
             args.push(date(input.to, true));
         }
-        const page = integer(Number(input.page ?? 1), 'page', 1, 100000), total = Number(this.db.prepare(`SELECT count(*) total FROM settlement_bills WHERE ${where.join(' AND ')}`).get(...args)!.total), pages = Math.max(1, Math.ceil(total / 50));
+        const pageSize = input.pageSize === undefined ? 50 : Number(input.pageSize);
+        if (![10,25,50].includes(pageSize)) fail('Invalid bill page size');
+        const page = integer(Number(input.page ?? 1), 'page', 1, 100000), total = Number(this.db.prepare(`SELECT count(*) total FROM settlement_bills WHERE ${where.join(' AND ')}`).get(...args)!.total), pages = Math.max(1, Math.ceil(total / pageSize));
         if (page > pages)
             fail('Bill page out of range');
-        const rows = this.db.prepare(`SELECT payload FROM settlement_bills WHERE ${where.join(' AND ')} ORDER BY from_at DESC,id LIMIT 50 OFFSET ?`).all(...args, (page - 1) * 50).map(r => parse<SettlementBill>(r));
-        return { rows, total, page, pages };
+        const rows = this.db.prepare(`SELECT payload FROM settlement_bills WHERE ${where.join(' AND ')} ORDER BY from_at DESC,id LIMIT ? OFFSET ?`).all(...args, pageSize, (page - 1) * pageSize).map(r => parse<SettlementBill>(r));
+        return { rows, total, page, pages, pageSize };
     }
     report(ws: string, input: Record<string, unknown>, ids: readonly string[] | null) {
         const { where, args } = this.filter(ws, input, ids, 'l'), { from, to } = period(input);

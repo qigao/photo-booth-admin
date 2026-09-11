@@ -1,8 +1,8 @@
 # Customer photo delivery and retention
 
-Tracks #46 under #38, stacked on configuration PR57.
+Original delivery work: #46 under #38. Operational workspace refactor: #126, included in PR #124.
 
-Existing order cards and collection viewers remain available. Photo delivery links open `/bookings/:orderId/delivery`; `/photo-delivery` provides retention policy and paginated cleanup preview. Creating links, revoking links, setting holds, editing policy and confirming cleanup use native modal dialogs. Existing single-photo and collection deletion confirmations also use modal dialogs.
+Existing order cards and collection viewers remain available. Photo delivery links open `/bookings/:orderId/delivery`; `/photo-delivery` provides a searchable collection workspace with retention-state filters and 10/25/50-row pages (25 by default). Creating links, revoking links, setting holds, editing policy and confirming cleanup use native modal dialogs. Existing single-photo and collection deletion confirmations also use modal dialogs.
 
 ## Customer access
 
@@ -25,7 +25,7 @@ These are separate controls. Claim revocation stops new signatures; an already i
 
 ## Retention and deletion boundaries
 
-Cleanup is explicitly confirmed per collection, with 50 rows per preview page, source selection, deadlines, exclusion reasons, holds and pending retry status. There is no automatic destructive job enabled by default. Confirmation rechecks the current policy revision, deadline, original location permission and hold in the same transaction that creates collection/photo tombstones. Holds exclude collections from retention cleanup; they cannot rescue deletion already started. A pending cleanup can be retried after policy disablement because its irreversible deletion intent already exists.
+Cleanup is explicitly confirmed per collection, from the filtered collection workspace, with deadlines, exclusion reasons, holds and pending retry status. There is no automatic destructive job enabled by default. Confirmation rechecks the current policy revision, deadline, original location permission and hold in the same transaction that creates collection/photo tombstones. Holds exclude collections from retention cleanup; they cannot rescue deletion already started. A pending cleanup can be retried after policy disablement because its irreversible deletion intent already exists.
 
 S3 failure or interrupted permission/audit persistence leaves tombstones pending and blocks access. A retry skips photos already marked deleted and resumes unfinished objects. MQTT replay cannot restore deleted collections. Direct manual photo deletion remains separately authorized by photo.delete; a retention hold protects against retention cleanup, not an explicitly confirmed manual deletion.
 
@@ -35,7 +35,7 @@ Actual read-only inspection of the configured S3 principal returned AccessDenied
 
 ## Verification and local deployment
 
-203 tests pass, including 16 delivery/core/HTTP/cache tests. Strict TypeScript checks and production build pass. Tests cover hashed-only claims, expiry/revocation, single-order and original scope, disabled issuers, separate download permission, guess limiting, permission/revocation during asynchronous storage/signing, policy limits/conflicts, holds, pagination, transactional rollback, interrupted cleanup retries and queued cache invalidation. Independent review findings were fixed and rechecked.
+At the original delivery milestone, 203 tests passed, including 16 delivery/core/HTTP/cache tests. Strict TypeScript checks and production build pass. Tests cover hashed-only claims, expiry/revocation, single-order and original scope, disabled issuers, separate download permission, guess limiting, permission/revocation during asynchronous storage/signing, policy limits/conflicts, holds, pagination, transactional rollback, interrupted cleanup retries and queued cache invalidation. Independent review findings were fixed and rechecked.
 
 An isolated v20→v21 migration preserved original columns in 56 business tables and passed SQLite integrity and foreign-key checks. Backup: `C:/projects/photo-booth/admin/data/backups/pre-photo-delivery-1788949610285.sqlite`. Rehearsal: `C:/projects/photo-booth/admin-dealer/data/recovery-check/photo-delivery-1788949610285.sqlite`. Local service was upgraded after verification; five authenticated pages and the anonymous collection were checked.
 
@@ -43,4 +43,12 @@ An existing simulated demo collection was used for actual configured-S3 thumbnai
 
 For rollback, stop writers, preserve current SQLite data and sidecars, restore the consistent backup to a separate path and run the v20 application against that database. Do not downgrade schema in place. Reconcile claims/holds/tombstones created since backup before any production rollback; never restore access to data whose deletion intent has already been committed.
 
-Actual browser visual/keyboard/reflow verification remains unavailable (browser discovery returned no sessions). Production version/backup deletion boundaries and a production retention cleanup exercise remain open acceptance gates. This draft increment does not close #38 or imply merged/production acceptance.
+At that original milestone browser discovery returned no sessions. The later #126 refactor includes Chrome visual, keyboard and mobile reflow verification; see its validation record below. Production version/backup deletion boundaries and a production retention cleanup exercise remain open acceptance gates. This draft increment does not close #38 or imply merged/production acceptance.
+
+## Operational workspace (#126)
+
+Search by order or device identity and filter collection retention state before opening management. The list is scoped to historical order locations. A user with sharing and viewing permission can manage access without receiving cleanup permission; deletion remains separately checked. Claim history is paginated and revocation validates the exact collection and claim independently of the current page.
+
+Policy changes, link creation/revocation, retention holds and cleanup remain explicit modal operations. Returning from management preserves the list filters and page. Invalid pagination is rejected, and changing filters starts a new result page. No automatic cleanup job is introduced.
+
+Validation for #126: production build/typecheck,381 backend tests and38 Chrome browser tests passed. Desktop1440px and mobile390px checks covered all four workspace views without page overflow or JavaScript errors. The mobile collection regression verifies page/filter preservation, keyboard focus return and pagination clear of the fixed event dock.

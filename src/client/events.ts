@@ -9,7 +9,7 @@
  document.addEventListener('alpine:init',()=>{
   Alpine.data('eventDock',()=>({hidden:false,async open(link:HTMLAnchorElement,ajax:(url:string,options:object)=>Promise<unknown>){
    if(!link.closest('dialog'))opener=link;clear();panel.dataset.kind=link.dataset.eventKind!;panel.dataset.page=new URL(link.href).searchParams.get('page')??'1';
-   document.getElementById('event-title')!.textContent=link.getAttribute('aria-label')!;
+   document.getElementById('event-title')!.textContent=link.dataset.eventLabel||link.getAttribute('aria-label')||'Activity';
    document.getElementById('event-content')!.textContent='Loading…';panel.showModal();
    const current=generation;requestId=crypto.randomUUID();pending=new AbortController();
    const url=new URL(link.href);url.searchParams.set('_event',requestId);
@@ -65,7 +65,14 @@
   detail.showModal();
  });
  detail.addEventListener('close',()=>{if(detailOpener?.isConnected)detailOpener.focus();});
- window.addEventListener('ajax:error',()=>{status.textContent='Unable to load. Close and reopen to retry.';if(detail.open)detail.querySelector('[data-message-feedback]')!.textContent='Unable to update. Close and reopen this message to retry.';});
+ window.addEventListener('ajax:error',event=>{
+  const target=event.target instanceof Element?event.target:null;
+  const panelRequest=target?.closest('[data-event-kind]');
+  const readRequest=target?.closest('#event-message-actions');
+  if(!panelRequest&&!readRequest)return;
+  if(panelRequest)status.textContent='Unable to load. Close and reopen to retry.';
+  if(readRequest&&detail.open)detail.querySelector('[data-message-feedback]')!.textContent='Unable to update. Close and reopen this message to retry.';
+ });
  interface Message {id:string;at:number;title:string;message:string;unread?:boolean;href?:string;}
  interface Snapshot {workload:Workload;workloadLinks:{exceptions:string|null;settlements:string|null};type:string;accessRevision:string;income:number|null;financeVisible:boolean;finance:{grossMinor:number;refundMinor:number;netMinor:number}|null;financeLinks:{payments:string;refunds:string};readinessLink:string|null;updatedAt:number;readiness:{available:number;busy:number;blocked:number;unknown:number;total:number};traffic:Message[];notifications:Message[];notificationUnread:number;notificationTotal:number;devices:{id:string;name:string;state:string;health:string;locationName:string}[];locations:{id:string}[];online:number;total:number;}
  const updateReadinessLink=(href:string|null|undefined)=>{
@@ -88,7 +95,13 @@
  };
  let accessRevision:string|undefined;
  let socket:WebSocket|undefined,retry=0,timer:number|undefined,watchdog:number|undefined,stopped=false,lastMessage=0;
- const setCount=(kind:string,count:number)=>{const badge=document.querySelector<HTMLElement>(`[data-event-count="${kind}"]`);if(badge){badge.textContent=count>99?'99+':String(count);badge.title=String(count);badge.hidden=count===0;}};
+ const setCount=(kind:string,count:number)=>{const badge=document.querySelector<HTMLElement>(`[data-event-count="${kind}"]`);if(badge){badge.textContent=count>99?'99+':String(count);badge.title=String(count);badge.hidden=count===0;}
+  if(kind!=='notifications')return;
+  const launcher=document.querySelector<HTMLAnchorElement>('[data-event-launcher="notifications"]'),base=launcher?.dataset.eventLabel||'Operations notifications';
+  if(launcher)launcher.setAttribute('aria-label',count?`${base}, ${count} unread`:base);
+  const live=document.querySelector<HTMLElement>('[data-event-notification-status]');
+  if(live&&live.dataset.count!==String(count)){live.dataset.count=String(count);live.textContent=count?`${count} unread operations notification${count===1?'':'s'}`:'No unread operations notifications';}
+ };
  const connect=()=>{
   if(stopped)return;
   socket=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/events`);
@@ -118,7 +131,7 @@
     if(nav&&nav.dataset.pages!==String(pages)&&!nav.contains(document.activeElement)){
      const children:HTMLElement[]=[];
      for(const n of [page-1,page+1].filter(n=>n>0&&n<=pages)){
-      const link=document.createElement('a');link.className='btn btn-ghost';link.href='/events/panel/notifications?page='+n;link.dataset.eventKind='notifications';link.setAttribute('aria-label','Operations notifications');link.setAttribute('x-on:click.prevent',"$dispatch('notification-page',{link:$el})");link.textContent=n<page?'Newer notifications':'Older notifications';children.push(link);
+      const link=document.createElement('a');link.className='btn btn-ghost';link.href='/events/panel/notifications?page='+n;link.dataset.eventKind='notifications';link.dataset.eventLabel='Operations notifications';link.setAttribute('x-on:click.prevent',"$dispatch('notification-page',{link:$el})");link.textContent=n<page?'Newer notifications':'Older notifications';children.push(link);
      }
      const label=document.createElement('span');label.textContent=`Page ${page} of ${pages}`;children.push(label);nav.replaceChildren(...children);nav.dataset.pages=String(pages);
     }
