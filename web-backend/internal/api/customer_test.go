@@ -152,7 +152,7 @@ func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.Tenant{}, &models.User{}, &models.Album{}, &models.Image{}, &models.PrintOrder{}, &models.PrintOrderItem{}, &models.Payment{},
-		&models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerAlbumClaim{}, &models.CustomerPaymentRequest{},
+		&models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerAlbumClaim{}, &models.CustomerPaymentRequest{}, &models.PaymentLog{},
 	))
 	tenant := models.Tenant{ID: "tenant-customer", Name: "Customer Tenant", Slug: "customer-tenant"}
 	operator := models.User{ID: "operator-customer", Email: "operator@example.test", TenantID: tenant.ID, Role: "admin"}
@@ -201,6 +201,28 @@ func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
 	r.ServeHTTP(paymentResponse, paymentRequest)
 	require.Equal(t, http.StatusOK, paymentResponse.Code)
 	require.Contains(t, paymentResponse.Body.String(), `"status":"confirmed"`)
+	var paymentBody struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	require.NoError(t, json.Unmarshal(paymentResponse.Body.Bytes(), &paymentBody))
+	require.NotEmpty(t, paymentBody.ID)
+	repeatPayment := httptest.NewRecorder()
+	repeatRequest := httptest.NewRequest(http.MethodPost, "/api/customer/albums/"+order.ID+"/payment", jsonBody(`{"requestKey":"payment-key-1"}`))
+	repeatRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(repeatPayment, repeatRequest)
+	require.Equal(t, http.StatusOK, repeatPayment.Code)
+	var repeatPaymentBody struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(repeatPayment.Body.Bytes(), &repeatPaymentBody))
+	require.Equal(t, paymentBody.ID, repeatPaymentBody.ID)
+	var payment models.Payment
+	require.NoError(t, db.Where("order_id = ?", order.ID).First(&payment).Error)
+	var paymentLogs []models.PaymentLog
+	require.NoError(t, db.Where("payment_id = ?", payment.ID).Find(&paymentLogs).Error)
+	require.Len(t, paymentLogs, 1)
+	require.Equal(t, "customer_simulated_success", paymentLogs[0].Status)
 
 	paidAlbums := httptest.NewRecorder()
 	paidAlbumsRequest := httptest.NewRequest(http.MethodGet, "/api/customer/albums", nil)

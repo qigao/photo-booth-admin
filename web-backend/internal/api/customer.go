@@ -267,6 +267,9 @@ func (h *CustomerHandler) Payment(c *gin.Context) {
 	}
 
 	var request models.CustomerPaymentRequest
+	var paymentRec models.Payment
+	var realtimePayload map[string]interface{}
+	var shouldNotify bool
 	err = h.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("customer_id = ? AND request_key = ?", customerID, input.RequestKey).First(&request).Error; err == nil {
 			if request.OrderID != association.OrderID || request.Provider != provider {
@@ -283,9 +286,9 @@ func (h *CustomerHandler) Payment(c *gin.Context) {
 		if order.Payment != nil && order.Payment.Status == "success" {
 			return gorm.ErrDuplicatedKey
 		}
-		currency, paymentID := "CNY", ""
+		currency := "CNY"
 		if order.Payment != nil {
-			paymentID = order.Payment.ID
+			paymentRec = *order.Payment
 			if strings.TrimSpace(order.Payment.Currency) != "" {
 				currency = order.Payment.Currency
 			}
@@ -293,15 +296,14 @@ func (h *CustomerHandler) Payment(c *gin.Context) {
 				return gorm.ErrDuplicatedKey
 			}
 		}
-		if paymentID == "" {
-			payment := models.Payment{
+		if paymentRec.ID == "" {
+			paymentRec = models.Payment{
 				OrderID: order.ID, TenantID: order.TenantID, Provider: provider,
 				Amount: order.TotalAmount, Currency: currency, Status: "pending",
 			}
-			if err := tx.Create(&payment).Error; err != nil {
+			if err := tx.Create(&paymentRec).Error; err != nil {
 				return err
 			}
-			paymentID = payment.ID
 		}
 		now := time.Now()
 		request = models.CustomerPaymentRequest{
@@ -312,10 +314,26 @@ func (h *CustomerHandler) Payment(c *gin.Context) {
 		if err := tx.Create(&request).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&models.Payment{}).Where("id = ?", paymentID).Updates(map[string]any{"status": "success", "provider": provider, "currency": currency, "updated_at": now}).Error; err != nil {
+		externalID := "CUSTOMER_SIMULATED_" + request.ID
+		if err := tx.Create(&models.PaymentLog{PaymentID: paymentRec.ID, Provider: provider, SourceID: request.ID, RawData: `{"simulated":true,"source":"customer"}`, Status: "customer_simulated_success"}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&models.PrintOrder{}).Where("id = ? AND tenant_id = ?", order.ID, order.TenantID).Updates(map[string]any{"payment_id": paymentID, "status": "paid", "updated_at": now}).Error
+		if err := tx.Model(&models.Payment{}).Where("id = ?", paymentRec.ID).Updates(map[string]any{"status": "success", "provider": provider, "currency": currency, "external_id": externalID, "raw_callback": `{"simulated":true,"source":"customer"}`, "updated_at": now}).Error; err != nil {
+			return err
+		}
+		paymentRec.Status = "success"
+		paymentRec.Provider = provider
+		paymentRec.Currency = currency
+		paymentRec.ExternalID = externalID
+		shouldNotify, err = settleSuccessfulOrderPayment(tx, &paymentRec, order.ID, order.TenantID, now)
+		if err != nil {
+			return err
+		}
+		if shouldNotify {
+			realtimePayload, err = enqueuePaymentStatusUpdate(tx, &paymentRec, provider, "success", externalID, order.ID, order.TenantID, request.ID)
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
@@ -326,6 +344,10 @@ func (h *CustomerHandler) Payment(c *gin.Context) {
 			customerError(c, http.StatusInternalServerError, "unavailable", "Unable to create payment request")
 		}
 		return
+	}
+	if shouldNotify {
+		requestDeviceCommandFlush()
+		broadcastPaymentStatusUpdate(paymentRec.TenantID, realtimePayload)
 	}
 	c.JSON(http.StatusOK, gin.H{"id": request.ID, "status": request.Status})
 }
