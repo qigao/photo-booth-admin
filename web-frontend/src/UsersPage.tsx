@@ -1,40 +1,105 @@
-import { useEffect, useState } from 'react'
-import type { ApiClient } from './api'
-import { normalizeUsersResponse, userRole, type ManagedUser } from './users'
+import { useEffect, useState, type FormEvent } from 'react'
+import { ApiError, type ApiClient } from './api'
+import { normalizeOperatorsResponse, type Operator } from './operators'
+import { normalizeUsersResponse, createUserPayload, usernameFromStoredIdentifier, userRole, type ManagedUser, type UserForm } from './users'
 
-type UsersPageProps = { client: ApiClient; canRead: boolean }
+type UsersPageProps = {
+  client: ApiClient
+  canRead: boolean
+  canManage: boolean
+  isPlatformAdmin: boolean
+}
 
-export function UsersPage({ client, canRead }: UsersPageProps) {
+const managedRoles = [
+  { value: 'admin', label: '管理员' },
+  { value: 'accountant', label: '财务' },
+  { value: 'printer_store', label: '打印店' },
+]
+
+function emptyForm(): UserForm {
+  return { username: '', password: '', role: 'printer_store', contactName: '', phone: '', targetOperatorId: '' }
+}
+
+export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: UsersPageProps) {
   const [users, setUsers] = useState<ManagedUser[]>([])
+  const [operators, setOperators] = useState<Operator[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [dialog, setDialog] = useState(false)
+  const [form, setForm] = useState<UserForm>(emptyForm)
+  const [saving, setSaving] = useState(false)
+  const roleOptions = managedRoles.filter(role => isPlatformAdmin || role.value === 'printer_store')
 
-  useEffect(() => {
+  const loadUsers = async () => {
     if (!canRead) {
       setLoading(false)
       return
     }
-    let cancelled = false
     setLoading(true)
     setError('')
-    client.get<unknown>('/api/v1/auth/users').then(response => {
-      if (!cancelled) setUsers(normalizeUsersResponse(response))
-    }).catch(() => {
-      if (!cancelled) setError('成员列表暂不可用，请稍后重试')
-    }).finally(() => {
-      if (!cancelled) setLoading(false)
-    })
-    return () => { cancelled = true }
-  }, [canRead, client])
+    try {
+      const [usersResponse, operatorsResponse] = await Promise.all([
+        client.get<unknown>(isPlatformAdmin ? '/api/v1/auth/all-users' : '/api/v1/auth/users'),
+        isPlatformAdmin ? client.get<unknown>('/api/v1/operator/distributors') : Promise.resolve(null),
+      ])
+      setUsers(normalizeUsersResponse(usersResponse))
+      if (operatorsResponse) setOperators(normalizeOperatorsResponse(operatorsResponse))
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : '成员列表暂不可用，请稍后重试')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { void loadUsers() }, [canRead, client, isPlatformAdmin])
+
+  const openCreate = () => {
+    setForm(emptyForm())
+    setDialog(true)
+  }
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      await client.post('/api/v1/auth/users', createUserPayload(form))
+      setDialog(false)
+      await loadUsers()
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : '成员创建失败，请稍后重试')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const updateRole = async (user: ManagedUser, role: string) => {
+    setError('')
+    try {
+      await client.patch(`/api/v1/auth/users/${encodeURIComponent(user.id)}/role`, { role })
+      await loadUsers()
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : '角色更新失败，请稍后重试')
+    }
+  }
 
   if (!canRead) return <section className="page-panel" aria-labelledby="users-title"><div className="section-heading"><div><p className="eyebrow">TEAM</p><h2 id="users-title">成员</h2></div></div><p className="empty-state">当前角色没有成员查看权限。</p></section>
 
-  return <section className="page-panel" aria-labelledby="users-title" aria-busy={loading}>
-    <div className="section-heading"><div><p className="eyebrow">TEAM</p><h2 id="users-title">成员</h2></div><span>{users.length} 个账号</span></div>
-    <p className="page-description">账号角色由 Go 后端统一管理；此处只展示当前账号可见的成员信息。</p>
+  return <section className="page-panel" aria-labelledby="users-title" aria-busy={loading || saving}>
+    <header className="page-heading"><div><p className="eyebrow">TEAM & ACCESS</p><h2 id="users-title">成员</h2><p className="page-description">使用用户名管理后台账号；邮箱不是登录凭据。账号权限和运营商归属由 Go 后端统一管理。</p></div>{canManage && <button className="primary-button" type="button" onClick={openCreate}>创建成员</button>}</header>
     {error && <p className="inline-error" role="alert">{error}</p>}
     {loading ? <div className="user-list" aria-label="正在加载成员列表">{Array.from({ length: 4 }, (_, index) => <div className="user-card skeleton" key={index} />)}</div>
       : users.length === 0 ? <p className="empty-state">当前没有可显示的成员。</p>
-        : <div className="user-table-wrap"><table className="user-table"><caption>成员账号列表</caption><thead><tr><th scope="col">账号</th><th scope="col">角色</th><th scope="col">联系人</th><th scope="col">创建时间</th></tr></thead><tbody>{users.map(user => <tr key={user.id}><td><strong>{user.email}</strong><small>{user.id}</small></td><td><span className="role-badge">{userRole(user)}</span></td><td>{[user.contact_name, user.phone].filter(Boolean).join(' · ') || '未提供'}</td><td>{user.created_at ? new Date(user.created_at).toLocaleString() : '时间未知'}</td></tr>)}</tbody></table></div>}
+        : <div className="user-table-wrap"><table className="user-table"><caption>成员账号列表</caption><thead><tr><th scope="col">用户名</th><th scope="col">角色</th>{isPlatformAdmin && <th scope="col">运营商</th>}<th scope="col">联系人</th><th scope="col">创建时间</th></tr></thead><tbody>{users.map(user => <tr key={user.id}><td><strong>{usernameFromStoredIdentifier(user.email)}</strong><small>{user.id}</small></td><td>{canManage && roleOptions.some(role => role.value === user.role) ? <select className="filter-select role-select" aria-label={`修改 ${usernameFromStoredIdentifier(user.email)} 的角色`} value={user.role} onChange={event => void updateRole(user, event.target.value)}>{roleOptions.map(role => <option value={role.value} key={role.value}>{role.label}</option>)}</select> : <span className="role-badge">{userRole(user)}</span>}</td>{isPlatformAdmin && <td>{operators.find(operator => operator.id === user.operator_id)?.name ?? user.operator_id ?? '未分配'}</td>}<td>{[user.contact_name, user.phone].filter(Boolean).join(' · ') || '未提供'}</td><td>{user.created_at ? new Date(user.created_at).toLocaleString() : '时间未知'}</td></tr>)}</tbody></table></div>}
+
+    {dialog && <div className="dialog-backdrop" role="presentation"><dialog className="inline-dialog" open aria-labelledby="user-dialog-title"><div className="dialog-heading"><h3 id="user-dialog-title">创建成员</h3><button className="text-button" type="button" onClick={() => setDialog(false)} aria-label="关闭成员表单">×</button></div><p>只需设置用户名和密码；系统内部会保留兼容字段，但不会要求邮箱。</p><form className="settings-form compact-form" onSubmit={submit}>
+      <label>用户名<input required maxLength={80} pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" autoComplete="username" value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))} /></label>
+      <label>初始密码<input required minLength={8} type="password" autoComplete="new-password" value={form.password} onChange={event => setForm(current => ({ ...current, password: event.target.value }))} /></label>
+      <label>角色<select value={form.role} onChange={event => setForm(current => ({ ...current, role: event.target.value }))}>{roleOptions.map(role => <option value={role.value} key={role.value}>{role.label}</option>)}</select></label>
+      {isPlatformAdmin && <label>运营商<select required value={form.targetOperatorId} onChange={event => setForm(current => ({ ...current, targetOperatorId: event.target.value }))}><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
+      <label>联系人<input required={form.role === 'printer_store'} maxLength={120} value={form.contactName} onChange={event => setForm(current => ({ ...current, contactName: event.target.value }))} /></label>
+      <label>联系电话<input required={form.role === 'printer_store'} maxLength={40} value={form.phone} onChange={event => setForm(current => ({ ...current, phone: event.target.value }))} /></label>
+      <div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDialog(false)}>取消</button><button className="primary-button" type="submit" disabled={saving}>{saving ? '保存中…' : '保存'}</button></div>
+    </form></dialog></div>}
   </section>
 }

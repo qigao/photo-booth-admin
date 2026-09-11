@@ -17,6 +17,7 @@ import (
 )
 
 type CreateUserRequest struct {
+	Username       string `json:"username"`
 	Email          string `json:"email"`
 	Password       string `json:"password"`
 	Role           string `json:"role" binding:"required"`
@@ -27,6 +28,7 @@ type CreateUserRequest struct {
 }
 
 type UpdateUserRequest struct {
+	Username    *string `json:"username"`
 	Email       *string `json:"email"`
 	Password    *string `json:"password"`
 	Role        *string `json:"role"`
@@ -122,7 +124,11 @@ func CreateUser(c *gin.Context) {
 		}
 		email = generateManagedPlaceholderEmail("printer-store")
 	} else {
-		normalizedEmail, err := normalizeManagedUserEmail(req.Email, targetTenantID)
+		identifier := req.Username
+		if strings.TrimSpace(identifier) == "" {
+			identifier = req.Email
+		}
+		normalizedEmail, err := normalizeManagedUserEmail(identifier, targetTenantID)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
@@ -208,12 +214,16 @@ func UpdateUser(c *gin.Context) {
 	}
 
 	updates := map[string]any{}
-	if req.Email != nil {
+	identifier := req.Username
+	if identifier == nil {
+		identifier = req.Email
+	}
+	if identifier != nil {
 		if targetUser.Role == "printer_store" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Printer stores do not use website email login"})
 			return
 		}
-		email, err := normalizeManagedUserEmail(*req.Email, targetUser.TenantID)
+		email, err := normalizeManagedUserEmail(*identifier, targetUser.TenantID)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return

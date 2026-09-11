@@ -1094,7 +1094,7 @@ func TestCreateUser(t *testing.T) {
 
 	t.Run("Super admin can create tenant user with username only", func(t *testing.T) {
 		t.Setenv("PUBLIC_BASE_DOMAIN", "my-photo.xyz")
-		reqBody := bytes.NewBufferString(`{"email":"finance-local","password":"password123","role":"accountant","target_tenant_id":"other-tenant"}`)
+		reqBody := bytes.NewBufferString(`{"username":"finance-local","password":"password123","role":"accountant","target_tenant_id":"other-tenant"}`)
 		req, _ := http.NewRequest("POST", "/api/auth/users?actor_id=root-user&actor_role=super_admin&tenant_id=def-tenant", reqBody)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

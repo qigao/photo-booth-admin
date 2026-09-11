@@ -224,7 +224,7 @@ export function App() {
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} />}
 
-      {['users', 'members'].includes(route) && <UsersPage client={client} canRead={canReadUsers} />}
+      {['users', 'members'].includes(route) && <UsersPage client={client} canRead={canReadUsers} canManage={canReadUsers} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'platform' && <OperatorsPage client={client} canManage={user?.role === 'super_admin'} />}
 

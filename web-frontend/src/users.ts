@@ -8,6 +8,15 @@ export type ManagedUser = {
   created_at: string
 }
 
+export type UserForm = {
+  username: string
+  password: string
+  role: string
+  contactName: string
+  phone: string
+  targetOperatorId: string
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -33,4 +42,19 @@ export function userRole(user: Pick<ManagedUser, 'role'>): string {
     admin: '管理员', accountant: '财务', printer_store: '打印店', user: '用户',
     network_node: '网络节点', super_admin: '超级管理员',
   } as Record<string, string>)[user.role] ?? '未知角色'
+}
+
+export function usernameFromStoredIdentifier(identifier: string): string {
+  const value = identifier.trim()
+  const at = value.indexOf('@')
+  return (at > 0 ? value.slice(0, at) : value).trim()
+}
+
+export function createUserPayload(form: UserForm): Record<string, string> {
+  const payload: Record<string, string> = {
+    username: form.username.trim(), password: form.password, role: form.role.trim(),
+    contact_name: form.contactName.trim(), phone: form.phone.trim(),
+  }
+  if (form.targetOperatorId.trim()) payload.target_tenant_id = form.targetOperatorId.trim()
+  return payload
 }
