@@ -1,0 +1,563 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+
+	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/devicecommand"
+	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
+	"github.com/besscroft/picimpact/backend/internal/services/resourcescope"
+	"github.com/gin-gonic/gin"
+	"gorm.io/datatypes"
+	"gorm.io/gorm"
+)
+
+var (
+	publishStationCommand = func(tenantID, nodeID string, envelope devicecommand.Envelope) error {
+		scope, err := resourcescope.LoadForTenant(database.DB, tenantID)
+		if err != nil {
+			return err
+		}
+		var station models.Station
+		if err := database.DB.Select("id").Where("id = ? AND tenant_id = ?", nodeID, tenantID).First(&station).Error; err != nil {
+			return err
+		}
+		clientID, err := mqttsync.ClientIDForOwner(database.DB, models.MQTTPrincipalOwnerStation, station.ID)
+		if err != nil {
+			return err
+		}
+		topic := mqttprotocol.DeviceTridentCommandTopic(scope.GroupID, clientID)
+		payloadJSON, err := json.Marshal(envelope)
+		if err != nil {
+			return fmt.Errorf("encode station command: %w", err)
+		}
+		if _, err := deviceoutbox.Enqueue(nil, deviceoutbox.Message{
+			MessageID: envelope.MessageID, OperationID: envelope.OperationID,
+			TenantID: tenantID, DeviceID: nodeID, Topic: topic, Kind: envelope.Type,
+			PayloadJSON: payloadJSON, CorrelationID: envelope.CorrelationID,
+			CausationID: envelope.CausationID, AggregateID: envelope.AggregateID,
+			Generation: envelope.Generation, AggregateSequence: envelope.AggregateSequence,
+		}); err != nil {
+			return err
+		}
+		requestDeviceCommandFlush()
+		return nil
+	}
+	broadcastStationCommand = func(tenantID, operationID, commandType string, payload map[string]interface{}) error {
+		var stations []models.Station
+		if err := database.DB.Where("tenant_id = ?", tenantID).Find(&stations).Error; err != nil {
+			return err
+		}
+		scope, err := resourcescope.LoadForTenant(database.DB, tenantID)
+		if err != nil {
+			return err
+		}
+		err = database.DB.Transaction(func(tx *gorm.DB) error {
+			for _, station := range stations {
+				clientID, err := mqttsync.ClientIDForOwner(tx, models.MQTTPrincipalOwnerStation, station.ID)
+				if err != nil {
+					return err
+				}
+				envelope, err := devicecommand.NewEnvelope(operationID, station.ID, commandType, payload)
+				if err != nil {
+					return err
+				}
+				payloadJSON, err := json.Marshal(envelope)
+				if err != nil {
+					return fmt.Errorf("encode broadcast station command: %w", err)
+				}
+				topic := mqttprotocol.DeviceTridentCommandTopic(scope.GroupID, clientID)
+				if _, err := deviceoutbox.Enqueue(tx, deviceoutbox.Message{
+					MessageID: envelope.MessageID, OperationID: envelope.OperationID,
+					TenantID: tenantID, DeviceID: station.ID, Topic: topic, Kind: envelope.Type,
+					PayloadJSON: payloadJSON, CorrelationID: envelope.CorrelationID,
+					CausationID: envelope.CausationID, AggregateID: envelope.AggregateID,
+					Generation: envelope.Generation, AggregateSequence: envelope.AggregateSequence,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err == nil {
+			requestDeviceCommandFlush()
+		}
+		return err
+	}
+)
+
+func canManageStations(role string) bool {
+	switch role {
+	case "super_admin", "admin":
+		return true
+	default:
+		return false
+	}
+}
+
+func requireStationManager(c *gin.Context) bool {
+	if !canManageStations(c.GetString("user_role")) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return false
+	}
+	return true
+}
+
+type stationCommandInput struct {
+	TenantID string                 `json:"tenant_id"`
+	Type     string                 `json:"type" binding:"required"`
+	Payload  map[string]interface{} `json:"payload"`
+}
+
+type stationCommandActor struct {
+	UserID   string
+	Role     string
+	TenantID string
+}
+
+type stationCommandDispatchError struct {
+	Status  int
+	Message string
+	Err     error
+}
+
+func (e *stationCommandDispatchError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Err != nil {
+		return e.Err.Error()
+	}
+	return e.Message
+}
+
+func stationCommandActorFromContext(c *gin.Context) stationCommandActor {
+	return stationCommandActor{
+		UserID:   c.GetString("user_id"),
+		Role:     c.GetString("user_role"),
+		TenantID: c.GetString("tenant_id"),
+	}
+}
+
+func stationScopeDB(c *gin.Context, scope string) *gorm.DB {
+	return stationScopeDBForActor(stationCommandActorFromContext(c), scope)
+}
+
+func stationScopeDBForActor(actor stationCommandActor, scope string) *gorm.DB {
+	if actor.Role == "super_admin" && scope == "all" {
+		return database.DB
+	}
+	db := database.DB
+	if strings.TrimSpace(actor.TenantID) != "" {
+		db = db.Where("tenant_id = ?", actor.TenantID)
+	}
+	return db
+}
+
+func isValidStationCommandType(commandType string) bool {
+	return devicecommand.SupportedType(commandType)
+}
+
+func resolvePersistedPricingCommandPayload(tenantID, commandType string, payload map[string]interface{}) (map[string]interface{}, error) {
+	if commandType != "config_update" || payload["config_scope"] != "pricing" {
+		return payload, nil
+	}
+	activePlan, _ := payload["active_plan"].(string)
+	activePlan, pricePlan, err := loadPersistedTenantPricePlan(database.DB, tenantID, activePlan)
+	if err != nil {
+		return nil, err
+	}
+
+	resolved := make(map[string]interface{}, len(payload)+1)
+	for key, value := range payload {
+		resolved[key] = value
+	}
+	resolved["tenant_id"] = tenantID
+	resolved["active_plan"] = activePlan
+	resolved["price_plan"] = pricePlan
+	return resolved, nil
+}
+
+func dispatchStationCommandForActor(actor stationCommandActor, stationID string, input stationCommandInput) (models.Station, devicecommand.Envelope, error) {
+	var station models.Station
+	if !canManageStations(actor.Role) {
+		return station, devicecommand.Envelope{}, &stationCommandDispatchError{Status: http.StatusForbidden, Message: "Access denied"}
+	}
+	if !isValidStationCommandType(input.Type) {
+		return station, devicecommand.Envelope{}, &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "Unsupported station command"}
+	}
+
+	db := stationScopeDBForActor(actor, "all")
+	if err := db.Where("id = ?", stationID).First(&station).Error; err != nil {
+		return station, devicecommand.Envelope{}, &stationCommandDispatchError{Status: http.StatusNotFound, Message: "Station not found", Err: err}
+	}
+	resolvedPayload, err := resolvePersistedPricingCommandPayload(station.TenantID, input.Type, input.Payload)
+	if err != nil {
+		return station, devicecommand.Envelope{}, &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "Invalid saved pricing plan", Err: err}
+	}
+
+	envelope, err := buildStationCommandEnvelope(station.ID, input.Type, resolvedPayload)
+	if err != nil {
+		return station, envelope, &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "Invalid station command", Err: err}
+	}
+	if err := publishStationCommand(station.TenantID, station.ID, envelope); err != nil {
+		return station, envelope, &stationCommandDispatchError{Status: http.StatusBadGateway, Message: "Failed to dispatch station command", Err: err}
+	}
+	return station, envelope, nil
+}
+
+func dispatchBroadcastStationCommandForActor(actor stationCommandActor, input stationCommandInput) (string, string, error) {
+	if !canManageStations(actor.Role) {
+		return "", "", &stationCommandDispatchError{Status: http.StatusForbidden, Message: "Access denied"}
+	}
+	if !isValidStationCommandType(input.Type) {
+		return "", "", &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "Unsupported station command"}
+	}
+
+	tenantID := strings.TrimSpace(actor.TenantID)
+	if actor.Role == "super_admin" && strings.TrimSpace(input.TenantID) != "" {
+		tenantID = strings.TrimSpace(input.TenantID)
+	}
+	if tenantID == "" {
+		return "", "", &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "tenant_id is required"}
+	}
+
+	if actor.Role == "super_admin" {
+		var tenant models.Tenant
+		if err := database.DB.Select("id").Where("id = ?", tenantID).First(&tenant).Error; err != nil {
+			return tenantID, "", &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "Unknown tenant", Err: err}
+		}
+	}
+	resolvedPayload, err := resolvePersistedPricingCommandPayload(tenantID, input.Type, input.Payload)
+	if err != nil {
+		return tenantID, "", &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "Invalid saved pricing plan", Err: err}
+	}
+
+	operationID := resolveEnvelopeCommandID(resolvedPayload)
+	if err := broadcastStationCommand(tenantID, operationID, input.Type, resolvedPayload); err != nil {
+		return tenantID, operationID, &stationCommandDispatchError{Status: http.StatusBadGateway, Message: "Failed to dispatch broadcast command", Err: err}
+	}
+	return tenantID, operationID, nil
+}
+
+// GetStationCommandResult returns the authoritative outbox state for one station operation.
+func GetStationCommandResult(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	stationID := strings.TrimSpace(c.Param("id"))
+	operationID := strings.TrimSpace(c.Param("operation_id"))
+	if stationID == "" || operationID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "station id and operation_id are required"})
+		return
+	}
+
+	var command models.DeviceCommandOutbox
+	if err := stationScopeDB(c, "all").
+		Where("device_id = ? AND operation_id = ?", stationID, operationID).
+		First(&command).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Station command not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load station command"})
+		return
+	}
+
+	var result map[string]interface{}
+	if len(command.ResultJSON) > 0 {
+		if err := json.Unmarshal(command.ResultJSON, &result); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Station command result is invalid"})
+			return
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"operation_id":      command.OperationID,
+		"message_id":        command.MessageID,
+		"device_id":         command.DeviceID,
+		"command_type":      command.Kind,
+		"status":            command.Status,
+		"last_error":        command.LastError,
+		"result_message_id": command.ResultMessageID,
+		"result":            result,
+	})
+}
+
+// ListStations returns all stations belonging to the current tenant
+func ListStations(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	scope := strings.TrimSpace(c.DefaultQuery("scope", "tenant"))
+	db := stationScopeDB(c, scope)
+	var stations []models.Station
+	if err := db.Order("created_at desc").Find(&stations).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch stations"})
+		return
+	}
+	if err := mqttsync.AttachStoredPrincipalsToStations(database.DB, stations); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load station MQTT credentials", "details": err.Error()})
+		return
+	}
+	sanitizeStationsMQTT(stations)
+	c.JSON(http.StatusOK, gin.H{"stations": stations})
+}
+
+// GetStationMQTTCredentials returns the station MQTT credentials for manual device provisioning.
+func GetStationMQTTCredentials(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	id := c.Param("id")
+	db := stationScopeDB(c, strings.TrimSpace(c.DefaultQuery("scope", "tenant")))
+
+	var station models.Station
+	if err := db.Where("id = ?", id).First(&station).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Station not found"})
+		return
+	}
+
+	stationList := []models.Station{station}
+	if err := mqttsync.AttachStoredPrincipalsToStations(database.DB, stationList); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load station MQTT credentials", "details": err.Error()})
+		return
+	}
+	station = stationList[0]
+	if station.MQTT == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Station MQTT credentials not found"})
+		return
+	}
+	if !station.MQTT.Enabled {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Station MQTT credentials not found"})
+		return
+	}
+	if station.MQTT.SyncStatus != models.MQTTPrincipalSyncSynced {
+		c.JSON(http.StatusConflict, gin.H{"error": "Station MQTT credentials have not been synchronized"})
+		return
+	}
+
+	credential, err := newMQTTCredentialResponse(station.MQTT)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Station MQTT credentials are invalid", "details": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"mqtt": credential})
+}
+
+// CreateStation adds a new station to the tenant
+func CreateStation(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	tenantID := GetTenantID(c)
+
+	var input struct {
+		TenantID  string   `json:"tenant_id"`
+		Name      string   `json:"name" binding:"required"`
+		Type      string   `json:"type"`
+		Location  string   `json:"location"`
+		Latitude  *float64 `json:"latitude"`
+		Longitude *float64 `json:"longitude"`
+		Config    string   `json:"config"`
+	}
+
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if c.GetString("user_role") == "super_admin" && strings.TrimSpace(input.TenantID) != "" {
+		tenantID = strings.TrimSpace(input.TenantID)
+	}
+	if tenantID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id is required"})
+		return
+	}
+	stationName, err := mqttsync.StationUsername(input.Name)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	var usernameCount int64
+	if err := database.DB.Unscoped().Model(&models.MQTTPrincipal{}).
+		Where("username = ?", stationName).Count(&usernameCount).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate station MQTT username"})
+		return
+	}
+	if usernameCount != 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "A device with this MQTT username already exists"})
+		return
+	}
+
+	station := models.Station{
+		Name:      stationName,
+		TenantID:  tenantID,
+		Type:      input.Type,
+		Location:  input.Location,
+		Latitude:  input.Latitude,
+		Longitude: input.Longitude,
+		Config:    []byte(input.Config),
+	}
+
+	var principal *models.MQTTPrincipal
+	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if createErr := tx.Create(&station).Error; createErr != nil {
+			return createErr
+		}
+		var ensureErr error
+		principal, ensureErr = mqttsync.EnsurePrincipalForStation(tx, station)
+		return ensureErr
+	}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create station and prepare MQTT credentials"})
+		return
+	}
+	if principal != nil {
+		if err := mqttsync.SyncPrincipal(c.Request.Context(), database.DB, principal); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Station created but MQTT sync failed", "details": err.Error()})
+			return
+		}
+		station.MQTT = principal
+	}
+	sanitizeStationMQTT(&station)
+
+	c.JSON(http.StatusOK, station)
+}
+
+// UpdateStation updates an existing station
+func UpdateStation(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	db := stationScopeDB(c, "all")
+	id := c.Param("id")
+
+	var station models.Station
+	if err := db.Where("id = ?", id).First(&station).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Station not found"})
+		return
+	}
+
+	var input map[string]interface{}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// Prevent updating TenantID or ID via this endpoint
+	delete(input, "tenant_id")
+	delete(input, "id")
+
+	// If config is provided as string, convert to datatypes.JSON ([]byte)
+	if config, ok := input["config"].(string); ok {
+		input["config"] = datatypes.JSON([]byte(config))
+	}
+
+	if err := db.Model(&station).Updates(input).Error; err != nil {
+		log.Printf("Failed to update station %s: %v", id, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update station"})
+		return
+	}
+	if err := db.Where("id = ?", id).First(&station).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reload updated station"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Station updated successfully"})
+}
+
+// DeleteStation removes a station
+func DeleteStation(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	db := stationScopeDB(c, "all")
+	id := c.Param("id")
+	var station models.Station
+	if err := db.Select("id").Where("id = ?", id).First(&station).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Station not found"})
+		return
+	}
+
+	if err := mqttsync.DeletePrincipalForOwner(c.Request.Context(), database.DB, models.MQTTPrincipalOwnerStation, id); err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to revoke station MQTT credentials", "details": err.Error()})
+		return
+	}
+
+	result := db.Where("id = ?", station.ID).Delete(&models.Station{})
+	if result.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete station"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Station deleted successfully"})
+}
+
+// SendStationCommand publishes a command to a single station.
+func SendStationCommand(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	var input stationCommandInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	station, _, err := dispatchStationCommandForActor(stationCommandActorFromContext(c), c.Param("id"), input)
+	if err != nil {
+		status := http.StatusInternalServerError
+		message := "Failed to dispatch station command"
+		if dispatchErr, ok := err.(*stationCommandDispatchError); ok {
+			status = dispatchErr.Status
+			message = dispatchErr.Message
+		}
+		LogSecurityEvent(c, "", "", station.TenantID, "station_command", "failed", fmt.Sprintf("station_id=%s type=%s error=%v", station.ID, input.Type, err))
+		c.JSON(status, gin.H{"error": message})
+		return
+	}
+
+	LogSecurityEvent(c, "", "", station.TenantID, "station_command", "success", fmt.Sprintf("station_id=%s type=%s", station.ID, input.Type))
+	c.JSON(http.StatusOK, gin.H{"message": "Station command dispatched"})
+}
+
+// BroadcastStationCommand publishes a command to every station in a tenant.
+func BroadcastStationCommand(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	var input stationCommandInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	tenantID, _, err := dispatchBroadcastStationCommandForActor(stationCommandActorFromContext(c), input)
+	if err != nil {
+		status := http.StatusInternalServerError
+		message := "Failed to dispatch broadcast command"
+		if dispatchErr, ok := err.(*stationCommandDispatchError); ok {
+			status = dispatchErr.Status
+			message = dispatchErr.Message
+		}
+		LogSecurityEvent(c, "", "", tenantID, "station_broadcast_command", "failed", fmt.Sprintf("type=%s error=%v", input.Type, err))
+		c.JSON(status, gin.H{"error": message})
+		return
+	}
+
+	LogSecurityEvent(c, "", "", tenantID, "station_broadcast_command", "success", fmt.Sprintf("type=%s", input.Type))
+	c.JSON(http.StatusOK, gin.H{"message": "Broadcast command dispatched"})
+}

@@ -1,0 +1,19 @@
+# Web frontend
+
+This directory is the independently deployable static admin SPA. It does not run Express, EJS, MQTT, or a database. The Go service in `../web-backend` owns those responsibilities.
+
+## Run locally
+
+```powershell
+npm ci
+$env:VITE_API_BASE_URL = 'http://127.0.0.1:8081'
+$env:VITE_WS_BASE_URL = 'ws://127.0.0.1:8081'
+npm test
+npm run typecheck
+npm run build
+npm run preview
+```
+
+Only public origins belong in `VITE_*` variables. Never put JWT signing keys, MQTT credentials, storage credentials, or payment secrets in this package.
+
+The current build is the migration shell: it verifies the independent API and realtime message boundary and renders the message bar. Existing EJS pages remain in the legacy Node application while feature-by-feature SPA migration proceeds.

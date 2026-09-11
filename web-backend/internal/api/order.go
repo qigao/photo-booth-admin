@@ -1,0 +1,513 @@
+package api
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/besscroft/picimpact/backend/internal/database"
+
+	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/gin-gonic/gin"
+)
+
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		result = append(result, value)
+	}
+	return result
+}
+
+type CreateOrderRequest struct {
+	Items []struct {
+		ImageID  string `json:"image_id" binding:"required"`
+		Quantity int    `json:"quantity" binding:"min=1"`
+		Size     string `json:"size" binding:"required"`
+	} `json:"items" binding:"required,min=1"`
+	ShippingAddress string `json:"shipping_address" binding:"required"`
+	StoreID         string `json:"store_id" binding:"required"`
+}
+
+type UpdateOrderStatusRequest struct {
+	Status string `json:"status" binding:"required,oneof=received processing printed shipped delivered"`
+}
+
+func canReadPrintOrders(role string) bool {
+	switch role {
+	case "super_admin", "admin", "printer_store", "user":
+		return true
+	default:
+		return false
+	}
+}
+
+func canListPrinterStoreDirectory(role string) bool {
+	switch role {
+	case "super_admin", "admin", "accountant", "user":
+		return true
+	default:
+		return false
+	}
+}
+
+func publishPrintOrderStatusUpdate(order *models.PrintOrder, status string) {
+	if order == nil {
+		return
+	}
+
+	payload := map[string]interface{}{
+		"type":              "order_status_update",
+		"order_id":          order.ID,
+		"status":            status,
+		"printer_device_id": order.PrinterDeviceID,
+	}
+	defaultRealtimeHub.sendToUser(order.TenantID, order.UserID, payload)
+}
+
+// CreatePrintOrder creates a new print order
+func CreatePrintOrder(c *gin.Context) {
+	var req CreateOrderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	userID := c.GetString("user_id")
+	userRole := c.GetString("user_role")
+	tenantID := GetTenantID(c)
+	isSuperAdmin := userRole == "super_admin"
+
+	// Start a transaction
+	tx := database.DB.Begin()
+
+	var tenant models.Tenant
+	if err := tx.Where("id = ?", tenantID).First(&tenant).Error; err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid tenant"})
+		return
+	}
+
+	var store models.User
+	storeQuery := tx.Where("id = ? AND role = ?", req.StoreID, "printer_store")
+	if !isSuperAdmin {
+		storeQuery = storeQuery.Where("tenant_id = ?", tenantID)
+	}
+	if err := storeQuery.First(&store).Error; err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid printer store"})
+		return
+	}
+
+	// 1. Create Album for this order
+	albumName := fmt.Sprintf("Print Order - %s", time.Now().Format("2006-01-02 15:04"))
+	album := models.Album{
+		Name:     albumName,
+		UserID:   &userID,
+		TenantID: tenantID,
+	}
+	if err := tx.Create(&album).Error; err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create print album"})
+		return
+	}
+
+	// 2. Associate images with album
+	var imageIDs []string
+	for _, item := range req.Items {
+		imageIDs = append(imageIDs, item.ImageID)
+	}
+	imageIDs = uniqueStrings(imageIDs)
+
+	var images []models.Image
+	imageQuery := tx.Where("id IN ?", imageIDs)
+	if !isSuperAdmin {
+		imageQuery = imageQuery.Where("tenant_id = ?", tenantID)
+		imageQuery = imageQuery.Where("user_id = ?", userID)
+	}
+	if err := imageQuery.Find(&images).Error; err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch images"})
+		return
+	}
+	if len(images) != len(imageIDs) {
+		tx.Rollback()
+		c.JSON(http.StatusBadRequest, gin.H{"error": "One or more images are invalid or inaccessible"})
+		return
+	}
+
+	if err := tx.Model(&album).Association("Images").Append(images); err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to add images to album"})
+		return
+	}
+
+	imageByID := make(map[string]models.Image, len(images))
+	for _, img := range images {
+		if img.StorageKey == "" {
+			tx.Rollback()
+			c.JSON(http.StatusFailedDependency, gin.H{
+				"error":    "One or more images are missing storage keys",
+				"image_id": img.ID,
+			})
+			return
+		}
+		imageByID[img.ID] = img
+	}
+
+	totalAmount := float64(0)
+	for _, item := range req.Items {
+		unitPrice, err := tenantUnitPriceForSize(tenant, item.Size)
+		if err != nil {
+			tx.Rollback()
+			if errors.Is(err, errUnsupportedPrintSize) {
+				c.JSON(http.StatusBadRequest, gin.H{
+					"error": "Unsupported print size for current tenant pricing",
+					"size":  strings.TrimSpace(item.Size),
+				})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve tenant pricing"})
+			return
+		}
+		discountRate, err := tenantDiscountRateForSizeAndQuantity(tenant, item.Size, item.Quantity)
+		if err != nil {
+			tx.Rollback()
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve tenant discount rules"})
+			return
+		}
+		totalAmount += float64(item.Quantity) * unitPrice * discountRate
+	}
+
+	order := models.PrintOrder{
+		UserID:          userID,
+		TenantID:        tenantID,
+		Status:          "created",
+		ShippingAddress: req.ShippingAddress,
+		AlbumID:         album.ID,
+		StoreID:         req.StoreID,
+		TotalAmount:     totalAmount,
+	}
+
+	var defaultPrinter models.PrinterDevice
+	if err := tx.
+		Where("tenant_id = ? AND store_id = ? AND is_default = ? AND status <> ?", tenantID, req.StoreID, true, "disabled").
+		Order("updated_at DESC").
+		First(&defaultPrinter).Error; err == nil {
+		order.PrinterDeviceID = &defaultPrinter.ID
+	}
+
+	if err := tx.Create(&order).Error; err != nil {
+		tx.Rollback()
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create order"})
+		return
+	}
+
+	for _, item := range req.Items {
+		orderItem := models.PrintOrderItem{
+			PrintOrderID: order.ID,
+			ImageID:      item.ImageID,
+			Quantity:     item.Quantity,
+			Size:         item.Size,
+		}
+		if err := tx.Create(&orderItem).Error; err != nil {
+			tx.Rollback()
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create order items"})
+			return
+		}
+
+		job := models.PrintJob{
+			TenantID:         tenantID,
+			OrderID:          order.ID,
+			PrintOrderItemID: orderItem.ID,
+			StoreID:          req.StoreID,
+			PrinterDeviceID:  order.PrinterDeviceID,
+			ImageID:          item.ImageID,
+			Copies:           item.Quantity,
+			Size:             item.Size,
+			Status:           "queued",
+		}
+		if err := tx.Create(&job).Error; err != nil {
+			tx.Rollback()
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create print jobs"})
+			return
+		}
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit order"})
+		return
+	}
+
+	payload := map[string]interface{}{
+		"type":              "new_order",
+		"order_id":          order.ID,
+		"status":            order.Status,
+		"store_id":          order.StoreID,
+		"printer_device_id": order.PrinterDeviceID,
+	}
+	defaultRealtimeHub.sendToUser(tenantID, userID, payload)
+
+	LogSecurityEvent(c, userID, "", tenantID, "order_created", "success", "Order ID: "+order.ID)
+	fmt.Printf("[CreateOrder] Success. OrderID: %s\n", order.ID)
+	c.JSON(http.StatusCreated, order)
+}
+
+// ListPrintOrders lists orders based on user role with pagination
+func ListPrintOrders(c *gin.Context) {
+	userID := c.GetString("user_id")
+	userRole := c.GetString("user_role")
+	tenantID := GetTenantID(c)
+	if !canReadPrintOrders(userRole) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to list print orders"})
+		return
+	}
+
+	var total int64
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	var orders []models.PrintOrder
+	db := database.DB.Model(&models.PrintOrder{}).Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice")
+
+	isSuperAdmin := userRole == "super_admin"
+	isAdmin := userRole == "admin" || isSuperAdmin
+	isPrinter := userRole == "printer_store"
+
+	// 1. Scoping
+	if isSuperAdmin {
+		if tID := c.Query("tenant_id"); tID != "" {
+			db = db.Where("tenant_id = ?", tID)
+		}
+	} else if isAdmin {
+		db = db.Where("tenant_id = ?", tenantID)
+	} else if isPrinter {
+		db = db.Where("tenant_id = ? AND store_id = ?", tenantID, userID)
+	} else {
+		db = db.Where("user_id = ?", userID)
+	}
+
+	// 2. Filters
+	if status := c.Query("status"); status != "" {
+		db = db.Where("status = ?", status)
+	}
+	if orderID := c.Query("order_id"); orderID != "" {
+		db = db.Where("id LIKE ?", "%"+orderID+"%")
+	}
+	if startDate := c.Query("start_date"); startDate != "" {
+		db = db.Where("created_at >= ?", startDate)
+	}
+	if endDate := c.Query("end_date"); endDate != "" {
+		db = db.Where("created_at <= ?", endDate+" 23:59:59")
+	}
+
+	// Count total records
+	db.Count(&total)
+
+	// Fetch paginated data
+	offset := (page - 1) * pageSize
+	if err := db.Order("created_at desc").Limit(pageSize).Offset(offset).Find(&orders).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch orders"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"orders":    orders,
+		"total":     total,
+		"page":      page,
+		"page_size": pageSize,
+	})
+}
+
+// GetPrintOrder details
+func GetPrintOrder(c *gin.Context) {
+	orderID := c.Param("id")
+	userID := c.GetString("user_id")
+	userRole := c.GetString("user_role")
+	tenantID := GetTenantID(c)
+	if !canReadPrintOrders(userRole) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to view this order"})
+		return
+	}
+
+	var order models.PrintOrder
+	if err := database.DB.Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice").Preload("PrintFulfillments").First(&order, "id = ?", orderID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Order not found"})
+		return
+	}
+
+	switch userRole {
+	case "super_admin":
+		// Global access.
+	case "admin":
+		if order.TenantID != tenantID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to view orders from other tenants"})
+			return
+		}
+	case "printer_store":
+		if order.TenantID != tenantID || order.StoreID != userID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to view this order"})
+			return
+		}
+	default:
+		if order.UserID != userID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to view this order"})
+			return
+		}
+	}
+
+	c.JSON(http.StatusOK, order)
+}
+
+// UpdatePrintOrderStatus updates the status of an order (Printer Store only)
+func UpdatePrintOrderStatus(c *gin.Context) {
+	orderID := c.Param("id")
+	userID := c.GetString("user_id")
+	userRole := c.GetString("user_role")
+	tenantID := GetTenantID(c)
+
+	isSuperAdmin := userRole == "super_admin"
+	isAdmin := userRole == "admin" || isSuperAdmin
+	isPrinter := userRole == "printer_store"
+
+	if !isAdmin && !isPrinter {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Only printer stores or admins can update status"})
+		return
+	}
+
+	var req UpdateOrderStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	var order models.PrintOrder
+	if err := database.DB.First(&order, "id = ?", orderID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Order not found"})
+		return
+	}
+
+	if !isSuperAdmin {
+		if order.TenantID != tenantID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to update orders from other tenants"})
+			return
+		}
+
+		if isPrinter && order.StoreID != userID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Printer stores can only update their own assigned orders"})
+			return
+		}
+	}
+
+	// Validate State Transition
+	if !isValidTransition(order.Status, req.Status) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid status transition from " + order.Status + " to " + req.Status})
+		return
+	}
+
+	if err := database.DB.Model(&order).Update("status", req.Status).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update order status"})
+		return
+	}
+	order.Status = req.Status
+
+	publishPrintOrderStatusUpdate(&order, req.Status)
+
+	c.JSON(http.StatusOK, order)
+}
+
+func isValidTransition(current, next string) bool {
+	// Simple graph
+	// created -> paid -> received -> processing -> printed -> shipped -> delivered
+
+	transitions := map[string][]string{
+		"created":    {"paid", "received"},
+		"paid":       {"received"},
+		"received":   {"processing", "created"}, // Maybe send back to created if error?
+		"processing": {"printed", "received"},
+		"printed":    {"shipped", "processing"},
+		"shipped":    {"delivered", "shipped"}, // Idempotent
+		"delivered":  {},
+	}
+
+	validNexts, ok := transitions[current]
+	if !ok {
+		return false
+	}
+
+	for _, s := range validNexts {
+		if s == next {
+			return true
+		}
+	}
+	// Allow admin/printer to force any state? No, stick to graph for now.
+	// Actually, maybe allow 'cancelled' from anywhere?
+	if next == "cancelled" {
+		return true
+	}
+
+	return false
+}
+
+// ListPrinterStores returns all users with the printer_store role across all tenants
+func ListPrinterStores(c *gin.Context) {
+	userRole := c.GetString("user_role")
+	tenantID := GetTenantID(c)
+	if !canListPrinterStoreDirectory(userRole) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Not authorized to list printer stores"})
+		return
+	}
+
+	var stores []models.User
+	query := database.DB.Where("role = ?", "printer_store")
+	if userRole == "super_admin" {
+		if targetTenantID := c.Query("tenant_id"); targetTenantID != "" {
+			query = query.Where("tenant_id = ?", targetTenantID)
+		}
+	} else {
+		query = query.Where("tenant_id = ?", tenantID)
+	}
+
+	if err := query.Find(&stores).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch stores"})
+		return
+	}
+
+	// Sanitize - only return necessary info
+	type StoreInfo struct {
+		ID      string `json:"id"`
+		Email   string `json:"email"`
+		Name    string `json:"name"`
+		Address string `json:"address"`
+	}
+
+	res := make([]StoreInfo, len(stores))
+	for i, s := range stores {
+		name := s.Email
+		if s.Email != "" {
+			name = s.Email // Placeholder, could use a Name field if added to User
+		}
+		res[i] = StoreInfo{
+			ID:      s.ID,
+			Email:   s.Email,
+			Name:    name,
+			Address: s.Address,
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{"stores": res})
+}

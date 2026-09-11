@@ -1,0 +1,660 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/devicecommand"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+)
+
+func setupStationTestRouter(t *testing.T) (*gin.Engine, string) {
+	t.Helper()
+	startFlowieMock(t)
+	t.Setenv("RUSTFS_ADMIN_SYNC_ENABLED", "")
+	gin.SetMode(gin.TestMode)
+	r := gin.Default()
+
+	db, _ := database.NewTestConnection()
+	database.DB = db
+	database.ConfigDB = db
+	db.AutoMigrate(&models.SystemConfig{}, &models.Tenant{}, &models.Station{}, &models.MQTTPrincipal{}, &models.StoragePrincipal{}, &models.AuditLog{}, &models.DeviceCommandOutbox{})
+	db.Exec("DELETE FROM audit_logs")
+	db.Exec("DELETE FROM stations")
+	db.Exec("DELETE FROM tenants")
+
+	tenant := models.Tenant{
+		ID: "t1", Slug: "t1", Name: "Tenant 1",
+		RegionID: "beijing", GroupID: "great-wall",
+	}
+	db.Create(&tenant)
+
+	return r, tenant.ID
+}
+
+func withStationActor(tenantID, role string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Set("tenant_id", tenantID)
+		c.Set("user_role", role)
+		c.Set("user_id", "actor-1")
+		c.Set("email", role+"@example.com")
+		c.Next()
+	}
+}
+
+func TestListStations(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	r.GET("/api/tenant/stations", withStationActor(tenantID, "admin"), ListStations)
+
+	database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID})
+	principal := models.MQTTPrincipal{
+		ID:         "mqtt-station-s1",
+		TenantID:   tenantID,
+		OwnerType:  models.MQTTPrincipalOwnerStation,
+		OwnerID:    "s1",
+		Username:   "s1",
+		Password:   "station-secret-2026",
+		Enabled:    true,
+		SyncStatus: models.MQTTPrincipalSyncDisabled,
+	}
+	assert.NoError(t, database.DB.Create(&principal).Error)
+	assert.NoError(t, mqttsync.SyncPrincipal(context.Background(), database.DB, &principal))
+	t.Setenv("FLOWIE_DEFAULT_DOMAIN_PASSWORD", "unavailable-during-list")
+
+	req, _ := http.NewRequest("GET", "/api/tenant/stations", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var resp struct {
+		Stations []models.Station `json:"stations"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &resp)
+	assert.NotEmpty(t, resp.Stations)
+	if assert.NotNil(t, resp.Stations[0].MQTT) {
+		assert.Empty(t, resp.Stations[0].MQTT.Username)
+		assert.Empty(t, resp.Stations[0].MQTT.Password)
+	}
+}
+
+func TestGetStationMQTTCredentials(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	r.GET("/api/tenant/stations/:id/mqtt-credentials", withStationActor(tenantID, "admin"), GetStationMQTTCredentials)
+
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	principal := models.MQTTPrincipal{
+		ID:         "mqtt-station-s1",
+		TenantID:   tenantID,
+		OwnerType:  models.MQTTPrincipalOwnerStation,
+		OwnerID:    "s1",
+		Username:   "s1",
+		Password:   "station-secret-2026",
+		Enabled:    true,
+		SyncStatus: models.MQTTPrincipalSyncSynced,
+	}
+	assert.NoError(t, database.DB.Create(&principal).Error)
+	assert.NoError(t, mqttsync.SyncPrincipal(context.Background(), database.DB, &principal))
+	t.Setenv("FLOWIE_DEFAULT_DOMAIN_PASSWORD", "unavailable-during-credential-read")
+
+	req, _ := http.NewRequest("GET", "/api/tenant/stations/s1/mqtt-credentials", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var resp struct {
+		MQTT mqttCredentialResponse `json:"mqtt"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, "s1", resp.MQTT.Username)
+	assert.Equal(t, "mqtt-station-s1", resp.MQTT.ClientID)
+	assert.Equal(t, principal.Password, resp.MQTT.Token)
+	assert.True(t, strings.HasPrefix(resp.MQTT.Token, "flw_mqtt_v1_"))
+}
+
+func TestGetStationMQTTCredentialsDoesNotRepairFlowieDrift(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	r.GET("/api/tenant/stations/:id/mqtt-credentials", withStationActor(tenantID, "admin"), GetStationMQTTCredentials)
+
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	assert.NoError(t, database.DB.Create(&models.MQTTPrincipal{
+		ID:         "mqtt-station-s1",
+		TenantID:   tenantID,
+		OwnerType:  models.MQTTPrincipalOwnerStation,
+		OwnerID:    "s1",
+		Username:   "s1",
+		Password:   "station-secret-2026",
+		Enabled:    true,
+		SyncStatus: models.MQTTPrincipalSyncSynced,
+	}).Error)
+
+	req, _ := http.NewRequest("GET", "/api/tenant/stations/s1/mqtt-credentials", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var resp struct {
+		MQTT mqttCredentialResponse `json:"mqtt"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, "s1", resp.MQTT.Username)
+	assert.Equal(t, "mqtt-station-s1", resp.MQTT.ClientID)
+	assert.Equal(t, "station-secret-2026", resp.MQTT.Token)
+
+	var principal models.MQTTPrincipal
+	assert.NoError(t, database.DB.First(&principal, "id = ?", "mqtt-station-s1").Error)
+	assert.Equal(t, "station-secret-2026", principal.Password)
+	assert.Equal(t, models.MQTTPrincipalSyncSynced, principal.SyncStatus)
+	assert.Nil(t, principal.LastSyncError)
+}
+
+func TestGetStationMQTTCredentialsRejectsUnsynchronizedStoredPrincipal(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	r.GET("/api/tenant/stations/:id/mqtt-credentials", withStationActor(tenantID, "admin"), GetStationMQTTCredentials)
+
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	principal := models.MQTTPrincipal{
+		ID: "mqtt-station-s1", TenantID: tenantID, OwnerType: models.MQTTPrincipalOwnerStation,
+		OwnerID: "s1", Username: "s1", Password: "stale-token", Enabled: true,
+		SyncStatus: models.MQTTPrincipalSyncPending,
+	}
+	assert.NoError(t, database.DB.Create(&principal).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/tenant/stations/s1/mqtt-credentials", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	var stored models.MQTTPrincipal
+	assert.NoError(t, database.DB.First(&stored, "id = ?", principal.ID).Error)
+	assert.Equal(t, models.MQTTPrincipalSyncPending, stored.SyncStatus)
+	assert.Equal(t, "stale-token", stored.Password)
+}
+
+func TestUpdateStationDoesNotSynchronizeExistingPrincipal(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	r.PUT("/api/tenant/stations/:id", withStationActor(tenantID, "super_admin"), UpdateStation)
+
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	principal := models.MQTTPrincipal{
+		ID: "mqtt-station-s1", TenantID: tenantID, OwnerType: models.MQTTPrincipalOwnerStation,
+		OwnerID: "s1", Username: "s1", Password: "stored-token", Enabled: true,
+		SyncStatus: models.MQTTPrincipalSyncSynced,
+	}
+	assert.NoError(t, database.DB.Create(&principal).Error)
+	t.Setenv("FLOWIE_DEFAULT_DOMAIN_PASSWORD", "unavailable-during-station-update")
+
+	req := httptest.NewRequest(http.MethodPut, "/api/tenant/stations/s1", bytes.NewBufferString(`{"location":"Hall B"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var station models.Station
+	assert.NoError(t, database.DB.First(&station, "id = ?", "s1").Error)
+	assert.Equal(t, "Hall B", station.Location)
+	var stored models.MQTTPrincipal
+	assert.NoError(t, database.DB.First(&stored, "id = ?", principal.ID).Error)
+	assert.Equal(t, models.MQTTPrincipalSyncSynced, stored.SyncStatus)
+}
+
+func TestCreateStation(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	r.POST("/api/tenant/stations", withStationActor(tenantID, "admin"), CreateStation)
+
+	t.Run("Create success", func(t *testing.T) {
+		input := map[string]string{
+			"name":   "new-station",
+			"type":   "booth",
+			"config": "{}",
+		}
+		body, _ := json.Marshal(input)
+		req, _ := http.NewRequest("POST", "/api/tenant/stations", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+
+		var station models.Station
+		err := database.DB.Where("name = ?", "new-station").First(&station).Error
+		assert.NoError(t, err)
+
+		var principal models.MQTTPrincipal
+		assert.NoError(t, database.DB.Where("owner_type = ? AND owner_id = ?", models.MQTTPrincipalOwnerStation, station.ID).First(&principal).Error)
+		assert.Equal(t, "new-station", principal.Username)
+		assert.Equal(t, models.MQTTPrincipalSyncSynced, principal.SyncStatus)
+		assert.NotContains(t, w.Body.String(), principal.Password)
+		assert.Contains(t, w.Body.String(), `"password":""`)
+
+	})
+
+	t.Run("Reject invalid MQTT username", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]string{
+			"name": "Invalid Station", "type": "booth", "config": "{}",
+		})
+		req, _ := http.NewRequest("POST", "/api/tenant/stations", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "device name must be")
+		var count int64
+		assert.NoError(t, database.DB.Model(&models.Station{}).Where("name = ?", "Invalid Station").Count(&count).Error)
+		assert.Zero(t, count)
+	})
+
+	t.Run("Generate client_id internally", func(t *testing.T) {
+		body, _ := json.Marshal(map[string]string{
+			"name": "generated-client", "type": "booth", "config": "{}",
+		})
+		req, _ := http.NewRequest("POST", "/api/tenant/stations", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		var station models.Station
+		assert.NoError(t, database.DB.Where("name = ?", "generated-client").First(&station).Error)
+		var principal models.MQTTPrincipal
+		assert.NoError(t, database.DB.Where("owner_type = ? AND owner_id = ?", models.MQTTPrincipalOwnerStation, station.ID).First(&principal).Error)
+		assert.NotEmpty(t, principal.ID)
+		assert.NotEqual(t, principal.Username, principal.ID)
+	})
+}
+
+func TestListStationsScopeAllForSuperAdmin(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	secondTenant := models.Tenant{ID: "t2", Slug: "t2", Name: "Tenant 2", RegionID: "shanghai", GroupID: "bund"}
+	assert.NoError(t, database.DB.Create(&secondTenant).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s2", Name: "S2", TenantID: secondTenant.ID}).Error)
+
+	r.GET("/api/tenant/stations", withStationActor(tenantID, "super_admin"), ListStations)
+
+	req, _ := http.NewRequest("GET", "/api/tenant/stations?scope=all", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var resp struct {
+		Stations []models.Station `json:"stations"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Len(t, resp.Stations, 2)
+}
+
+func TestSendStationCommand(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	otherTenant := models.Tenant{ID: "t2", Slug: "t2", Name: "Tenant 2", RegionID: "shanghai", GroupID: "bund"}
+	assert.NoError(t, database.DB.Create(&otherTenant).Error)
+	assert.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}))
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s2", Name: "S2", TenantID: otherTenant.ID}).Error)
+
+	originalPublish := publishStationCommand
+	defer func() { publishStationCommand = originalPublish }()
+
+	var publishedTenantID, publishedNodeID string
+	var publishedPayload devicecommand.Envelope
+	publishStationCommand = func(tenantID, nodeID string, envelope devicecommand.Envelope) error {
+		publishedTenantID = tenantID
+		publishedNodeID = nodeID
+		publishedPayload = envelope
+		return nil
+	}
+
+	r.POST("/api/tenant/stations/:id/command", withStationActor(tenantID, "admin"), SendStationCommand)
+
+	body, _ := json.Marshal(map[string]interface{}{
+		"type": "restart_app",
+		"payload": map[string]interface{}{
+			"reason": "test",
+		},
+	})
+	req, _ := http.NewRequest("POST", "/api/tenant/stations/s1/command", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, tenantID, publishedTenantID)
+	assert.Equal(t, "s1", publishedNodeID)
+	assert.Equal(t, "restart_app", publishedPayload.Type)
+	assert.Equal(t, "test", publishedPayload.Payload["reason"])
+	assert.NotEmpty(t, publishedPayload.OperationID)
+	assert.Equal(t, publishedPayload.OperationID+":s1", publishedPayload.MessageID)
+
+	reqOther, _ := http.NewRequest("POST", "/api/tenant/stations/s2/command", bytes.NewReader(body))
+	reqOther.Header.Set("Content-Type", "application/json")
+	wOther := httptest.NewRecorder()
+	r.ServeHTTP(wOther, reqOther)
+	assert.Equal(t, http.StatusNotFound, wOther.Code)
+}
+
+func TestGetStationCommandResultReturnsAuthoritativeOutboxResult(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	assert.NoError(t, database.DB.Create(&models.DeviceCommandOutbox{
+		MessageID: "operation-1:s1", OperationID: "operation-1", TenantID: tenantID,
+		DeviceID: "s1", Topic: "booth/groups/great-wall/devices/s1/trident/command",
+		Kind: "screensaver.list", PayloadJSON: []byte(`{"schema":"picimpact.station.command.v1"}`),
+		Status: models.DeviceCommandOutboxApplied, ResultMessageID: "operation-1:s1:applied",
+		ResultJSON: []byte(`{"event_type":"device.command.applied","command_type":"screensaver.list","success":true,"output":{"screensavers":[]}}`),
+	}).Error)
+
+	r.GET("/api/tenant/stations/:id/commands/:operation_id", withStationActor(tenantID, "admin"), GetStationCommandResult)
+	req := httptest.NewRequest(http.MethodGet, "/api/tenant/stations/s1/commands/operation-1", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var response struct {
+		OperationID string                 `json:"operation_id"`
+		CommandType string                 `json:"command_type"`
+		Status      string                 `json:"status"`
+		Result      map[string]interface{} `json:"result"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, "operation-1", response.OperationID)
+	assert.Equal(t, "screensaver.list", response.CommandType)
+	assert.Equal(t, models.DeviceCommandOutboxApplied, response.Status)
+	assert.Equal(t, "device.command.applied", response.Result["event_type"])
+}
+
+func TestGetStationCommandResultDoesNotCrossTenantBoundary(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	assert.NoError(t, database.DB.Create(&models.DeviceCommandOutbox{
+		MessageID: "operation-other:s2", OperationID: "operation-other", TenantID: "tenant-other",
+		DeviceID: "s2", Topic: "booth/groups/bund/devices/s2/trident/command",
+		Kind: "package_sync", PayloadJSON: []byte(`{"schema":"picimpact.station.command.v1"}`),
+		Status: models.DeviceCommandOutboxApplied,
+	}).Error)
+
+	r.GET("/api/tenant/stations/:id/commands/:operation_id", withStationActor(tenantID, "admin"), GetStationCommandResult)
+	req := httptest.NewRequest(http.MethodGet, "/api/tenant/stations/s2/commands/operation-other", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestStationCommandTypeAllowlistCoversTridentCommands(t *testing.T) {
+	allowed := []string{
+		"start_app",
+		"stop_app",
+		"restart_app",
+		"status_app",
+		"package_sync",
+		"print",
+		"config_update",
+		"photo_templates.sync",
+		"photo_templates.delete",
+		"screensaver.list",
+		"screensaver.delete",
+		"background.list",
+		"background.delete",
+	}
+
+	for _, commandType := range allowed {
+		assert.True(t, isValidStationCommandType(commandType), commandType)
+	}
+
+	for _, removed := range []string{
+		"start", "stop", "restart", "reboot_app", "status", "process", "upgrade",
+		"command", "photo_templates.list", "photo_templates.enable", "photo_templates.disable",
+	} {
+		assert.False(t, isValidStationCommandType(removed), removed)
+	}
+}
+
+func TestBroadcastStationCommandSuperAdminOverride(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	assert.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}))
+
+	originalBroadcast := broadcastStationCommand
+	defer func() { broadcastStationCommand = originalBroadcast }()
+
+	var publishedTenantID string
+	var publishedOperationID, publishedType string
+	var publishedPayload map[string]interface{}
+	broadcastStationCommand = func(targetTenantID, operationID, commandType string, payload map[string]interface{}) error {
+		publishedTenantID = targetTenantID
+		publishedOperationID = operationID
+		publishedType = commandType
+		publishedPayload = payload
+		return nil
+	}
+
+	r.POST("/api/tenant/stations/commands/broadcast", withStationActor(tenantID, "super_admin"), BroadcastStationCommand)
+
+	body, _ := json.Marshal(map[string]interface{}{
+		"tenant_id": tenantID,
+		"type":      "config_update",
+		"payload": map[string]interface{}{
+			"message": "hello",
+		},
+	})
+	req, _ := http.NewRequest("POST", "/api/tenant/stations/commands/broadcast", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, tenantID, publishedTenantID)
+	assert.Equal(t, "config_update", publishedType)
+	assert.Equal(t, "hello", publishedPayload["message"])
+	assert.NotEmpty(t, publishedOperationID)
+}
+
+func TestSendStationCommandHandlesDispatchFailure(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	assert.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}))
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+
+	originalPublish := publishStationCommand
+	defer func() { publishStationCommand = originalPublish }()
+	publishStationCommand = func(tenantID, nodeID string, envelope devicecommand.Envelope) error {
+		return errors.New("broker unavailable")
+	}
+
+	r.POST("/api/tenant/stations/:id/command", withStationActor(tenantID, "admin"), SendStationCommand)
+
+	body, _ := json.Marshal(map[string]interface{}{"type": "restart_app"})
+	req, _ := http.NewRequest("POST", "/api/tenant/stations/s1/command", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadGateway, w.Code)
+}
+
+func TestSendStationPricingCommandUsesPersistedPlan(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	assert.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}))
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+
+	stored, err := marshalTenantPricePlans(map[string]TenantPricePlan{
+		"standard": {
+			Note: "数据库方案",
+			Currencies: map[string]TenantCurrencyPriceRule{
+				"CNY": {
+					Price: 9,
+					DiscountRules: []TenantSizeDiscountRule{
+						{MinQuantity: 1, DiscountRate: 1},
+						{MinQuantity: 3, DiscountRate: 0.8},
+					},
+				},
+			},
+		},
+	})
+	assert.NoError(t, err)
+	assert.NoError(t, database.DB.Model(&models.Tenant{}).Where("id = ?", tenantID).Update("price_plans", stored).Error)
+
+	originalPublish := publishStationCommand
+	defer func() { publishStationCommand = originalPublish }()
+	var published devicecommand.Envelope
+	publishStationCommand = func(_ string, _ string, envelope devicecommand.Envelope) error {
+		published = envelope
+		return nil
+	}
+
+	r.POST("/api/tenant/stations/:id/command", withStationActor(tenantID, "admin"), SendStationCommand)
+	body := []byte(`{"type":"config_update","payload":{"id":"pricing-1","config_scope":"pricing","active_plan":"standard","price_plan":{"note":"前端模板","currencies":{"CNY":{"price":5,"discount_rules":[{"min_quantity":1,"discount_rate":1}]}}}}}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/tenant/stations/s1/command", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	rawPayload, err := json.Marshal(published.Payload)
+	assert.NoError(t, err)
+	var payload struct {
+		ActivePlan string          `json:"active_plan"`
+		PricePlan  TenantPricePlan `json:"price_plan"`
+	}
+	assert.NoError(t, json.Unmarshal(rawPayload, &payload))
+	assert.Equal(t, "standard", payload.ActivePlan)
+	assert.Equal(t, "数据库方案", payload.PricePlan.Note)
+	assert.Equal(t, 9.0, payload.PricePlan.Currencies["CNY"].Price)
+}
+
+func TestSendStationPricingCommandRejectsUnsavedPlan(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	assert.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}))
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+
+	originalPublish := publishStationCommand
+	defer func() { publishStationCommand = originalPublish }()
+	published := false
+	publishStationCommand = func(_ string, _ string, _ devicecommand.Envelope) error {
+		published = true
+		return nil
+	}
+
+	r.POST("/api/tenant/stations/:id/command", withStationActor(tenantID, "admin"), SendStationCommand)
+	body := []byte(`{"type":"config_update","payload":{"id":"pricing-1","config_scope":"pricing","active_plan":"standard","price_plan":{"note":"默认模板","currencies":{"CNY":{"price":5,"discount_rules":[{"min_quantity":1,"discount_rate":1}]}}}}}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/tenant/stations/s1/command", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.False(t, published)
+}
+
+func TestStationHandlersRejectNonAdminRoles(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+
+	body, _ := json.Marshal(map[string]interface{}{
+		"name":   "User Created Station",
+		"type":   "booth",
+		"config": "{}",
+	})
+	commandBody, _ := json.Marshal(map[string]interface{}{"type": "restart_app"})
+
+	type scenario struct {
+		role    string
+		path    string
+		method  string
+		body    []byte
+		handler gin.HandlerFunc
+	}
+
+	scenarios := []scenario{
+		{role: "user", path: "/api/tenant/stations/list", method: http.MethodGet, handler: ListStations},
+		{role: "accountant", path: "/api/tenant/stations/create", method: http.MethodPost, body: body, handler: CreateStation},
+		{role: "printer_store", path: "/api/tenant/stations/s1/update", method: http.MethodPut, body: []byte(`{"name":"Nope"}`), handler: UpdateStation},
+		{role: "user", path: "/api/tenant/stations/s1/delete", method: http.MethodDelete, handler: DeleteStation},
+		{role: "accountant", path: "/api/tenant/stations/s1/command", method: http.MethodPost, body: commandBody, handler: SendStationCommand},
+		{role: "printer_store", path: "/api/tenant/stations/commands/broadcast", method: http.MethodPost, body: commandBody, handler: BroadcastStationCommand},
+	}
+
+	for _, scenario := range scenarios {
+		t.Run(scenario.role+" "+scenario.method+" "+scenario.path, func(t *testing.T) {
+			r.Handle(scenario.method, scenario.path, withStationActor(tenantID, scenario.role), scenario.handler)
+
+			req, _ := http.NewRequest(scenario.method, scenario.path, bytes.NewReader(scenario.body))
+			if len(scenario.body) > 0 {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusForbidden, w.Code)
+		})
+	}
+}
+
+func TestUpdateAndDeleteStationRejectCrossTenantAdminAccess(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+
+	otherTenant := models.Tenant{ID: "t2", Slug: "t2", Name: "Tenant 2", RegionID: "shanghai", GroupID: "bund"}
+	assert.NoError(t, database.DB.Create(&otherTenant).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s-other", Name: "Other", TenantID: otherTenant.ID}).Error)
+	assert.NoError(t, database.DB.Create(&models.MQTTPrincipal{
+		ID:         "mqtt-s-other",
+		TenantID:   otherTenant.ID,
+		OwnerType:  models.MQTTPrincipalOwnerStation,
+		OwnerID:    "s-other",
+		Username:   "s-other",
+		Password:   "other-secret-2026",
+		Enabled:    true,
+		SyncStatus: models.MQTTPrincipalSyncDisabled,
+	}).Error)
+	assert.NoError(t, database.DB.Create(&models.StoragePrincipal{
+		ID:                  "storage-s-other",
+		TenantID:            otherTenant.ID,
+		OwnerType:           models.StoragePrincipalOwnerStation,
+		OwnerID:             "s-other",
+		AccessKey:           "s-other",
+		SecretKeyCiphertext: "other-secret",
+		SyncStatus:          models.StoragePrincipalSyncDisabled,
+	}).Error)
+
+	r.PUT("/api/tenant/stations/:id", withStationActor(tenantID, "admin"), UpdateStation)
+	r.DELETE("/api/tenant/stations/:id", withStationActor(tenantID, "admin"), DeleteStation)
+
+	req, _ := http.NewRequest(http.MethodPut, "/api/tenant/stations/s-other", bytes.NewReader([]byte(`{"name":"Mutated"}`)))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+
+	var untouched models.Station
+	assert.NoError(t, database.DB.First(&untouched, "id = ?", "s-other").Error)
+	assert.Equal(t, "Other", untouched.Name)
+
+	req, _ = http.NewRequest(http.MethodDelete, "/api/tenant/stations/s-other", nil)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+
+	var count int64
+	assert.NoError(t, database.DB.Model(&models.Station{}).Where("id = ?", "s-other").Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+	assert.NoError(t, database.DB.Model(&models.MQTTPrincipal{}).Where("owner_type = ? AND owner_id = ?", models.MQTTPrincipalOwnerStation, "s-other").Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+	assert.NoError(t, database.DB.Model(&models.StoragePrincipal{}).Where("owner_type = ? AND owner_id = ?", models.StoragePrincipalOwnerStation, "s-other").Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+}

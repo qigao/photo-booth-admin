@@ -2,7 +2,15 @@
 
 See [the design and delivery roadmap](docs/design.md) for planned device management, MQTT connectivity, orders, payment analysis and operations.
 
-A responsive photo-booth admin dashboard built with TypeScript, Express, EJS, HTMX, Alpine.js, Tailwind CSS 4 and daisyUI 5.
+A photo-booth admin product with three independently deployable units: the Taro miniapp, a React/Vite web frontend, and a Go web backend based on the PicImpact MQTT implementation. The existing Node/Express/EJS application remains as a migration source while the SPA and Go API reach parity.
+
+## Independent deployment
+
+- `miniapp/` builds native WeChat and Alipay packages. It contains only public API configuration; platform and backend secrets stay server-side.
+- `web-frontend/` builds a static `dist/` artifact for its own CDN or web server. It calls the separately deployed backend through `VITE_API_BASE_URL` and `VITE_WS_BASE_URL`.
+- `web-backend/` builds the Go HTTP/MQTT service for its own server/container. It owns the database, storage, payments, MQTT credentials, ACLs, outbox and realtime WebSocket.
+
+See [the independent deployment boundary](docs/architecture/independent-deployment.md) and [the MQTT upgrade contract](docs/architecture/mqtt-upgrade-contract.md). The Go source was copied from `C:\projects\photo-booth\PicImpact\backend` without its local `.env`, databases, uploads, caches or binaries; that reference checkout is not modified.
 
 ## Run
 
@@ -25,18 +33,18 @@ When editing templates or the theme, run `npm run watch:css` in a second termina
 - `npm run typecheck` checks server, client and test types with strict mode.
 - `npm run build` checks types and compiles all application assets.
 - `npm test` runs the HTTP integration test using `tsx`.
-- `src/server.ts` is the server entry point; `src/types.ts` defines booking and booth types.
-- Server modules compile to `dist/` as Node ESM. `node dist/server.js` runs a previously built server without rebuilding.
-- `src/client/app.ts` compiles to `public/app.js`, a regular deferred browser script using the existing Alpine global.
-- Generated JavaScript, source maps and `public/components.css` are git-ignored. EJS templates retain their inline Alpine expressions.
+- `legacy-node/src/server.ts` is the legacy server entry point; `legacy-node/src/types.ts` defines booking and booth types.
+- Legacy server modules compile to `legacy-node/dist/` as Node ESM. `npm start` runs that previously built server after the normal build.
+- `legacy-node/src/client/app.ts` compiles to `legacy-node/public/app.js`, a regular deferred browser script using the existing Alpine global.
+- Generated legacy JavaScript, source maps and CSS are git-ignored. EJS templates retain their inline Alpine expressions.
 
-The compiled server expects `views/`, `public/`, `node_modules/` and `data/` alongside `dist/` in the project root. Keep that layout when packaging it. TypeScript types do not replace runtime validation of submitted form values.
+The legacy compiled server expects `legacy-node/views/`, `legacy-node/public/`, root `node_modules/` and root `data/` alongside `legacy-node/dist/`. Keep that layout only for the rollback/migration runtime. TypeScript types do not replace runtime validation of submitted form values.
 
 ## UI architecture
 
 - daisyUI supplies buttons, cards, form inputs/selects, tables, status badges, alerts and the native dialog's modal styling.
-- `src/styles.css` configures Tailwind source scanning and the shared `frame` daisyUI theme. Change its tokens to customize component colors and radii.
-- `public/styles.css` retains the studio layout, typography, responsive rules and decorative artwork.
+- `legacy-node/src/styles.css` configures Tailwind source scanning and the shared `frame` daisyUI theme. Change its tokens to customize component colors and radii.
+- `legacy-node/public/styles.css` retains the studio layout, typography, responsive rules and decorative artwork.
 - Alpine.js controls navigation and opens/closes the native dialog; HTMX continues to request server-rendered booking fragments and submit forms.
 
 ## Features
@@ -82,11 +90,11 @@ Orders come from MQTT reports and include authenticated machine IDs and photo re
 
 Payment processing, real hardware integration, account recovery/MFA and PicImpact integration are not implemented. This is a single-host foundation, not a horizontally scaled deployment. For HTTPS deployment set `NODE_ENV=production` and `FRAME_PUBLIC_ORIGIN=https://your-host` (origin only) behind an HTTPS reverse proxy; cookies are then Secure. Back up SQLite consistently using SQLite backup tooling or stop the process before copying the database; WAL files may contain recent writes. Restrict access to the database and backups because they contain account and booking data. Fonts use Google Fonts with local sans-serif fallbacks; scripts are served locally.
 
-`src/app.ts` owns HTTP routes; `src/auth.ts` owns authentication/authorization middleware; `src/database.ts` owns migrations; `src/store.ts` owns scoped persistence; `src/manage.ts` owns operator commands; `src/booths.ts` holds illustrative inventory. `views/` holds server-rendered pages and fragments; `public/` holds CSS and generated browser assets.
+The legacy Node application remains rooted at `src/`, `views/` and `public/` until the migration is complete. Its paths are not the deployment contract for the new products. Go backend ownership is documented in [`web-backend/README.md`](web-backend/README.md), and the SPA ownership in [`web-frontend/README.md`](web-frontend/README.md).
 
 References: [HTMX documentation](https://htmx.org/docs/), [Alpine state](https://alpinejs.dev/directives/data), and [daisyUI with the Tailwind CLI](https://daisyui.com/docs/install/cli/).
 
-All authenticated pages share `views/partials/sidebar.ejs`, `topbar.ejs` and `icons.ejs`, including Devices, Locations and Audit. Navigation consistently shows icons, active-page markers and the mobile menu.
+All legacy authenticated pages share `legacy-node/views/partials/sidebar.ejs`, `topbar.ejs` and `icons.ejs`, including Devices, Locations and Audit. Navigation consistently shows icons, active-page markers and the mobile menu.
 
 Locations and Overview share Leaflet maps and fleet status cards. Overview is read-only. Authorized users manage addresses, pins, WGS84 coordinates and venue status through the Locations map and dialogs. See [location maps and provider configuration](docs/location-maps.md).
 

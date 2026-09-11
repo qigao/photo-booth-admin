@@ -1,0 +1,194 @@
+{
+  "tenants": [
+    {
+      "name": "Global Admin Org",
+      "slug": "admin-org",
+      "description": "System administration organization"
+    },
+    {
+      "name": "Dream Photo Booth",
+      "slug": "dream-booth",
+      "region_id": "us-west",
+      "group_id": "dream-booth",
+      "description": "Premium photo booth distributor"
+    },
+    {
+      "name": "PicImpact Default",
+      "slug": "default",
+      "region_id": "local",
+      "group_id": "default",
+      "description": "Default organization for new installations"
+    }
+  ],
+  "users": [
+    {
+      "email": "disty@my-photo.xyz",
+      "password": "password123",
+      "tenant_slug": "dream-booth",
+      "role": "admin"
+    },
+    {
+      "email": "customer@my-photo.xyz",
+      "password": "password123",
+      "tenant_slug": "dream-booth",
+      "role": "user"
+    },
+    {
+      "email": "admin@my-photo.xyz",
+      "password": "password123",
+      "tenant_slug": "default",
+      "role": "admin"
+    },
+    {
+      "email": "store@my-photo.xyz",
+      "password": "password123",
+      "tenant_slug": "default",
+      "role": "printer_store"
+    },
+    {
+      "email": "store2@my-photo.xyz",
+      "password": "password123",
+      "tenant_slug": "dream-booth",
+      "role": "printer_store"
+    }
+  ],
+  "stations": [
+    {
+      "name": "Vegas Star Booth",
+      "identifier": "SN-VEGAS-777",
+      "tenant_slug": "dream-booth",
+      "type": "booth",
+      "location": "Mandalay Bay Hotel, Main Lobby",
+      "config": {
+        "camera_model": "Sony Alpha A7 IV",
+        "printer_model": "DNP DS620",
+        "screen_res": "3840x2160",
+        "ui_theme": "neon-night",
+        "led_strip_color": "#ff00ff",
+        "payment_enabled": true,
+        "supported_languages": ["en", "es", "cn"]
+      }
+    },
+    {
+      "name": "Classic Vintage Booth",
+      "identifier": "SN-VINTAGE-001",
+      "tenant_slug": "dream-booth",
+      "type": "booth",
+      "location": "Historic Downtown Cafe",
+      "config": {
+        "camera_model": "Canon EOS R5",
+        "printer_model": "Mitsubishi CP-D70DW",
+        "screen_res": "1920x1080",
+        "ui_theme": "retro-sepia",
+        "led_strip_color": "#ffcc00",
+        "payment_enabled": false,
+        "supported_languages": ["en", "fr"]
+      }
+    }
+  ],
+  "images": [
+    {
+      "title": "Neon Night Party",
+      "url": "https://images.unsplash.com/photo-1514525253361-bee24386b17b",
+      "user_email": "disty@my-photo.xyz",
+      "tenant_slug": "dream-booth",
+      "format": "jpg",
+      "size": 204800,
+      "tags": ["event", "night", "party"]
+    },
+    {
+      "title": "Wedding Vows",
+      "url": "https://images.unsplash.com/photo-1511795409834-ef04bbd61622",
+      "user_email": "disty@my-photo.xyz",
+      "tenant_slug": "dream-booth",
+      "format": "jpg",
+      "size": 512000,
+      "tags": ["wedding", "love", "event"]
+    },
+    {
+      "title": "Corporate Tech Expo",
+      "url": "https://images.unsplash.com/photo-1505373877841-8d25f7d46678",
+      "user_email": "customer@my-photo.xyz",
+      "tenant_slug": "dream-booth",
+      "format": "jpg",
+      "size": 1024000,
+      "tags": ["corporate", "tech", "event"]
+    }
+  ],
+  "configs": {
+    "access_matrix": {
+      "permissions": [
+        { "id": "view_dashboard", "label": "Access Dashboard", "description": "Can view the main activity dashboard", "category": "Core Access" },
+        { "id": "view_gallery", "label": "Access Gallery", "description": "Can browse and search the photo gallery", "category": "Core Access" },
+        { "id": "upload", "label": "Upload Media", "description": "Can upload new images to the gallery", "category": "Core Access" },
+        { "id": "manage_own_content", "label": "Manage Own Content", "description": "Can edit or delete their own uploads", "category": "Core Access" },
+        { "id": "view_analytics", "label": "View Analytics", "description": "Access to revenue and usage charts", "category": "Operations" },
+        { "id": "view_map", "label": "View Node Map", "description": "Real-time infrastructure map access", "category": "Operations" },
+        { "id": "manage_stations", "label": "Manage Stations", "description": "Register and monitor hardware nodes", "category": "Operations" },
+        { "id": "print_management", "label": "Print Queue", "description": "Manage printer jobs and status", "category": "Operations" },
+        { "id": "org_settings", "label": "Branding & Identity", "description": "Change logos, colors, and organization names", "category": "Administration" },
+        { "id": "manage_users", "label": "User Governance", "description": "Invite, promote, and manage team members", "category": "Administration" },
+        { "id": "payment_setup", "label": "Payment Integration", "description": "Configure WeChat and Alipay merchant settings", "category": "Administration" },
+        { "id": "view_billing", "label": "Billing & Quotas", "description": "Access subscription, payment, and usage reports", "category": "Administration" },
+        { "id": "global_billing", "label": "Global Billing Reports", "description": "View cross-tenant financial data", "category": "Administration" },
+        { "id": "system_dashboard", "label": "Global Monitor", "description": "Multi-tenant system-wide overview", "category": "System Architecture" },
+        { "id": "access_control", "label": "Identity Matrix", "description": "Manage permissions and security policies", "category": "System Architecture" },
+        { "id": "view_audit", "label": "Security Auditing", "description": "Access authentication and security logs", "category": "System Architecture" }
+      ],
+      "roles": [
+        {
+          "id": "user",
+          "label": "Tenant User",
+          "color": "#10b981",
+          "description": "Basic member with upload and viewing rights",
+          "permissions": ["view_dashboard", "view_gallery", "upload", "manage_own_content"]
+        },
+        {
+          "id": "admin",
+          "label": "Tenant Admin",
+          "color": "#f59e0b",
+          "description": "Organization administrator with full tenant control",
+          "permissions": [
+            "view_dashboard", "view_gallery", "upload", "manage_own_content",
+            "view_analytics", "view_map", "manage_stations", "print_management",
+            "org_settings", "manage_users", "payment_setup", "view_billing"
+          ]
+        },
+        {
+          "id": "printer_store",
+          "label": "Printer Store",
+          "color": "#8b5cf6",
+          "description": "Operator for assigned print stores and queues",
+          "permissions": ["view_dashboard", "view_gallery", "print_management"]
+        },
+        {
+          "id": "network_node",
+          "label": "Network Node",
+          "color": "#06b6d4",
+          "description": "Service account for upload and sync workflows",
+          "permissions": ["upload"]
+        },
+        {
+          "id": "accountant",
+          "label": "Financial Auditor",
+          "color": "#ec4899",
+          "description": "Tenant finance role with payment and audit visibility",
+          "permissions": ["view_dashboard", "view_billing", "global_billing", "view_audit"]
+        },
+        {
+          "id": "super_admin",
+          "label": "System Root",
+          "color": "#6366f1",
+          "description": "Global administrator with unrestricted access",
+          "permissions": [
+            "view_dashboard", "view_gallery", "upload", "manage_own_content",
+            "view_analytics", "view_map", "manage_stations", "print_management",
+            "org_settings", "manage_users", "payment_setup", "view_billing",
+            "global_billing", "system_dashboard", "access_control",
+            "view_audit"
+          ]
+        }
+      ]
+    }
+  }
+}

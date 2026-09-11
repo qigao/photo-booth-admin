@@ -1,0 +1,191 @@
+package database
+
+import (
+	"testing"
+
+	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/stretchr/testify/assert"
+)
+
+type deviceTopicTraceBeforeCanonicalOperation struct {
+	ID         string `gorm:"primaryKey"`
+	DispatchID string
+}
+
+func (deviceTopicTraceBeforeCanonicalOperation) TableName() string {
+	return "device_topic_traces"
+}
+
+type deviceCommandOutboxBeforeCanonicalResult struct {
+	ID string `gorm:"primaryKey"`
+}
+
+func (deviceCommandOutboxBeforeCanonicalResult) TableName() string {
+	return "device_command_outboxes"
+}
+
+func TestMigrateAddsStorageAssetStatusToExistingTable(t *testing.T) {
+	previousDB := DB
+	t.Cleanup(func() {
+		DB = previousDB
+	})
+
+	db, err := NewTestConnection()
+	assert.NoError(t, err)
+	DB = db
+
+	assert.NoError(t, db.Exec(`
+		CREATE TABLE storage_assets (
+			id text PRIMARY KEY,
+			tenant_id text NOT NULL,
+			owner_type text NOT NULL,
+			owner_id text NOT NULL,
+			asset_type text NOT NULL,
+			bucket text NOT NULL,
+			storage_key text NOT NULL,
+			content_type text,
+			size_bytes integer NOT NULL DEFAULT 0,
+			sha256 text,
+			visibility text NOT NULL DEFAULT 'private',
+			source_resource_type text,
+			source_resource_id text,
+			created_by_user_id text,
+			created_at datetime,
+			updated_at datetime,
+			deleted_at datetime
+		);
+	`).Error)
+	assert.NoError(t, db.Exec(`
+		INSERT INTO storage_assets (
+			id, tenant_id, owner_type, owner_id, asset_type, bucket, storage_key, size_bytes, visibility
+		) VALUES (
+			'asset-existing', 'tenant-a', 'station', 'station-a', 'photo', 'picimpact', 'beijing/great-wall/station-a/photos/a.jpg', 10, 'private'
+		);
+	`).Error)
+
+	assert.NoError(t, Migrate())
+	assert.True(t, DB.Migrator().HasColumn(&models.StorageAsset{}, "status"))
+	assert.True(t, DB.Migrator().HasColumn(&models.PrintOrder{}, "device_id"))
+	assert.True(t, DB.Migrator().HasTable("image_tags"))
+	assert.True(t, DB.Migrator().HasTable("album_images"))
+
+	var asset models.StorageAsset
+	assert.NoError(t, DB.First(&asset, "id = ?", "asset-existing").Error)
+	assert.Equal(t, models.StorageAssetStatusReady, asset.Status)
+}
+
+func TestMigrateAddsStoragePrincipalMigrationFieldsToExistingTable(t *testing.T) {
+	previousDB := DB
+	t.Cleanup(func() {
+		DB = previousDB
+	})
+
+	db, err := NewTestConnection()
+	assert.NoError(t, err)
+	DB = db
+
+	assert.NoError(t, db.Exec(`
+		CREATE TABLE storage_principals (
+			id text PRIMARY KEY,
+			tenant_id text NOT NULL,
+			owner_type text NOT NULL,
+			owner_id text NOT NULL,
+			access_key text NOT NULL,
+			secret_key_ciphertext text NOT NULL,
+			policy_name text NOT NULL,
+			allowed_prefixes text,
+			allowed_actions text,
+			enabled numeric NOT NULL DEFAULT 1,
+			sync_status text NOT NULL DEFAULT 'pending',
+			last_sync_error text,
+			last_synced_at datetime,
+			created_at datetime,
+			updated_at datetime,
+			deleted_at datetime
+		);
+	`).Error)
+
+	assert.NoError(t, Migrate())
+	assert.True(t, DB.Migrator().HasColumn(&models.StoragePrincipal{}, "previous_access_key"))
+	assert.True(t, DB.Migrator().HasColumn(&models.StoragePrincipal{}, "previous_policy_name"))
+}
+
+func TestMigrateReplacesTraceDispatchColumnAndAddsCommandResult(t *testing.T) {
+	db, err := NewTestConnection()
+	assert.NoError(t, err)
+	previousDB := DB
+	DB = db
+	t.Cleanup(func() { DB = previousDB })
+
+	assert.NoError(t, DB.Migrator().CreateTable(&deviceTopicTraceBeforeCanonicalOperation{}))
+	assert.NoError(t, DB.Migrator().CreateTable(&deviceCommandOutboxBeforeCanonicalResult{}))
+	assert.True(t, DB.Migrator().HasColumn(&deviceTopicTraceBeforeCanonicalOperation{}, "dispatch_id"))
+
+	assert.NoError(t, Migrate())
+	assert.True(t, DB.Migrator().HasColumn(&models.DeviceTopicTrace{}, "operation_id"))
+	assert.False(t, DB.Migrator().HasColumn(&deviceTopicTraceBeforeCanonicalOperation{}, "dispatch_id"))
+	assert.True(t, DB.Migrator().HasColumn(&models.DeviceCommandOutbox{}, "result_json"))
+}
+
+func TestMigrateMovesDummyPaymentConfigsToSandbox(t *testing.T) {
+	db, err := NewTestConnection()
+	assert.NoError(t, err)
+	previousDB := DB
+	DB = db
+	t.Cleanup(func() { DB = previousDB })
+
+	assert.NoError(t, DB.AutoMigrate(&models.Tenant{}, &models.PaymentConfig{}))
+	assert.NoError(t, DB.Create(&models.Tenant{
+		ID:                       "tenant-payment-migration",
+		Name:                     "Payment Migration",
+		Slug:                     "payment-migration",
+		ActivePaymentEnvironment: "sandbox",
+	}).Error)
+	assert.NoError(t, DB.Create(&models.PaymentConfig{
+		ID:           "legacy-production-dummy",
+		TenantID:     "tenant-payment-migration",
+		GatewayType:  "dummy",
+		AccountName:  "Legacy production dummy",
+		IsEnabled:    true,
+		IsProduction: true,
+	}).Error)
+
+	assert.NoError(t, Migrate())
+
+	var config models.PaymentConfig
+	assert.NoError(t, DB.First(&config, "id = ?", "legacy-production-dummy").Error)
+	assert.False(t, config.IsProduction)
+	assert.True(t, config.IsEnabled)
+}
+
+func TestMigrateAddsPaymentGatewayURLToExistingTable(t *testing.T) {
+	db, err := NewTestConnection()
+	assert.NoError(t, err)
+	previousDB := DB
+	DB = db
+	t.Cleanup(func() { DB = previousDB })
+
+	assert.NoError(t, DB.AutoMigrate(&models.Tenant{}, &models.PaymentConfig{}))
+	assert.NoError(t, DB.Create(&models.Tenant{
+		ID:   "tenant-gateway-url-migration",
+		Name: "Gateway URL Migration",
+		Slug: "gateway-url-migration",
+	}).Error)
+	assert.NoError(t, DB.Create(&models.PaymentConfig{
+		ID:          "legacy-payment-config",
+		TenantID:    "tenant-gateway-url-migration",
+		GatewayType: "alipay",
+		AccountName: "legacy",
+		IsEnabled:   true,
+	}).Error)
+	assert.NoError(t, DB.Migrator().DropColumn(&models.PaymentConfig{}, "GatewayURL"))
+	assert.False(t, DB.Migrator().HasColumn(&models.PaymentConfig{}, "gateway_url"))
+
+	assert.NoError(t, Migrate())
+	assert.True(t, DB.Migrator().HasColumn(&models.PaymentConfig{}, "gateway_url"))
+
+	var config models.PaymentConfig
+	assert.NoError(t, DB.First(&config, "id = ?", "legacy-payment-config").Error)
+	assert.Equal(t, "legacy", config.AccountName)
+	assert.Empty(t, config.GatewayURL)
+}

@@ -1,0 +1,31 @@
+{
+  "valid": {
+    "camera_event_topic": "demo-domain/service/station-1/camera/event",
+    "trident_event_topic": "demo-domain/service/station-1/trident/event",
+    "camera_command_topic": "demo-domain/groups/group-1/devices/station-1/camera/command",
+    "trident_command_topic": "demo-domain/groups/group-1/devices/station-1/trident/command",
+    "station_command": {
+      "schema": "picimpact.station.command.v1",
+      "kind": "command",
+      "type": "status_app",
+      "message_id": "op-1:station-1",
+      "operation_id": "op-1",
+      "correlation_id": "op-1",
+      "causation_id": "op-1",
+      "aggregate_id": "op-1",
+      "generation": "station-command-v1",
+      "aggregate_sequence": 1,
+      "payload": {}
+    }
+  },
+  "invalid_topics": [
+    "demo-domain/groups/group-1/devices/station-1/unknown/command",
+    "demo-domain/groups/group-1/devices/+/camera/command",
+    "demo-domain/groups/group-1/devices/station-1/camera/command/extra"
+  ],
+  "foreign_domain_topic": "other-domain/service/station-1/camera/event",
+  "legacy_node_topics": {
+    "event": "v1/workspace-1/devices/device-1/events",
+    "command": "v1/workspace-1/devices/device-1/commands"
+  }
+}

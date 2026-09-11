@@ -1,25 +1,26 @@
 node_modules/
 data/
 *.log
-public/components.css
-dist/
-public/app.js
-public/app.js.map
+legacy-node/public/components.css
+legacy-node/dist/
+legacy-node/public/app.js
+legacy-node/public/app.js.map
 .env
 .env.*
 !.env.example
 
-public/maps.js
-public/maps.js.map
+legacy-node/public/maps.js
+legacy-node/public/maps.js.map
 
-public/analytics.js
-public/analytics.js.map
-public/dealer-home.js
-public/dealer-home.js.map
+legacy-node/public/analytics.js
+legacy-node/public/analytics.js.map
+legacy-node/public/dealer-home.js
+legacy-node/public/dealer-home.js.map
 
-public/events.js
-public/events.js.map
-public/record-filters.js
-public/record-filters.js.map
-public/device-lifecycle.js
-public/device-lifecycle.js.map
+legacy-node/public/events.js
+legacy-node/public/events.js.map
+legacy-node/public/record-filters.js
+legacy-node/public/record-filters.js.map
+legacy-node/public/device-lifecycle.js
+legacy-node/public/device-lifecycle.js.map
+web-frontend/dist/

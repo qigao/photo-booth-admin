@@ -1,0 +1,7 @@
+.env*
+*.db
+*.db-*
+uploads/
+.codex-*
+*.exe
+seeds.json

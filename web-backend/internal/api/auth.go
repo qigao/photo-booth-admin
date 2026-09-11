@@ -1,0 +1,507 @@
+package api
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/middleware"
+	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
+	"github.com/gin-gonic/gin"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+)
+
+type LoginRequest struct {
+	Email      string `json:"email"`
+	Username   string `json:"username"`
+	TenantSlug string `json:"tenant_slug"`
+	Password   string `json:"password" binding:"required"`
+}
+
+type PaymentAccessRequest struct {
+	PaymentID string `json:"payment_id"`
+	Provider  string `json:"provider"`
+	Account   string `json:"account"`
+	TenantID  string `json:"tenant_id"`
+}
+
+// Register handles user registration
+func Register(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{
+		"error": "Self-registration is disabled. Accounts must be created by an administrator.",
+	})
+}
+
+// Login handles user login
+func Login(c *gin.Context) {
+	var req LoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	identifier := strings.TrimSpace(req.Username)
+	if identifier == "" {
+		identifier = strings.TrimSpace(req.Email)
+	}
+	email, tenant, err := tenantLoginEmail(identifier, tenantSlugFromRequest(c, req.TenantSlug))
+	if err != nil {
+		LogSecurityEvent(c, "", identifier, "", "login", "denied", "Invalid tenant or username")
+		c.JSON(tenantNotFoundStatus(err), gin.H{"error": "Invalid credentials"})
+		return
+	}
+
+	// Find user
+	var user models.User
+	query := database.DB.Where("lower(email) = ?", strings.ToLower(email))
+	if tenant != nil {
+		query = query.Where("tenant_id = ?", tenant.ID)
+	} else {
+		query = query.Where("role = ?", "super_admin")
+	}
+	if err := query.First(&user).Error; err != nil {
+		fmt.Printf("Login failed for %s: %v\n", email, err)
+		LogSecurityEvent(c, "", email, "", "login", "denied", "User not found")
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		return
+	}
+	if tenant == nil && user.Role != "super_admin" {
+		LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "login", "denied", "Tenant context missing")
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		return
+	}
+
+	// Check password
+	if user.PasswordHash == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		return
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte(req.Password)); err != nil {
+		LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "login", "denied", "Invalid password")
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		return
+	}
+
+	LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "login", "success", "")
+
+	if err := attachStoredUserMQTTPrincipal(&user); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principal"})
+		return
+	}
+
+	// Generate token with TenantID and Role
+	token, err := middleware.GenerateToken(user.ID, user.Email, user.TenantID, user.Role)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
+		return
+	}
+	setAuthCookie(c, token)
+
+	c.JSON(http.StatusOK, gin.H{
+		"token": token,
+		"user":  authUserResponse(user),
+	})
+}
+
+func PaymentAccessLogin(c *gin.Context) {
+	var req PaymentAccessRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusForbidden, gin.H{
+		"error": "Payment access login requires a verified login session",
+	})
+}
+
+// Logout handles user logout and logging
+func Logout(c *gin.Context) {
+	clearAuthCookie(c)
+	LogSecurityEvent(c, "", "", "", "logout", "success", "")
+	c.JSON(http.StatusOK, gin.H{"message": "Logged out successfully"})
+}
+
+// GetCurrentUser returns the authenticated user's information
+func GetCurrentUser(c *gin.Context) {
+	userID, _ := c.Get("user_id")
+
+	var user models.User
+	if err := database.DB.First(&user, "id = ?", userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			clearAuthCookie(c)
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Session is no longer valid"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load current user"})
+		return
+	}
+	if err := attachStoredUserMQTTPrincipal(&user); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principal"})
+		return
+	}
+
+	resp := authUserResponse(user)
+	resp["contact_name"] = user.ContactName
+	resp["phone"] = user.Phone
+	resp["address"] = user.Address
+	resp["created_at"] = user.CreatedAt
+	c.JSON(http.StatusOK, resp)
+}
+
+func authUserResponse(user models.User) gin.H {
+	resp := gin.H{
+		"id":                       user.ID,
+		"email":                    user.Email,
+		"tenant_id":                user.TenantID,
+		"role":                     user.Role,
+		"contact_name":             user.ContactName,
+		"phone":                    user.Phone,
+		"totp_enabled":             user.TOTPEnabled,
+		"password_change_required": user.PasswordChangeRequired,
+	}
+	if user.MQTT != nil {
+		resp["mqtt"] = sanitizeMQTTPrincipal(user.MQTT)
+	}
+	return resp
+}
+
+func GetCurrentUserMQTTCredentials(c *gin.Context) {
+	userID := c.GetString("user_id")
+	if strings.TrimSpace(userID) == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authentication required"})
+		return
+	}
+
+	var user models.User
+	if err := database.DB.First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "MQTT credentials not found"})
+		return
+	}
+	if !mqttsync.UserRoleNeedsPrincipal(user.Role) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "MQTT credentials not found"})
+		return
+	}
+
+	if err := attachStoredUserMQTTPrincipal(&user); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT credentials"})
+		return
+	}
+	if user.MQTT == nil || !user.MQTT.Enabled {
+		c.JSON(http.StatusNotFound, gin.H{"error": "MQTT credentials not found"})
+		return
+	}
+	if user.MQTT.SyncStatus != models.MQTTPrincipalSyncSynced {
+		c.JSON(http.StatusConflict, gin.H{"error": "MQTT credentials have not been synchronized by an administrator"})
+		return
+	}
+
+	credential, err := newMQTTCredentialResponse(user.MQTT)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "MQTT credentials are invalid", "details": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"mqtt": credential})
+}
+
+func attachStoredUserMQTTPrincipal(user *models.User) error {
+	if user == nil {
+		return nil
+	}
+	if !mqttsync.UserRoleNeedsPrincipal(user.Role) {
+		user.MQTT = nil
+		return nil
+	}
+
+	users := []models.User{*user}
+	if err := mqttsync.AttachStoredPrincipalsToUsers(database.DB, users); err != nil {
+		return err
+	}
+	user.MQTT = users[0].MQTT
+	return nil
+}
+
+func setAuthCookie(c *gin.Context, token string) {
+	maxAge := int(middleware.TokenExpiryDuration().Seconds())
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(middleware.AuthCookieName, token, maxAge, "/", "", shouldSecureAuthCookie(c), true)
+}
+
+func clearAuthCookie(c *gin.Context) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(middleware.AuthCookieName, "", -1, "/", "", shouldSecureAuthCookie(c), true)
+}
+
+func shouldSecureAuthCookie(c *gin.Context) bool {
+	if c.Request != nil && c.Request.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+}
+
+// ListUsers returns all users in the current tenant
+func ListUsers(c *gin.Context) {
+	currentUserRole := c.GetString("user_role")
+	if currentUserRole != "admin" && currentUserRole != "super_admin" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Only admins can list users"})
+		return
+	}
+
+	var users []models.User
+	queryBase := database.DB
+	if currentUserRole == "admin" {
+		queryBase = TenantDB(c)
+	}
+	query := tenantUserQuery(queryBase)
+	if currentUserRole == "admin" {
+		query = query.Where("role = ?", "printer_store")
+	} else if targetTenantID := strings.TrimSpace(c.Query("target_tenant_id")); targetTenantID != "" {
+		query = query.Where("tenant_id = ?", targetTenantID)
+	}
+	if role := strings.TrimSpace(c.Query("role")); role != "" && currentUserRole == "super_admin" {
+		query = query.Where("role = ?", role)
+	}
+	if err := query.Find(&users).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch users"})
+		return
+	}
+	if err := mqttsync.AttachStoredPrincipalsToUsers(database.DB, users); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principals", "details": err.Error()})
+		return
+	}
+	sanitizeUsersMQTT(users)
+
+	c.JSON(http.StatusOK, gin.H{"users": users})
+}
+
+// ListAllUsers returns all users in the system (Super Admin only)
+func ListAllUsers(c *gin.Context) {
+	if c.GetString("user_role") != "super_admin" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Only super admins can list all users"})
+		return
+	}
+
+	type UserWithTenant struct {
+		models.User
+		TenantName string `json:"tenant_name"`
+		TenantSlug string `json:"tenant_slug"`
+	}
+
+	var users []UserWithTenant
+	if err := tenantUserQuery(database.DB).
+		Select("users.*, tenants.name as tenant_name, tenants.slug as tenant_slug").
+		Joins("left join tenants on users.tenant_id = tenants.id").
+		Scan(&users).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch all users"})
+		return
+	}
+	baseUsers := make([]models.User, 0, len(users))
+	for _, user := range users {
+		baseUsers = append(baseUsers, user.User)
+	}
+	if err := mqttsync.AttachStoredPrincipalsToUsers(database.DB, baseUsers); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principals", "details": err.Error()})
+		return
+	}
+	for idx := range users {
+		users[idx].User = baseUsers[idx]
+		sanitizeUserMQTT(&users[idx].User)
+	}
+
+	c.JSON(http.StatusOK, gin.H{"users": users})
+}
+
+// AuthMiddleware is re-exported from middleware package
+func AuthMiddleware() gin.HandlerFunc {
+	return middleware.AuthMiddleware()
+}
+
+// AdminMiddleware is re-exported from middleware package
+func AdminMiddleware() gin.HandlerFunc {
+	return middleware.AdminOnly()
+}
+
+// SuperAdminMiddleware is re-exported from middleware package
+func SuperAdminMiddleware() gin.HandlerFunc {
+	return middleware.SuperAdminOnly()
+}
+
+// RoleMiddleware is re-exported from middleware package for explicit route-level role checks.
+func RoleMiddleware(roles ...string) gin.HandlerFunc {
+	return middleware.RoleCheck(roles...)
+}
+
+func TenantAdminMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.GetString("user_role") != "admin" {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Only tenant admins can access this resource"})
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+// UpdateUserRole updates a user's role
+func UpdateUserRole(c *gin.Context) {
+	targetUserID := c.Param("id")
+	var input struct {
+		Role string `json:"role" binding:"required"`
+	}
+
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if !isAssignableUserRole(input.Role) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid role"})
+		return
+	}
+
+	currentUserID := c.GetString("user_id")
+	currentUserRole := c.GetString("user_role")
+	currentTenantID := GetTenantID(c)
+
+	if currentUserID != "" && currentUserID == targetUserID {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Use profile endpoints to update your own account"})
+		return
+	}
+
+	var targetUser models.User
+	if err := database.DB.First(&targetUser, "id = ?", targetUserID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		return
+	}
+
+	// Permission checks
+	if !isAdminManagedUserRole(input.Role) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid role"})
+		return
+	}
+	if !canActorManageUser(currentUserRole, currentTenantID, targetUser) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions to change this user's role"})
+		return
+	}
+	if !canActorAssignManagedRole(currentUserRole, input.Role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "This actor cannot assign the requested role"})
+		return
+	}
+	if currentUserRole == "admin" && !canTenantAdminManageRole(targetUser.Role, input.Role) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Tenant admins can only manage printer store accounts"})
+		return
+	}
+
+	if err := database.DB.Model(&targetUser).Update("role", input.Role).Error; err != nil {
+		LogSecurityEvent(c, "", "", "", "role_change", "error", "Target: "+targetUserID+" New Role: "+input.Role)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update user role"})
+		return
+	}
+
+	LogSecurityEvent(c, "", "", "", "role_change", "success", "Target: "+targetUserID+" New Role: "+input.Role)
+	c.JSON(http.StatusOK, gin.H{"message": "User role updated successfully"})
+}
+
+// UpdateProfile updates the current user's profile
+func UpdateProfile(c *gin.Context) {
+	userID, _ := c.Get("user_id")
+	var req struct {
+		Email       string `json:"email"`
+		ContactName string `json:"contact_name"`
+		Phone       string `json:"phone"`
+		Address     string `json:"address"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	updates := map[string]interface{}{}
+	if req.Email != "" {
+		var user models.User
+		if err := database.DB.First(&user, "id = ?", userID).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+			return
+		}
+		username := strings.ToLower(strings.TrimSpace(req.Email))
+		if strings.Contains(username, "@") {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "username must not include a domain"})
+			return
+		}
+		if user.Role == "super_admin" {
+			updates["email"] = username
+		} else {
+			email, err := normalizeManagedUserEmail(username, user.TenantID)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			updates["email"] = email
+		}
+	}
+	updates["contact_name"] = req.ContactName
+	updates["phone"] = req.Phone
+	updates["address"] = req.Address
+
+	if err := database.DB.Model(&models.User{}).Where("id = ?", userID).Updates(updates).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update profile"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Profile updated successfully"})
+}
+
+// ChangePassword updates the current user's password
+func ChangePassword(c *gin.Context) {
+	userID, _ := c.Get("user_id")
+	var req struct {
+		OldPassword string `json:"old_password" binding:"required"`
+		NewPassword string `json:"new_password" binding:"required,min=8"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	var user models.User
+	if err := database.DB.First(&user, "id = ?", userID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		return
+	}
+
+	if user.PasswordHash == nil || *user.PasswordHash == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Password login is not enabled for this account"})
+		return
+	}
+
+	// Verify old password
+	if err := bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte(req.OldPassword)); err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid old password"})
+		return
+	}
+
+	// Hash new password
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to hash password"})
+		return
+	}
+
+	hashedPasswordStr := string(hashedPassword)
+	if err := database.DB.Model(&user).Updates(map[string]any{
+		"password_hash":            hashedPasswordStr,
+		"password_change_required": false,
+	}).Error; err != nil {
+		LogSecurityEvent(c, "", "", "", "password_change", "error", "")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update password"})
+		return
+	}
+
+	LogSecurityEvent(c, "", "", "", "password_change", "success", "")
+	c.JSON(http.StatusOK, gin.H{"message": "Password updated successfully", "password_change_required": false})
+}

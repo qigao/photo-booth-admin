@@ -1,0 +1,27 @@
+# Web backend
+
+This directory is the independently deployable Go backend for the admin web frontend and miniapp. It is based on the implementation in `C:\projects\photo-booth\PicImpact\backend`; the reference checkout remains unchanged.
+
+## Run locally
+
+Use disposable database/storage locations and provide secrets through the shell or a local secret manager. Do not copy the reference `.env`, database files, uploads, caches, or binaries into this package.
+
+```powershell
+go test ./...
+go vet ./...
+go run ./cmd/server
+```
+
+The first migration slice keeps the Go baseline routes under `/api` and realtime WebSocket at `/api/ws`. The versioned `/api/v1` alias will be introduced with compatibility tests before the SPA switches its production origin.
+
+## Runtime responsibilities
+
+- HTTP JSON API, authentication, tenant authorization, media and payment workflows;
+- MQTT connection, topic validation, principal/ACL synchronization, expiry, tracing, outbox/reconnect and device commands;
+- authenticated tenant-scoped realtime WebSocket events.
+
+The service must not serve the static SPA and must not expose MQTT passwords to browser clients. Configure CORS and WebSocket origins with the exact deployed frontend/miniapp origins.
+
+## Configuration
+
+`.env.dev.example` is a non-secret shape reference. Production values belong in server-side environment/secret injection. `DATABASE_URL`, storage credentials, payment credentials, JWT/OIDC secrets, Flowie management credentials, and MQTT credentials must never be committed or bundled into frontend assets.

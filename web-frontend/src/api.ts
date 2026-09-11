@@ -1,0 +1,58 @@
+export type Fetcher = typeof fetch
+
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
+export function resolveApiUrl(baseUrl: string, path: string): string {
+  const base = baseUrl.trim().replace(/\/$/, '')
+  const suffix = path.startsWith('/') ? path : `/${path}`
+  return `${base}${suffix}`
+}
+
+type ApiClientOptions = {
+  baseUrl: string
+  token?: () => string
+  fetcher?: Fetcher
+}
+
+export class ApiClient {
+  private readonly fetcher: Fetcher
+
+  constructor(private readonly options: ApiClientOptions) {
+    this.fetcher = options.fetcher ?? fetch
+  }
+
+  async get<T>(path: string): Promise<T> {
+    return this.request<T>(path, { method: 'GET' })
+  }
+
+  async post<T>(path: string, body: unknown): Promise<T> {
+    return this.request<T>(path, { method: 'POST', body: JSON.stringify(body) })
+  }
+
+  private async request<T>(path: string, init: RequestInit): Promise<T> {
+    const headers = new Headers(init.headers)
+    headers.set('accept', 'application/json')
+    if (init.body !== undefined) headers.set('content-type', 'application/json')
+    const token = this.options.token?.().trim()
+    if (token) headers.set('authorization', `Bearer ${token}`)
+
+    const response = await this.fetcher(resolveApiUrl(this.options.baseUrl, path), { ...init, headers })
+    const raw = await response.text()
+    let body: unknown = undefined
+    if (raw) {
+      try { body = JSON.parse(raw) } catch { body = raw }
+    }
+    if (!response.ok) {
+      const message = typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
+        ? body.error
+        : `Request failed (${response.status})`
+      throw new ApiError(message, response.status)
+    }
+    return body as T
+  }
+}

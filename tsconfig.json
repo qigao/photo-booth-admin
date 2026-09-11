@@ -10,10 +10,10 @@
     "noEmitOnError": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
-    "rootDir": "src",
-    "outDir": "dist",
+    "rootDir": "legacy-node/src",
+    "outDir": "legacy-node/dist",
     "sourceMap": true
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/client"]
+  "include": ["legacy-node/src/**/*.ts"],
+  "exclude": ["legacy-node/src/client"]
 }

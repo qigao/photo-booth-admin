@@ -1,0 +1,563 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net"
+	"net/url"
+	"os"
+	"strings"
+
+	"github.com/besscroft/picimpact/backend/internal/api"
+	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
+	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
+	"github.com/besscroft/picimpact/backend/internal/services/image"
+	"github.com/besscroft/picimpact/backend/internal/services/messaging"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
+	"github.com/besscroft/picimpact/backend/internal/services/payment"
+	"github.com/besscroft/picimpact/backend/internal/services/storage"
+	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
+	"github.com/joho/godotenv"
+)
+
+func readConfigOrEnv(keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(database.GetConfigValue(key)); value != "" {
+			return value
+		}
+	}
+	for _, key := range keys {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func initializeApplicationData(appDSN string) error {
+	if err := database.Connect(appDSN); err != nil {
+		return fmt.Errorf("connect to application database: %w", err)
+	}
+	if err := database.Migrate(); err != nil {
+		return fmt.Errorf("run application database migrations: %w", err)
+	}
+	if err := database.EnsureDefaultSuperAdmin(); err != nil {
+		return fmt.Errorf("bootstrap default super admin: %w", err)
+	}
+	return nil
+}
+
+func initializeLocalStorage() storage.Storage {
+	basePath := strings.TrimSpace(os.Getenv("CONTENT_PATH"))
+	if basePath == "" {
+		basePath = "./content"
+	}
+	baseURL := strings.TrimSpace(os.Getenv("CONTENT_URL"))
+	if baseURL == "" {
+		baseURL = "http://localhost:8080/api/media"
+	}
+	storageSvc, err := storage.NewLocalStorage(basePath, baseURL)
+	if err != nil {
+		log.Fatal("Failed to initialize local storage service:", err)
+	}
+	return storageSvc
+}
+
+// readStorageConfig remains a compatibility helper for local-only storage tests.
+// PicImpact no longer resolves or contacts RustFS/MinIO.
+func readStorageConfig(keys ...string) string {
+	return readConfigOrEnv(keys...)
+}
+
+func corsAllowOriginsFromEnv() []string {
+	seen := map[string]struct{}{}
+	origins := make([]string, 0, 8)
+	addOrigin := func(origin string) {
+		origin = strings.TrimRight(strings.TrimSpace(origin), "/")
+		if origin == "" {
+			return
+		}
+		if !strings.Contains(origin, "://") {
+			origin = "https://" + origin
+		}
+		if _, ok := seen[origin]; ok {
+			return
+		}
+		seen[origin] = struct{}{}
+		origins = append(origins, origin)
+	}
+	addHostOrigin := func(host string) {
+		host = strings.TrimRight(strings.TrimSpace(host), "/")
+		if host == "" || host == "_" {
+			return
+		}
+		if strings.Contains(host, "://") {
+			addOrigin(host)
+			return
+		}
+		addOrigin("http://" + host)
+		addOrigin("https://" + host)
+	}
+
+	webAuthnOrigin := os.Getenv("WEBAUTHN_ORIGIN")
+	addOrigin(webAuthnOrigin)
+	for _, alias := range loopbackOriginAliases(webAuthnOrigin) {
+		addOrigin(alias)
+	}
+	for _, key := range []string{
+		"NGINX_ADMIN_SERVER_NAME",
+		"NGINX_API_SERVER_NAME",
+		"NGINX_MSG_SERVER_NAME",
+	} {
+		host := strings.Fields(strings.TrimSpace(os.Getenv(key)))
+		if len(host) > 0 {
+			addHostOrigin(host[0])
+		}
+	}
+	if baseDomain := strings.TrimSpace(os.Getenv("PUBLIC_BASE_DOMAIN")); baseDomain != "" {
+		baseDomain = strings.TrimPrefix(strings.TrimPrefix(baseDomain, "https://"), "http://")
+		baseDomain = strings.TrimRight(baseDomain, "/")
+		addHostOrigin(baseDomain)
+		for _, service := range []string{"admin", "api", "msg", "s3"} {
+			addHostOrigin(service + "." + baseDomain)
+		}
+	}
+
+	return origins
+}
+
+func loopbackOriginAliases(rawOrigin string) []string {
+	parsed, err := url.Parse(strings.TrimSpace(rawOrigin))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return nil
+	}
+
+	hostname := parsed.Hostname()
+	ip := net.ParseIP(hostname)
+	if hostname != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return nil
+	}
+
+	aliases := make([]string, 0, 2)
+	for _, host := range []string{"localhost", "127.0.0.1", "::1"} {
+		if host == hostname {
+			continue
+		}
+		alias := *parsed
+		if port := parsed.Port(); port != "" {
+			alias.Host = net.JoinHostPort(host, port)
+		} else if strings.Contains(host, ":") {
+			alias.Host = "[" + host + "]"
+		} else {
+			alias.Host = host
+		}
+		alias.Path = ""
+		alias.RawPath = ""
+		alias.RawQuery = ""
+		alias.Fragment = ""
+		aliases = append(aliases, alias.String())
+	}
+	return aliases
+}
+
+func main() {
+	// Load environment variables for bootstrap
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env file found, using system environment variables")
+	}
+
+	// 1. Initialize Config Store (Local SQLite)
+	if err := database.InitConfigDB(); err != nil {
+		log.Fatal("Failed to initialize config store:", err)
+	}
+	if err := mqttsync.SetDeviceACLTemplateOverride(database.GetConfigValue(mqttsync.DeviceACLTemplateConfigKey)); err != nil {
+		log.Fatal("Invalid persisted Flowie device ACL template:", err)
+	}
+	if err := flowieconfig.RefreshRuntime(database.ConfigDB); err != nil {
+		log.Fatal("Failed to load Flowie management config:", err)
+	}
+
+	// 2. Resolve Main Application DB URL
+	appDSN := database.GetConfigValue("DATABASE_URL")
+	if appDSN == "" {
+		appDSN = os.Getenv("DATABASE_URL")
+	}
+	if appDSN == "" {
+		appDSN = database.DefaultMainDatabaseDSN
+		log.Printf("DATABASE_URL is not set; using local SQLite database %q", appDSN)
+	}
+	if err := database.ValidateMainDatabaseDSN(appDSN); err != nil {
+		log.Fatal("Invalid main application database configuration:", err)
+	}
+
+	// 3. Connect to Main App DB
+	if err := initializeApplicationData(appDSN); err != nil {
+		log.Fatal("Failed to initialize application database:", err)
+	}
+	storageSvc := initializeLocalStorage()
+
+	// Initialize Image service
+	imageProcessor := image.NewProcessor()
+
+	// Seed development data before deriving MQTT scopes from tenants.
+	if os.Getenv("GIN_MODE") != "release" {
+		if err := database.SeedFromJson("seeds.json"); err != nil {
+			log.Println("Warning: Failed to seed development data from JSON:", err)
+			// Fall back to the built-in dev seed if JSON is missing or invalid.
+			database.SeedDevUser()
+		}
+	}
+
+	// 5. Initialize Messaging (MQTT)
+	deviceCommandTTL, err := deviceoutbox.ParseTTL(os.Getenv("DEVICE_COMMAND_TTL"))
+	if err != nil {
+		log.Fatal("Invalid DEVICE_COMMAND_TTL: ", err)
+	}
+	if err := deviceoutbox.Configure(database.DB, func(ctx context.Context, topic string, payload []byte) error {
+		if messaging.GlobalMQTT == nil {
+			return fmt.Errorf("MQTT service unavailable")
+		}
+		return messaging.GlobalMQTT.PublishContext(ctx, topic, json.RawMessage(payload))
+	}, deviceoutbox.Options{
+		TTL:      deviceCommandTTL,
+		OnSent:   api.MarkPrintFulfillmentDispatched,
+		OnFailed: api.MarkPrintFulfillmentFailed,
+	}); err != nil {
+		log.Fatal("Failed to configure device command outbox:", err)
+	}
+	if err := deviceoutbox.RegisterReconnectFlush(messaging.RegisterOnConnectHandler, func(err error) {
+		log.Printf("Device command outbox reconnect flush failed: %v", err)
+	}); err != nil {
+		log.Fatal("Failed to register device command outbox reconnect handler:", err)
+	}
+
+	messaging.InitMQTT()
+	go func() {
+		if err := deviceoutbox.RunFlusher(
+			context.Background(), deviceoutbox.DefaultFlushInterval,
+			deviceoutbox.DefaultFlushBatchSize,
+			func(err error) {
+				log.Printf("Device command outbox periodic flush deferred: %v", err)
+			}); err != nil {
+			log.Printf("Device command outbox flusher stopped: %v", err)
+		}
+	}()
+	if err := api.StartStationStatusConsumer(); err != nil {
+		log.Printf("Warning: failed to configure MQTT status consumer: %v", err)
+	}
+
+	// Initialize Handlers
+	imageHandler := api.NewImageHandler(storageSvc, imageProcessor)
+	mediaPackageHandler := api.NewMediaPackageHandler(storageSvc)
+	shareLinkHandler := api.NewShareLinkHandler(storageSvc)
+	api.SetPrintJobDownloadStorage(storageSvc)
+	paymentSvc := payment.NewService()
+	paymentHandler := api.NewPaymentHandler(paymentSvc)
+
+	// Initialize Gin router
+	r := gin.Default()
+
+	// CORS middleware
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     corsAllowOriginsFromEnv(),
+		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "X-Tenant-Slug"},
+		AllowCredentials: true,
+	}))
+
+	// Health check
+	r.GET("/health", func(c *gin.Context) {
+		c.JSON(200, gin.H{"status": "ok"})
+	})
+
+	r.GET("/s/:token", shareLinkHandler.ResolveShareLink)
+
+	// API routes
+	apiGroup := r.Group("/api")
+	{
+		apiGroup.GET("/ws", api.HandleRealtimeWebSocket)
+
+		// Auth routes
+		auth := apiGroup.Group("/auth")
+		{
+			auth.POST("/register", api.Register)
+			auth.POST("/login", api.Login)
+			auth.POST("/payment-access", api.PaymentAccessLogin)
+			auth.POST("/logout", api.AuthMiddleware(), api.Logout)
+			auth.GET("/me", api.AuthMiddleware(), api.GetCurrentUser)
+			auth.GET("/mqtt-credentials", api.AuthMiddleware(), api.GetCurrentUserMQTTCredentials)
+			auth.PATCH("/profile", api.AuthMiddleware(), api.UpdateProfile)
+			auth.PATCH("/password", api.AuthMiddleware(), api.ChangePassword)
+			auth.GET("/analytics", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), api.GetAnalytics)
+			auth.GET("/users", api.AuthMiddleware(), api.AdminMiddleware(), api.ListUsers)
+			auth.GET("/users/:id/mqtt-credentials", api.AuthMiddleware(), api.AdminMiddleware(), api.GetUserMQTTToken)
+			auth.POST("/users", api.AuthMiddleware(), api.AdminMiddleware(), api.CreateUser)
+			auth.PATCH("/users/:id", api.AuthMiddleware(), api.AdminMiddleware(), api.UpdateUser)
+			auth.DELETE("/users/:id", api.AuthMiddleware(), api.AdminMiddleware(), api.DeleteUser)
+			auth.POST("/users/:id/sync-principals", api.AuthMiddleware(), api.AdminMiddleware(), api.SyncUserPrincipals)
+			auth.DELETE("/users/:id/principals", api.AuthMiddleware(), api.AdminMiddleware(), api.DeleteUserPrincipals)
+			auth.PATCH("/users/:id/role", api.AuthMiddleware(), api.AdminMiddleware(), api.UpdateUserRole)
+			auth.GET("/all-users", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.ListAllUsers)
+
+			// OIDC routes
+			oidc := auth.Group("/oidc")
+			{
+				oidc.GET("/login", api.OIDCLogin)
+				oidc.GET("/callback", api.OIDCCallback)
+				oidc.GET("/settings", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.GetOIDCSettings)
+				oidc.PATCH("/settings", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.UpdateOIDCSettings)
+			}
+		}
+
+		// Tenant routes (Distributor Management)
+		tenant := apiGroup.Group("/tenant")
+		{
+			tenant.GET("/info/:slug", api.GetPublicTenantInfo)
+			tenant.GET("/gallery/:slug", api.GetPublicGallery)
+			tenant.POST("/gallery/:slug/delivery-address", api.SubmitPublicDeliveryAddress)
+			tenant.POST("/gallery/:slug/cancel-payment/:id", paymentHandler.ClosePublicGalleryPayment)
+
+			// Tenant Admin routes (Disty managing their own tenant)
+			admin := tenant.Group("")
+			admin.Use(api.AuthMiddleware(), api.AdminMiddleware())
+			{
+				admin.GET("/settings", api.GetTenantSettings)
+				admin.PUT("/settings", api.UpdateTenantSettings)
+
+				// Station management
+				admin.GET("/stations", api.ListStations)
+				admin.GET("/stations/:id/mqtt-credentials", api.GetStationMQTTCredentials)
+				admin.POST("/stations", api.CreateStation)
+				admin.PUT("/stations/:id", api.UpdateStation)
+				admin.DELETE("/stations/:id", api.DeleteStation)
+				admin.POST("/stations/:id/command", api.SendStationCommand)
+				admin.GET("/stations/:id/commands/:operation_id", api.GetStationCommandResult)
+				admin.POST("/stations/commands/broadcast", api.BroadcastStationCommand)
+			}
+
+			// Super Admin & Admin routes (Managing Distributors)
+			super := tenant.Group("/distributors")
+			super.Use(api.AuthMiddleware(), api.SuperAdminMiddleware())
+			{
+				super.POST("", api.CreateTenant)
+				super.GET("", api.ListTenants)
+				super.PUT("/:id/features", api.UpdateTenantFeatures)
+				super.PUT("/:id", api.UpdateDistributor)
+				super.DELETE("/:id", api.DeleteTenant)
+			}
+		}
+
+		// Image routes
+		images := apiGroup.Group("/images")
+		images.Use(api.AuthMiddleware())
+		{
+			images.GET("", api.RoleMiddleware("user", "admin"), imageHandler.ListImages)
+			images.POST("/batch-delete", api.RoleMiddleware("admin"), imageHandler.BatchDeleteImages)
+			images.GET("/:id/view-url", api.RoleMiddleware("user", "admin"), imageHandler.GetImageViewURL)
+			images.GET("/:id", api.RoleMiddleware("user", "admin"), imageHandler.GetImage)
+			images.PUT("/:id", api.RoleMiddleware("admin"), imageHandler.UpdateImage)
+			images.DELETE("/:id", api.RoleMiddleware("admin"), imageHandler.DeleteImage)
+			images.POST("/:id/restore", api.RoleMiddleware("admin"), imageHandler.RestoreImage)
+			images.POST("/:id/process", api.RoleMiddleware("admin"), imageHandler.ProcessImage)
+			images.GET("/trash", api.RoleMiddleware("admin"), imageHandler.ListTrash)
+		}
+
+		shareLinks := apiGroup.Group("/share-links")
+		shareLinks.Use(api.AuthMiddleware())
+		{
+			shareLinks.POST("", api.RoleMiddleware("user", "admin"), shareLinkHandler.CreateShareLink)
+			shareLinks.DELETE("/:id", api.RoleMiddleware("user", "admin"), shareLinkHandler.DeleteShareLink)
+		}
+
+		mediaPackagesPublic := apiGroup.Group("/media-packages")
+		{
+			mediaPackagesPublic.GET("/:id/download", mediaPackageHandler.DownloadMediaPackage)
+		}
+		printerPublic := apiGroup.Group("/printer")
+		{
+			printerPublic.GET("/jobs/:id/download", api.DownloadPrintJob)
+		}
+
+		mediaPackages := apiGroup.Group("/media-packages")
+		mediaPackages.Use(api.AuthMiddleware())
+		{
+			mediaPackages.GET("", api.RoleMiddleware("admin"), mediaPackageHandler.ListMediaPackages)
+			mediaPackages.GET("/dispatches", api.RoleMiddleware("admin"), mediaPackageHandler.ListMediaPackageDispatches)
+			mediaPackages.GET("/:id/preview", api.RoleMiddleware("admin"), mediaPackageHandler.PreviewMediaPackage)
+			mediaPackages.GET("/:id/admin-download-url", api.RoleMiddleware("admin"), mediaPackageHandler.GetMediaPackageAdminDownloadURL)
+			mediaPackages.GET("/:id/admin-download", api.RoleMiddleware("admin"), mediaPackageHandler.DownloadMediaPackageForAdmin)
+			mediaPackages.POST("", api.RoleMiddleware("admin", "network_node"), mediaPackageHandler.CreateMediaPackage)
+			mediaPackages.GET("/:id", api.RoleMiddleware("admin"), mediaPackageHandler.GetMediaPackage)
+			mediaPackages.PUT("/:id", api.RoleMiddleware("admin"), mediaPackageHandler.UpdateMediaPackage)
+			mediaPackages.DELETE("/:id", api.RoleMiddleware("admin"), mediaPackageHandler.DeleteMediaPackage)
+			mediaPackages.POST("/:id/publish", api.RoleMiddleware("admin"), mediaPackageHandler.PublishMediaPackage)
+		}
+
+		// Tag routes
+		tags := apiGroup.Group("/tags")
+		tags.Use(api.AuthMiddleware())
+		{
+			tags.POST("", api.RoleMiddleware("admin"), imageHandler.CreateTag)
+			tags.GET("", api.RoleMiddleware("user", "admin"), imageHandler.ListTags)
+		}
+
+		// Album routes
+		albums := apiGroup.Group("/albums")
+		albums.Use(api.AuthMiddleware())
+		{
+			albums.POST("", api.RoleMiddleware("admin"), imageHandler.CreateAlbum)
+			albums.GET("", api.RoleMiddleware("user", "admin"), imageHandler.ListAlbums)
+			albums.GET("/:id", api.RoleMiddleware("user", "admin"), imageHandler.GetAlbum)
+			albums.PUT("/:id", api.RoleMiddleware("admin"), imageHandler.UpdateAlbum)
+			albums.DELETE("/:id", api.RoleMiddleware("admin"), imageHandler.DeleteAlbum)
+			albums.POST("/:id/images", api.RoleMiddleware("admin"), imageHandler.AddImageToAlbum)
+			albums.POST("/:id/batch-add", api.RoleMiddleware("admin"), imageHandler.BatchAddToAlbum)
+			albums.DELETE("/:id/images/:imageId", api.RoleMiddleware("admin"), imageHandler.RemoveImageFromAlbum)
+			apiGroup.GET("/smart-albums", api.AuthMiddleware(), api.RoleMiddleware("user", "admin"), imageHandler.GetSmartAlbums)
+		}
+
+		// System configuration routes
+		config := apiGroup.Group("/config")
+		{
+			config.GET("", api.AuthMiddleware(), api.GetSystemConfig)
+			config.POST("", api.AuthMiddleware(), api.AdminMiddleware(), api.UpdateSystemConfig)
+			config.GET("/provider", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.GetProviderConfig)
+			config.POST("/provider", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.UpdateProviderConfig)
+			config.POST("/provider/test", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.TestProviderConnection)
+		}
+
+		// Billing routes
+		billing := apiGroup.Group("/billing")
+		{
+			billing.GET("/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), api.GetTenantBilling)
+		}
+
+		// Security & Audit routes
+		security := apiGroup.Group("/security")
+		security.Use(api.AuthMiddleware(), api.SuperAdminMiddleware())
+		{
+			security.GET("/audit", api.ListAuditLogs)
+		}
+
+		mqttTraces := apiGroup.Group("/mqtt/traces")
+		mqttTraces.Use(api.AuthMiddleware(), api.TenantAdminMiddleware())
+		{
+			mqttTraces.GET("", api.ListDeviceTopicTraces)
+		}
+
+		mqttServiceAccount := apiGroup.Group("/mqtt/service-account")
+		mqttServiceAccount.Use(api.AuthMiddleware(), api.SuperAdminMiddleware())
+		{
+			mqttServiceAccount.GET("", api.GetMQTTServiceAccountStatus)
+			mqttServiceAccount.PUT("/config", api.UpdateFlowieManagementConfig)
+			mqttServiceAccount.POST("/sync", api.SyncMQTTServiceAccount)
+			mqttServiceAccount.POST("/reconnect", api.ReconnectMQTTService)
+			mqttServiceAccount.GET("/policy", api.GetMQTTServiceAccountPolicy)
+			mqttServiceAccount.PUT("/policy", api.UpdateMQTTServiceAccountPolicy)
+			mqttServiceAccount.POST("/policy/dry-run", api.DryRunMQTTServiceAccountPolicy)
+			mqttServiceAccount.GET("/acl-template", api.GetMQTTDeviceACLTemplate)
+			mqttServiceAccount.PUT("/acl-template", api.UpdateMQTTDeviceACLTemplate)
+			mqttServiceAccount.POST("/acl-template/dry-run", api.DryRunMQTTDeviceACLTemplate)
+			mqttServiceAccount.POST("/acl-template/sync", api.SyncMQTTDeviceACLTemplate)
+		}
+
+		// Order routes (Printing)
+		orders := apiGroup.Group("/orders")
+		orders.Use(api.AuthMiddleware())
+		{
+			orders.GET("", api.RoleMiddleware("user", "admin", "printer_store"), api.ListPrintOrders)
+			orders.GET("/stores", api.RoleMiddleware("user", "admin", "accountant"), api.ListPrinterStores)
+			orders.GET("/:id", api.RoleMiddleware("user", "admin", "printer_store"), api.GetPrintOrder)
+			orders.PUT("/:id/status", api.RoleMiddleware("admin", "printer_store"), api.UpdatePrintOrderStatus)
+		}
+
+		printer := apiGroup.Group("/printer")
+		printer.Use(api.AuthMiddleware())
+		{
+			printer.GET("/devices", api.RoleMiddleware("admin", "printer_store"), api.ListPrinterDevices)
+			printer.POST("/devices", api.RoleMiddleware("admin", "printer_store"), api.CreatePrinterDevice)
+			printer.PUT("/devices/:id", api.RoleMiddleware("admin", "printer_store"), api.UpdatePrinterDevice)
+			printer.DELETE("/devices/:id", api.RoleMiddleware("admin", "printer_store"), api.DeletePrinterDevice)
+			printer.POST("/devices/:id/heartbeat", api.RoleMiddleware("admin", "printer_store"), api.HeartbeatPrinterDevice)
+			printer.GET("/jobs", api.RoleMiddleware("admin", "printer_store"), api.ListPrintJobs)
+			printer.POST("/jobs/claim", api.RoleMiddleware("admin", "printer_store"), api.ClaimPrintJob)
+			printer.PUT("/jobs/:id/status", api.RoleMiddleware("admin", "printer_store"), api.UpdatePrintJobStatus)
+			printer.POST("/jobs/:id/release", api.RoleMiddleware("admin", "printer_store"), api.ReleasePrintJob)
+			printer.PUT("/jobs/:id/device", api.RoleMiddleware("admin", "printer_store"), api.AssignPrintJobPrinterDevice)
+		}
+
+		// Payment routes
+		payments := apiGroup.Group("/payments")
+		{
+			payments.POST("/auth-login-sessions/:id/start", paymentHandler.StartAuthLoginSession)
+			payments.GET("/auth-login-sessions/:id/status", paymentHandler.GetAuthLoginSessionStatus)
+			payments.GET("/:id/status", api.AuthMiddleware(), paymentHandler.CheckPaymentStatus)
+			payments.GET("/auth-login-url", api.AuthMiddleware(), api.RoleMiddleware("admin", "printer_store"), paymentHandler.CreateAuthLoginURL)
+			payments.GET("/webhook/wechat", paymentHandler.WechatWebhookProbe)
+			payments.HEAD("/webhook/wechat", paymentHandler.WechatWebhookProbe)
+			payments.POST("/webhook/wechat", paymentHandler.WechatWebhook)
+			payments.GET("/webhook/alipay", paymentHandler.AlipayWebhookProbe)
+			payments.HEAD("/webhook/alipay", paymentHandler.AlipayWebhookProbe)
+			payments.POST("/webhook/alipay", paymentHandler.AlipayWebhook)
+			payments.GET("/webhook/paypal", paymentHandler.PaypalWebhookProbe)
+			payments.HEAD("/webhook/paypal", paymentHandler.PaypalWebhookProbe)
+			payments.POST("/webhook/paypal", paymentHandler.PaypalWebhook)
+			payments.POST("/:id/paypal/capture", paymentHandler.CapturePaypalPayment)
+			payments.POST("/:id/simulate-success", api.AuthMiddleware(), api.RoleMiddleware("user", "admin", "printer_store"), paymentHandler.SimulatePaymentSuccess)
+			payments.GET("/:id/simulate", paymentHandler.SimulateDummyPayment)
+			payments.POST("/:id/close", api.AuthMiddleware(), api.RoleMiddleware("user", "admin"), paymentHandler.ClosePayment)
+			payments.POST("/:id/refund", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.RefundPayment)
+			payments.GET("/:id/refund-status", api.AuthMiddleware(), paymentHandler.CheckRefundStatus)
+			payments.POST("/:id/refund-requests", api.AuthMiddleware(), api.RoleMiddleware("user", "admin"), paymentHandler.CreateRefundRequest)
+			payments.POST("/:id/reconcile", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.ReconcilePayment)
+			payments.GET("/refund-requests", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.ListRefundRequests)
+			payments.POST("/refund-requests/:id/review", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.ReviewRefundRequest)
+			payments.GET("/bills/download-url", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.GetBillDownloadURL)
+			payments.POST("/payouts", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.CreatePayout)
+			payments.GET("/payouts/status", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.GetPayoutStatus)
+			payments.POST("/:id/split", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.RequestSplit)
+			payments.GET("/:id/split-status", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.QuerySplitStatus)
+			payments.POST("/:id/split-return", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.ReturnSplit)
+			payments.GET("/:id/split-return-status", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.QuerySplitReturnStatus)
+			payments.POST("/:id/split-unfreeze", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.UnfreezeSplit)
+			payments.GET("/:id/split-unsplit-amount", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.QuerySplitUnsplitAmount)
+			payments.GET("/split-history", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.GetSplitHistory)
+			payments.GET("/partners", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.ListPartners)
+			payments.GET("/partners/relations", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.QueryPartnerRelations)
+			payments.GET("/partners/rate", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.QueryPartnerRate)
+			payments.POST("/partners/register", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.RegisterPartner)
+			payments.POST("/partners/unregister", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.UnregisterPartner)
+
+			// Payment Configs (tenant merchant setup managed by tenant admin)
+			payments.GET("/configs", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.GetPaymentConfigs)
+			payments.PATCH("/configs", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.UpdatePaymentConfig)
+			payments.GET("/options", api.AuthMiddleware(), paymentHandler.GetAvailablePaymentMethods)
+
+			// Payment History
+			payments.GET("/history", api.AuthMiddleware(), paymentHandler.ListUserPaymentHistory)
+			payments.GET("/history/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.ListTenantPaymentHistory)
+			payments.GET("/operations/system", api.AuthMiddleware(), api.SuperAdminMiddleware(), paymentHandler.GetSystemPaymentOperations)
+			payments.GET("/operations/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.GetTenantPaymentOperations)
+		}
+	}
+
+	// Start server. 默认只监听回环地址，后端 API 不直接暴露公网，仅由本机 nginx 反代访问。
+	// 需要覆盖时显式设置 BACKEND_LISTEN_HOST（例如 0.0.0.0）。
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8081"
+	}
+	listenHost := os.Getenv("BACKEND_LISTEN_HOST")
+	if listenHost == "" {
+		listenHost = "127.0.0.1"
+	}
+
+	log.Printf("Server starting on %s:%s", listenHost, port)
+	if err := r.Run(net.JoinHostPort(listenHost, port)); err != nil {
+		log.Fatal("Failed to start server:", err)
+	}
+}
