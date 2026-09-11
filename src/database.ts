@@ -404,6 +404,26 @@ const migrations = [
    CREATE TABLE customer_printer_codes(token_hash TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,device_id TEXT NOT NULL REFERENCES devices(id),location_id TEXT NOT NULL,ownership_started_at INTEGER NOT NULL,created_at INTEGER NOT NULL) STRICT;
    CREATE TABLE customer_payment_requests(id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('customer','automation','device')),requester_id TEXT NOT NULL,request_key TEXT NOT NULL,actor_id TEXT NOT NULL REFERENCES users(id),provider TEXT NOT NULL CHECK(provider IN ('alipay','wechat','paypal')),amount_minor INTEGER NOT NULL CHECK(amount_minor>0),currency TEXT NOT NULL,merchant_id TEXT NOT NULL,source TEXT NOT NULL CHECK(source='simulation'),status TEXT NOT NULL CHECK(status IN ('pending','confirmed','failed','expired')),created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(kind,requester_id,request_key),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;
    CREATE INDEX customer_payment_pending ON customer_payment_requests(status,created_at);`,
+  `CREATE TABLE customer_accounts(id TEXT PRIMARY KEY,created_at INTEGER NOT NULL,merged_into TEXT REFERENCES customer_accounts(id)) STRICT;
+   INSERT INTO customer_accounts(id,created_at) SELECT id,0 FROM customer_sessions;
+   CREATE TABLE customer_sessions_v30(id TEXT PRIMARY KEY,customer_id TEXT NOT NULL REFERENCES customer_accounts(id),provider TEXT CHECK(provider IN ('wechat','alipay')),token_hash TEXT NOT NULL UNIQUE,csrf TEXT NOT NULL,expires_at INTEGER NOT NULL,revoked_at INTEGER) STRICT;
+   INSERT INTO customer_sessions_v30 SELECT id,id,NULL,token_hash,csrf,expires_at,revoked_at FROM customer_sessions;
+   CREATE TABLE customer_album_claims_v30(token_hash TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,issuer_id TEXT NOT NULL REFERENCES users(id),expires_at INTEGER NOT NULL,consumed_by TEXT REFERENCES customer_accounts(id),consumed_at INTEGER,FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;
+   INSERT INTO customer_album_claims_v30 SELECT * FROM customer_album_claims;
+   CREATE TABLE customer_albums_v30(workspace_id TEXT NOT NULL,order_id TEXT NOT NULL,customer_id TEXT NOT NULL REFERENCES customer_accounts(id),operator_id TEXT NOT NULL REFERENCES users(id),created_at INTEGER NOT NULL,PRIMARY KEY(workspace_id,order_id),FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id)) STRICT;
+   INSERT INTO customer_albums_v30 SELECT * FROM customer_albums;
+   DROP TABLE customer_album_claims;
+   DROP TABLE customer_albums;
+   DROP TABLE customer_sessions;
+   ALTER TABLE customer_sessions_v30 RENAME TO customer_sessions;
+   ALTER TABLE customer_album_claims_v30 RENAME TO customer_album_claims;
+   ALTER TABLE customer_albums_v30 RENAME TO customer_albums;
+   CREATE INDEX customer_album_claim_order ON customer_album_claims(workspace_id,order_id);
+   CREATE INDEX customer_album_owner ON customer_albums(customer_id,created_at);
+   CREATE INDEX customer_session_account ON customer_sessions(customer_id,expires_at);
+   CREATE TABLE customer_platform_identities(provider TEXT NOT NULL CHECK(provider IN ('wechat','alipay')),app_id TEXT NOT NULL,subject TEXT NOT NULL,customer_id TEXT NOT NULL REFERENCES customer_accounts(id),PRIMARY KEY(provider,app_id,subject),UNIQUE(customer_id,provider,app_id)) STRICT;
+   CREATE TABLE customer_account_links(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,initiator_id TEXT NOT NULL REFERENCES customer_accounts(id),other_id TEXT REFERENCES customer_accounts(id),status TEXT NOT NULL CHECK(status IN ('pending','joined','confirmed','cancelled')),created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,confirmed_at INTEGER) STRICT;
+   CREATE INDEX customer_account_link_initiator ON customer_account_links(initiator_id,expires_at);`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

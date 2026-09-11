@@ -1,0 +1,1 @@
+export default defineAppConfig({ pages: ['pages/home/index','pages/album/index','pages/scan/index','pages/link/index'], window: { navigationBarTitleText: '拾光相册', navigationBarBackgroundColor: '#f5f4ef', navigationBarTextStyle: 'black', backgroundColor: '#f5f4ef' } })

@@ -1,0 +1,47 @@
+{
+  "name": "frame-customer-miniapp",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build:weapp": "taro build --type weapp",
+    "build:alipay": "taro build --type alipay",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@tarojs/components": "4.2.1",
+    "@tarojs/helper": "4.2.1",
+    "@tarojs/plugin-framework-react": "4.2.1",
+    "@tarojs/plugin-platform-alipay": "4.2.1",
+    "@tarojs/plugin-platform-weapp": "4.2.1",
+    "@tarojs/react": "4.2.1",
+    "@tarojs/runtime": "4.2.1",
+    "@tarojs/shared": "4.2.1",
+    "@tarojs/taro": "4.2.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.7",
+    "@babel/preset-react": "7.27.1",
+    "@tarojs/cli": "4.2.1",
+    "@tarojs/webpack5-runner": "4.2.1",
+    "@types/node": "22.18.0",
+    "@types/react": "18.3.23",
+    "babel-preset-taro": "4.2.1",
+    "tsx": "4.23.13",
+    "typescript": "5.9.2",
+    "webpack": "5.110.3"
+  },
+  "overrides": {
+    "swiper": "12.1.2",
+    "esbuild": "0.25.12",
+    "qs": "6.16.0",
+    "uuid": "11.1.1",
+    "webpack-dev-server": "5.2.6",
+    "webpack": "$webpack",
+    "postcss": "8.5.28",
+    "serialize-javascript": "7.0.5",
+    "glob@>=10.2.0 <10.5.0": "10.5.0"
+  }
+}

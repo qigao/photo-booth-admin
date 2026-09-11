@@ -1,3 +1,5 @@
+import { configuredMiniappAuth, type MiniappAuth } from './miniapp-auth.js';
+import { installMiniappRoutes } from './miniapp-routes.js';
 import { installCustomerPrintRoutes, installPrintSettingsRoutes } from './customer-print-routes.js';
 import { installEventRoutes, eventSnapshot } from './event-center.js';
 import {installAuditRoutes} from './audit-routes.js';
@@ -32,9 +34,9 @@ import { installAuth, currentUser } from './auth.js';
 import { root } from './paths.js';
 import { installDeviceRoutes } from './devices/routes.js';
 
-export interface AppOptions { store: PlatformStore; health?:HealthMonitor; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
+export interface AppOptions { miniappAuth?:MiniappAuth; store: PlatformStore; health?:HealthMonitor; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
 
-export function createApp({ store, health, secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
+export function createApp({ store, health, miniappAuth=configuredMiniappAuth(), secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
   validatePublicOrigin(publicOrigin, secureCookies);
   const app = express();
   const healthMonitor=health??new HealthMonitor({database:()=>store.databaseHealth(),payment:()=> 'unconfigured'});
@@ -74,6 +76,7 @@ export function createApp({ store, health, secureCookies = false, publicOrigin, 
   app.get('/vendor/alpine-ajax.js', (_, res) => res.sendFile(join(root, 'node_modules/@imacrayon/alpine-ajax/dist/cdn.min.js')));
   app.get('/vendor/alpine.js', (_, res) => res.sendFile(join(root, 'node_modules/alpinejs/dist/cdn.min.js')));
   app.use('/vendor/leaflet', express.static(join(root, 'node_modules/leaflet/dist')));
+  installMiniappRoutes(app,store,miniappAuth,photoSigner);
   installPhotoClaimRoutes(app,store,photoSigner,photoReader,thumbnails);
   installCustomerPrintRoutes(app,store,photoSigner,photoReader,secureCookies,req=>{
     const authorization=req.get('authorization')??'';

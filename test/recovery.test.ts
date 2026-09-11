@@ -42,7 +42,7 @@ test('consistent WAL backup restores actual orders, settlement bills, permission
     const stockForm={...stockInput,expectedState:store.supplies.manualState(actor,'stock',stockInput)};store.supplies.applyManual(actor,'stock',stockForm);
     const manifest=await backupDatabase(file,bundle);
     assert.equal(manifest.tables.order_collection_deletions!.rows,1);
-    assert.equal(manifest.schema,29);assert.ok(manifest.tables.device_orders);assert.ok(manifest.tables.settlement_bills);assert.ok(manifest.tables.memberships);assert.ok(manifest.tables.print_jobs);assert.ok(manifest.tables.print_attempts);
+    assert.equal(manifest.schema,30);assert.ok(manifest.tables.device_orders);assert.ok(manifest.tables.settlement_bills);assert.ok(manifest.tables.memberships);assert.ok(manifest.tables.print_jobs);assert.ok(manifest.tables.print_attempts);
     store.devices.addLocation(actor,{name:'After backup'});
     await restoreDatabase(bundle,target);
     assert.deepEqual(inspectDatabase(target),{schema:manifest.schema,tables:manifest.tables});

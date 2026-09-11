@@ -1,0 +1,66 @@
+# WeChat and Alipay customer mini-programs
+
+Tracked in Issue125 and PR124. This extends the customer web/MQTT workflow in [customer-printing.md](customer-printing.md). The shared client is in `miniapp/`, with its own package lock and independent builds. The admin frontend and MQTT device protocol remain separate.
+
+## Accounts and login
+
+`customer_accounts` owns albums permanently. `customer_sessions` holds expiring, revocable opaque sessions; only a SHA256 token digest is stored. Platform identities are keyed by `(provider, appId, subject)`, using WeChat openid or Alipay oauth-token user_id verified on the backend. Nicknames, phone numbers and client-supplied user IDs never merge accounts.
+
+The client obtains a platform login code and submits only `{provider,code}`. The server exchanges it against the fixed official HTTPS endpoint, validates the response and issues its own Bearer token. Codes are reserved before awaiting exchange to reject concurrent replay. No platform session key, access token, app secret, signing private key or MQTT credential is returned to the client. Missing server credentials return503 with a clear unconfigured state; there is no production mock-login fallback.
+
+Server environment (kept outside source control):
+
+| Variable | Meaning |
+| --- | --- |
+| FRAME_WECHAT_APP_ID | WeChat mini-program AppID |
+| FRAME_WECHAT_APP_SECRET | WeChat backend AppSecret |
+| FRAME_ALIPAY_APP_ID | Alipay mini-program application ID |
+| FRAME_ALIPAY_PRIVATE_KEY | Application RSA private key, PEM or PKCS8 base64 |
+| FRAME_ALIPAY_PUBLIC_KEY | Alipay verification public key, PEM or SPKI base64 |
+| FRAME_PUBLIC_ORIGIN | Canonical public origin used in generated customer QR links |
+
+Alipay keys can use escaped newlines in environment values. The adapter uses official `alipay-sdk` for RSA2 signing and raw response signature verification. HTTP transport disallows redirects and bounds the whole exchange to five seconds and64KiB. The SDK's urllib dependency is pinned to patched4.9.1. Source references: [Alipay oauth token](https://iopenhome.alipay.com/docs/ac/solution_api/oauth_token), [official SDK](https://github.com/alipay/alipay-sdk-nodejs-all), [WeChat login](https://developers.weixin.qq.com/miniprogram/dev/framework/open-ability/login.html).
+
+## Linking accounts
+
+Both platforms initially create independent accounts. In the first account, generate a five-minute link ticket. In the other authenticated account, paste/scan it and explicitly join. Return to the initiating account, refresh the verified platform and explicitly confirm the merge. Creating/scanning a ticket does not merge anything by itself.
+
+The final transaction moves albums, consumed claims, identities and customer payment-request ownership to the initiator, revokes all source sessions and cancels other pending link attempts. Existing print jobs and immutable order facts are unchanged. A duplicate platform identity, payment request-key collision, or identical order ID across the two accounts rejects the merge before any mutation. Re-login on either linked platform resolves to the same permanent account. There is no automatic account merge by a customer's name.
+
+Existing browser sessions and their albums survive schema29→30. Browser account-link controls allow a current guest session to join its historical albums with a verified mini-program account using the same explicit two-account process. Losing an unlinked anonymous browser token does not prove ownership; there is no automatic recovery by order ID.
+
+## JSON API
+
+All paths start `/api/customer`. POST requires `Content-Type: application/json`. Except config/login, requests require `Authorization: Bearer <opaque session token>` from a verified platform login. Admin and browser cookies never authorize these endpoints. Errors have `{error:{code,message}}`; private responses are no-store.
+
+| Method/path | Body / response |
+| --- | --- |
+| GET /config | Available login providers, paymentMode simulation; no credentials |
+| POST /login | `{provider,code}` → token,customerId,expiresAt,provider |
+| GET /me; POST /logout | Current account; revoke current token |
+| GET /albums; GET /albums/:id | Own albums/details; optional printerToken filters dealer |
+| GET /albums/:id/photos/:index | Authorized HTTPS S3 URL with60-second expiry; exact session and photo authorization rechecked after signing |
+| POST /claims | `{token}` → claimed orderId |
+| GET /printers/:token | Enabled current printer metadata |
+| POST /printers/:token/print | `{orderId,requestKey}` → existing/new initial attempt |
+| POST /albums/:id/payment | `{requestKey}` → durable queue request; provider comes from login session |
+| POST /links | `{}` → id,token,expiresAt |
+| POST /links/join | `{token}` → joined status |
+| GET /links/:id; POST /links/:id/confirm | Initiator-only status and explicit merge |
+
+Payments remain **simulated**. The WeChat build requests the wechat simulation channel and the Alipay build requests alipay. Only the internal MQTT processor confirms a payment and releases immediate printing; deferred printing still waits for customer selection. This release does not call either platform's real payment UI or debit funds. PayPal remains available in the web demonstration.
+
+## Build and platform acceptance
+
+See [miniapp/README.md](../miniapp/README.md) for exact install/build/import steps. Configure `FRAME_MINIAPP_API_ORIGIN` to the public canonical HTTPS backend origin at client build time. It is a public address, never a secret. `npm run miniapp:verify` at repo root typechecks, tests and builds both mini-program targets after `npm --prefix miniapp ci`.
+
+Inside either mini-program, scanning a supported `/customer/claim/:token`, `/customer/printer/:token` or `/customer/link/:token` URL works through the client parser and explicit confirmation flow. Opening the mini-program directly from the host app's external scanner additionally requires each platform's registered URL-QR/launch configuration. A generated ordinary HTTPS QR is not automatically a platform-issued mini-program code. Platform-generated code APIs and routing rules must be configured/validated for the actual AppIDs; the client handles supported launch-query URLs without assuming that registration exists.
+
+Each platform needs its own registered app, developer-tool import, configured HTTPS request/image/download domains (including the actual S3 host), device acceptance and review/release. Build success validates artifacts; it is not proof of real platform login, automatic external scanner launch, payment eligibility or published availability. No code is uploaded/published by this change and no platform credentials are committed.
+
+## Verification
+
+- Backend:368 tests; Chrome browser:36 tests, including the legacy account-link modal flow.
+- Native client:13 tests, TypeScript checks, and both weapp/alipay production builds.
+- Migration29 to30 rehearsed against a verified backup; all77 historical business tables preserved, integrity and foreign-key checks passed.
+- Independent final security review found no remaining blocking defects. Production dependency audits are clean;19 development-toolchain findings remain documented in [DEPENDENCY-AUDIT.md](../miniapp/DEPENDENCY-AUDIT.md). Native login/device acceptance and publishing are pending actual platform configuration.

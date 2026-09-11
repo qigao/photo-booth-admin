@@ -8,6 +8,7 @@ import type { User } from './types.js';
 import type { DataSource } from './devices/analytics.js';
 import { RegistryError, type Device } from './devices/types.js';
 import { simulatedPaymentChannel, type PaymentProvider } from './simulated-payment-channel.js';
+import { CustomerIdentityStore } from './customer-identity.js';
 
 type Identity = Pick<Device, 'id' | 'workspaceId'>;
 type PrintSnapshot = { mode: 'immediate' | 'deferred'; copies: number; operatorId: string; ownershipStartedAt: number; locationId: string };
@@ -23,12 +24,14 @@ const requestKey = (value: unknown): string => {
 };
 
 export class CustomerPrintStore {
+  private readonly identities: CustomerIdentityStore;
   constructor(private readonly db: DatabaseSync, private readonly deps: {
     orders: OrderStore; workflows: OrderWorkflowStore; printJobs: PrintJobStore;
     user: (id: string) => User | null;
     authorize: (actor: User, permission: Permission, locationId?: string) => void;
     audit: (actor: User, action: string, target: string, outcome: string) => void;
-  }) {}
+    identities?: CustomerIdentityStore;
+  }) { this.identities = deps.identities ?? new CustomerIdentityStore(db); }
   private tx<T>(fn: () => T): T {
     if (this.db.isTransaction) return fn();
     this.db.exec('BEGIN IMMEDIATE');
@@ -82,17 +85,14 @@ export class CustomerPrintStore {
     });
   }
   createCustomer() {
-    if (Number(this.db.prepare('SELECT COUNT(*) AS n FROM customer_sessions WHERE revoked_at IS NULL AND expires_at>?').get(Date.now())!.n) >= 10000) throw new RegistryError(429, 'Customer session capacity reached');
-    const id = randomUUID(), value = token(), csrf = token(), expiresAt = Date.now() + 7 * 86400000;
-    this.db.prepare('INSERT INTO customer_sessions(id,token_hash,csrf,expires_at) VALUES (?,?,?,?)').run(id, hash(value), csrf, expiresAt);
-    return { token: value, csrf, id, expiresAt };
+    return this.identities.createBrowserSession();
   }
   customer(value: unknown): Customer | null {
-    return this.db.prepare('SELECT id,csrf,expires_at AS expiresAt FROM customer_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?').get(tokenHash(value), Date.now()) as unknown as Customer ?? null;
+    return this.identities.session(value);
   }
-  revokeCustomer(value: unknown) { this.db.prepare('UPDATE customer_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL').run(Date.now(), tokenHash(value)); }
+  revokeCustomer(value: unknown) { this.identities.revoke(value); }
   private assertCustomer(id: string) {
-    if (!this.db.prepare('SELECT 1 FROM customer_sessions WHERE id=? AND revoked_at IS NULL AND expires_at>?').get(id, Date.now())) throw new RegistryError(401, 'Customer session expired');
+    this.identities.assertCustomer(id);
   }
   issueAlbumClaim(actor: User, orderId: string) {
     return this.tx(() => {

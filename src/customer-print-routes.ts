@@ -68,6 +68,31 @@ export function installCustomerPrintRoutes(app:Express,store:PlatformStore,signP
   const customer=requireCustomer(req);if(!store.consumeLimit(`customer-print:${customer.id}`,20,60000))throw new RegistryError(429,'Please try again in a minute.');
   store.customerPrint.requestPrint(customer.id,req.body.orderId,String(req.params.token),req.body.requestKey);res.redirect(303,`/customer/albums/${pathToken(req.body.orderId)}`);
  }catch(error){failure(res,error);}});
+ app.get('/customer/account-link',(req,res)=>{try{
+  const customer=requireCustomer(req);
+  res.render('customer/account-link',{title:'Connect your mini-program account',csrf:customer.csrf,link:null,token:null,qr:null});
+ }catch(error){failure(res,error);}});
+ app.post('/customer/account-link',async(req,res)=>{try{
+  const customer=requireCustomer(req);
+  if(!store.consumeLimit(`customer-link:${customer.id}`,10,60000))throw new RegistryError(429,'Please try again in a minute.');
+  const issued=store.customerIdentity.createLink(customer.id),relative=`/customer/link/${pathToken(issued.token)}`;
+  const configured=app.get('publicOrigin') as string|undefined;
+  let url=relative;
+  if(configured){const origin=new URL(configured);if(!['http:','https:'].includes(origin.protocol)||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw new RegistryError(503,'Public origin unavailable.');url=new URL(relative,origin).href;}
+  const qr=await QRCode.toString(url,{type:'svg',errorCorrectionLevel:'M',margin:4});
+  if(requireCustomer(req).id!==customer.id)throw new RegistryError(401,'Customer session expired.');
+  const link=store.customerIdentity.link(customer.id,issued.id);
+  res.render('customer/account-link',{title:'Connect your mini-program account',csrf:customer.csrf,link,token:issued.token,qr});
+ }catch(error){failure(res,error);}});
+ app.get('/customer/account-link/:id',(req,res)=>{try{
+  const customer=requireCustomer(req),link=store.customerIdentity.link(customer.id,String(req.params.id));
+  res.render('customer/account-link',{title:'Connect your mini-program account',csrf:customer.csrf,link,token:null,qr:null});
+ }catch(error){failure(res,error);}});
+ app.post('/customer/account-link/:id/confirm',(req,res)=>{try{
+  const customer=requireCustomer(req);
+  store.customerIdentity.confirmLink(customer.id,String(req.params.id));
+  res.redirect(303,`/customer/account-link/${pathToken(req.params.id)}`);
+ }catch(error){failure(res,error);}});
  app.use('/customer',(_req,res)=>failure(res,new RegistryError(404,'Page unavailable.')));
  app.get('/device-print/:orderId/:attemptId/materials',async(req,res)=>{res.set({'Cache-Control':'no-store','Referrer-Policy':'strict-origin'});try{
   if(!authenticateDevice)throw new RegistryError(503,'Device authentication unavailable.');

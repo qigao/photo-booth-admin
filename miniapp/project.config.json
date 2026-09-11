@@ -1,0 +1,14 @@
+{
+  "miniprogramRoot": "./dist/weapp",
+  "projectname": "frame-customer",
+  "description": "Frame customer mini-program",
+  "appid": "touristappid",
+  "setting": {
+    "urlCheck": true,
+    "es6": false,
+    "enhance": false,
+    "postcss": false,
+    "minified": false
+  },
+  "compileType": "miniprogram"
+}

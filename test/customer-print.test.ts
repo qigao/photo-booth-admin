@@ -19,7 +19,7 @@ function fixture() {
 test('expired retained customer identities do not exhaust the active session limit', () => {
   const store = new PlatformStore(':memory:');
   try {
-    store['db'].exec("WITH RECURSIVE counter(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM counter WHERE n<10000) INSERT INTO customer_sessions(id,token_hash,csrf,expires_at) SELECT 'expired-'||n,'expired-hash-'||n,'expired-csrf',1 FROM counter");
+    store['db'].exec("WITH RECURSIVE counter(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM counter WHERE n<10000) INSERT INTO customer_accounts(id,created_at) SELECT 'expired-'||n,0 FROM counter; INSERT INTO customer_sessions(id,customer_id,token_hash,csrf,expires_at) SELECT id,id,'expired-hash-'||id,'expired-csrf',1 FROM customer_accounts");
     const customer = store.customerPrint.createCustomer();
     assert.equal(store.customerPrint.customer(customer.token)?.id, customer.id);
     assert.equal(store['db'].prepare('SELECT COUNT(*) AS n FROM customer_sessions').get()!.n, 10001);
