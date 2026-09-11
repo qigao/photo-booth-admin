@@ -413,3 +413,18 @@ h1{font-size:25px}
  .workspace-summary>article>strong{font-size:18px}
  .workspace-pagination{align-items:flex-start}
 }
+
+.supplies-json{display:block;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:12px;line-height:1.6;padding:12px;background:#f8f9f6;border-radius:6px;max-width:100%}
+.supplies-history-dialog .modal-box{max-width:760px;max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain}
+@media(max-width:600px){.business-workspace .analytics-filters fieldset label:has([type="search"]){grid-column:1 / -1}}
+
+.workspace-summary>article>span>a{display:inline-block;padding-block:3px;text-decoration:underline;text-underline-offset:3px}
+
+.supplies-history-table td:nth-child(3){white-space:normal;min-width:180px;max-width:360px;overflow-wrap:anywhere}
+.supplies-history-dialog p{overflow-wrap:anywhere}
+
+.business-workspace .analytics-filters .supplies-filter-field{display:flex;flex-direction:column;gap:8px;font-size:12px;min-width:0}
+@media(max-width:600px){
+ .business-workspace .analytics-filters .supplies-filter-field{width:auto}
+ .business-workspace .analytics-filters .supplies-filter-field:has([name="locationId"]),.business-workspace .analytics-filters .supplies-filter-field:has([type="search"]){grid-column:1 / -1}
+}
