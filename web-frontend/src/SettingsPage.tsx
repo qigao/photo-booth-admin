@@ -5,7 +5,7 @@ import { operatorTerminology } from './terminology'
 
 type SettingsPageProps = { client: ApiClient; canRead: boolean }
 
-const emptySettings: OperatorSettings = { id: '', name: '', description: '', site_title: '', brand_color: '', logo_url: '', favicon_url: '', support_email: '', website_url: '' }
+const emptySettings: OperatorSettings = { id: '', name: '', description: '', site_title: '', brand_color: '', logo_url: '', favicon_url: '', support_email: '', website_url: '', price_plans: {} }
 
 export function SettingsPage({ client, canRead }: SettingsPageProps) {
   const [settings, setSettings] = useState<OperatorSettings>(emptySettings)
@@ -22,7 +22,10 @@ export function SettingsPage({ client, canRead }: SettingsPageProps) {
     let cancelled = false
     setLoading(true)
     client.get<unknown>('/api/v1/operator/settings').then(response => {
-      if (!cancelled) setSettings(normalizeOperatorSettings(response))
+      if (!cancelled) {
+        const next = normalizeOperatorSettings(response)
+        setSettings(next)
+      }
     }).catch(() => {
       if (!cancelled) setError(operatorTerminology.settingsUnavailable)
     }).finally(() => {

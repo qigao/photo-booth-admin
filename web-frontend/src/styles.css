@@ -115,6 +115,8 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .order-card.skeleton { min-height: 145px; }
 .order-heading { align-items: flex-start; display: flex; gap: 12px; justify-content: space-between; }
 .order-heading h3 { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .92rem; margin: 0 0 6px; overflow-wrap: anywhere; }
+.order-link { background: none; border: 0; color: #2f5d50; cursor: pointer; font: inherit; padding: 0; text-align: left; text-decoration: underline; text-decoration-color: #d59f5d; text-underline-offset: 3px; }
+.order-link:focus-visible { outline: 3px solid #d59f5d; outline-offset: 3px; }
 .order-heading time { color: #81867f; font-size: .78rem; }
 .order-status { background: #e7f1e7; border-radius: 999px; color: #397044; flex: 0 0 auto; font-size: .78rem; padding: 6px 9px; }
 .order-card dl { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 20px 0 0; }
@@ -134,6 +136,10 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .user-card.skeleton { min-height: 78px; }
 .save-status { background: #e7f1e7; border: 1px solid #b9d4b9; border-radius: 10px; color: #397044; margin-bottom: 16px; padding: 10px 12px; }
 .settings-form { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.price-plan-editor { background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 14px; display: grid; gap: 10px; grid-column: 1 / -1; padding: 14px; }
+.price-plan-editor h3 { font-size: 1rem; margin: 0; }
+.price-plan-editor p { color: #6e746e; font-size: .8rem; margin: 0; }
+.price-plan-editor code { color: #2f5d50; }
 .settings-form label { color: #5f675f; display: grid; font-size: .88rem; gap: 7px; }
 .settings-form input, .settings-form textarea { background: #fff; border: 1px solid #d6cfc1; border-radius: 10px; color: #26322f; font: inherit; min-height: 44px; padding: 10px 12px; resize: vertical; width: 100%; }
 .settings-form input:focus-visible, .settings-form textarea:focus-visible { border-color: #2f5d50; outline: 3px solid #d59f5d; outline-offset: 2px; }
@@ -213,6 +219,22 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .detail-actions-panel { display: grid; gap: 14px; }
 .detail-actions-panel .section-heading { margin-bottom: 0; }
+.order-detail-header { align-items: flex-start; background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 16px; display: flex; gap: 12px; justify-content: space-between; margin-bottom: 14px; padding: 18px; }
+.order-detail-header h3 { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1rem; margin: 0 0 6px; overflow-wrap: anywhere; }
+.order-detail-header time { color: #81867f; font-size: .78rem; }
+.order-detail-page .detail-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 14px; }
+.order-detail-page .detail-card { margin-bottom: 14px; }
+.order-detail-page .detail-grid .detail-card { margin-bottom: 0; }
+.detail-card dl { display: grid; gap: 12px; margin: 0; }
+.detail-card dl div { display: grid; gap: 4px; grid-template-columns: minmax(100px, .6fr) minmax(0, 1.4fr); }
+.detail-card dt { color: #8a8c84; font-size: .76rem; }
+.detail-card dd { margin: 0; overflow-wrap: anywhere; }
+.detail-list { list-style: none; padding: 0; }
+.detail-list li { align-items: baseline; border-bottom: 1px solid #f0ece4; display: flex; gap: 12px; justify-content: space-between; padding: 10px 0; }
+.detail-list li:last-child { border-bottom: 0; }
+.detail-list small { color: #81867f; overflow-wrap: anywhere; text-align: right; }
+.order-detail-page .detail-actions { align-items: center; margin-top: 6px; }
+.order-detail-page .detail-actions > span { color: #6e746e; font-size: .84rem; margin-right: 4px; }
 .credential-box { background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 12px; display: grid; gap: 8px; margin-top: 14px; padding: 12px; }
 .credential-box p { display: grid; gap: 4px; grid-template-columns: 90px minmax(0, 1fr); margin: 0; }
 .credential-box code { overflow-wrap: anywhere; }

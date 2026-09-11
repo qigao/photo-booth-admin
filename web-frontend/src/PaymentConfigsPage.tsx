@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { normalizeOperatorsResponse, type Operator } from './operators'
+import { PricingPlansSection } from './PricingPlansSection'
 import { createPaymentConfigPayload, emptyPaymentConfigForm, normalizePaymentConfigs, paymentConfigForm, paymentGatewayLabel, type PaymentConfig, type PaymentConfigForm } from './paymentConfigs'
 
 type PaymentConfigsPageProps = { client: ApiClient; canManage: boolean; isPlatformAdmin: boolean }
@@ -61,7 +62,8 @@ export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: Payme
 
   if (!canManage) return <section className="page-panel" aria-labelledby="payment-config-title"><div className="section-heading"><div><p className="eyebrow">PAYMENT CONFIGURATION</p><h2 id="payment-config-title">支付配置</h2></div></div><p className="empty-state">当前角色没有支付配置管理权限。</p></section>
 
-  return <section className="page-panel" aria-labelledby="payment-config-title" aria-busy={loading || saving}>
+  return <>
+  <section className="page-panel" aria-labelledby="payment-config-title" aria-busy={loading || saving}>
     <header className="page-heading"><div><p className="eyebrow">PAYMENT CONFIGURATION</p><h2 id="payment-config-title">支付配置</h2><p className="page-description">按 Go 支付服务的实践配置支付渠道。密钥只提交给后端加密保存，不会从接口回显。</p></div><button className="primary-button" type="button" onClick={openCreate}>新增支付渠道</button></header>
     <p className="inline-info">支付回调、二维码和支付状态由 Go 后端处理；前端不直接连接支付网关。留空密钥字段表示保留已保存的密钥。</p>
     {error && <p className="inline-error" role="alert">{error}</p>}
@@ -82,4 +84,6 @@ export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: Payme
       <div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDialog(false)}>取消</button><button className="primary-button" type="submit" disabled={saving}>{saving ? '保存中…' : '保存配置'}</button></div>
     </form></dialog></div>}
   </section>
+  <PricingPlansSection client={client} canManage={canManage} isPlatformAdmin={isPlatformAdmin} />
+  </>
 }

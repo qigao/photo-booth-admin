@@ -173,6 +173,7 @@ export function App() {
   const cards = overview ? dashboardCards(overview) : []
   const canReadGallery = ['user', 'admin', 'super_admin'].includes(user?.role ?? '')
   const canReadOrders = ['user', 'admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
+  const canManageOrders = ['admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
   const canReadUsers = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadSettings = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
@@ -181,6 +182,7 @@ export function App() {
   const displayUsername = usernameFromStoredIdentifier(user?.email ?? '')
   const printSettingsDeviceId = route === 'customer-print-settings' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const deviceDetailId = route === 'devices' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
+  const orderDetailId = route === 'orders' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
   const renderUnmigratedPage = () => {
     const capability = legacyCapability(currentNavigation?.capability ?? route)
     return <section className="page-panel legacy-page" aria-labelledby="legacy-page-title">
@@ -229,7 +231,7 @@ export function App() {
 
       {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
-      {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} />}
+      {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} orderId={orderDetailId || undefined} onOpen={id => navigate(`/bookings/${encodeURIComponent(id)}`)} onBack={() => navigate('/bookings')} />}
 
       {route === 'settlements' && <SettlementsPage client={client} canRead={canReadSettlements} />}
 
