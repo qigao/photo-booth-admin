@@ -108,6 +108,23 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .settings-form input:focus-visible, .settings-form textarea:focus-visible { border-color: #2f5d50; outline: 3px solid #d59f5d; outline-offset: 2px; }
 .settings-form label:nth-child(2), .settings-form label:nth-child(5), .settings-form label:nth-child(6), .settings-form label:nth-child(7), .settings-form label:nth-child(8), .settings-form .primary-button { grid-column: 1 / -1; }
 .settings-skeleton { min-height: 360px; }
+.analytics-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.analytics-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; min-height: 220px; padding: 18px; }
+.analytics-card.skeleton { min-height: 260px; }
+.analytics-card h3 { font-size: 1rem; margin: 0 0 18px; }
+.trend-list, .bar-list, .activity-list { list-style: none; margin: 0; padding: 0; }
+.trend-list { display: grid; gap: 9px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.trend-list li { align-items: center; background: #f8f5ef; border-radius: 9px; display: flex; justify-content: space-between; padding: 9px 10px; }
+.trend-list span, .bar-label span, .activity-list span, .activity-list time { color: #6e746e; font-size: .8rem; }
+.bar-list { display: grid; gap: 14px; }
+.bar-label { display: flex; justify-content: space-between; margin-bottom: 5px; }
+.bar-track { background: #f1ece3; border-radius: 999px; height: 8px; overflow: hidden; }
+.bar-track span { background: #2f5d50; border-radius: inherit; display: block; height: 100%; min-width: 3px; }
+.activity-list { display: grid; gap: 12px; }
+.activity-list li { border-bottom: 1px solid #f0ece4; display: grid; gap: 4px; padding-bottom: 10px; }
+.activity-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.activity-list time { font-size: .72rem; }
+.empty-state.compact { padding: 20px 0; }
 .section-heading { border-bottom: 1px solid #ece6db; padding-bottom: 18px; }
 .section-heading > span { color: #8a674a; font-size: .9rem; }
 .empty-state { color: #7b817b; padding: 36px 8px; text-align: center; }
@@ -121,6 +138,6 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 @media (prefers-reduced-motion: no-preference) { .skeleton { animation: shimmer 1.6s ease-in-out infinite; } }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (max-width: 900px) { .card-grid, .station-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .image-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 640px) { .app-shell, .topbar { width: min(100% - 24px, 1120px); } .app-shell { padding-top: 20px; } .topbar { align-items: flex-start; flex-direction: column; gap: 16px; margin-top: 20px; } .main-nav { margin-inline-start: 0; width: 100%; } .main-nav a { flex: 1; text-align: center; } .hero-card { align-items: flex-start; flex-direction: column; } .primary-button { width: 100%; } .dashboard-panel, .message-panel, .page-panel { padding: 18px; } .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .order-card dl { grid-template-columns: 1fr; } .settings-form { grid-template-columns: 1fr; } .settings-form label:nth-child(n), .settings-form .primary-button { grid-column: 1; } }
+@media (max-width: 640px) { .app-shell, .topbar { width: min(100% - 24px, 1120px); } .app-shell { padding-top: 20px; } .topbar { align-items: flex-start; flex-direction: column; gap: 16px; margin-top: 20px; } .main-nav { margin-inline-start: 0; width: 100%; } .main-nav a { flex: 1; text-align: center; } .hero-card { align-items: flex-start; flex-direction: column; } .primary-button { width: 100%; } .dashboard-panel, .message-panel, .page-panel { padding: 18px; } .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .order-card dl { grid-template-columns: 1fr; } .settings-form { grid-template-columns: 1fr; } .settings-form label:nth-child(n), .settings-form .primary-button { grid-column: 1; } .analytics-grid { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .stations-panel { padding: 18px; } .station-card dl { grid-template-columns: 1fr; margin-top: 18px; } }
 @media (max-width: 430px) { .card-grid, .station-grid, .image-grid { grid-template-columns: 1fr; } .order-heading { flex-direction: column; } .order-status { align-self: flex-start; } .pagination { justify-content: space-between; } .pagination .secondary-button { padding-inline: 9px; } }
