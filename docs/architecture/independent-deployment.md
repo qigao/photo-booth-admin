@@ -23,10 +23,10 @@ The old root Node/EJS application is a migration source and rollback path. It is
 Run the Go backend with disposable data and point the frontend at its HTTP origin. The existing Node app may still be used for legacy UI acceptance, but it must not be treated as the SPA backend contract.
 
 ```text
-web-frontend dev server  --->  web-backend HTTP /api
-                         --->  web-backend WebSocket /api/ws
+web-frontend dev server  --->  web-backend HTTP /api/v1
+                         --->  web-backend WebSocket /api/v1/ws
 web-backend              --->  MQTT broker, database, object storage
-miniapp native runtime   --->  web-backend HTTP /api/customer (until versioned API migration)
+miniapp native runtime   --->  web-backend HTTP /api/v1 (after client slice migration)
 ```
 
-The `/api` paths in the copied Go baseline are retained during the first slice. They will be exposed under `/api/v1` only after route and client contract tests are updated together; a compatibility alias must remain during rollout.
+The copied Go baseline `/api` paths remain as a rollback alias. The SPA now targets `/api/v1`; the miniapp will switch slice by slice after its customer API contract is versioned. Both aliases must remain during rollout.

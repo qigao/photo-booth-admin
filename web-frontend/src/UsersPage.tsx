@@ -17,7 +17,7 @@ export function UsersPage({ client, canRead }: UsersPageProps) {
     let cancelled = false
     setLoading(true)
     setError('')
-    client.get<unknown>('/api/auth/users').then(response => {
+    client.get<unknown>('/api/v1/auth/users').then(response => {
       if (!cancelled) setUsers(normalizeUsersResponse(response))
     }).catch(() => {
       if (!cancelled) setError('成员列表暂不可用，请稍后重试')

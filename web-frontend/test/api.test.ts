@@ -35,7 +35,7 @@ test('ApiClient sends JSON PUT requests with bearer credentials', async () => {
     },
   })
 
-  await client.put('/api/tenant/settings', { name: 'Studio' })
+  await client.put('/api/v1/tenant/settings', { name: 'Studio' })
 
   assert.equal(request?.method, 'PUT')
   assert.equal(request?.headers.get('content-type'), 'application/json')

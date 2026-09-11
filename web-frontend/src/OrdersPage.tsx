@@ -34,7 +34,7 @@ export function OrdersPage({ client, canRead }: OrdersPageProps) {
     setError('')
     const query = new URLSearchParams({ page: String(orders.page), page_size: String(orders.pageSize) })
     if (status) query.set('status', status)
-    client.get<unknown>(`/api/orders?${query}`).then(response => {
+    client.get<unknown>(`/api/v1/orders?${query}`).then(response => {
       if (!cancelled) setOrders(normalizeOrdersResponse(response))
     }).catch(() => {
       if (!cancelled) setError('订单列表暂不可用，请稍后重试')

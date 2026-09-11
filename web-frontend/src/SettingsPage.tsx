@@ -20,7 +20,7 @@ export function SettingsPage({ client, canRead }: SettingsPageProps) {
     }
     let cancelled = false
     setLoading(true)
-    client.get<unknown>('/api/tenant/settings').then(response => {
+    client.get<unknown>('/api/v1/tenant/settings').then(response => {
       if (!cancelled) setSettings(normalizeTenantSettings(response))
     }).catch(() => {
       if (!cancelled) setError('租户设置暂不可用，请稍后重试')
@@ -36,7 +36,7 @@ export function SettingsPage({ client, canRead }: SettingsPageProps) {
     setSaved(false)
     setError('')
     try {
-      await client.put('/api/tenant/settings', createTenantSettingsPayload(settings))
+      await client.put('/api/v1/tenant/settings', createTenantSettingsPayload(settings))
       setSaved(true)
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : '保存设置失败，请稍后重试')

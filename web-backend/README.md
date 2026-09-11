@@ -12,7 +12,7 @@ go vet ./...
 go run ./cmd/server
 ```
 
-The first migration slice keeps the Go baseline routes under `/api` and realtime WebSocket at `/api/ws`. The versioned `/api/v1` alias will be introduced with compatibility tests before the SPA switches its production origin.
+The Go baseline routes remain available under `/api` for rollback compatibility. Independently deployed clients use the versioned `/api/v1` and `/api/v1/ws` aliases, which re-enter the same authenticated handlers and preserve the baseline behavior.
 
 ## Runtime responsibilities
 

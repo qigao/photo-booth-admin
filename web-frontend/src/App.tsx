@@ -60,7 +60,7 @@ export function App() {
         return
       }
       const query = token ? `?token=${encodeURIComponent(token)}` : ''
-      socket = new WebSocket(`${wsBaseUrl.replace(/\/$/, '')}/api/ws${query}`)
+      socket = new WebSocket(`${wsBaseUrl.replace(/\/$/, '')}/api/v1/ws${query}`)
       socket.onopen = () => setConnected(true)
       socket.onmessage = event => {
         try {
@@ -81,14 +81,14 @@ export function App() {
       setDashboardError('')
       setStationError('')
       setLoading(true)
-      const result = await client.get<SessionUser>('/api/auth/me')
+      const result = await client.get<SessionUser>('/api/v1/auth/me')
       setUser(result)
       if (!analyticsRoles.has(result.role ?? '')) {
         setOverview(null)
         return
       }
       try {
-        const analytics = await client.get<DashboardResponse>('/api/auth/analytics')
+        const analytics = await client.get<DashboardResponse>('/api/v1/auth/analytics')
         setOverview(analytics.overview)
       } catch {
         setDashboardError('统计数据暂不可用，但实时消息仍会继续接收')
@@ -98,7 +98,7 @@ export function App() {
         return
       }
       try {
-        const stationResponse = await client.get<unknown>('/api/tenant/stations')
+        const stationResponse = await client.get<unknown>('/api/v1/tenant/stations')
         setStations(normalizeStationsResponse(stationResponse))
       } catch {
         setStationError('设备列表暂不可用')
@@ -120,7 +120,7 @@ export function App() {
     try {
       setError('')
       setLoading(true)
-      const result = await client.post<{ token: string; user?: SessionUser }>('/api/auth/login', createLoginPayload(credentials))
+      const result = await client.post<{ token: string; user?: SessionUser }>('/api/v1/auth/login', createLoginPayload(credentials))
       if (!result.token) throw new Error('登录响应缺少会话令牌')
       sessionStorage.setItem('frame.session', result.token)
       setUser(result.user ?? null)
@@ -137,7 +137,7 @@ export function App() {
     if (!command) return
     setCommandState(current => ({ ...current, [stationId]: '正在提交…' }))
     try {
-      await client.post(`/api/tenant/stations/${encodeURIComponent(stationId)}/command`, command)
+      await client.post(`/api/v1/tenant/stations/${encodeURIComponent(stationId)}/command`, command)
       setCommandState(current => ({ ...current, [stationId]: '已提交，等待设备确认' }))
     } catch (cause) {
       const message = cause instanceof ApiError ? cause.message : '命令提交失败'

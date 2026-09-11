@@ -27,7 +27,7 @@ export function AnalyticsPage({ client, canRead }: AnalyticsPageProps) {
     let cancelled = false
     setLoading(true)
     setError('')
-    client.get<unknown>('/api/auth/analytics').then(response => {
+    client.get<unknown>('/api/v1/auth/analytics').then(response => {
       if (!cancelled) setReport(normalizeAnalyticsResponse(response))
     }).catch(() => {
       if (!cancelled) setError('分析数据暂不可用，请稍后重试')

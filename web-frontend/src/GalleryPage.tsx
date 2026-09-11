@@ -26,8 +26,8 @@ export function GalleryPage({ client, apiBaseUrl, canRead }: GalleryPageProps) {
     let cancelled = false
     setLoading(true)
     setError('')
-    const imagePath = selectedAlbum ? `/api/images?album_id=${encodeURIComponent(selectedAlbum)}` : '/api/images'
-    Promise.all([client.get<unknown>('/api/albums'), client.get<unknown>(imagePath)]).then(([albumResponse, imageResponse]) => {
+    const imagePath = selectedAlbum ? `/api/v1/images?album_id=${encodeURIComponent(selectedAlbum)}` : '/api/v1/images'
+    Promise.all([client.get<unknown>('/api/v1/albums'), client.get<unknown>(imagePath)]).then(([albumResponse, imageResponse]) => {
       if (cancelled) return
       setAlbums(normalizeAlbumsResponse(albumResponse))
       setImages(normalizeImagesResponse(imageResponse))

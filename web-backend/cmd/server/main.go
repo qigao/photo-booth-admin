@@ -164,6 +164,28 @@ func loopbackOriginAliases(rawOrigin string) []string {
 	return aliases
 }
 
+// installVersionedAPIAlias keeps the copied baseline's /api contract available
+// while exposing the stable /api/v1 prefix to independently deployed clients.
+// The alias re-enters Gin with the original route so auth, role checks and
+// handler behavior remain identical during the rollout.
+func installVersionedAPIAlias(r *gin.Engine) {
+	alias := func(c *gin.Context) {
+		originalPath := c.Request.URL.Path
+		originalRawPath := c.Request.URL.RawPath
+		suffix := strings.TrimPrefix(originalPath, "/api/v1")
+		if suffix == "" {
+			suffix = "/"
+		}
+		c.Request.URL.Path = "/api" + suffix
+		c.Request.URL.RawPath = ""
+		r.HandleContext(c)
+		c.Request.URL.Path = originalPath
+		c.Request.URL.RawPath = originalRawPath
+	}
+	r.Any("/api/v1", alias)
+	r.Any("/api/v1/*path", alias)
+}
+
 func main() {
 	// Load environment variables for bootstrap
 	if err := godotenv.Load(); err != nil {
@@ -544,6 +566,7 @@ func main() {
 			payments.GET("/operations/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.GetTenantPaymentOperations)
 		}
 	}
+	installVersionedAPIAlias(r)
 
 	// Start server. 默认只监听回环地址，后端 API 不直接暴露公网，仅由本机 nginx 反代访问。
 	// 需要覆盖时显式设置 BACKEND_LISTEN_HOST（例如 0.0.0.0）。

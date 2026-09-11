@@ -296,6 +296,23 @@ func setupRouteMatrixRouter(t *testing.T) *gin.Engine {
 	return r
 }
 
+func TestVersionedAPIAliasReachesLegacyRoute(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/ping", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
+	installVersionedAPIAlias(r)
+
+	for _, path := range []string{"/api/ping", "/api/v1/ping"} {
+		t.Run(path, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, path, nil)
+			response := httptest.NewRecorder()
+			r.ServeHTTP(response, request)
+			assert.Equal(t, http.StatusOK, response.Code)
+			assert.JSONEq(t, `{"ok":true}`, response.Body.String())
+		})
+	}
+}
+
 func bearerTokenForRole(t *testing.T, role string) string {
 	t.Helper()
 
