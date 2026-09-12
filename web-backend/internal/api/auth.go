@@ -260,7 +260,21 @@ func shouldSecureAuthCookie(c *gin.Context) bool {
 	return strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
 }
 
-// ListUsers returns all users in the current tenant
+type managedUserResponse struct {
+	models.User
+	Username   string `json:"username"`
+	OperatorID string `json:"operator_id"`
+}
+
+func newManagedUserResponse(user models.User) managedUserResponse {
+	return managedUserResponse{
+		User:       user,
+		Username:   usernameFromStoredIdentifier(user.Email),
+		OperatorID: user.TenantID,
+	}
+}
+
+// ListUsers returns all users in the current operator scope.
 func ListUsers(c *gin.Context) {
 	currentUserRole := c.GetString("user_role")
 	if currentUserRole != "admin" && currentUserRole != "super_admin" {
@@ -292,7 +306,11 @@ func ListUsers(c *gin.Context) {
 	}
 	sanitizeUsersMQTT(users)
 
-	c.JSON(http.StatusOK, gin.H{"users": users})
+	responseUsers := make([]managedUserResponse, 0, len(users))
+	for _, user := range users {
+		responseUsers = append(responseUsers, newManagedUserResponse(user))
+	}
+	c.JSON(http.StatusOK, gin.H{"users": responseUsers})
 }
 
 // ListAllUsers returns all users in the system (Super Admin only)
@@ -304,6 +322,7 @@ func ListAllUsers(c *gin.Context) {
 
 	type UserWithTenant struct {
 		models.User
+		Username     string `json:"username"`
 		TenantName   string `json:"tenant_name"`
 		TenantSlug   string `json:"tenant_slug"`
 		OperatorName string `json:"operator_name"`
@@ -332,6 +351,7 @@ func ListAllUsers(c *gin.Context) {
 		users[idx].OperatorID = users[idx].TenantID
 		users[idx].OperatorName = users[idx].TenantName
 		users[idx].OperatorSlug = users[idx].TenantSlug
+		users[idx].Username = usernameFromStoredIdentifier(users[idx].Email)
 		sanitizeUserMQTT(&users[idx].User)
 	}
 

@@ -16,14 +16,15 @@ import (
 )
 
 type CreateUserRequest struct {
-	Username       string `json:"username"`
-	Email          string `json:"email"`
-	Password       string `json:"password"`
-	Role           string `json:"role" binding:"required"`
-	ContactName    string `json:"contact_name"`
-	Phone          string `json:"phone"`
-	Address        string `json:"address"`
-	TargetTenantID string `json:"target_tenant_id"`
+	Username         string `json:"username"`
+	Email            string `json:"email"`
+	Password         string `json:"password"`
+	Role             string `json:"role" binding:"required"`
+	ContactName      string `json:"contact_name"`
+	Phone            string `json:"phone"`
+	Address          string `json:"address"`
+	TargetOperatorID string `json:"target_operator_id"`
+	TargetTenantID   string `json:"target_tenant_id"`
 }
 
 type UpdateUserRequest struct {
@@ -100,7 +101,11 @@ func CreateUser(c *gin.Context) {
 		return
 	}
 
-	targetTenantID, status, err := resolveManagedTenantID(currentUserRole, currentTenantID, req.TargetTenantID)
+	requestedOperatorID := req.TargetOperatorID
+	if strings.TrimSpace(requestedOperatorID) == "" {
+		requestedOperatorID = req.TargetTenantID
+	}
+	targetTenantID, status, err := resolveManagedTenantID(currentUserRole, currentTenantID, requestedOperatorID)
 	if err != nil {
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
@@ -165,11 +170,11 @@ func CreateUser(c *gin.Context) {
 	}
 
 	LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "user_create", "success", "role="+user.Role)
-	response := gin.H{"user": user}
+	response := gin.H{"user": newManagedUserResponse(user)}
 	if canActorSyncManagedUserPrincipals(currentUserRole) {
 		syncResult, syncErr := syncManagedUserPrincipals(c.Request.Context(), &user)
 		sanitizeUserMQTT(&user)
-		response["user"] = user
+		response["user"] = newManagedUserResponse(user)
 		if syncErr != nil {
 			LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "user_principal_sync", "warning", syncErr.Error())
 			response["principal_sync_errors"] = syncResult.Errors
@@ -524,7 +529,7 @@ func resolveManagedTenantID(actorRole, currentTenantID, requestedTenantID string
 	if actorRole == "super_admin" {
 		tenantID := strings.TrimSpace(requestedTenantID)
 		if tenantID == "" {
-			return "", http.StatusBadRequest, errors.New("target_tenant_id is required")
+			return "", http.StatusBadRequest, errors.New("target_operator_id is required")
 		}
 		return tenantID, http.StatusOK, nil
 	}

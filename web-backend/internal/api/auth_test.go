@@ -1052,9 +1052,13 @@ func TestCreateUser(t *testing.T) {
 		assert.Zero(t, principalCount)
 
 		var resp struct {
-			User models.User `json:"user"`
+			User struct {
+				models.User
+				Username string `json:"username"`
+			} `json:"user"`
 		}
 		assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, "store-owner", resp.User.Username)
 		assert.Nil(t, resp.User.MQTT)
 	})
 
@@ -1069,7 +1073,7 @@ func TestCreateUser(t *testing.T) {
 	})
 
 	t.Run("Tenant admin cannot create printer store in another tenant", func(t *testing.T) {
-		reqBody := bytes.NewBufferString(`{"username":"cross-store","password":"password123","role":"printer_store","contact_name":"Cross Store","phone":"13900000000","target_tenant_id":"other-tenant"}`)
+		reqBody := bytes.NewBufferString(`{"username":"cross-store","password":"password123","role":"printer_store","contact_name":"Cross Store","phone":"13900000000","target_operator_id":"other-tenant"}`)
 		req, _ := http.NewRequest("POST", "/api/auth/users?actor_id=tenant-admin&actor_role=admin&tenant_id=def-tenant", reqBody)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
