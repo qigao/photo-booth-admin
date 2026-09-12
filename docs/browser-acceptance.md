@@ -280,6 +280,10 @@ Focused installed Chrome validation passed 1/1 and TypeScript checks passed. Thi
 ## Two-dealer business analytics matrix (2026-09-13)
 
 `business-matrix.test.ts` opens the real Analytics business page for two isolated dealer workspaces. It verifies that each owner sees only its own aggregate and location comparison, follows the aggregate-to-supporting-record link without crossing dealer data, switches between CNY/USD and backend-selected simulation records, and receives the documented empty-range summary plus empty supporting-record page. A location-scoped finance member can read the matching report; an operations member receives 403. Focused installed Chrome passed 1/1. This covers the software source/currency/empty-state matrix with synthetic records; real payment channels and production data remain separate gates.
+
+## Cross-dealer Service Center matrix (2026-09-13)
+
+`service-center-matrix.test.ts` seeds warranty, replenishment and repair-ticket records for two dealer workspaces, then opens the actual Service Center and ticket URLs for all seven roles. Owner, manager and operations can read the matching workspace records; finance, clerk, viewer and refund approver receive 403. A second dealer cannot open the first dealer's device, ticket or location-filtered service URL. Focused installed Chrome passed 1/1. Supplier automation and physical delivery remain outside this browser evidence.
 # Business analysis live performance follow-up (2026-09-10)
 
 Both PR #113 CI runs passed at head 57a3d30: [34433491344](https://github.com/qigao/photo-booth-admin/actions/runs/34433491344) and [34433488289](https://github.com/qigao/photo-booth-admin/actions/runs/34433488289), including build, backend and browser steps.
