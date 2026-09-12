@@ -1,5 +1,16 @@
 # Legacy Admin UI and Go MQTT Payment Cutover Implementation Plan
 
+> **Status (2026-09-12): historical design record.** The implementation was
+> incorporated into the current three-package migration. The authoritative
+> checklist is now
+> [`2026-09-11-admin-directory-split.md`](2026-09-11-admin-directory-split.md),
+> with runtime evidence in
+> [`migration-validation.md`](../../architecture/migration-validation.md).
+> In particular, `miniapp/` owns the native customer UI,
+> `web-frontend/` owns the legacy-aligned admin SPA, and the Go backend owns
+> the canonical MQTT payment transport. Do not use the old Node topic examples
+> in this historical plan for a new deployment.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Migrate the new legacy admin design into the independent React web frontend while keeping its business semantics authoritative and implementing Go payment transport with the proven PicImpact MQTT uplink/downlink contract.
