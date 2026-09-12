@@ -328,6 +328,9 @@ func Migrate() error {
 	if err := ensureUserPasswordChangeSchema(); err != nil {
 		return err
 	}
+	if err := ensureServiceCustodySchema(); err != nil {
+		return err
+	}
 	defaultSizePricing, err := json.Marshal(map[string]float64{
 		"4x6":  5,
 		"5x7":  5,
@@ -441,6 +444,27 @@ func ensureUserPasswordChangeSchema() error {
 		Where("password_change_required IS NULL").
 		Update("password_change_required", false).Error; err != nil {
 		return fmt.Errorf("failed to backfill users.password_change_required: %w", err)
+	}
+	return nil
+}
+
+func ensureServiceCustodySchema() error {
+	columns := []struct {
+		model any
+		name  string
+		field string
+	}{
+		{model: &models.ServiceWarranty{}, name: "custody_id", field: "CustodyID"},
+		{model: &models.ServiceRequest{}, name: "custody_id", field: "CustodyID"},
+		{model: &models.ServiceTicketLink{}, name: "custody_id", field: "CustodyID"},
+	}
+	for _, column := range columns {
+		if !DB.Migrator().HasTable(column.model) || DB.Migrator().HasColumn(column.model, column.name) {
+			continue
+		}
+		if err := DB.Migrator().AddColumn(column.model, column.field); err != nil {
+			return fmt.Errorf("failed to add service custody column %s: %w", column.name, err)
+		}
 	}
 	return nil
 }

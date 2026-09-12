@@ -12,6 +12,7 @@ type ServiceWarranty struct {
 	TenantID     string    `gorm:"not null;index" json:"tenant_id"`
 	LocationID   string    `gorm:"index" json:"location_id"`
 	DeviceID     string    `gorm:"not null;index" json:"device_id"`
+	CustodyID    string    `gorm:"index" json:"custody_id"`
 	Source       string    `gorm:"not null;index" json:"source"`
 	StartDate    string    `gorm:"not null" json:"start_date"`
 	EndDate      string    `gorm:"not null" json:"end_date"`
@@ -37,6 +38,7 @@ type ServiceRequest struct {
 	TenantID    string    `gorm:"not null;index" json:"tenant_id"`
 	LocationID  string    `gorm:"index" json:"location_id"`
 	DeviceID    *string   `gorm:"index" json:"device_id,omitempty"`
+	CustodyID   string    `gorm:"index" json:"custody_id"`
 	Model       string    `gorm:"not null" json:"model"`
 	Source      string    `gorm:"not null;index" json:"source"`
 	Paper       int       `gorm:"not null" json:"paper"`

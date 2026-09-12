@@ -54,7 +54,7 @@ export function ServicePage({ client, canRead, canManage }: ServicePageProps) {
     const device = detailData?.devices[0]
     if (!device || !linkTicketId || !linkReason.trim()) return
     setSaving(true); setError(''); setNotice('')
-    try { await client.post('/api/v1/operator/service/tickets', createServiceTicketLinkPayload({ kind: 'device', id: device.device_id, source, revision: device.warranty?.revision ?? 0 }, linkTicketId, linkReason)); setLinkTicketId(''); setLinkReason(''); setNotice('维修工单已关联。'); await openDetail(device); load() }
+    try { await client.post('/api/v1/operator/service/tickets', createServiceTicketLinkPayload({ kind: 'device', id: device.device_id, source, revision: device.warranty?.revision ?? 0, custody_id: device.custody_id }, linkTicketId, linkReason)); setLinkTicketId(''); setLinkReason(''); setNotice('维修工单已关联。'); await openDetail(device); load() }
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '维修工单关联失败，请稍后重试') } finally { setSaving(false) }
   }
 
@@ -66,7 +66,7 @@ export function ServicePage({ client, canRead, canManage }: ServicePageProps) {
     event.preventDefault()
     if (!requestLinkTarget || !requestLinkTicketId || !requestLinkReason.trim()) return
     setSaving(true); setError(''); setNotice('')
-    try { await client.post('/api/v1/operator/service/tickets', createServiceTicketLinkPayload({ kind: 'request', id: requestLinkTarget.id, source: requestLinkTarget.source, revision: requestLinkTarget.revision }, requestLinkTicketId, requestLinkReason)); setRequestLinkTarget(null); setNotice('维修工单已关联。'); load() }
+    try { await client.post('/api/v1/operator/service/tickets', createServiceTicketLinkPayload({ kind: 'request', id: requestLinkTarget.id, source: requestLinkTarget.source, revision: requestLinkTarget.revision, custody_id: requestLinkTarget.custody_id }, requestLinkTicketId, requestLinkReason)); setRequestLinkTarget(null); setNotice('维修工单已关联。'); load() }
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '维修工单关联失败，请稍后重试') } finally { setSaving(false) }
   }
 
@@ -74,14 +74,14 @@ export function ServicePage({ client, canRead, canManage }: ServicePageProps) {
     event.preventDefault()
     if (!warrantyDevice) return
     setSaving(true); setError(''); setNotice('')
-    try { await client.post('/api/v1/operator/service/warranties', { device_id: warrantyDevice.device_id, source, start_date: warranty.startDate, end_date: warranty.endDate, contact_name: warranty.contactName, contact_email: warranty.contactEmail, contact_phone: warranty.contactPhone, notes: warranty.notes, reason: warranty.reason, expected_revision: warrantyDevice.warranty?.revision ?? 0 }); setWarrantyDevice(null); setNotice('保修记录已保存为新 revision。'); load() }
+    try { await client.post('/api/v1/operator/service/warranties', { device_id: warrantyDevice.device_id, source, start_date: warranty.startDate, end_date: warranty.endDate, contact_name: warranty.contactName, contact_email: warranty.contactEmail, contact_phone: warranty.contactPhone, notes: warranty.notes, reason: warranty.reason, expected_custody_id: warrantyDevice.custody_id, expected_revision: warrantyDevice.warranty?.revision ?? 0 }); setWarrantyDevice(null); setNotice('保修记录已保存为新 revision。'); load() }
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '保修记录保存失败，请稍后重试') } finally { setSaving(false) }
   }
 
   const createRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
     const selected = data.devices.find(device => device.device_id === request.deviceId)
-    try { await client.post('/api/v1/operator/service/requests', { device_id: request.deviceId, location_id: selected?.location_id ?? (request.locationId || location), model: selected?.model || request.model, source, paper: Number(request.paper), ribbon: Number(request.ribbon), reason: request.reason }); setRequest({ deviceId: '', locationId: '', model: '', paper: '0', ribbon: '0', reason: '' }); setNotice('补给申请已提交。'); load() }
+    try { await client.post('/api/v1/operator/service/requests', { device_id: request.deviceId, location_id: selected?.location_id ?? (request.locationId || location), model: selected?.model || request.model, source, paper: Number(request.paper), ribbon: Number(request.ribbon), reason: request.reason, ...(selected?.custody_id ? { expected_custody_id: selected.custody_id } : {}) }); setRequest({ deviceId: '', locationId: '', model: '', paper: '0', ribbon: '0', reason: '' }); setNotice('补给申请已提交。'); load() }
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '补给申请创建失败，请稍后重试') } finally { setSaving(false) }
   }
 

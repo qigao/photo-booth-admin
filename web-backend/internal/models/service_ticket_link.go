@@ -17,6 +17,7 @@ type ServiceTicketLink struct {
 	TargetKind  string    `gorm:"not null;index" json:"target_kind"`
 	TargetID    string    `gorm:"not null;index" json:"target_id"`
 	DeviceID    *string   `gorm:"index" json:"device_id,omitempty"`
+	CustodyID   string    `gorm:"not null;index" json:"custody_id"`
 	Source      string    `gorm:"not null;index" json:"source"`
 	TicketID    string    `gorm:"not null;index" json:"ticket_id"`
 	Revision    int       `gorm:"not null" json:"revision"`

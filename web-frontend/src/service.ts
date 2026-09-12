@@ -21,6 +21,7 @@ export type ServiceDevice = {
   model: string
   source: string
   current: boolean
+  custody_id: string
   warranty: ServiceWarranty | null
   warranty_status: 'unknown' | 'upcoming' | 'active' | 'expired' | string
   ticket_links: ServiceTicketLink[]
@@ -34,6 +35,7 @@ export type ServiceRequest = {
   id: string
   location_id: string
   device_id?: string
+  custody_id: string
   model: string
   source: string
   paper: number
@@ -48,7 +50,7 @@ export type ServiceRequest = {
   ticket_candidates: ServiceTicket[]
 }
 
-export type ServiceTicketTarget = { kind: 'device' | 'request'; id: string; source: string; revision: number }
+export type ServiceTicketTarget = { kind: 'device' | 'request'; id: string; source: string; revision: number; custody_id?: string }
 
 export type ServiceLocation = { id: string; name: string }
 export type ServiceResponse = { source: string; locations: ServiceLocation[]; devices: ServiceDevice[]; device_total: number; requests: ServiceRequest[]; total: number; warranty_history: ServiceWarranty[] }
@@ -70,7 +72,7 @@ function normalizeDevices(value: unknown): ServiceDevice[] {
   if (!Array.isArray(value)) return []
   return value.flatMap(item => {
     if (!isRecord(item) || typeof item.device_id !== 'string' || !item.device_id.trim()) return []
-    return [{ device_id: item.device_id, device_name: text(item.device_name), device_serial: text(item.device_serial), location_id: text(item.location_id), location_name: text(item.location_name), model: text(item.model), source: text(item.source), current: item.current === true, warranty: normalizeWarranty(item.warranty), warranty_status: text(item.warranty_status) || 'unknown', ticket_links: normalizeTicketLinks(item.ticket_links), ticket_candidates: normalizeTicketCandidates(item.ticket_candidates) }]
+    return [{ device_id: item.device_id, device_name: text(item.device_name), device_serial: text(item.device_serial), location_id: text(item.location_id), location_name: text(item.location_name), model: text(item.model), source: text(item.source), current: item.current === true, custody_id: text(item.custody_id), warranty: normalizeWarranty(item.warranty), warranty_status: text(item.warranty_status) || 'unknown', ticket_links: normalizeTicketLinks(item.ticket_links), ticket_candidates: normalizeTicketCandidates(item.ticket_candidates) }]
   })
 }
 
@@ -89,7 +91,7 @@ function normalizeRequests(value: unknown): ServiceRequest[] {
   return value.flatMap(item => {
     if (!isRecord(item) || typeof item.id !== 'string' || !item.id.trim() || typeof item.status !== 'string') return []
     const history = Array.isArray(item.history) ? item.history.flatMap(event => isRecord(event) && typeof event.action === 'string' && typeof event.status === 'string' ? [{ action: event.action, status: event.status, reason: text(event.reason), ...(typeof event.reference === 'string' ? { reference: event.reference } : {}), created_at: text(event.created_at) }] : []) : []
-    return [{ id: item.id, location_id: text(item.location_id), ...(typeof item.device_id === 'string' ? { device_id: item.device_id } : {}), model: text(item.model), source: text(item.source), paper: typeof item.paper === 'number' ? item.paper : 0, ribbon: typeof item.ribbon === 'number' ? item.ribbon : 0, reason: text(item.reason), status: item.status, revision: typeof item.revision === 'number' ? item.revision : 0, created_at: text(item.created_at), updated_at: text(item.updated_at), history, ticket_links: normalizeTicketLinks(item.ticket_links), ticket_candidates: normalizeTicketCandidates(item.ticket_candidates) }]
+    return [{ id: item.id, location_id: text(item.location_id), ...(typeof item.device_id === 'string' ? { device_id: item.device_id } : {}), custody_id: text(item.custody_id), model: text(item.model), source: text(item.source), paper: typeof item.paper === 'number' ? item.paper : 0, ribbon: typeof item.ribbon === 'number' ? item.ribbon : 0, reason: text(item.reason), status: item.status, revision: typeof item.revision === 'number' ? item.revision : 0, created_at: text(item.created_at), updated_at: text(item.updated_at), history, ticket_links: normalizeTicketLinks(item.ticket_links), ticket_candidates: normalizeTicketCandidates(item.ticket_candidates) }]
   })
 }
 
@@ -109,6 +111,7 @@ export function createServiceTicketLinkPayload(target: ServiceTicketTarget, tick
     source: target.source,
     expected_revision: target.revision,
     reason: reason.trim(),
+    ...(target.custody_id ? { expected_custody_id: target.custody_id } : {}),
   }
 }
 
