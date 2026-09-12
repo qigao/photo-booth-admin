@@ -42,6 +42,14 @@ jobs:
       - run: npm test
       - run: npm run build:weapp
       - run: npm run build:alipay
+      - name: Publish miniapp packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: miniapp-packages
+          path: |
+            miniapp/dist/weapp
+            miniapp/dist/alipay
+          if-no-files-found: error
 
   web-frontend:
     runs-on: ubuntu-latest
@@ -66,6 +74,12 @@ jobs:
             echo "server-only secret name or value was bundled into the frontend artifact"
             exit 1
           fi
+      - name: Publish web frontend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-frontend-dist
+          path: web-frontend/dist
+          if-no-files-found: error
 
   web-backend:
     runs-on: ubuntu-latest
@@ -80,4 +94,10 @@ jobs:
           cache: true
       - run: go test ./...
       - run: go vet ./...
-      - run: go build ./cmd/server
+      - run: go build -trimpath -ldflags="-s -w" -o picimpact-backend ./cmd/server
+      - name: Publish web backend artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-backend-linux
+          path: web-backend/picimpact-backend
+          if-no-files-found: error
