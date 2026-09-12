@@ -31,6 +31,9 @@ The deployment, cutover and rollback procedure is in
 - Miniapp: 15 tests, TypeScript check, WeChat production build and Alipay
   production build passed.
 - Web backend: `go test ./...` and `go vet ./...` passed.
+- CI publishes the three deployment outputs independently as `miniapp-packages`,
+  `web-frontend-dist`, and `web-backend-linux`; the frontend job also rejects
+  server-only secret names in its static artifact.
 - Clean Git-archive verification passed with independent `npm ci` in
   `miniapp/` and `web-frontend/`, plus an isolated Go build/test/vet in
   `web-backend/`; no root `node_modules`, local database, or binary was used.
