@@ -248,7 +248,7 @@ export function App() {
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} orderId={orderDetailId || undefined} onOpen={id => navigate(`/bookings/${encodeURIComponent(id)}`)} onBack={() => navigate('/bookings')} />}
 
-      {route === 'operations' && <OperationsPage client={client} canRead={canReadOperations} canManage={canManageOperations} />}
+      {route === 'operations' && <OperationsPage client={client} canRead={canReadOperations} canManage={canManageOperations} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'service' && <ServicePage client={client} canRead={canReadService} canManage={canManageService} />}
 

@@ -1,6 +1,9 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -84,4 +87,39 @@ func TestOperationSettingsKeepSameLocationSeparatePerOperator(t *testing.T) {
 	require.Equal(t, 30, byTenant["operator-a"].DelaySeconds)
 	require.Equal(t, 90, byTenant["operator-b"].DelaySeconds)
 	require.Equal(t, 90, operationSettingFor(c, "operator-b", "shared-location").DelaySeconds)
+}
+
+func TestUpdateOperationSettingsUsesExplicitOperatorScope(t *testing.T) {
+	c := setupOperationLifecycleTest(t)
+	c.Set("user_role", "super_admin")
+	require.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}))
+	stations := []models.Station{
+		{ID: "device-a", TenantID: "operator-a", Name: "Booth A", Type: "booth", Location: "shared-location"},
+		{ID: "device-b", TenantID: "operator-b", Name: "Booth B", Type: "booth", Location: "shared-location"},
+	}
+	for _, station := range stations {
+		require.NoError(t, database.DB.Create(&station).Error)
+	}
+	for _, tenantID := range []string{"operator-a", "operator-b"} {
+		require.NoError(t, database.DB.Create(&models.OperationSetting{TenantID: tenantID, LocationID: "shared-location", DelaySeconds: 30, RecoverySeconds: 10, EscalationSeconds: 60, ReminderSeconds: 120}).Error)
+	}
+
+	requestBody, err := json.Marshal(map[string]any{
+		"tenant_id":          "operator-b",
+		"location_id":        "shared-location",
+		"delay_seconds":      90,
+		"recovery_seconds":   20,
+		"escalation_seconds": 180,
+		"reminder_seconds":   240,
+	})
+	require.NoError(t, err)
+	c.Request = httptest.NewRequest(http.MethodPut, "/api/v1/operator/operations/settings", bytes.NewReader(requestBody))
+	UpdateOperationSettings(c)
+	require.Equal(t, http.StatusOK, c.Writer.Status())
+
+	var operatorA, operatorB models.OperationSetting
+	require.NoError(t, database.DB.First(&operatorA, "tenant_id = ? AND location_id = ?", "operator-a", "shared-location").Error)
+	require.NoError(t, database.DB.First(&operatorB, "tenant_id = ? AND location_id = ?", "operator-b", "shared-location").Error)
+	require.Equal(t, 30, operatorA.DelaySeconds)
+	require.Equal(t, 90, operatorB.DelaySeconds)
 }

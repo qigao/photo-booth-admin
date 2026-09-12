@@ -358,6 +358,7 @@ func UpdateOperationSettings(c *gin.Context) {
 		return
 	}
 	var input struct {
+		TenantID          string `json:"tenant_id"`
 		LocationID        string `json:"location_id"`
 		DelaySeconds      int    `json:"delay_seconds"`
 		RecoverySeconds   int    `json:"recovery_seconds"`
@@ -373,8 +374,16 @@ func UpdateOperationSettings(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Operation setting values are outside allowed bounds"})
 		return
 	}
+	tenantID := GetTenantID(c)
+	if c.GetString("user_role") == "super_admin" {
+		tenantID = strings.TrimSpace(input.TenantID)
+		if tenantID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Operator is required for platform-wide settings"})
+			return
+		}
+	}
 	var station models.Station
-	if err := operationTenantQuery(c, database.DB.Model(&models.Station{})).Where("location = ? AND deleted_at IS NULL", input.LocationID).First(&station).Error; err != nil {
+	if err := operationTenantQuery(c, database.DB.Model(&models.Station{})).Where("tenant_id = ? AND location = ? AND deleted_at IS NULL", tenantID, input.LocationID).First(&station).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Location not found"})
 		return
 	}

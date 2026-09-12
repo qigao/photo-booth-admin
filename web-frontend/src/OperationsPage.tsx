@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { normalizeOperationsResponse, operationKindLabel, operationSettingsFormKey, operationStatusLabel, type OperationAlert, type OperationAttachment, type OperationNotification, type OperationTicketEvent, type OperationsResponse } from './operations'
+import { normalizeOperatorsResponse, type Operator } from './operators'
 
-type OperationsPageProps = { client: ApiClient; canRead: boolean; canManage: boolean }
+type OperationsPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; isPlatformAdmin: boolean }
 
 const emptyData: OperationsResponse = { alerts: [], tickets: [], stations: [], assignees: [], settings: [], notifications: [], unread_notifications: 0 }
 
@@ -20,8 +21,11 @@ function isSimulation(station: { type?: string }): boolean {
   return station.type === 'simulation'
 }
 
-export function OperationsPage({ client, canRead, canManage }: OperationsPageProps) {
+export function OperationsPage({ client, canRead, canManage, isPlatformAdmin }: OperationsPageProps) {
   const [data, setData] = useState<OperationsResponse>(emptyData)
+  const [operators, setOperators] = useState<Operator[]>([])
+  const [operatorId, setOperatorId] = useState('')
+  const [operatorLoading, setOperatorLoading] = useState(isPlatformAdmin)
   const [location, setLocation] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -40,13 +44,27 @@ export function OperationsPage({ client, canRead, canManage }: OperationsPagePro
 
   const load = () => {
     if (!canRead) { setLoading(false); return }
+    if (isPlatformAdmin && !operatorId) { setData(emptyData); setLoading(false); return }
     setLoading(true)
     setError('')
-    const query = location ? `?location_id=${encodeURIComponent(location)}` : ''
+    const params = new URLSearchParams()
+    if (isPlatformAdmin) params.set('tenant_id', operatorId)
+    if (location) params.set('location_id', location)
+    const query = params.toString() ? `?${params.toString()}` : ''
     client.get<unknown>(`/api/v1/operator/operations${query}`).then(response => setData(normalizeOperationsResponse(response))).catch(cause => setError(cause instanceof ApiError ? cause.message : '运维数据暂不可用，请稍后重试')).finally(() => setLoading(false))
   }
 
-  useEffect(() => { load() }, [canRead, client, location])
+  useEffect(() => {
+    if (!canRead || !isPlatformAdmin) { setOperatorLoading(false); return }
+    setOperatorLoading(true)
+    client.get<unknown>('/api/v1/operator/distributors').then(response => {
+      const values = normalizeOperatorsResponse(response)
+      setOperators(values)
+      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : values[0]?.id ?? '')
+    }).catch(cause => setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用')).finally(() => setOperatorLoading(false))
+  }, [canRead, client, isPlatformAdmin])
+
+  useEffect(() => { load() }, [canRead, client, isPlatformAdmin, location, operatorId])
 
   const locations = useMemo(() => Array.from(new Set(data.stations.map(station => station.location).filter(Boolean))).sort(), [data.stations])
   const availableDevices = data.stations.filter(station => (source === 'simulation') === isSimulation(station))
@@ -129,11 +147,11 @@ export function OperationsPage({ client, canRead, canManage }: OperationsPagePro
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '通知状态更新失败，请稍后重试') } finally { setSaving(false) }
   }
 
-  const selectedSettings = data.settings.find(setting => setting.location_id === settingsLocation)
+  const selectedSettings = data.settings.find(setting => setting.location_id === settingsLocation && (!isPlatformAdmin || !setting.tenant_id || setting.tenant_id === operatorId))
   const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
     const form = new FormData(event.currentTarget)
-    try { await client.put('/api/v1/operator/operations/settings', { location_id: settingsLocation, delay_seconds: Number(form.get('delay_seconds')), recovery_seconds: Number(form.get('recovery_seconds')), escalation_seconds: Number(form.get('escalation_seconds')), reminder_seconds: Number(form.get('reminder_seconds')) }); setNotice('告警时序策略已保存。'); load() }
+    try { await client.put('/api/v1/operator/operations/settings', { ...(isPlatformAdmin ? { tenant_id: operatorId } : {}), location_id: settingsLocation, delay_seconds: Number(form.get('delay_seconds')), recovery_seconds: Number(form.get('recovery_seconds')), escalation_seconds: Number(form.get('escalation_seconds')), reminder_seconds: Number(form.get('reminder_seconds')) }); setNotice('告警时序策略已保存。'); load() }
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '告警时序策略保存失败，请稍后重试') } finally { setSaving(false) }
   }
 
@@ -142,8 +160,8 @@ export function OperationsPage({ client, canRead, canManage }: OperationsPagePro
   return <section className="page-panel operations-page" aria-labelledby="operations-title" aria-busy={loading || saving}>
     <header className="page-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="operations-title">告警与工单</h2><p className="page-description">调查设备故障，并跟踪负责处理的成员。关闭工单不会改变设备硬件状态。</p></div><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</button></header>
     {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}
-    <div className="operation-toolbar"><label htmlFor="operation-location">位置<select id="operation-location" value={location} onChange={event => setLocation(event.target.value)}><option value="">全部可见位置</option>{locations.map(value => <option value={value} key={value}>{value}</option>)}</select></label></div>
-    {loading ? <div className="order-card skeleton" aria-label="正在加载运维数据" /> : <>
+    <div className="operation-toolbar">{isPlatformAdmin && <label htmlFor="operation-operator">运营商<select id="operation-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setLocation(''); setSettingsLocation(''); setTicketDetail(null) }} required><option value="">选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}<label htmlFor="operation-location">位置<select id="operation-location" value={location} onChange={event => setLocation(event.target.value)}><option value="">全部可见位置</option>{locations.map(value => <option value={value} key={value}>{value}</option>)}</select></label></div>
+    {operatorLoading || loading ? <div className="order-card skeleton" aria-label="正在加载运维数据" /> : isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看告警、工单和时序策略。</p> : <>
       <article className="detail-card"><div className="section-heading"><div><h3>告警</h3><p className="page-description">恢复依赖新鲜的设备观测。</p></div><span>{data.alerts.filter(alert => alert.status !== 'resolved').length} 条未解决</span></div>{data.alerts.length === 0 ? <p className="empty-state">当前范围没有告警。</p> : <div className="operation-list">{data.alerts.map(alert => <div className="operation-row" key={alert.id}><div><strong>{alert.device_name || alert.device_id}</strong><span>{alert.location_name || '未设置位置'} · {operationKindLabel(alert.kind)} · {alert.source === 'simulation' ? '模拟' : '实体'}</span><small>{alert.reason || '暂无原因'} · 更新于 {date(alert.updated_at)}</small></div><div className="detail-actions">{alert.status !== 'resolved' && canManage && <><button type="button" className="secondary-button" disabled={saving} onClick={() => void acknowledge(alert)}>确认</button><button type="button" className="secondary-button" disabled={saving} onClick={() => { setSilencing(alert); setSilenceUntil(''); setSilenceReason('') }}>静默</button></>}</div></div>)}</div>}</article>
       <article className="detail-card"><div className="section-heading"><div><h3>工单</h3><p className="page-description">状态流转遵循 legacy 的 open → assigned → in progress → resolved → closed。</p></div><span>{data.tickets.length} 条</span></div>{data.tickets.length === 0 ? <p className="empty-state">还没有工单。</p> : <div className="operation-list">{data.tickets.map(ticket => <div className="operation-row" key={ticket.id}><div><strong>{ticket.title}</strong><span>{ticket.device_name || ticket.device_id} · {ticket.location_name || '未设置位置'} · {ticket.source === 'simulation' ? '模拟' : '实体'}</span><small>{ticket.description} · 更新于 {date(ticket.updated_at)}</small></div><div className="detail-actions"><span className="order-status">{operationStatusLabel(ticket.status)}</span>{canManage && <select aria-label={`为 ${ticket.title} 指派成员`} value={ticket.assignee_id ?? ''} onChange={event => void assignTicket(ticket.id, event.target.value)} disabled={saving}><option value="">指派成员</option>{data.assignees.map(assignee => <option value={assignee.id} key={assignee.id}>{assignee.username || assignee.id}</option>)}</select>}{canManage && (nextTicketStatuses[ticket.status] ?? []).map(next => <button type="button" className="secondary-button" key={next} disabled={saving} onClick={() => void updateTicket(ticket.id, next)}>{operationStatusLabel(next)}</button>)}</div></div>)}</div>}</article>
       {canManage && <article className="detail-card"><h3>创建工单</h3><form className="compact-form operation-form" onSubmit={createTicket}><label htmlFor="operation-source">来源<select id="operation-source" value={source} onChange={event => { const next = event.target.value as 'device' | 'simulation'; setSource(next); setDeviceId('') }}><option value="device">实体设备</option><option value="simulation">模拟设备</option></select></label><label htmlFor="operation-device">设备<select id="operation-device" value={deviceId} onChange={event => setDeviceId(event.target.value)} required><option value="">选择设备</option>{availableDevices.map(station => <option value={station.id} key={station.id}>{station.name} · {station.location || '未设置位置'}</option>)}</select></label><label htmlFor="operation-title">标题<input id="operation-title" value={title} maxLength={200} onChange={event => setTitle(event.target.value)} required /></label><label htmlFor="operation-description">描述<textarea id="operation-description" rows={4} value={description} maxLength={2000} onChange={event => setDescription(event.target.value)} required /></label><button type="submit" className="primary-button" disabled={saving}>创建工单</button></form></article>}
