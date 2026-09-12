@@ -342,6 +342,22 @@ func TestVersionedAPIAliasReachesLegacyRoute(t *testing.T) {
 	}
 }
 
+func TestVersionedAPIAliasDoesNotContinueAfterLegacyMiddlewareAborts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/auth/me", middleware.AuthMiddleware(), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"unexpected": true})
+	})
+	installVersionedAPIAlias(r)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, request)
+
+	assert.Equal(t, http.StatusUnauthorized, response.Code)
+	assert.JSONEq(t, `{"error":"Authorization header or auth cookie required"}`, response.Body.String())
+}
+
 func TestReadinessStatusRequiresDatabaseAndMQTT(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

@@ -197,6 +197,11 @@ func installVersionedAPIAlias(r *gin.Engine) {
 		c.Request.URL.Path = "/api" + suffix
 		c.Request.URL.RawPath = ""
 		r.HandleContext(c)
+		// HandleContext restores the outer handler index after dispatch. If the
+		// legacy route aborted (for example, auth rejected the request), that
+		// restored index would otherwise let the outer alias chain continue and
+		// append a second response body.
+		c.Abort()
 		c.Request.URL.Path = originalPath
 		c.Request.URL.RawPath = originalRawPath
 	}
