@@ -1,3 +1,5 @@
+import { resolveApiUrl } from './api'
+
 export type RealtimeEvent = {
   id: string
   type: string
@@ -19,6 +21,12 @@ export type RealtimeState = {
 }
 
 export const initialRealtimeState: RealtimeState = { messages: [], seen: [] }
+
+export function browserRealtimeUrl(baseUrl: string, token?: string | null): string {
+  const endpoint = resolveApiUrl(baseUrl, '/api/v1/ws')
+  const value = token?.trim()
+  return value ? `${endpoint}?token=${encodeURIComponent(value)}` : endpoint
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null

@@ -55,3 +55,15 @@ test('normalizes legacy tenant scope fields as an operator compatibility alias',
   const event = normalizeRealtimeEvent({ type: 'ack', payload: { id: 'command-legacy', ok: true, tenant_id: 'operator-a' } })
   assert.equal(event?.operatorId, 'operator-a')
 })
+
+test('browser realtime uses the auth cookie when no bearer token is stored', async () => {
+  const realtimeModule = await import('../src/realtime')
+  const browserRealtimeUrl = (realtimeModule as Record<string, unknown>).browserRealtimeUrl
+  if (typeof browserRealtimeUrl !== 'function') {
+    assert.fail('browserRealtimeUrl is not implemented')
+  }
+
+  const makeUrl = browserRealtimeUrl as (baseUrl: string, token?: string | null) => string
+  assert.equal(makeUrl('wss://admin.example.test/gateway', null), 'wss://admin.example.test/gateway/v1/ws')
+  assert.equal(makeUrl('wss://admin.example.test/gateway', 'session-token'), 'wss://admin.example.test/gateway/v1/ws?token=session-token')
+})

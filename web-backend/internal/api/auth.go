@@ -17,11 +17,11 @@ import (
 
 type LoginRequest struct {
 	// Email is accepted only by the legacy /api compatibility routes.
-	Email        string `json:"email"`
-	Username     string `json:"username"`
-	OperatorSlug string `json:"operator_slug"`
-	TenantSlug   string `json:"tenant_slug"`
-	Password     string `json:"password" binding:"required"`
+	Email        string `json:"email" form:"email"`
+	Username     string `json:"username" form:"username"`
+	OperatorSlug string `json:"operator_slug" form:"operator_slug"`
+	TenantSlug   string `json:"tenant_slug" form:"tenant_slug"`
+	Password     string `json:"password" form:"password" binding:"required"`
 }
 
 type PaymentAccessRequest struct {
@@ -41,8 +41,15 @@ func Register(c *gin.Context) {
 // Login handles user login
 func Login(c *gin.Context) {
 	var req LoginRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	browserForm := isBrowserFormRequest(c)
+	var bindErr error
+	if browserForm {
+		bindErr = c.ShouldBind(&req)
+	} else {
+		bindErr = c.ShouldBindJSON(&req)
+	}
+	if bindErr != nil {
+		respondLoginError(c, browserForm, http.StatusBadRequest, bindErr.Error())
 		return
 	}
 
@@ -51,7 +58,7 @@ func Login(c *gin.Context) {
 		identifier = strings.TrimSpace(req.Email)
 	}
 	if identifier == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		respondLoginError(c, browserForm, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 	scopeSlug := strings.TrimSpace(req.OperatorSlug)
@@ -61,7 +68,7 @@ func Login(c *gin.Context) {
 	email, tenant, err := tenantLoginEmail(identifier, tenantSlugFromRequest(c, scopeSlug))
 	if err != nil {
 		LogSecurityEvent(c, "", identifier, "", "login", "denied", "Invalid operator or username")
-		c.JSON(tenantNotFoundStatus(err), gin.H{"error": "Invalid credentials"})
+		respondLoginError(c, browserForm, tenantNotFoundStatus(err), "Invalid credentials")
 		return
 	}
 
@@ -76,46 +83,67 @@ func Login(c *gin.Context) {
 	if err := query.First(&user).Error; err != nil {
 		fmt.Printf("Login failed for %s: %v\n", email, err)
 		LogSecurityEvent(c, "", email, "", "login", "denied", "User not found")
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		respondLoginError(c, browserForm, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 	if tenant == nil && user.Role != "super_admin" {
 		LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "login", "denied", "Operator context missing")
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		respondLoginError(c, browserForm, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 
 	// Check password
 	if user.PasswordHash == nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		respondLoginError(c, browserForm, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte(req.Password)); err != nil {
 		LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "login", "denied", "Invalid password")
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		respondLoginError(c, browserForm, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
 
 	LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "login", "success", "")
 
 	if err := attachStoredUserMQTTPrincipal(&user); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principal"})
+		respondLoginError(c, browserForm, http.StatusInternalServerError, "Failed to load MQTT principal")
 		return
 	}
 
 	// Generate token with TenantID and Role
 	token, err := middleware.GenerateToken(user.ID, user.Email, user.TenantID, user.Role)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
+		respondLoginError(c, browserForm, http.StatusInternalServerError, "Failed to generate token")
 		return
 	}
 	setAuthCookie(c, token)
+	if browserForm {
+		c.Redirect(http.StatusSeeOther, "/")
+		return
+	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"token": token,
 		"user":  authUserResponse(user),
 	})
+}
+
+func isBrowserFormRequest(c *gin.Context) bool {
+	contentType := strings.ToLower(c.ContentType())
+	return contentType == "application/x-www-form-urlencoded" || strings.HasPrefix(contentType, "multipart/form-data")
+}
+
+func respondLoginError(c *gin.Context, browserForm bool, status int, message string) {
+	if browserForm {
+		code := "invalid_credentials"
+		if status >= http.StatusInternalServerError {
+			code = "unavailable"
+		}
+		c.Redirect(http.StatusSeeOther, "/login?login_error="+code)
+		return
+	}
+	c.JSON(status, gin.H{"error": message})
 }
 
 func PaymentAccessLogin(c *gin.Context) {
@@ -133,6 +161,10 @@ func PaymentAccessLogin(c *gin.Context) {
 func Logout(c *gin.Context) {
 	clearAuthCookie(c)
 	LogSecurityEvent(c, "", "", "", "logout", "success", "")
+	if isBrowserFormRequest(c) {
+		c.Redirect(http.StatusSeeOther, "/login")
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"message": "Logged out successfully"})
 }
 

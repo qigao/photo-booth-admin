@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
@@ -59,9 +61,29 @@ func TestRegister(t *testing.T) {
 	assert.Equal(t, "Self-registration is disabled. Accounts must be created by an administrator.", resp["error"])
 }
 
+func TestBrowserFormLogoutRedirectsAndClearsCookie(t *testing.T) {
+	r, _ := setupAuthTestRouter(t)
+	r.POST("/api/auth/logout", Logout)
+	req, _ := http.NewRequest(http.MethodPost, "/api/auth/logout", strings.NewReader(""))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "text/html")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusSeeOther, w.Code)
+	assert.Equal(t, "/login", w.Header().Get("Location"))
+	cookies := w.Result().Cookies()
+	if assert.NotEmpty(t, cookies) {
+		assert.Equal(t, middleware.AuthCookieName, cookies[0].Name)
+		assert.Equal(t, -1, cookies[0].MaxAge)
+		assert.True(t, cookies[0].HttpOnly)
+	}
+}
+
 func TestLogin(t *testing.T) {
 	r, db := setupAuthTestRouter(t)
 	r.POST("/api/auth/login", Login)
+	r.GET("/api/auth/me", AuthMiddleware(), GetCurrentUser)
 	t.Setenv("PUBLIC_BASE_DOMAIN", "my-photo.xyz")
 
 	// Create user
@@ -96,6 +118,53 @@ func TestLogin(t *testing.T) {
 		assert.Equal(t, "def-tenant", user["operator_id"])
 		assert.NotEmpty(t, w.Result().Cookies())
 		assert.Equal(t, middleware.AuthCookieName, w.Result().Cookies()[0].Name)
+	})
+
+	t.Run("Browser form login redirects with a secure auth cookie", func(t *testing.T) {
+		form := url.Values{
+			"username":      {"login"},
+			"password":      {pw},
+			"operator_slug": {"default"},
+		}
+		req, _ := http.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "text/html")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusSeeOther, w.Code)
+		assert.Equal(t, "/", w.Header().Get("Location"))
+		cookies := w.Result().Cookies()
+		if assert.NotEmpty(t, cookies) {
+			assert.Equal(t, middleware.AuthCookieName, cookies[0].Name)
+			assert.True(t, cookies[0].HttpOnly)
+			assert.True(t, cookies[0].Secure)
+			assert.Equal(t, http.SameSiteLaxMode, cookies[0].SameSite)
+
+			meReq, _ := http.NewRequest(http.MethodGet, "/api/auth/me", nil)
+			meReq.AddCookie(cookies[0])
+			me := httptest.NewRecorder()
+			r.ServeHTTP(me, meReq)
+			assert.Equal(t, http.StatusOK, me.Code)
+		}
+	})
+
+	t.Run("Browser form login redirects invalid credentials back to sign in", func(t *testing.T) {
+		form := url.Values{
+			"username":      {"login"},
+			"password":      {"wrong-password"},
+			"operator_slug": {"default"},
+		}
+		req, _ := http.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "text/html")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusSeeOther, w.Code)
+		assert.Equal(t, "/login?login_error=invalid_credentials", w.Header().Get("Location"))
+		assert.Empty(t, w.Result().Cookies())
 	})
 
 	t.Run("Operator slug is accepted as the public scope name", func(t *testing.T) {

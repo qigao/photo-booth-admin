@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useReducer, useState, type FormEvent } from 'react'
-import { ApiClient, ApiError, createLoginPayload, type LoginCredentials } from './api'
+import { useEffect, useMemo, useReducer, useState } from 'react'
+import { ApiError } from './api'
+import { BrowserLoginForm, BrowserLogoutForm } from './BrowserAuthForms'
 import { AnalyticsPage } from './AnalyticsPage'
 import { dashboardCards, type DashboardResponse, type DashboardOverview } from './dashboard'
 import { GalleryPage } from './GalleryPage'
@@ -14,7 +15,7 @@ import { DeviceLifecyclePage } from './DeviceLifecyclePage'
 import { MQTTActivityPage } from './MQTTActivityPage'
 import { AuditPage } from './AuditPage'
 import { PrintSettingsPage } from './PrintSettingsPage'
-import { initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
+import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import { routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
 import { createStationCommand, normalizeStationsResponse, stationCommands, stationStatus, type Station } from './stations'
@@ -27,11 +28,12 @@ import { OperatorsPage } from './OperatorsPage'
 import { LocationsPage } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
 import { ConfigurationPage } from './ConfigurationPage'
-import { sessionBootstrapError } from './session'
+import { browserLoginError, createBrowserApiClient, loadBrowserSession, sessionBootstrapError } from './session'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
 const wsBaseUrl = import.meta.env.VITE_WS_BASE_URL || apiBaseUrl.replace(/^http/, 'ws')
+const redirectedLoginError = browserLoginError(window.location.search)
 const analyticsRoles = new Set(['admin', 'accountant', 'super_admin'])
 const stationRoles = new Set(['admin', 'super_admin'])
 
@@ -55,9 +57,8 @@ export function App() {
   const [commandState, setCommandState] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
-  const [credentials, setCredentials] = useState<LoginCredentials>({ username: '', password: '', operatorSlug: '' })
   const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
-  const client = useMemo(() => new ApiClient({ baseUrl: apiBaseUrl, token: () => sessionStorage.getItem('frame.session') || '' }), [])
+  const client = useMemo(() => createBrowserApiClient(apiBaseUrl), [])
 
   useEffect(() => {
     const handlePopState = () => setRoute(routeForPath(window.location.pathname))
@@ -75,13 +76,7 @@ export function App() {
     let stopped = false
     const connect = () => {
       if (stopped) return
-      const token = sessionStorage.getItem('frame.session')?.trim()
-      if (!token) {
-        setConnected(false)
-        return
-      }
-      const query = token ? `?token=${encodeURIComponent(token)}` : ''
-      socket = new WebSocket(`${wsBaseUrl.replace(/\/$/, '')}/api/v1/ws${query}`)
+      socket = new WebSocket(browserRealtimeUrl(wsBaseUrl))
       socket.onopen = () => setConnected(true)
       socket.onmessage = event => {
         try {
@@ -103,14 +98,7 @@ export function App() {
       setDashboardError('')
       setStationError('')
       setLoading(true)
-      if (!sessionStorage.getItem('frame.session')?.trim()) {
-        setUser(null)
-        setOverview(null)
-        setStations(null)
-        setError('请先登录后访问管理后台')
-        return
-      }
-      const result = await client.get<SessionUser>('/api/v1/auth/me')
+      const result = await loadBrowserSession<SessionUser>(client)
       setUser(result)
       if (!analyticsRoles.has(result.role ?? '')) {
         setOverview(null)
@@ -136,40 +124,13 @@ export function App() {
       setUser(null)
       setOverview(null)
       setStations(null)
-      setError(sessionBootstrapError(cause))
+      setError(redirectedLoginError || sessionBootstrapError(cause))
     } finally {
       setLoading(false)
     }
   }
 
   useEffect(() => { void loadSession() }, [])
-
-  const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    try {
-      setError('')
-      setLoading(true)
-      const result = await client.post<{ token: string; user?: SessionUser }>('/api/v1/auth/login', createLoginPayload(credentials))
-      if (!result.token) throw new Error('登录响应缺少会话令牌')
-      sessionStorage.setItem('frame.session', result.token)
-      setUser(result.user ?? null)
-      await loadSession()
-      setCredentials(current => ({ ...current, password: '' }))
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '登录失败，请检查账号和密码')
-      setLoading(false)
-    }
-  }
-
-  const handleLogout = async () => {
-    try { await client.post('/api/v1/auth/logout', {}) } catch { /* local session is still safe to clear */ }
-    sessionStorage.removeItem('frame.session')
-    setUser(null)
-    setOverview(null)
-    setStations(null)
-    setRoute('dashboard')
-    window.history.pushState({}, '', '/')
-  }
 
   const sendStationCommand = async (stationId: string, commandType: string) => {
     const command = createStationCommand(commandType)
@@ -231,7 +192,7 @@ export function App() {
       <div className="content-frame">
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><span className="slash">/</span><strong>{currentNavigation?.label ?? '概览'}</strong></div>
-          <div className="topbar-actions"><span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>{user && <button type="button" className="text-button" onClick={() => void handleLogout()}>退出登录</button>}</div>
+          <div className="topbar-actions"><span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>{user && <BrowserLogoutForm apiBaseUrl={apiBaseUrl} />}</div>
         </header>
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
@@ -242,15 +203,7 @@ export function App() {
 
       {!user && !loading && <section className="login-card" aria-labelledby="login-title">
         <div className="section-heading"><div><p className="eyebrow">SIGN IN</p><h2 id="login-title">登录管理后台</h2></div></div>
-        <form className="login-form" onSubmit={handleLogin}>
-          <label htmlFor="login-username">用户名</label>
-          <input id="login-username" name="username" autoComplete="username" value={credentials.username} onChange={event => setCredentials(current => ({ ...current, username: event.target.value }))} required />
-          <label htmlFor="login-password">密码</label>
-          <input id="login-password" name="password" type="password" autoComplete="current-password" value={credentials.password} onChange={event => setCredentials(current => ({ ...current, password: event.target.value }))} required />
-          <label htmlFor="login-operator">{operatorTerminology.identifierLabel}</label>
-          <input id="login-operator" name="operator_slug" autoComplete="organization" value={credentials.operatorSlug} onChange={event => setCredentials(current => ({ ...current, operatorSlug: event.target.value }))} />
-          <button type="submit" className="primary-button" disabled={loading}>{loading ? '登录中…' : '登录'}</button>
-        </form>
+        <BrowserLoginForm apiBaseUrl={apiBaseUrl} operatorLabel={operatorTerminology.identifierLabel} />
       </section>}
 
       {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}

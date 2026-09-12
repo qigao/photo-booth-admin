@@ -13,3 +13,59 @@ test('keeps backend failures distinct from unauthorized sessions across module b
   assert.equal(sessionBootstrapError({ name: 'ApiError', message: 'Unavailable', status: 503 }), '后端暂不可用，请稍后重试')
   assert.equal(sessionBootstrapError(new Error('network failure')), '后端暂不可用，请稍后重试')
 })
+
+test('browser session bootstrap checks the auth cookie without a stored bearer token', async () => {
+  const sessionModule = await import('../src/session')
+  const loadBrowserSession = (sessionModule as Record<string, unknown>).loadBrowserSession
+  if (typeof loadBrowserSession !== 'function') {
+    assert.fail('loadBrowserSession is not implemented')
+  }
+
+  const requested: string[] = []
+  const client = {
+    async get<T>(path: string): Promise<T> {
+      requested.push(path)
+      return { id: 'cookie-user', role: 'super_admin' } as T
+    },
+  }
+  type SessionClient = { get<T>(path: string): Promise<T> }
+  const user = await (loadBrowserSession as <T>(client: SessionClient) => Promise<T>)(client)
+
+  assert.deepEqual(requested, ['/api/v1/auth/me'])
+  assert.deepEqual(user, { id: 'cookie-user', role: 'super_admin' })
+})
+
+test('browser login redirects expose safe failure messages', async () => {
+  const sessionModule = await import('../src/session')
+  const browserLoginError = (sessionModule as Record<string, unknown>).browserLoginError
+  if (typeof browserLoginError !== 'function') {
+    assert.fail('browserLoginError is not implemented')
+  }
+
+  const messageFor = browserLoginError as (search: string) => string
+  assert.equal(messageFor('?login_error=invalid_credentials'), '用户名、密码或运营商标识不正确')
+  assert.equal(messageFor('?login_error=unavailable'), '登录服务暂不可用，请稍后重试')
+  assert.equal(messageFor('?anything_else=1'), '')
+})
+
+test('browser API client relies on the HttpOnly cookie instead of a stored bearer token', async () => {
+  const sessionModule = await import('../src/session')
+  const createBrowserApiClient = (sessionModule as Record<string, unknown>).createBrowserApiClient
+  if (typeof createBrowserApiClient !== 'function') {
+    assert.fail('createBrowserApiClient is not implemented')
+  }
+
+  let request: Request | undefined
+  const client = (createBrowserApiClient as (baseUrl: string, fetcher: typeof fetch) => {
+    get<T>(path: string): Promise<T>
+  })('https://admin.example.test/gateway', async (input, init) => {
+    request = new Request(input, init)
+    return new Response(JSON.stringify({ id: 'cookie-user' }), { status: 200 })
+  })
+
+  await client.get('/api/v1/auth/me')
+
+  assert.equal(request?.url, 'https://admin.example.test/gateway/v1/auth/me')
+  assert.equal(request?.headers.get('authorization'), null)
+  assert.equal(request?.credentials, 'include')
+})
