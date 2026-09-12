@@ -14,18 +14,16 @@ export function resolveApiUrl(baseUrl: string, path: string): string {
 }
 
 export type LoginCredentials = {
-  email?: string
-  username?: string
+  username: string
   password: string
   operatorSlug?: string
 }
 
-export function createLoginPayload(credentials: LoginCredentials): { email?: string; username?: string; password: string; operator_slug?: string } {
-  const username = credentials.username?.trim()
-  const email = credentials.email?.trim()
+export function createLoginPayload(credentials: LoginCredentials): { username: string; password: string; operator_slug?: string } {
+  const username = credentials.username.trim()
   const operatorSlug = credentials.operatorSlug?.trim()
   return {
-    ...(username ? { username } : email ? { email } : {}),
+    username,
     password: credentials.password,
     ...(operatorSlug ? { operator_slug: operatorSlug } : {}),
   }

@@ -56,21 +56,20 @@ test('ApiClient exposes backend error status and message', async () => {
   })
 })
 
-test('createLoginPayload trims identifiers and omits an empty operator slug', () => {
-  assert.deepEqual(createLoginPayload({ email: '  admin@example.com ', password: 'secret', operatorSlug: '  frame-studio ' }), {
-    email: 'admin@example.com',
+test('createLoginPayload trims the username and omits an empty operator slug', () => {
+  assert.deepEqual(createLoginPayload({ username: '  booth-admin ', password: 'secret', operatorSlug: '  frame-studio ' }), {
+    username: 'booth-admin',
     password: 'secret',
     operator_slug: 'frame-studio',
   })
-  assert.deepEqual(createLoginPayload({ email: 'admin@example.com', password: 'secret', operatorSlug: ' ' }), {
-    email: 'admin@example.com',
+  assert.deepEqual(createLoginPayload({ username: 'booth-admin', password: 'secret', operatorSlug: ' ' }), {
+    username: 'booth-admin',
     password: 'secret',
   })
 })
 
-test('createLoginPayload accepts a username without an email address', () => {
-  const credentials = { email: '', username: '  booth-admin ', password: 'secret' } as LoginCredentials & { username: string }
-  assert.deepEqual(createLoginPayload(credentials), {
+test('createLoginPayload never emits an email field', () => {
+  assert.deepEqual(createLoginPayload({ username: '  booth-admin ', password: 'secret' }), {
     username: 'booth-admin',
     password: 'secret',
   })
