@@ -20,3 +20,8 @@ test('labels operation states and fault kinds', () => {
   assert.equal(operationKindLabel('offline'), '设备离线')
   assert.equal(operationKindLabel('custom'), 'custom')
 })
+
+test('normalizes per-location operation timing settings', () => {
+  const result = normalizeOperationsResponse({ settings: [{ location_id: 'shop-a', delay_seconds: 45, recovery_seconds: 12, escalation_seconds: 600, reminder_seconds: 120 }] })
+  assert.deepEqual(result.settings[0], { tenant_id: '', location_id: 'shop-a', delay_seconds: 45, recovery_seconds: 12, escalation_seconds: 600, reminder_seconds: 120 })
+})

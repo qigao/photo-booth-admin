@@ -33,12 +33,14 @@ export type OperationTicket = {
 }
 
 export type OperationAssignee = { id: string; username: string; role: string }
+export type OperationSetting = { tenant_id: string; location_id: string; delay_seconds: number; recovery_seconds: number; escalation_seconds: number; reminder_seconds: number }
 
 export type OperationsResponse = {
   alerts: OperationAlert[]
   tickets: OperationTicket[]
   stations: Station[]
   assignees: OperationAssignee[]
+  settings: OperationSetting[]
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -75,7 +77,7 @@ function normalizeTickets(value: unknown): OperationTicket[] {
 }
 
 export function normalizeOperationsResponse(payload: unknown): OperationsResponse {
-  if (!isRecord(payload)) return { alerts: [], tickets: [], stations: [], assignees: [] }
+  if (!isRecord(payload)) return { alerts: [], tickets: [], stations: [], assignees: [], settings: [] }
   const stations = Array.isArray(payload.stations) ? payload.stations.flatMap(item => {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') return []
     return [{ id: item.id, name: item.name, serial: text(item.serial), tenant_id: text(item.tenant_id), type: text(item.type), location: text(item.location), status: text(item.status), ...(typeof item.last_seen === 'string' ? { last_seen: item.last_seen } : {}) }]
@@ -84,7 +86,12 @@ export function normalizeOperationsResponse(payload: unknown): OperationsRespons
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.username !== 'string') return []
     return [{ id: item.id, username: item.username, role: text(item.role) }]
   }) : []
-  return { alerts: normalizeAlerts(payload.alerts), tickets: normalizeTickets(payload.tickets), stations, assignees }
+  const settings = Array.isArray(payload.settings) ? payload.settings.flatMap(item => {
+    if (!isRecord(item) || typeof item.location_id !== 'string' || !item.location_id.trim()) return []
+    const integer = (value: unknown, fallback: number) => typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : fallback
+    return [{ tenant_id: text(item.tenant_id), location_id: item.location_id.trim(), delay_seconds: integer(item.delay_seconds, 30), recovery_seconds: integer(item.recovery_seconds, 10), escalation_seconds: integer(item.escalation_seconds, 900), reminder_seconds: integer(item.reminder_seconds, 300) }]
+  }) : []
+  return { alerts: normalizeAlerts(payload.alerts), tickets: normalizeTickets(payload.tickets), stations, assignees, settings }
 }
 
 export function operationStatusLabel(status: string): string {

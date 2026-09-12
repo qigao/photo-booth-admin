@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var operationTransitions = map[string][]string{
@@ -31,6 +33,35 @@ func isValidOperationTransition(current, next string) bool {
 
 func canManageOperations(role string) bool {
 	return role == "admin" || role == "super_admin"
+}
+
+func defaultOperationSetting(tenantID, locationID string) models.OperationSetting {
+	return models.OperationSetting{TenantID: tenantID, LocationID: locationID, DelaySeconds: models.OperationDefaultAlertDelaySeconds, RecoverySeconds: models.OperationDefaultRecoverySeconds, EscalationSeconds: models.OperationDefaultEscalationSeconds, ReminderSeconds: models.OperationDefaultReminderSeconds}
+}
+
+func operationSettingsForVisible(c *gin.Context, stations []models.Station) ([]models.OperationSetting, error) {
+	if !database.DB.Migrator().HasTable(&models.OperationSetting{}) {
+		return []models.OperationSetting{}, nil
+	}
+	seen := map[string]bool{}
+	settings := make([]models.OperationSetting, 0, len(stations))
+	for _, station := range stations {
+		locationID := strings.TrimSpace(station.Location)
+		if locationID == "" || seen[locationID] {
+			continue
+		}
+		seen[locationID] = true
+		setting := defaultOperationSetting(station.TenantID, locationID)
+		if err := operationTenantQuery(c, database.DB.Model(&models.OperationSetting{})).Where("location_id = ?", locationID).First(&setting).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		settings = append(settings, setting)
+	}
+	return settings, nil
+}
+
+func recordOperationAudit(tx *gorm.DB, c *gin.Context, tenantID, action, resource, metadata string) error {
+	return tx.Create(&models.AuditLog{UserID: strings.TrimSpace(c.GetString("user_id")), TenantID: tenantID, Action: action, Resource: resource, Status: "success", IPAddress: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), Metadata: metadata}).Error
 }
 
 func operationTenantQuery(c *gin.Context, query *gorm.DB) *gorm.DB {
@@ -116,6 +147,11 @@ func ListOperations(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation devices"})
 		return
 	}
+	settings, err := operationSettingsForVisible(c, stations)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation settings"})
+		return
+	}
 	var users []models.User
 	if err := operationTenantQuery(c, database.DB.Model(&models.User{})).Select("id, email, role").Where("deleted_at IS NULL AND role <> ?", "super_admin").Order("email ASC").Find(&users).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation assignees"})
@@ -129,7 +165,47 @@ func ListOperations(c *gin.Context) {
 		}
 		assignees = append(assignees, gin.H{"id": user.ID, "username": username, "role": user.Role})
 	}
-	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "tickets": tickets, "stations": stations, "assignees": assignees})
+	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "tickets": tickets, "stations": stations, "assignees": assignees, "settings": settings})
+}
+
+func UpdateOperationSettings(c *gin.Context) {
+	if !canManageOperations(c.GetString("user_role")) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+	var input struct {
+		LocationID        string `json:"location_id"`
+		DelaySeconds      int    `json:"delay_seconds"`
+		RecoverySeconds   int    `json:"recovery_seconds"`
+		EscalationSeconds int    `json:"escalation_seconds"`
+		ReminderSeconds   int    `json:"reminder_seconds"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid operation settings"})
+		return
+	}
+	input.LocationID = strings.TrimSpace(input.LocationID)
+	if input.LocationID == "" || input.DelaySeconds < 1 || input.DelaySeconds > 86400 || input.RecoverySeconds < 1 || input.RecoverySeconds > 86400 || input.EscalationSeconds < 0 || input.EscalationSeconds > 86400 || input.ReminderSeconds < 60 || input.ReminderSeconds > 86400 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Operation setting values are outside allowed bounds"})
+		return
+	}
+	var station models.Station
+	if err := operationTenantQuery(c, database.DB.Model(&models.Station{})).Where("location = ? AND deleted_at IS NULL", input.LocationID).First(&station).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Location not found"})
+		return
+	}
+	setting := models.OperationSetting{TenantID: station.TenantID, LocationID: input.LocationID, DelaySeconds: input.DelaySeconds, RecoverySeconds: input.RecoverySeconds, EscalationSeconds: input.EscalationSeconds, ReminderSeconds: input.ReminderSeconds, UpdatedBy: strings.TrimSpace(c.GetString("user_id"))}
+	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "tenant_id"}, {Name: "location_id"}}, DoUpdates: clause.AssignmentColumns([]string{"delay_seconds", "recovery_seconds", "escalation_seconds", "reminder_seconds", "updated_by", "updated_at"})}).Create(&setting).Error; err != nil {
+			return err
+		}
+		return recordOperationAudit(tx, c, setting.TenantID, "operation_settings_updated", setting.LocationID, fmt.Sprintf("{\"delay_seconds\":%d}", setting.DelaySeconds))
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update operation settings"})
+		return
+	}
+	c.JSON(http.StatusOK, setting)
 }
 
 type operationTicketInput struct {

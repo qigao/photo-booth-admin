@@ -165,6 +165,7 @@ func Migrate() error {
 		&models.PrintFulfillment{},
 		&models.OperationAlert{},
 		&models.OperationTicket{},
+		&models.OperationSetting{},
 		&models.ServiceWarranty{},
 		&models.ServiceRequest{},
 		&models.ServiceRequestEvent{},

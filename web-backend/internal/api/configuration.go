@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -342,6 +343,23 @@ func PublishConfigurationDraft(c *gin.Context) {
 	var version models.ConfigurationVersion
 	var deployments []models.ConfigurationDeployment
 	err = database.DB.Transaction(func(tx *gorm.DB) error {
+		if draft.Inherit {
+			if draft.LocationID == nil {
+				return &configurationHTTPError{status: http.StatusBadRequest, message: "Only location overrides can inherit the default"}
+			}
+			defaultBinding, bindingErr := configurationBinding(tx, tenantID, draft.Source, configurationDefaultScope)
+			if bindingErr != nil {
+				return &configurationHTTPError{status: http.StatusConflict, message: "A published default configuration is required for inheritance"}
+			}
+			var defaultVersion models.ConfigurationVersion
+			if err := tx.Where("id = ? AND tenant_id = ?", defaultBinding.VersionID, tenantID).First(&defaultVersion).Error; err != nil {
+				return &configurationHTTPError{status: http.StatusConflict, message: "Published default configuration is unavailable"}
+			}
+			if !bytes.Equal([]byte(draft.Config), []byte(defaultVersion.Config)) {
+				return &configurationHTTPError{status: http.StatusConflict, message: "The default configuration changed; refresh the inherit draft before publishing"}
+			}
+			draft.Config = append(datatypes.JSON(nil), defaultVersion.Config...)
+		}
 		current, bindingErr := configurationBinding(tx, tenantID, draft.Source, draft.ScopeKey)
 		if bindingErr != nil && !errors.Is(bindingErr, gorm.ErrRecordNotFound) {
 			return bindingErr
