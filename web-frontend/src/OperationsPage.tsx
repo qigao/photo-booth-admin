@@ -48,7 +48,7 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin }: 
     setLoading(true)
     setError('')
     const params = new URLSearchParams()
-    if (isPlatformAdmin) params.set('tenant_id', operatorId)
+    if (isPlatformAdmin) params.set('operator_id', operatorId)
     if (location) params.set('location_id', location)
     const query = params.toString() ? `?${params.toString()}` : ''
     client.get<unknown>(`/api/v1/operator/operations${query}`).then(response => setData(normalizeOperationsResponse(response))).catch(cause => setError(cause instanceof ApiError ? cause.message : '运维数据暂不可用，请稍后重试')).finally(() => setLoading(false))
@@ -151,7 +151,7 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin }: 
   const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
     const form = new FormData(event.currentTarget)
-    try { await client.put('/api/v1/operator/operations/settings', { ...(isPlatformAdmin ? { tenant_id: operatorId } : {}), location_id: settingsLocation, delay_seconds: Number(form.get('delay_seconds')), recovery_seconds: Number(form.get('recovery_seconds')), escalation_seconds: Number(form.get('escalation_seconds')), reminder_seconds: Number(form.get('reminder_seconds')) }); setNotice('告警时序策略已保存。'); load() }
+    try { await client.put('/api/v1/operator/operations/settings', { ...(isPlatformAdmin ? { operator_id: operatorId } : {}), location_id: settingsLocation, delay_seconds: Number(form.get('delay_seconds')), recovery_seconds: Number(form.get('recovery_seconds')), escalation_seconds: Number(form.get('escalation_seconds')), reminder_seconds: Number(form.get('reminder_seconds')) }); setNotice('告警时序策略已保存。'); load() }
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '告警时序策略保存失败，请稍后重试') } finally { setSaving(false) }
   }
 

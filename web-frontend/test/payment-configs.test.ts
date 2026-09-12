@@ -9,5 +9,5 @@ test('normalizes sanitized payment config metadata without requiring secrets', (
 
 test('creates a payment config payload while keeping optional secret fields out when empty', () => {
   const form: PaymentConfigForm = { id: 'pay-1', tenantId: 'operator-1', gatewayType: 'wechat', accountName: 'Main', appId: 'wx-app', isEnabled: true, defaultPayMode: 'native', gatewayUrl: '', privateKey: '', publicKey: '', platformKey: '', configDataText: '{"mch_id":"mch-1","api_v3_key":"secret"}' }
-  assert.deepEqual(createPaymentConfigPayload(form), { id: 'pay-1', tenant_id: 'operator-1', gateway_type: 'wechat', account_name: 'Main', app_id: 'wx-app', is_enabled: true, default_pay_mode: 'native', config_data: { mch_id: 'mch-1', api_v3_key: 'secret' } })
+  assert.deepEqual(createPaymentConfigPayload(form), { id: 'pay-1', operator_id: 'operator-1', gateway_type: 'wechat', account_name: 'Main', app_id: 'wx-app', is_enabled: true, default_pay_mode: 'native', config_data: { mch_id: 'mch-1', api_v3_key: 'secret' } })
 })

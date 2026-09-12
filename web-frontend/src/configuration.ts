@@ -123,7 +123,7 @@ export function parseConfigurationText(text: string): Record<string, unknown> {
 export function createConfigurationDraftPayload(input: { id?: string; tenantId?: string; locationId: string; source: ConfigurationSource; configText: string; reason: string; revision?: number; inherit?: boolean }): Record<string, unknown> {
   const payload: Record<string, unknown> = { source: input.source, config: parseConfigurationText(input.configText), reason: input.reason.trim() }
   if (input.id) payload.id = input.id
-  if (input.tenantId?.trim()) payload.tenant_id = input.tenantId.trim()
+  if (input.tenantId?.trim()) payload.operator_id = input.tenantId.trim()
   if (input.locationId.trim()) payload.location_id = input.locationId.trim()
   if (input.revision !== undefined) payload.revision = input.revision
   if (input.inherit) payload.inherit = true

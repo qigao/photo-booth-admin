@@ -20,7 +20,7 @@ test('normalizes legacy-shaped publication reports', () => {
 
 test('keeps the draft revision and publish CAS fields explicit', () => {
     assert.deepEqual(createConfigurationDraftPayload({ tenantId: 'operator-a', locationId: '', source: 'device', configText: '{"currency":"CNY"}', reason: 'baseline', revision: 2 }), {
-      tenant_id: 'operator-a', source: 'device', config: { currency: 'CNY' }, reason: 'baseline', revision: 2,
+      operator_id: 'operator-a', source: 'device', config: { currency: 'CNY' }, reason: 'baseline', revision: 2,
     })
     assert.deepEqual(createConfigurationPublishPayload(2, null), { revision: 2 })
     assert.deepEqual(createConfigurationPublishPayload(2, 'version-a'), { revision: 2, expected_version_id: 'version-a' })

@@ -75,7 +75,7 @@ export function createPaymentConfigPayload(form: PaymentConfigForm): Record<stri
   }
   return {
     ...(form.id.trim() ? { id: form.id.trim() } : { create_new: true }),
-    ...(form.tenantId.trim() ? { tenant_id: form.tenantId.trim() } : {}),
+    ...(form.tenantId.trim() ? { operator_id: form.tenantId.trim() } : {}),
     gateway_type: form.gatewayType.trim(), account_name: form.accountName.trim(), app_id: form.appId.trim(), is_enabled: form.isEnabled,
     default_pay_mode: form.defaultPayMode.trim(), ...(form.gatewayUrl.trim() ? { gateway_url: form.gatewayUrl.trim() } : {}),
     ...(form.privateKey.trim() ? { private_key: form.privateKey.trim() } : {}), ...(form.publicKey.trim() ? { public_key: form.publicKey.trim() } : {}), ...(form.platformKey.trim() ? { platform_key: form.platformKey.trim() } : {}),

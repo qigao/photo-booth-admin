@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createSettlementQuery, normalizeBilling, normalizePayments, normalizeSettlement, paymentProvider, paymentStatus } from '../src/settlements'
 
 test('creates a settlement query with an explicit operator scope', () => {
-  assert.equal(createSettlementQuery({ page: 1, pageSize: 20, operatorId: 'operator-a', status: 'success', provider: 'wechat' }), 'page=1&page_size=20&tenant_id=operator-a&status=success&provider=wechat')
+  assert.equal(createSettlementQuery({ page: 1, pageSize: 20, operatorId: 'operator-a', status: 'success', provider: 'wechat' }), 'page=1&page_size=20&operator_id=operator-a&status=success&provider=wechat')
   assert.equal(createSettlementQuery({ page: 1, pageSize: 20, source: 'channel', currency: 'CNY' }), 'page=1&page_size=20&source=channel&currency=CNY')
   assert.equal(createSettlementQuery({ page: 1, pageSize: 20 }), 'page=1&page_size=20')
 })

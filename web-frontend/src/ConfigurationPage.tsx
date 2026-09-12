@@ -28,7 +28,7 @@ export function ConfigurationPage({ client, canManage, isPlatformAdmin }: Config
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
 
-  const query = isPlatformAdmin && tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}&source=${source}` : `?source=${source}`
+  const query = isPlatformAdmin && tenantId ? `?operator_id=${encodeURIComponent(tenantId)}&source=${source}` : `?source=${source}`
   const load = async () => {
     if (!canManage || isPlatformAdmin && !tenantId) return
     setLoading(true)
@@ -62,17 +62,17 @@ export function ConfigurationPage({ client, canManage, isPlatformAdmin }: Config
 
   const showPreview = async (draft: ConfigurationDraft) => {
     setError('')
-    try { setPreview(await client.get<Preview>(`/api/v1/operator/configuration/drafts/${encodeURIComponent(draft.id)}/preview${isPlatformAdmin && tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`)) } catch (cause) { setError(cause instanceof ApiError ? cause.message : '配置影响预览失败') }
+    try { setPreview(await client.get<Preview>(`/api/v1/operator/configuration/drafts/${encodeURIComponent(draft.id)}/preview${isPlatformAdmin && tenantId ? `?operator_id=${encodeURIComponent(tenantId)}` : ''}`)) } catch (cause) { setError(cause instanceof ApiError ? cause.message : '配置影响预览失败') }
   }
 
   const publish = async () => {
     if (!preview) return
     setSaving(true); setError('')
-    try { await client.post(`/api/v1/operator/configuration/drafts/${encodeURIComponent(preview.draft.id)}/publish${isPlatformAdmin && tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`, createConfigurationPublishPayload(preview.draft.revision, preview.expected_version_id)); setPreview(null); openNew(); await load() } catch (cause) { setError(cause instanceof ApiError ? cause.message : '配置发布失败，请刷新后重试') } finally { setSaving(false) }
+    try { await client.post(`/api/v1/operator/configuration/drafts/${encodeURIComponent(preview.draft.id)}/publish${isPlatformAdmin && tenantId ? `?operator_id=${encodeURIComponent(tenantId)}` : ''}`, createConfigurationPublishPayload(preview.draft.revision, preview.expected_version_id)); setPreview(null); openNew(); await load() } catch (cause) { setError(cause instanceof ApiError ? cause.message : '配置发布失败，请刷新后重试') } finally { setSaving(false) }
   }
 
   const retry = async (deploymentID: string) => {
-    try { await client.post(`/api/v1/operator/configuration/deployments/${encodeURIComponent(deploymentID)}/retry${isPlatformAdmin && tenantId ? `?tenant_id=${encodeURIComponent(tenantId)}` : ''}`, {}); await load() } catch (cause) { setError(cause instanceof ApiError ? cause.message : '重新下发失败') }
+    try { await client.post(`/api/v1/operator/configuration/deployments/${encodeURIComponent(deploymentID)}/retry${isPlatformAdmin && tenantId ? `?operator_id=${encodeURIComponent(tenantId)}` : ''}`, {}); await load() } catch (cause) { setError(cause instanceof ApiError ? cause.message : '重新下发失败') }
   }
 
   if (!canManage) return <><section className="page-panel"><h2>配置发布</h2><p className="empty-state">当前角色没有配置发布权限。</p></section><PaymentConfigsPage client={client} canManage={false} isPlatformAdmin={isPlatformAdmin} /></>

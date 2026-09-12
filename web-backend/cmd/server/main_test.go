@@ -342,6 +342,33 @@ func TestVersionedAPIAliasReachesLegacyRoute(t *testing.T) {
 	}
 }
 
+func TestVersionedAPIAliasMapsOperatorScopeToCompatibilityHandlers(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/scope", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"tenant_id": c.Query("tenant_id")})
+	})
+	r.POST("/api/scope", func(c *gin.Context) {
+		var payload map[string]any
+		require.NoError(t, c.ShouldBindJSON(&payload))
+		c.JSON(http.StatusOK, payload)
+	})
+	installVersionedAPIAlias(r)
+
+	queryRequest := httptest.NewRequest(http.MethodGet, "/api/v1/scope?operator_id=operator-a", nil)
+	queryResponse := httptest.NewRecorder()
+	r.ServeHTTP(queryResponse, queryRequest)
+	assert.Equal(t, http.StatusOK, queryResponse.Code)
+	assert.JSONEq(t, `{"tenant_id":"operator-a"}`, queryResponse.Body.String())
+
+	bodyRequest := httptest.NewRequest(http.MethodPost, "/api/v1/scope", strings.NewReader(`{"operator_id":"operator-a","location_id":"location-a"}`))
+	bodyRequest.Header.Set("Content-Type", "application/json")
+	bodyResponse := httptest.NewRecorder()
+	r.ServeHTTP(bodyResponse, bodyRequest)
+	assert.Equal(t, http.StatusOK, bodyResponse.Code)
+	assert.JSONEq(t, `{"operator_id":"operator-a","tenant_id":"operator-a","location_id":"location-a"}`, bodyResponse.Body.String())
+}
+
 func TestVersionedAPIAliasDoesNotContinueAfterLegacyMiddlewareAborts(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

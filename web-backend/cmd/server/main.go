@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/url"
@@ -188,6 +190,7 @@ func installVersionedAPIAlias(r *gin.Engine) {
 		api.MarkVersionedAPIRequest(c)
 		originalPath := c.Request.URL.Path
 		originalRawPath := c.Request.URL.RawPath
+		originalRawQuery := c.Request.URL.RawQuery
 		suffix := strings.TrimPrefix(originalPath, "/api/v1")
 		if suffix == "" {
 			suffix = "/"
@@ -195,6 +198,8 @@ func installVersionedAPIAlias(r *gin.Engine) {
 		if suffix == "/operator" || strings.HasPrefix(suffix, "/operator/") {
 			suffix = "/tenant" + strings.TrimPrefix(suffix, "/operator")
 		}
+		rewriteVersionedScopeQuery(c)
+		rewriteVersionedScopeBody(c)
 		c.Request.URL.Path = "/api" + suffix
 		c.Request.URL.RawPath = ""
 		r.HandleContext(c)
@@ -205,9 +210,69 @@ func installVersionedAPIAlias(r *gin.Engine) {
 		c.Abort()
 		c.Request.URL.Path = originalPath
 		c.Request.URL.RawPath = originalRawPath
+		c.Request.URL.RawQuery = originalRawQuery
 	}
 	r.Any("/api/v1", alias)
 	r.Any("/api/v1/*path", alias)
+}
+
+func rewriteVersionedScopeQuery(c *gin.Context) {
+	query := c.Request.URL.Query()
+	changed := false
+	if query.Get("tenant_id") == "" && query.Get("operator_id") != "" {
+		query.Set("tenant_id", query.Get("operator_id"))
+		changed = true
+	}
+	if query.Get("target_tenant_id") == "" && query.Get("target_operator_id") != "" {
+		query.Set("target_tenant_id", query.Get("target_operator_id"))
+		changed = true
+	}
+	if changed {
+		c.Request.URL.RawQuery = query.Encode()
+	}
+}
+
+func rewriteVersionedScopeBody(c *gin.Context) {
+	if c.Request.Body == nil || !strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "application/json") {
+		return
+	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+		return
+	}
+	reset := func(body []byte) {
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+		c.Request.ContentLength = int64(len(body))
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &payload); err != nil || payload == nil {
+		reset(raw)
+		return
+	}
+	changed := false
+	if _, exists := payload["tenant_id"]; !exists {
+		if operatorID, exists := payload["operator_id"]; exists {
+			payload["tenant_id"] = operatorID
+			changed = true
+		}
+	}
+	if _, exists := payload["target_tenant_id"]; !exists {
+		if operatorID, exists := payload["target_operator_id"]; exists {
+			payload["target_tenant_id"] = operatorID
+			changed = true
+		}
+	}
+	if !changed {
+		reset(raw)
+		return
+	}
+	rewritten, err := json.Marshal(payload)
+	if err != nil {
+		reset(raw)
+		return
+	}
+	reset(rewritten)
 }
 
 func readinessStatus(databaseReady, mqttReady bool) (int, gin.H) {
