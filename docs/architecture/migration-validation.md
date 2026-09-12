@@ -31,6 +31,10 @@ The deployment, cutover and rollback procedure is in
 - Miniapp: TypeScript check and WeChat production build passed; the Alipay
   build was also previously verified in this migration run.
 - Web backend: `go test ./...` and `go vet ./...` passed.
+- Backend source contains no JSON development seed or fixed-password account;
+  development bootstrap is opt-in through server-only
+  `FRAME_DEV_SEED_USERNAME` / `FRAME_DEV_SEED_PASSWORD` variables, with
+  regression coverage for both disabled and configured modes.
 - Versioned API auth rejection returns one stable JSON error body in
   `TestVersionedAPIAliasDoesNotContinueAfterLegacyMiddlewareAborts`; the
   running local proxy smoke at `/api/v1/auth/me` returns HTTP 401 with the

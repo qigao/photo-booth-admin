@@ -5,7 +5,44 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 )
+
+func TestSeedDevUserDoesNothingWithoutExplicitCredentials(t *testing.T) {
+	previousDB := DB
+	t.Cleanup(func() { DB = previousDB })
+	db, err := NewTestConnection()
+	require.NoError(t, err)
+	DB = db
+	require.NoError(t, DB.AutoMigrate(&models.Tenant{}, &models.User{}))
+	t.Setenv("FRAME_DEV_SEED_USERNAME", "")
+	t.Setenv("FRAME_DEV_SEED_PASSWORD", "")
+
+	require.NoError(t, SeedDevUser())
+	var users int64
+	require.NoError(t, DB.Model(&models.User{}).Count(&users).Error)
+	assert.Zero(t, users)
+}
+
+func TestSeedDevUserUsesExplicitUsernameAndPassword(t *testing.T) {
+	previousDB := DB
+	t.Cleanup(func() { DB = previousDB })
+	db, err := NewTestConnection()
+	require.NoError(t, err)
+	DB = db
+	require.NoError(t, DB.AutoMigrate(&models.Tenant{}, &models.User{}))
+	t.Setenv("FRAME_DEV_SEED_USERNAME", "local-admin")
+	t.Setenv("FRAME_DEV_SEED_PASSWORD", "local-development-password")
+	t.Setenv("FRAME_DEV_SEED_ACCOUNT_DOMAIN", "local.example.test")
+
+	require.NoError(t, SeedDevUser())
+	var user models.User
+	require.NoError(t, DB.Where("email = ?", "local-admin@local.example.test").First(&user).Error)
+	require.NotNil(t, user.PasswordHash)
+	assert.NoError(t, bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte("local-development-password")))
+	assert.Equal(t, "admin", user.Role)
+}
 
 type deviceTopicTraceBeforeCanonicalOperation struct {
 	ID         string `gorm:"primaryKey"`

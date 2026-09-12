@@ -285,12 +285,12 @@ func main() {
 	// Initialize Image service
 	imageProcessor := image.NewProcessor()
 
-	// Seed development data before deriving MQTT scopes from tenants.
+	// Seed only an explicitly configured development account before deriving
+	// MQTT scopes from operators. No source-controlled seed file or default
+	// credential is accepted by the deployable backend.
 	if os.Getenv("GIN_MODE") != "release" {
-		if err := database.SeedFromJson("seeds.json"); err != nil {
-			log.Println("Warning: Failed to seed development data from JSON:", err)
-			// Fall back to the built-in dev seed if JSON is missing or invalid.
-			database.SeedDevUser()
+		if err := database.SeedDevUser(); err != nil {
+			log.Println("Warning: Development account seed disabled:", err)
 		}
 	}
 
