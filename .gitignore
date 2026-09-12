@@ -24,3 +24,4 @@ legacy-node/public/record-filters.js.map
 legacy-node/public/device-lifecycle.js
 legacy-node/public/device-lifecycle.js.map
 web-frontend/dist/
+.worktrees/
