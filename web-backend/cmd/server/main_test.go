@@ -60,6 +60,7 @@ func TestInitializeApplicationDataDoesNotSynchronizeExternalPrincipals(t *testin
 }
 
 func TestCorsAllowOriginsFromEnv(t *testing.T) {
+	t.Setenv("CORS_ALLOW_ORIGINS", "")
 	t.Setenv("WEBAUTHN_ORIGIN", "https://admin.my-photo.xyz")
 	t.Setenv("PUBLIC_BASE_DOMAIN", "my-photo.xyz")
 	t.Setenv("NGINX_ADMIN_SERVER_NAME", "admin.my-photo.xyz")
@@ -77,6 +78,7 @@ func TestCorsAllowOriginsFromEnv(t *testing.T) {
 }
 
 func TestCorsAllowOriginsFromEnvExpandsLoopbackAliases(t *testing.T) {
+	t.Setenv("CORS_ALLOW_ORIGINS", "")
 	t.Setenv("WEBAUTHN_ORIGIN", "http://localhost:5173")
 	t.Setenv("PUBLIC_BASE_DOMAIN", "")
 	t.Setenv("NGINX_ADMIN_SERVER_NAME", "")
@@ -91,6 +93,25 @@ func TestCorsAllowOriginsFromEnvExpandsLoopbackAliases(t *testing.T) {
 		"http://127.0.0.1:5173",
 		"http://[::1]:5173",
 	}, origins)
+}
+
+func TestCorsAllowOriginsUsesExplicitList(t *testing.T) {
+	t.Setenv("CORS_ALLOW_ORIGINS", "https://admin.example.com, https://mini.example.com")
+	t.Setenv("WEBAUTHN_ORIGIN", "https://ignored.example.com")
+	t.Setenv("PUBLIC_BASE_DOMAIN", "ignored.example.com")
+
+	assert.Equal(t, []string{"https://admin.example.com", "https://mini.example.com"}, corsAllowOriginsFromEnv())
+}
+
+func TestCorsAllowOriginsHasSafeLocalDefault(t *testing.T) {
+	t.Setenv("CORS_ALLOW_ORIGINS", "")
+	t.Setenv("WEBAUTHN_ORIGIN", "")
+	t.Setenv("PUBLIC_BASE_DOMAIN", "")
+	t.Setenv("NGINX_ADMIN_SERVER_NAME", "")
+	t.Setenv("NGINX_API_SERVER_NAME", "")
+	t.Setenv("NGINX_MSG_SERVER_NAME", "")
+
+	assert.ElementsMatch(t, []string{"http://localhost:4173", "http://127.0.0.1:4173"}, corsAllowOriginsFromEnv())
 }
 
 func setupRouteMatrixRouter(t *testing.T) *gin.Engine {

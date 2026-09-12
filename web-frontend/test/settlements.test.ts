@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createSettlementQuery, normalizeBilling, normalizePayments, paymentProvider, paymentStatus } from '../src/settlements'
+import { createSettlementQuery, normalizeBilling, normalizePayments, normalizeSettlement, paymentProvider, paymentStatus } from '../src/settlements'
 
 test('creates a settlement query with an explicit operator scope', () => {
   assert.equal(createSettlementQuery({ page: 1, pageSize: 20, operatorId: 'operator-a', status: 'success', provider: 'wechat' }), 'page=1&page_size=20&tenant_id=operator-a&status=success&provider=wechat')
+  assert.equal(createSettlementQuery({ page: 1, pageSize: 20, source: 'channel', currency: 'CNY' }), 'page=1&page_size=20&source=channel&currency=CNY')
   assert.equal(createSettlementQuery({ page: 1, pageSize: 20 }), 'page=1&page_size=20')
+})
+
+test('normalizes immutable settlement bills and reconciliation cases', () => {
+  const result = normalizeSettlement({ total: 1, page: 1, page_size: 20, bills: [{ id: 'bill-1', status: 'payable', currency: 'CNY', source: 'channel', totals: { due_minor: 1234 }, entries: [{ id: 'entry-1', amount_minor: 1234, kind: 'payment' }] }], cases: [{ id: 'case-1', status: 'open', type: 'amount_difference', description: 'evidence differs' }] })
+  assert.equal(result.bills[0].totals.due_minor, 1234)
+  assert.equal(result.bills[0].entries[0].kind, 'payment')
+  assert.equal(result.cases[0].status, 'open')
 })
 
 test('normalizes Go billing usage for the operator settlement summary', () => {

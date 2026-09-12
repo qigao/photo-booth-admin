@@ -1,0 +1,156 @@
+package api
+
+import (
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func withSettlementContext(tenantID, userID, role string, handler gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Set("tenant_id", tenantID)
+		c.Set("user_id", userID)
+		c.Set("user_role", role)
+		handler(c)
+	}
+}
+
+func TestSettlementCalculationUsesMinorUnitsAndHalfUpShares(t *testing.T) {
+	rule := settlementRule{FeeBps: 250, FixedFeeMinor: 3, PlatformBps: 1000}
+	payment := settlementEntry{Kind: "payment", AmountMinor: 1001, Currency: "CNY", Rule: rule}
+	calculated, err := calculateSettlementEntry(payment)
+	require.NoError(t, err)
+	assert.Equal(t, int64(28), calculated.FeeMinor)      // 25.025 rounds to 25 + fixed 3
+	assert.Equal(t, int64(97), calculated.PlatformMinor) // 1001 - 28, 10% => 97
+	assert.Equal(t, int64(876), calculated.DueMinor)
+
+	refund := settlementEntry{Kind: "refund", AmountMinor: -501, Currency: "CNY", Rule: rule, CumulativeRefundBeforeMinor: 0}
+	refund, err = calculateSettlementEntry(refund)
+	require.NoError(t, err)
+	assert.Equal(t, int64(-50), refund.PlatformMinor)
+	assert.Equal(t, int64(-451), refund.DueMinor)
+}
+
+func TestSettlementCalculationRejectsInt64Overflow(t *testing.T) {
+	_, err := calculateSettlementEntry(settlementEntry{Kind: "payment", AmountMinor: 100, Rule: settlementRule{FeeBps: 10000, FixedFeeMinor: math.MaxInt64}})
+	require.Error(t, err)
+
+	_, err = totalsJSON([]settlementEntry{{Kind: "payment", AmountMinor: math.MaxInt64}, {Kind: "payment", AmountMinor: 1}}, settlementStatusDraft)
+	require.Error(t, err)
+}
+
+func TestSyncSettlementEvidenceAddsRefundsAfterPaymentWasSynced(t *testing.T) {
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentRefundRequest{}, &models.SettlementRule{}, &models.SettlementLedgerEntry{}))
+	now := time.Now().UTC().Add(-time.Hour)
+	require.NoError(t, db.Create(&models.Tenant{ID: "sync-tenant", Name: "Operator", Slug: "sync-operator"}).Error)
+	require.NoError(t, db.Create(&models.Station{ID: "sync-station", Name: "Booth", TenantID: "sync-tenant", Location: "location-1"}).Error)
+	require.NoError(t, db.Create(&models.PrintOrder{ID: "sync-order", TenantID: "sync-tenant", DeviceID: "sync-station", Status: "paid"}).Error)
+	require.NoError(t, db.Create(&models.Payment{ID: "sync-payment", OrderID: "sync-order", TenantID: "sync-tenant", Provider: "dummy", Amount: 10, Currency: "CNY", Status: "success", CreatedAt: now, UpdatedAt: now}).Error)
+	require.NoError(t, db.Create(&models.SettlementRule{ID: "sync-rule", TenantID: "sync-tenant", LocationID: "location-1", Currency: "CNY", EffectiveAt: now.Add(-time.Hour), FeeBps: 0, PlatformBps: 0}).Error)
+
+	r := gin.New()
+	r.POST("/settlements/sync", withSettlementContext("sync-tenant", "accountant", "accountant", SyncSettlementEvidence))
+	request := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/settlements/sync", jsonBody(`{"location_id":"location-1"}`))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		return w
+	}
+	w := request()
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, string(w.Body.Bytes()), `"inserted":1`)
+
+	processed := now.Add(10 * time.Minute)
+	require.NoError(t, db.Create(&models.PaymentRefundRequest{ID: "sync-refund", PaymentID: "sync-payment", TenantID: "sync-tenant", Provider: "dummy", RequestedBy: "accountant", Amount: 4, Status: "processed", ProcessedAt: &processed, CreatedAt: processed, UpdatedAt: processed}).Error)
+	w = request()
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, string(w.Body.Bytes()), `"inserted":1`)
+	var refund models.SettlementLedgerEntry
+	require.NoError(t, db.Where("evidence_id = ?", "sync-refund").First(&refund).Error)
+	assert.Equal(t, int64(-400), refund.AmountMinor)
+	assert.Equal(t, "sync-rule", refund.RuleID)
+}
+
+func TestSettlementBillLifecycleRequiresIndependentReceiptReview(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.SettlementRule{}, &models.SettlementLedgerEntry{}, &models.SettlementBill{}, &models.SettlementBillEntry{}, &models.SettlementReceipt{}, &models.SettlementReconciliationCase{}))
+	now := time.Now().UTC().Add(-time.Hour)
+	require.NoError(t, db.Create(&models.Tenant{ID: "settlement-tenant", Name: "Operator", Slug: "settlement-operator"}).Error)
+	require.NoError(t, db.Create(&models.SettlementRule{ID: "rule-1", TenantID: "settlement-tenant", LocationID: "station-1", Currency: "CNY", EffectiveAt: now.Add(-time.Hour), FeeBps: 0, PlatformBps: 0}).Error)
+	entry := models.SettlementLedgerEntry{ID: "ledger-1", TenantID: "settlement-tenant", LocationID: "station-1", OrderID: "order-1", Source: "channel", EvidenceID: "payment-1", Kind: "payment", AmountMinor: 1000, Currency: "CNY", OccurredAt: now, RuleAt: now, RuleID: "rule-1", DueMinor: 1000}
+	require.NoError(t, db.Create(&entry).Error)
+
+	r := gin.New()
+	r.GET("/settlements", withSettlementContext("settlement-tenant", "reviewer", "accountant", ListSettlements))
+	r.POST("/settlements/bills", withSettlementContext("settlement-tenant", "creator", "accountant", CreateSettlementBill))
+	r.POST("/settlements/bills/:id/review", withSettlementContext("settlement-tenant", "creator", "accountant", ReviewSettlementBill))
+	r.POST("/settlements/bills/:id/payable", withSettlementContext("settlement-tenant", "reviewer", "accountant", MakeSettlementBillPayable))
+	r.POST("/settlements/bills/:id/payment", withSettlementContext("settlement-tenant", "creator", "accountant", RecordSettlementPayment))
+	r.POST("/settlements/bills/:id/verify", withSettlementContext("settlement-tenant", "reviewer", "accountant", VerifySettlementPayment))
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/settlements/bills", jsonBody(`{"location_id":"station-1","currency":"CNY","source":"channel","from":"`+now.Add(-time.Minute).Format(time.RFC3339)+`","to":"`+now.Add(time.Minute).Format(time.RFC3339)+`","request_key":"bill-1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusCreated, w.Code)
+	billID := jsonStringField(w.Body.Bytes(), "id")
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/settlements/bills/"+billID+"/review", jsonBody(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusConflict, w.Code)
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/settlements/bills/"+billID+"/review", jsonBody(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	// switch actor to an independent reviewer through the same route helper
+	r = gin.New()
+	r.POST("/settlements/bills/:id/review", withSettlementContext("settlement-tenant", "reviewer", "accountant", ReviewSettlementBill))
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/settlements/bills/"+billID+"/payable", jsonBody(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	r = gin.New()
+	r.POST("/settlements/bills/:id/payable", withSettlementContext("settlement-tenant", "reviewer", "accountant", MakeSettlementBillPayable))
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/settlements/bills/"+billID+"/payment", jsonBody(`{"request_key":"receipt-1","reference":"bank-1","amount_minor":1000,"currency":"CNY","received_at":"`+now.Format(time.RFC3339)+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r = gin.New()
+	r.POST("/settlements/bills/:id/payment", withSettlementContext("settlement-tenant", "creator", "accountant", RecordSettlementPayment))
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/settlements/bills/"+billID+"/verify", jsonBody(`{"receipt_request_key":"receipt-1","reason":"checked"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r = gin.New()
+	r.POST("/settlements/bills/:id/verify", withSettlementContext("settlement-tenant", "reviewer", "accountant", VerifySettlementPayment))
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, string(w.Body.Bytes()), `"status":"paid"`)
+	assert.Contains(t, string(w.Body.Bytes()), `"pending_minor":0`)
+}

@@ -104,6 +104,12 @@ func corsAllowOriginsFromEnv() []string {
 		addOrigin("http://" + host)
 		addOrigin("https://" + host)
 	}
+	if explicit := strings.TrimSpace(os.Getenv("CORS_ALLOW_ORIGINS")); explicit != "" {
+		for _, origin := range strings.FieldsFunc(explicit, func(r rune) bool { return r == ',' || r == ';' || r == '\n' }) {
+			addOrigin(origin)
+		}
+		return origins
+	}
 
 	webAuthnOrigin := os.Getenv("WEBAUTHN_ORIGIN")
 	addOrigin(webAuthnOrigin)
@@ -127,6 +133,12 @@ func corsAllowOriginsFromEnv() []string {
 		for _, service := range []string{"admin", "api", "msg", "s3"} {
 			addHostOrigin(service + "." + baseDomain)
 		}
+	}
+	if len(origins) == 0 {
+		// Safe local default only. Production deployments must configure an
+		// explicit origin or a public domain before serving browser traffic.
+		addOrigin("http://localhost:4173")
+		addOrigin("http://127.0.0.1:4173")
 	}
 
 	return origins
@@ -570,6 +582,30 @@ func main() {
 		billing := apiGroup.Group("/billing")
 		{
 			billing.GET("/tenant", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant", "super_admin"), api.GetTenantBilling)
+		}
+
+		// Settlement routes. These are deliberately separate from payment routes:
+		// payments remain the provider/MQTT evidence source, while these endpoints
+		// own the legacy bill, reconciliation and receipt state machine.
+		settlements := apiGroup.Group("/tenant/settlements")
+		settlements.Use(api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant", "super_admin"))
+		{
+			settlements.GET("", api.ListSettlements)
+			settlements.GET("/rules", api.ListSettlementRules)
+			settlements.GET("/bills/:id", api.GetSettlement)
+			settlements.GET("/bills/:id/export.csv", api.ExportSettlementCSV)
+			settlements.POST("/rules", api.AddSettlementRule)
+			settlements.POST("/sync", api.SyncSettlementEvidence)
+			settlements.POST("/bills", api.CreateSettlementBill)
+			settlements.POST("/bills/:id/refresh", api.RefreshSettlementBill)
+			settlements.POST("/bills/:id/review", api.ReviewSettlementBill)
+			settlements.POST("/bills/:id/payable", api.MakeSettlementBillPayable)
+			settlements.POST("/bills/:id/payment", api.RecordSettlementPayment)
+			settlements.POST("/bills/:id/verify", api.VerifySettlementPayment)
+			settlements.POST("/bills/:id/reject", api.RejectSettlementPayment)
+			settlements.POST("/bills/:id/adjust", api.AddSettlementAdjustment)
+			settlements.POST("/cases", api.CreateSettlementCase)
+			settlements.POST("/cases/:id/:action", api.ChangeSettlementCase)
 		}
 
 		// Security & Audit routes
