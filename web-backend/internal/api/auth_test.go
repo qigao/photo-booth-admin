@@ -1025,7 +1025,7 @@ func TestCreateUser(t *testing.T) {
 	assert.NoError(t, db.Create(&models.User{ID: "root-user", Email: "root@test.com", Role: "super_admin", TenantID: "def-tenant"}).Error)
 
 	t.Run("Tenant admin can create printer store within own tenant", func(t *testing.T) {
-		reqBody := bytes.NewBufferString(`{"role":"printer_store","contact_name":"Store Owner","phone":"13800000000"}`)
+		reqBody := bytes.NewBufferString(`{"username":"store-owner","password":"password123","role":"printer_store","contact_name":"Store Owner","phone":"13800000000"}`)
 		req, _ := http.NewRequest("POST", "/api/auth/users?actor_id=tenant-admin&actor_role=admin&tenant_id=def-tenant", reqBody)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1035,11 +1035,14 @@ func TestCreateUser(t *testing.T) {
 
 		var created models.User
 		assert.NoError(t, db.First(&created, "contact_name = ?", "Store Owner").Error)
+		assert.Equal(t, "store-owner@my-photo.xyz", created.Email)
 		assert.Equal(t, "printer_store", created.Role)
 		assert.Equal(t, "def-tenant", created.TenantID)
 		assert.Equal(t, "Store Owner", created.ContactName)
 		assert.Equal(t, "13800000000", created.Phone)
-		assert.Nil(t, created.PasswordHash)
+		if assert.NotNil(t, created.PasswordHash) {
+			assert.NoError(t, bcrypt.CompareHashAndPassword([]byte(*created.PasswordHash), []byte("password123")))
+		}
 
 		var principalCount int64
 		assert.NoError(t, db.Model(&models.MQTTPrincipal{}).Where("owner_type = ? AND owner_id = ?", models.MQTTPrincipalOwnerUser, created.ID).Count(&principalCount).Error)
@@ -1063,7 +1066,7 @@ func TestCreateUser(t *testing.T) {
 	})
 
 	t.Run("Tenant admin cannot create printer store in another tenant", func(t *testing.T) {
-		reqBody := bytes.NewBufferString(`{"role":"printer_store","contact_name":"Cross Store","phone":"13900000000","target_tenant_id":"other-tenant"}`)
+		reqBody := bytes.NewBufferString(`{"username":"cross-store","password":"password123","role":"printer_store","contact_name":"Cross Store","phone":"13900000000","target_tenant_id":"other-tenant"}`)
 		req, _ := http.NewRequest("POST", "/api/auth/users?actor_id=tenant-admin&actor_role=admin&tenant_id=def-tenant", reqBody)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1230,6 +1233,19 @@ func TestUpdateUser(t *testing.T) {
 		}
 		assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Nil(t, resp.User.MQTT)
+	})
+
+	t.Run("Tenant admin can update a printer store username", func(t *testing.T) {
+		reqBody := bytes.NewBufferString(`{"username":"store-updated"}`)
+		req, _ := http.NewRequest("PATCH", "/api/auth/users/printer-store?actor_id=tenant-admin&actor_role=admin&tenant_id=def-tenant", reqBody)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		var updated models.User
+		assert.NoError(t, db.First(&updated, "id = ?", "printer-store").Error)
+		assert.Equal(t, "store-updated@my-photo.xyz", updated.Email)
 	})
 
 	t.Run("Tenant admin cannot update accountant", func(t *testing.T) {

@@ -1,6 +1,6 @@
 # Frame admin
 
-See [the design and delivery roadmap](docs/design.md) for planned device management, MQTT connectivity, orders, payment analysis and operations.
+See [the migration architecture](docs/architecture/independent-deployment.md) for the current deployment contract. [The historical design and delivery roadmap](docs/design.md) describes the legacy foundation and migration background.
 
 A photo-booth admin product with three independently deployable units: the Taro miniapp, a React/Vite web frontend, and a Go web backend based on the PicImpact MQTT implementation. The existing Node/Express/EJS application remains as a migration source while the SPA and Go API reach parity.
 
@@ -45,6 +45,8 @@ Deploy `web-backend` to the API/MQTT server, publish only `web-frontend/dist/` t
 
 ### Legacy rollback runtime
 
+The following root scripts and notes are retained for legacy Node/EJS rollback acceptance only. They are not the runtime or deployment contract for the new admin products.
+
 Requires Node.js 22.13 or newer. This milestone uses the built-in `node:sqlite` driver, which emits an experimental-feature warning on Node 22/24.
 
 ```powershell
@@ -59,7 +61,7 @@ Open http://127.0.0.1:3000/login. Startup type-checks and builds the server, cli
 
 When editing templates or the theme, run `npm run watch:css` in a second terminal. When editing the client script, use `npm run watch:client`. Install dev dependencies when building, including for `npm start` / `npm run dev`.
 
-## TypeScript workflow
+## Legacy TypeScript workflow
 
 - `npm run typecheck` checks server, client and test types with strict mode.
 - `npm run build` checks types and compiles all application assets.
@@ -71,7 +73,7 @@ When editing templates or the theme, run `npm run watch:css` in a second termina
 
 The legacy compiled server expects `legacy-node/views/`, `legacy-node/public/`, root `node_modules/` and root `data/` alongside `legacy-node/dist/`. Keep that layout only for the rollback/migration runtime. TypeScript types do not replace runtime validation of submitted form values.
 
-## UI architecture
+## Legacy UI architecture
 
 - daisyUI supplies buttons, cards, form inputs/selects, tables, status badges, alerts and the native dialog's modal styling.
 - `legacy-node/src/styles.css` configures Tailwind source scanning and the shared `frame` daisyUI theme. Change its tokens to customize component colors and radii.
@@ -88,7 +90,11 @@ The legacy compiled server expects `legacy-node/views/`, `legacy-node/public/`, 
 - Private order-photo collections with thumbnails, modal viewing, scoped short-lived delivery claims, retention holds and deletion tombstones.
 - Shared navigation and modal management actions throughout the dealer pages. Automated HTTP coverage does not substitute for outstanding browser acceptance.
 
-## Data and boundaries
+## Legacy rollback runtime notes
+
+The sections below describe the retained Node/Express/EJS application. The independently deployed Go backend, React frontend and miniapp are documented above and in their package READMEs.
+
+### Legacy data and boundaries
 
 Use [the recovery operator guide](docs/recovery.md) for consistent SQLite bundles, verification and isolated restore rehearsals (`npm run db:recovery -- ...`). Photo objects and deployment secrets require separate recovery procedures.
 
@@ -119,7 +125,7 @@ The server now runs an authenticated MQTT-over-WebSocket broker at `/mqtt`, with
 
 Orders come from MQTT reports and include authenticated machine IDs and photo references. Analytics uses reported payments/refunds. CSV exports the current filtered order page within the signed-in workspace.
 
-Payment processing, real hardware integration, account recovery/MFA and PicImpact integration are not implemented. This is a single-host foundation, not a horizontally scaled deployment. For HTTPS deployment set `NODE_ENV=production` and `FRAME_PUBLIC_ORIGIN=https://your-host` (origin only) behind an HTTPS reverse proxy; cookies are then Secure. Back up SQLite consistently using SQLite backup tooling or stop the process before copying the database; WAL files may contain recent writes. Restrict access to the database and backups because they contain account and booking data. Fonts use Google Fonts with local sans-serif fallbacks; scripts are served locally.
+The legacy Node runtime does not own the new Go payment/MQTT service, real hardware integration, account recovery/MFA or PicImpact integration. It is a single-host rollback foundation, not a horizontally scaled deployment. For HTTPS deployment set `NODE_ENV=production` and `FRAME_PUBLIC_ORIGIN=https://your-host` (origin only) behind an HTTPS reverse proxy; cookies are then Secure. Back up SQLite consistently using SQLite backup tooling or stop the process before copying the database; WAL files may contain recent writes. Restrict access to the database and backups because they contain account and booking data. Fonts use Google Fonts with local sans-serif fallbacks; scripts are served locally.
 
 The legacy Node application remains rooted at `legacy-node/src/`, `legacy-node/views/` and `legacy-node/public/` until the migration is complete. Its paths are not the deployment contract for the new products. Go backend ownership is documented in [`web-backend/README.md`](web-backend/README.md), and the SPA ownership in [`web-frontend/README.md`](web-frontend/README.md).
 

@@ -2,7 +2,7 @@
 
 ## Dealer operating model (planned)
 
-The [dealer roadmap](dealer-roadmap.md) extends this foundation with multi-workspace memberships, fixed roles plus location scopes, order exception handling, reconciliation, settlement records and operational service workflows. GitHub parent: [#38](https://github.com/qigao/photo-booth-admin/issues/38). Its acceptance criteria are planned work, not implemented functionality. The one-workspace/admin-viewer descriptions below describe the existing foundation; they are superseded only when the corresponding migration is delivered.
+This document records the historical Node/EJS foundation and the original dealer roadmap. The current target is the three-package architecture in [independent deployment](architecture/independent-deployment.md): React/Vite web frontend, Go web backend and Taro miniapp. Legacy pages remain as the UI/design reference and rollback runtime; statements below about the foundation are not claims about the migrated Go product.
 
 ## Current implementation
 

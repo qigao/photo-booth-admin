@@ -11,7 +11,6 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -111,9 +110,7 @@ func CreateUser(c *gin.Context) {
 		return
 	}
 
-	isPrinterStore := role == "printer_store"
-	email := ""
-	if isPrinterStore {
+	if role == "printer_store" {
 		if strings.TrimSpace(req.ContactName) == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "username is required"})
 			return
@@ -122,39 +119,34 @@ func CreateUser(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "phone is required"})
 			return
 		}
-		email = generateManagedPlaceholderEmail("printer-store")
-	} else {
-		identifier := req.Username
-		if strings.TrimSpace(identifier) == "" {
-			identifier = req.Email
-		}
-		normalizedEmail, err := normalizeManagedUserEmail(identifier, targetTenantID)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		email = normalizedEmail
+	}
+	identifier := req.Username
+	if strings.TrimSpace(identifier) == "" {
+		identifier = req.Email
+	}
+	email, err := normalizeManagedUserEmail(identifier, targetTenantID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 
 	duplicate, err := managedUserEmailExists(email, targetTenantID, "")
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate email uniqueness"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate username uniqueness"})
 		return
 	}
 	if duplicate {
-		c.JSON(http.StatusConflict, gin.H{"error": "User with this email already exists"})
+		c.JSON(http.StatusConflict, gin.H{"error": "User with this username already exists"})
 		return
 	}
 
 	var passwordHash *string
-	if !isPrinterStore {
-		hashedPassword, err := hashManagedUserPassword(req.Password)
-		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		passwordHash = &hashedPassword
+	hashedPassword, err := hashManagedUserPassword(req.Password)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
+	passwordHash = &hashedPassword
 
 	user := models.User{
 		Email:        email,
@@ -219,10 +211,6 @@ func UpdateUser(c *gin.Context) {
 		identifier = req.Email
 	}
 	if identifier != nil {
-		if targetUser.Role == "printer_store" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Printer stores do not use website email login"})
-			return
-		}
 		email, err := normalizeManagedUserEmail(*identifier, targetUser.TenantID)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -230,11 +218,11 @@ func UpdateUser(c *gin.Context) {
 		}
 		duplicate, err := managedUserEmailExists(email, targetUser.TenantID, targetUser.ID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate email uniqueness"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate username uniqueness"})
 			return
 		}
 		if duplicate {
-			c.JSON(http.StatusConflict, gin.H{"error": "User with this email already exists"})
+			c.JSON(http.StatusConflict, gin.H{"error": "User with this username already exists"})
 			return
 		}
 		updates["email"] = email
@@ -256,10 +244,6 @@ func UpdateUser(c *gin.Context) {
 		updates["role"] = role
 	}
 	if req.Password != nil {
-		if targetUser.Role == "printer_store" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Printer stores do not use website passwords"})
-			return
-		}
 		hashedPassword, err := hashManagedUserPassword(*req.Password)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -534,14 +518,6 @@ func managedUserEmailExists(email, tenantID, excludeUserID string) (bool, error)
 		return false, err
 	}
 	return count > 0, nil
-}
-
-func generateManagedPlaceholderEmail(prefix string) string {
-	normalizedPrefix := strings.TrimSpace(strings.ToLower(prefix))
-	if normalizedPrefix == "" {
-		normalizedPrefix = "managed-user"
-	}
-	return fmt.Sprintf("%s+%s@mqtt.local", normalizedPrefix, uuid.NewString())
 }
 
 func resolveManagedTenantID(actorRole, currentTenantID, requestedTenantID string) (string, int, error) {
