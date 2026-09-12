@@ -8,20 +8,40 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-func TestEnsureDefaultSuperAdminCreatesTemporaryPasswordUser(t *testing.T) {
+func TestEnsureDefaultSuperAdminDoesNothingWithoutExplicitCredentials(t *testing.T) {
 	db, err := NewTestConnection()
 	require.NoError(t, err)
 	DB = db
 	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}))
+	t.Setenv("FRAME_BOOTSTRAP_ADMIN_USERNAME", "")
+	t.Setenv("FRAME_BOOTSTRAP_ADMIN_PASSWORD", "")
+
+	require.NoError(t, EnsureDefaultSuperAdmin())
+
+	var users int64
+	require.NoError(t, db.Model(&models.User{}).Count(&users).Error)
+	require.Zero(t, users)
+	var tenants int64
+	require.NoError(t, db.Model(&models.Tenant{}).Count(&tenants).Error)
+	require.Zero(t, tenants)
+}
+
+func TestEnsureDefaultSuperAdminUsesExplicitUsernameAndPassword(t *testing.T) {
+	db, err := NewTestConnection()
+	require.NoError(t, err)
+	DB = db
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}))
+	t.Setenv("FRAME_BOOTSTRAP_ADMIN_USERNAME", "platform-admin")
+	t.Setenv("FRAME_BOOTSTRAP_ADMIN_PASSWORD", "local-bootstrap-password")
 
 	require.NoError(t, EnsureDefaultSuperAdmin())
 
 	var user models.User
 	require.NoError(t, db.Where("role = ?", "super_admin").First(&user).Error)
-	require.Equal(t, DefaultSuperAdminUsername, user.Email)
+	require.Equal(t, "platform-admin", user.Email)
 	require.True(t, user.PasswordChangeRequired)
 	require.NotNil(t, user.PasswordHash)
-	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte(defaultSuperAdminPassword)))
+	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte("local-bootstrap-password")))
 
 	var tenant models.Tenant
 	require.NoError(t, db.First(&tenant, "id = ?", user.TenantID).Error)

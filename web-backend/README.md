@@ -4,7 +4,7 @@ This directory is the independently deployable Go backend for the admin web fron
 
 ## Run locally
 
-Use disposable database/storage locations and provide secrets through the shell or a local secret manager. Do not copy the reference `.env`, database files, uploads, caches, or binaries into this package. Development account seeding is disabled unless `FRAME_DEV_SEED_USERNAME` and `FRAME_DEV_SEED_PASSWORD` are explicitly set; the repository contains no default account credentials.
+Use disposable database/storage locations and provide secrets through the shell or a local secret manager. Do not copy the reference `.env`, database files, uploads, caches, or binaries into this package. First platform-admin bootstrap is disabled unless `FRAME_BOOTSTRAP_ADMIN_USERNAME` and `FRAME_BOOTSTRAP_ADMIN_PASSWORD` are explicitly set; optional development operator seeding separately requires `FRAME_DEV_SEED_USERNAME` and `FRAME_DEV_SEED_PASSWORD`. The repository contains no default account credentials.
 
 ```powershell
 go test ./...

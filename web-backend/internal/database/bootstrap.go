@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"golang.org/x/crypto/bcrypt"
@@ -11,15 +13,29 @@ import (
 )
 
 const (
-	DefaultSuperAdminUsername = "superadmin"
-	defaultSuperAdminPassword = "ChangeMe123!"
+	bootstrapAdminUsernameEnv = "FRAME_BOOTSTRAP_ADMIN_USERNAME"
+	bootstrapAdminPasswordEnv = "FRAME_BOOTSTRAP_ADMIN_PASSWORD"
 	defaultSuperAdminTenant   = "platform"
 )
 
-// EnsureDefaultSuperAdmin bootstraps the first platform administrator.
-// The username is a system invariant, not deployment configuration. The initial
-// password is immediately marked as temporary and must be changed after login.
+// EnsureDefaultSuperAdmin bootstraps the first platform administrator only when
+// the deployment explicitly supplies the initial username and password. A
+// deployable backend must never create a known account from source defaults.
 func EnsureDefaultSuperAdmin() error {
+	username := strings.TrimSpace(os.Getenv(bootstrapAdminUsernameEnv))
+	password := os.Getenv(bootstrapAdminPasswordEnv)
+	if username == "" && password == "" {
+		return nil
+	}
+	if username == "" {
+		return errors.New(bootstrapAdminUsernameEnv + " is required when " + bootstrapAdminPasswordEnv + " is set")
+	}
+	if strings.Contains(username, "@") {
+		return errors.New(bootstrapAdminUsernameEnv + " must be a username without an email domain")
+	}
+	if len(password) < 12 {
+		return errors.New(bootstrapAdminPasswordEnv + " must contain at least 12 characters")
+	}
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var count int64
 		if err := tx.Model(&models.User{}).Where("role = ?", "super_admin").Count(&count).Error; err != nil {
@@ -29,9 +45,9 @@ func EnsureDefaultSuperAdmin() error {
 			return nil
 		}
 
-		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(defaultSuperAdminPassword), bcrypt.DefaultCost)
+		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {
-			return fmt.Errorf("failed to hash default super admin password: %w", err)
+			return fmt.Errorf("failed to hash bootstrap super admin password: %w", err)
 		}
 		hashedPasswordStr := string(hashedPassword)
 
@@ -51,7 +67,7 @@ func EnsureDefaultSuperAdmin() error {
 		}
 
 		user := models.User{
-			Email:                  DefaultSuperAdminUsername,
+			Email:                  username,
 			PasswordHash:           &hashedPasswordStr,
 			PasswordChangeRequired: true,
 			TenantID:               tenant.ID,
@@ -59,9 +75,9 @@ func EnsureDefaultSuperAdmin() error {
 			ContactName:            "Super Admin",
 		}
 		if err := tx.Create(&user).Error; err != nil {
-			return fmt.Errorf("failed to create default super admin: %w", err)
+			return fmt.Errorf("failed to create bootstrap super admin: %w", err)
 		}
-		log.Printf("Created default super admin user %q; password change is required", DefaultSuperAdminUsername)
+		log.Printf("Created explicitly configured super admin user %q; password change is required", username)
 		return nil
 	})
 }
