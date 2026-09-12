@@ -215,7 +215,7 @@ export function App() {
         <button className="workspace-switcher" type="button" onClick={() => navigate('/')}><span className="workspace-icon">F</span><span><strong>{displayUsername || 'Frame Admin'}</strong><small>Workspace</small></span><span className="workspace-tag">切换</span></button>
         <span className="nav-label">WORKSPACE</span>
         <nav className="side-nav" aria-label="主导航">
-          {legacyNavigationGroups().map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
+          {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
         </nav>
         <div className="sidebar-bottom"><div className="studio-note"><span className="note-star" aria-hidden="true">✳</span><h2>Good times, captured.</h2><p>你的下一场精彩活动<br />从这里开始。</p></div><div className="profile"><span className="studio-avatar">{(displayUsername.slice(0, 2) || 'FS').toUpperCase()}</span><div><strong>{displayUsername || '未登录'}</strong><small>{user?.role ?? 'Visitor'}</small></div></div></div>
       </aside>

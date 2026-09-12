@@ -9,6 +9,24 @@ export type LegacyNavigationItem = {
   capability: string
 }
 
+const navigationRoles: Readonly<Record<string, readonly string[]>> = {
+  dashboard: ['admin', 'super_admin', 'accountant', 'printer_store', 'user'],
+  analytics: ['admin', 'super_admin', 'accountant'],
+  settlements: ['admin', 'super_admin', 'accountant'],
+  orders: ['admin', 'super_admin', 'printer_store', 'user'],
+  configuration: ['admin', 'super_admin'],
+  service: ['admin', 'super_admin'],
+  supplies: ['admin', 'super_admin'],
+  operations: ['admin', 'super_admin'],
+  devices: ['admin', 'super_admin'],
+  locations: ['admin', 'super_admin'],
+  'photo-delivery': ['admin', 'super_admin'],
+  photos: ['admin', 'super_admin', 'user'],
+  members: ['admin', 'super_admin'],
+  platform: ['super_admin'],
+  audit: ['super_admin'],
+}
+
 const item = (key: string, path: string, capability = key): LegacyNavigationItem => {
   const capabilityInfo = legacyCapabilities.find(value => value.key === capability)
   if (!capabilityInfo) throw new Error(`Unknown legacy capability: ${capability}`)
@@ -35,9 +53,15 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('audit', '/audit'),
 ]
 
-export function legacyNavigationGroups(): Array<{ group: LegacyCapabilityGroup; items: LegacyNavigationItem[] }> {
+export function legacyNavigationForRole(role: string | undefined): LegacyNavigationItem[] {
+  const normalizedRole = role?.trim() ?? ''
+  if (!normalizedRole) return []
+  return legacyNavigation.filter(item => navigationRoles[item.key]?.includes(normalizedRole) === true)
+}
+
+export function legacyNavigationGroups(role: string | undefined): Array<{ group: LegacyCapabilityGroup; items: LegacyNavigationItem[] }> {
   const groups: Array<{ group: LegacyCapabilityGroup; items: LegacyNavigationItem[] }> = []
-  for (const navigationItem of legacyNavigation) {
+  for (const navigationItem of legacyNavigationForRole(role)) {
     const current = groups.find(value => value.group === navigationItem.group)
     if (current) current.items.push(navigationItem)
     else groups.push({ group: navigationItem.group, items: [navigationItem] })

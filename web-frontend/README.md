@@ -6,13 +6,14 @@ This directory is the independently deployable static admin SPA. It does not run
 
 ```powershell
 npm ci
-$env:VITE_API_BASE_URL = 'http://127.0.0.1:8081'
-$env:VITE_WS_BASE_URL = 'ws://127.0.0.1:8081'
 npm test
 npm run typecheck
 npm run build
+npm run dev
 npm run preview
 ```
+
+During `npm run dev`, requests under `/api` and the authenticated WebSocket are proxied to `http://127.0.0.1:8081` by default. Set `VITE_DEV_BACKEND_ORIGIN` to override that local Go address. For a separately deployed static artifact, set the public `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` values shown in `.env.example`; `npm run preview` does not proxy to a backend.
 
 Only public origins belong in `VITE_*` variables. Never put JWT signing keys, MQTT credentials, storage credentials, or payment secrets in this package.
 
