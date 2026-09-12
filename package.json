@@ -22,6 +22,7 @@
     "pilot:load": "tsx legacy-node/src/pilot-load-cli.ts",
     "pilot:acceptance": "tsx --test legacy-node/test/pilot-acceptance.test.ts legacy-node/test/pilot-load.test.ts",
     "bookings:import": "tsx legacy-node/src/manage.ts import-bookings",
+    "migration:export": "tsx legacy-node/src/migration-export.ts",
     "device:simulate": "tsx legacy-node/src/simulator.ts",
     "analytics:demo": "tsx legacy-node/src/analytics-demo.ts",
     "orders:simulate": "tsx legacy-node/src/order-demo.ts",

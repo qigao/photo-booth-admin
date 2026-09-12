@@ -42,12 +42,12 @@ The three products must not share runtime files, a database directory, or server
 
 **Files:** add `docs/architecture/independent-deployment.md`, `docs/architecture/mqtt-upgrade-contract.md`; inspect current `src/`, `views/`, `miniapp/`, and the Go reference repository.
 
-- [ ] Record current Node routes, response shapes, auth/session behavior, realtime WebSocket messages, media URLs, and miniapp API calls.
-- [ ] Record the Go route groups, auth middleware, CORS/origin rules, WebSocket envelope (`ping`, `pong`, `ack`, `device.runtime`), MQTT topics, principals, command envelope, expiry, QoS, and outbox semantics.
-- [ ] Produce a compatibility matrix marking each current Node feature as `reuse Go`, `adapt`, `implement`, or `defer`; include orders, images, albums, analytics, printer/device operations, payments, security/audit, and MQTT administration.
-- [ ] Define the first versioned API surface needed by the SPA and miniapp: auth/me, tenant context, dashboard/analytics, device/station state, command dispatch, images/media, orders, and realtime events.
+- [x] Record current Node routes, response shapes, auth/session behavior, realtime WebSocket messages, media URLs, and miniapp API calls in `docs/architecture/migration-inventory.md`.
+- [x] Record the Go route groups, auth middleware, CORS/origin rules, WebSocket envelope (`ping`, `pong`, `ack`, `device.runtime`), MQTT topics, principals, command envelope, expiry, QoS, and outbox semantics in `docs/architecture/migration-inventory.md`.
+- [x] Produce a compatibility matrix marking each current Node feature as `reuse Go`, `adapt`, `implement`, or `defer`; include orders, images, albums, analytics, printer/device operations, payments, security/audit, and MQTT administration.
+- [x] Define the first versioned API surface needed by the SPA and miniapp: auth/me, operator context, dashboard/analytics, device/station state, command dispatch, images/media, orders, payments, and realtime events.
 - [x] Add a contract test fixture containing representative camera/trident event and command payloads, expired messages, invalid topics, and WebSocket events. The fixture is loaded by Go and TypeScript tests during the migration.
-- [ ] Verify the current admin worktree diff before any move and record hashes/content for the four user-modified Node files.
+- [x] Verify the current admin worktree diff and record hashes/content for the four preserved device-source Node files.
 
 **Verification:** review the matrix against `internal/services/mqttprotocol`, `mqttsync`, `devicecommand`, `deviceoutbox`, `mqtttrace`, `api/realtime_ws.go`, and the current Node MQTT runtime; fail the task if a topic or envelope is undocumented.
 
@@ -55,11 +55,11 @@ The three products must not share runtime files, a database directory, or server
 
 **Files:** `miniapp/`, new `web-frontend/`, new `web-backend/`, root `package.json`, root TypeScript configs, root docs.
 
-- [ ] Keep `miniapp/` as its own package and add an explicit deployment/build README, environment contract, and API base URL configuration.
-- [ ] Create `web-frontend/` as an independent React/Vite/TypeScript package with its own `package.json`, lockfile, `src/`, `public/`, `.env.example`, build, preview, and typecheck scripts.
-- [ ] Create `web-backend/` as the Go service package. Start from the Go reference structure (`cmd/server`, `internal/api`, `internal/services`, `internal/models`, `internal/database`, `internal/middleware`) and record the source commit used for the migration. Copy/adapt code deliberately; do not import the reference repository’s local databases, `.env`, uploads, or binaries.
-- [ ] Keep the existing Node/EJS app in a clearly marked `legacy-node/` migration area or otherwise isolated from the three deployment packages. Its runtime may continue to support the current preview while the new products are brought to parity.
-- [ ] Add root documentation that names ownership and deployment target for all three products; remove ambiguity about which package owns data, MQTT, browser assets, and API contracts.
+- [x] Keep `miniapp/` as its own package with an explicit deployment/build README, environment contract, and API base URL configuration.
+- [x] Create `web-frontend/` as an independent React/Vite/TypeScript package with its own `package.json`, lockfile, `src/`, `public/`, `.env.example`, build, preview, and typecheck scripts.
+- [x] Create `web-backend/` as the Go service package from the bounded reference structure and record the source commit used for the migration. No reference databases, `.env`, uploads, or binaries are imported.
+- [x] Keep the existing Node/EJS app in the clearly marked `legacy-node/` migration area for preview, source comparison and rollback.
+- [x] Add root documentation that names ownership and deployment target for all three products and the backend-owned data/MQTT/API boundaries.
 
 **Verification:** `miniapp` installs without root dependencies; `web-frontend` builds without Go/Node backend files; `web-backend` builds without frontend files; each package has an independent health/build command.
 
@@ -72,7 +72,7 @@ The three products must not share runtime files, a database directory, or server
 - [x] Expose `/health`, `/ready`, `/api/v1/...`, and `/api/v1/ws` with production-safe CORS and exact origin allowlists. Keep MQTT broker credentials and management credentials server-side.
 - [ ] Implement the SPA/miniapp API adapters for the route matrix in Task 1; keep response/error envelopes stable and include request/trace IDs for command and MQTT failures.
 - [ ] Preserve message expiry, topic validation, ACL scope, principal synchronization, QoS, reconnect, outbox retry, and audit behavior from the Go baseline. Avoid reintroducing the weaker fire-and-forget behavior from the old Node runtime.
-- [ ] Add migration checks for the existing database schema and an explicit data migration/import path if Node data must be retained. Never run destructive migration automatically against live data.
+- [x] Add migration checks for the existing database schema and an explicit snapshot export/import path if Node data must be retained. The importer is dry-run by default, requires `-apply`, is idempotent, and never copies credentials or payment evidence.
 - [x] Add structured logs and metrics for API requests, MQTT connection state, inbound/outbound topic counts, rejected messages, outbox depth, and command completion. JSON logs redact credential-like fields and metrics remain low-cardinality.
 
 **Verification:** run all Go unit/integration tests, protocol compatibility tests, race-sensitive MQTT/outbox tests, `go vet ./...`, and a local broker/API smoke test using disposable data only.
