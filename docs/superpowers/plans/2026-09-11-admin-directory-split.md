@@ -73,7 +73,7 @@ The three products must not share runtime files, a database directory, or server
 - [ ] Implement the SPA/miniapp API adapters for the route matrix in Task 1; keep response/error envelopes stable and include request/trace IDs for command and MQTT failures.
 - [ ] Preserve message expiry, topic validation, ACL scope, principal synchronization, QoS, reconnect, outbox retry, and audit behavior from the Go baseline. Avoid reintroducing the weaker fire-and-forget behavior from the old Node runtime.
 - [ ] Add migration checks for the existing database schema and an explicit data migration/import path if Node data must be retained. Never run destructive migration automatically against live data.
-- [x] Add low-cardinality metrics for API requests, MQTT connection state, inbound/outbound topic counts, rejected messages, outbox depth, and command completion.
+- [ ] Add structured logs and metrics for API requests, MQTT connection state, inbound/outbound topic counts, rejected messages, outbox depth, and command completion. Low-cardinality metrics now cover these signals; structured logging remains a cutover gate.
 
 **Verification:** run all Go unit/integration tests, protocol compatibility tests, race-sensitive MQTT/outbox tests, `go vet ./...`, and a local broker/API smoke test using disposable data only.
 
