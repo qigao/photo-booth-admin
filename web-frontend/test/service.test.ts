@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { normalizeServiceResponse, serviceRequestStatusLabel, serviceWarrantyLabel } from '../src/service'
+import { createServiceTicketLinkPayload, normalizeServiceResponse, serviceRequestStatusLabel, serviceWarrantyLabel } from '../src/service'
 
 test('normalizes service records and preserves warranty revisions', () => {
   const result = normalizeServiceResponse({
@@ -15,4 +15,10 @@ test('normalizes service records and preserves warranty revisions', () => {
 test('labels service warranty and replenishment states', () => {
   assert.equal(serviceWarrantyLabel('active'), '保障中')
   assert.equal(serviceRequestStatusLabel('received'), '已收货')
+})
+
+test('creates a service ticket link payload for a replenishment request target', () => {
+  assert.deepEqual(createServiceTicketLinkPayload({ kind: 'request', id: 'request-1', source: 'device', revision: 3 }, 'ticket-1', '  关联同一维修工单  '), {
+    request_id: 'request-1', ticket_id: 'ticket-1', source: 'device', expected_revision: 3, reason: '关联同一维修工单',
+  })
 })

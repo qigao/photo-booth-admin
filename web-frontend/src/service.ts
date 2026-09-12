@@ -48,6 +48,8 @@ export type ServiceRequest = {
   ticket_candidates: ServiceTicket[]
 }
 
+export type ServiceTicketTarget = { kind: 'device' | 'request'; id: string; source: string; revision: number }
+
 export type ServiceLocation = { id: string; name: string }
 export type ServiceResponse = { source: string; locations: ServiceLocation[]; devices: ServiceDevice[]; device_total: number; requests: ServiceRequest[]; total: number; warranty_history: ServiceWarranty[] }
 
@@ -98,6 +100,16 @@ export function normalizeServiceResponse(payload: unknown): ServiceResponse {
   const requests = normalizeRequests(payload.requests)
   const warrantyHistory = Array.isArray(payload.warranty_history) ? payload.warranty_history.flatMap(item => { const warranty = normalizeWarranty(item); return warranty ? [warranty] : [] }) : []
   return { source: text(payload.source) || 'device', locations, devices, device_total: typeof payload.device_total === 'number' ? payload.device_total : devices.length, requests, total: typeof payload.total === 'number' ? payload.total : requests.length, warranty_history: warrantyHistory }
+}
+
+export function createServiceTicketLinkPayload(target: ServiceTicketTarget, ticketId: string, reason: string): Record<string, string | number> {
+  return {
+    [`${target.kind}_id`]: target.id,
+    ticket_id: ticketId.trim(),
+    source: target.source,
+    expected_revision: target.revision,
+    reason: reason.trim(),
+  }
 }
 
 export function serviceWarrantyLabel(status: string): string {
