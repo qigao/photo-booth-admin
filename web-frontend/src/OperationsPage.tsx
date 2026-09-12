@@ -3,7 +3,7 @@ import { ApiError, type ApiClient } from './api'
 import { normalizeOperationsResponse, operationKindLabel, operationSettingsFormKey, operationStatusLabel, type OperationAlert, type OperationAttachment, type OperationNotification, type OperationTicketEvent, type OperationsResponse } from './operations'
 import { normalizeOperatorsResponse, type Operator } from './operators'
 
-type OperationsPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; isPlatformAdmin: boolean }
+type OperationsPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; isPlatformAdmin: boolean; initialTicketId?: string }
 
 const emptyData: OperationsResponse = { alerts: [], tickets: [], stations: [], assignees: [], settings: [], notifications: [], unread_notifications: 0 }
 
@@ -21,7 +21,7 @@ function isSimulation(station: { type?: string }): boolean {
   return station.type === 'simulation'
 }
 
-export function OperationsPage({ client, canRead, canManage, isPlatformAdmin }: OperationsPageProps) {
+export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, initialTicketId = '' }: OperationsPageProps) {
   const [data, setData] = useState<OperationsResponse>(emptyData)
   const [operators, setOperators] = useState<Operator[]>([])
   const [operatorId, setOperatorId] = useState('')
@@ -110,6 +110,12 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin }: 
     try { setTicketDetail(await client.get<TicketDetail>(`/api/v1/operator/operations/tickets/${encodeURIComponent(id)}`)) }
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '工单详情暂不可用，请稍后重试') } finally { setSaving(false) }
   }
+
+  useEffect(() => {
+    if (!canRead || !canManage || !initialTicketId) return
+    setTicketDetail(null)
+    void openTicket(initialTicketId)
+  }, [canRead, canManage, initialTicketId])
 
   const addNote = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createServiceTicketLinkPayload, isServiceHelpPath, normalizeServiceResponse, serviceRequestStatusLabel, serviceWarrantyLabel } from '../src/service'
+import { createServiceTicketLinkPayload, isServiceHelpPath, normalizeServiceResponse, serviceRequestStatusLabel, serviceTicketHref, serviceWarrantyLabel } from '../src/service'
 
 test('normalizes service records and preserves warranty revisions', () => {
   const result = normalizeServiceResponse({
@@ -22,6 +22,11 @@ test('creates a service ticket link payload for a replenishment request target',
   assert.deepEqual(createServiceTicketLinkPayload({ kind: 'request', id: 'request-1', source: 'device', revision: 3, custody_id: 'custody-1' }, 'ticket-1', '  关联同一维修工单  '), {
     request_id: 'request-1', ticket_id: 'ticket-1', source: 'device', expected_revision: 3, expected_custody_id: 'custody-1', reason: '关联同一维修工单',
   })
+})
+
+test('builds an operations deep link for an existing service ticket', () => {
+  assert.equal(serviceTicketHref('ticket/one'), '/operations?ticket=ticket%2Fone')
+  assert.equal(serviceTicketHref(' ticket-2 '), '/operations?ticket=ticket-2')
 })
 
 test('recognizes the legacy service help path separately from service records', () => {
