@@ -40,9 +40,9 @@ The deployment, cutover and rollback procedure is in
   framework to Taro 3 and was not applied. Native builds still pass. CI now
   enforces the frontend full audit and miniapp production audit independently.
 - Backend source contains no JSON development seed or fixed-password account;
-  development bootstrap is opt-in through server-only
-  `FRAME_DEV_SEED_USERNAME` / `FRAME_DEV_SEED_PASSWORD` variables, with
-  regression coverage for both disabled and configured modes.
+  platform-admin bootstrap and development operator seeding are both opt-in
+  through server-only credential variables, with regression coverage proving
+  an empty environment creates no account and explicit credentials are hashed.
 - Versioned API auth rejection returns one stable JSON error body in
   `TestVersionedAPIAliasDoesNotContinueAfterLegacyMiddlewareAborts`; the
   running local proxy smoke at `/api/v1/auth/me` returns HTTP 401 with the
