@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { normalizeBilling, normalizePayments, paymentProvider, paymentStatus } from '../src/settlements'
+import { createSettlementQuery, normalizeBilling, normalizePayments, paymentProvider, paymentStatus } from '../src/settlements'
+
+test('creates a settlement query with an explicit operator scope', () => {
+  assert.equal(createSettlementQuery({ page: 1, pageSize: 20, operatorId: 'operator-a', status: 'success', provider: 'wechat' }), 'page=1&page_size=20&tenant_id=operator-a&status=success&provider=wechat')
+  assert.equal(createSettlementQuery({ page: 1, pageSize: 20 }), 'page=1&page_size=20')
+})
 
 test('normalizes Go billing usage for the operator settlement summary', () => {
   assert.deepEqual(normalizeBilling({ plan: 'pro', status: 'active', storage_quota: 1000, storage_used: 250, usage_percent: 25, next_billing: '2026-10-01T00:00:00Z' }), {

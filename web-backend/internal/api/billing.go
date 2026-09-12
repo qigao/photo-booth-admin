@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
@@ -26,6 +27,15 @@ func GetTenantBilling(c *gin.Context) {
 	}
 
 	tenantID := GetTenantID(c)
+	if c.GetString("user_role") == "super_admin" {
+		if requestedTenantID := strings.TrimSpace(c.Query("tenant_id")); requestedTenantID != "" {
+			tenantID = requestedTenantID
+		}
+	}
+	if strings.TrimSpace(tenantID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id required"})
+		return
+	}
 	var tenant models.Tenant
 	if err := database.DB.First(&tenant, "id = ?", tenantID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Tenant not found"})

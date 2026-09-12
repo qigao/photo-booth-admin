@@ -26,6 +26,22 @@ export type PaymentsResponse = {
   payments: PaymentRecord[]
 }
 
+export type SettlementQuery = {
+  page: number
+  pageSize: number
+  operatorId?: string
+  status?: string
+  provider?: string
+}
+
+export function createSettlementQuery(params: SettlementQuery): string {
+  const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) })
+  if (params.operatorId?.trim()) query.set('tenant_id', params.operatorId.trim())
+  if (params.status?.trim()) query.set('status', params.status.trim())
+  if (params.provider?.trim()) query.set('provider', params.provider.trim())
+  return query.toString()
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
