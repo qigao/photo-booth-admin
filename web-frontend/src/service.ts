@@ -119,6 +119,10 @@ export function createServiceTicketLinkPayload(target: ServiceTicketTarget, tick
   }
 }
 
+export function serviceTicketHref(ticketId: string): string {
+  return `/operations?ticket=${encodeURIComponent(ticketId.trim())}`
+}
+
 export function serviceWarrantyLabel(status: string): string {
   return ({ unknown: '未记录', upcoming: '即将生效', active: '保障中', expired: '已过期' } as Record<string, string>)[status] ?? status
 }

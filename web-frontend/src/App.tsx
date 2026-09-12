@@ -168,6 +168,7 @@ export function App() {
   const supplyDeviceId = route === 'supplies' && window.location.pathname.split('/').includes('devices') ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
   const lifecycleDeviceId = route === 'device-lifecycle' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const orderDetailId = route === 'orders' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
+  const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
   const renderUnmigratedPage = () => {
     const capability = legacyCapability(currentNavigation?.capability ?? route)
     return <section className="page-panel legacy-page" aria-labelledby="legacy-page-title">
@@ -210,9 +211,9 @@ export function App() {
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} orderId={orderDetailId || undefined} onOpen={id => navigate(`/bookings/${encodeURIComponent(id)}`)} onBack={() => navigate('/bookings')} />}
 
-      {route === 'operations' && <OperationsPage client={client} canRead={canReadOperations} canManage={canManageOperations} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'operations' && <OperationsPage client={client} canRead={canReadOperations} canManage={canManageOperations} isPlatformAdmin={user?.role === 'super_admin'} initialTicketId={operationTicketId} />}
 
-      {route === 'service' && <ServicePage client={client} canRead={canReadService} canManage={canManageService} />}
+      {route === 'service' && <ServicePage client={client} canRead={canReadService} canManage={canManageService} onOpenTicket={ticketId => navigate(`/operations?ticket=${encodeURIComponent(ticketId)}`)} />}
 
       {route === 'photo-delivery' && <PhotoDeliveryPage client={client} canRead={canReadPhotoDelivery} canManage={canManagePhotoDelivery} />}
 
