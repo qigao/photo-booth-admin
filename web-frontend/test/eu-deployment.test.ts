@@ -5,8 +5,8 @@ import test from 'node:test'
 const euCompose = readFileSync(new URL('../../deploy/eu/docker-compose.yml', import.meta.url), 'utf8')
 const euEdge = readFileSync(new URL('../../deploy/eu/nginx/default.conf.template', import.meta.url), 'utf8')
 
-test('EU SPA build uses the admin origin for API and realtime requests', () => {
-  assert.match(euCompose, /VITE_API_BASE_URL:\s*https:\/\/\$\{ADMIN_DOMAIN\}\/gateway/)
+test('EU SPA build uses a relative same-origin API gateway for embedded browsers', () => {
+  assert.match(euCompose, /VITE_API_BASE_URL:\s*\/gateway/)
   assert.match(euCompose, /VITE_WS_BASE_URL:\s*wss:\/\/\$\{ADMIN_DOMAIN\}\/gateway/)
   assert.match(euCompose, /CONTENT_URL:\s*https:\/\/\$\{ADMIN_DOMAIN\}\/gateway\/v1\/media/)
 })
