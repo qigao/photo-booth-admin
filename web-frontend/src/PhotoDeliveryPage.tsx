@@ -4,7 +4,7 @@ import { normalizePhotoDeliveryResponse, normalizePhotoRetentionPolicy, photoDel
 
 type PhotoDeliveryPageProps = { client: ApiClient; canRead: boolean; canManage: boolean }
 const emptyResponse: PhotoDeliveryResponse = { collections: [], total: 0, page: 1, pageSize: 50, contractNote: '' }
-const emptyPolicy: PhotoRetentionPolicy = { tenantId: '', revision: 0, claimTtlSeconds: 86400, signedTtlSeconds: 60, retentionDays: null, updatedBy: '' }
+const emptyPolicy: PhotoRetentionPolicy = { operatorId: '', revision: 0, claimTtlSeconds: 86400, signedTtlSeconds: 60, retentionDays: null, updatedBy: '' }
 function format(value: string): string { return value ? new Date(value).toLocaleString() : '时间未知' }
 
 export function PhotoDeliveryPage({ client, canRead, canManage }: PhotoDeliveryPageProps) {

@@ -18,7 +18,7 @@ export type DeviceFilters = {
 }
 
 export type DeviceDetail = LegacyDevice & {
-  tenantId: string
+  operatorId: string
   group: string
   latitude: number | null
   longitude: number | null
@@ -57,7 +57,7 @@ export function normalizeDeviceDetail(value: unknown): DeviceDetail | null {
   } : null
   return {
     ...device,
-    tenantId: text(source.tenant_id),
+    operatorId: text(source.operator_id || source.tenant_id),
     group: text(source.group),
     latitude: typeof source.latitude === 'number' ? source.latitude : null,
     longitude: typeof source.longitude === 'number' ? source.longitude : null,

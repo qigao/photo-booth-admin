@@ -37,7 +37,7 @@ export type OperationAttachment = { id: string; name: string; mime: string; size
 export type OperationNotification = { id: string; location_id: string; alert_id: string; kind: 'opened' | 'escalated' | 'reminder' | string; created_at: string; read_at?: string; alert: OperationAlert }
 
 export type OperationAssignee = { id: string; username: string; role: string }
-export type OperationSetting = { tenant_id: string; location_id: string; delay_seconds: number; recovery_seconds: number; escalation_seconds: number; reminder_seconds: number }
+export type OperationSetting = { operator_id: string; location_id: string; delay_seconds: number; recovery_seconds: number; escalation_seconds: number; reminder_seconds: number }
 
 export type OperationsResponse = {
   alerts: OperationAlert[]
@@ -86,7 +86,7 @@ export function normalizeOperationsResponse(payload: unknown): OperationsRespons
   if (!isRecord(payload)) return { alerts: [], tickets: [], stations: [], assignees: [], settings: [], notifications: [], unread_notifications: 0 }
   const stations = Array.isArray(payload.stations) ? payload.stations.flatMap(item => {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') return []
-    return [{ id: item.id, name: item.name, serial: text(item.serial), tenant_id: text(item.tenant_id), type: text(item.type), location: text(item.location), status: text(item.status), ...(typeof item.last_seen === 'string' ? { last_seen: item.last_seen } : {}) }]
+    return [{ id: item.id, name: item.name, serial: text(item.serial), operator_id: text(item.operator_id || item.tenant_id), type: text(item.type), location: text(item.location), status: text(item.status), ...(typeof item.last_seen === 'string' ? { last_seen: item.last_seen } : {}) }]
   }) : []
   const assignees = Array.isArray(payload.assignees) ? payload.assignees.flatMap(item => {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.username !== 'string') return []
@@ -95,7 +95,7 @@ export function normalizeOperationsResponse(payload: unknown): OperationsRespons
   const settings = Array.isArray(payload.settings) ? payload.settings.flatMap(item => {
     if (!isRecord(item) || typeof item.location_id !== 'string' || !item.location_id.trim()) return []
     const integer = (value: unknown, fallback: number) => typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : fallback
-    return [{ tenant_id: text(item.tenant_id), location_id: item.location_id.trim(), delay_seconds: integer(item.delay_seconds, 30), recovery_seconds: integer(item.recovery_seconds, 10), escalation_seconds: integer(item.escalation_seconds, 900), reminder_seconds: integer(item.reminder_seconds, 300) }]
+    return [{ operator_id: text(item.operator_id || item.tenant_id), location_id: item.location_id.trim(), delay_seconds: integer(item.delay_seconds, 30), recovery_seconds: integer(item.recovery_seconds, 10), escalation_seconds: integer(item.escalation_seconds, 900), reminder_seconds: integer(item.reminder_seconds, 300) }]
   }) : []
   const notifications = Array.isArray(payload.notifications) ? payload.notifications.flatMap(item => {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.alert_id !== 'string' || typeof item.kind !== 'string' || !isRecord(item.alert)) return []

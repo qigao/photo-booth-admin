@@ -27,6 +27,11 @@ test('changes the settings form identity when the selected location changes', ()
 })
 
 test('normalizes per-location operation timing settings', () => {
-  const result = normalizeOperationsResponse({ settings: [{ location_id: 'shop-a', delay_seconds: 45, recovery_seconds: 12, escalation_seconds: 600, reminder_seconds: 120 }] })
-  assert.deepEqual(result.settings[0], { tenant_id: '', location_id: 'shop-a', delay_seconds: 45, recovery_seconds: 12, escalation_seconds: 600, reminder_seconds: 120 })
+  const result = normalizeOperationsResponse({ settings: [{ operator_id: 'operator-a', tenant_id: 'legacy-operator', location_id: 'shop-a', delay_seconds: 45, recovery_seconds: 12, escalation_seconds: 600, reminder_seconds: 120 }] })
+  assert.deepEqual(result.settings[0], { operator_id: 'operator-a', location_id: 'shop-a', delay_seconds: 45, recovery_seconds: 12, escalation_seconds: 600, reminder_seconds: 120 })
+})
+
+test('falls back to tenant_id for old operation settings', () => {
+  const result = normalizeOperationsResponse({ settings: [{ tenant_id: 'operator-legacy', location_id: 'shop-a' }] })
+  assert.equal(result.settings[0].operator_id, 'operator-legacy')
 })

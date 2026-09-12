@@ -10,7 +10,7 @@ export type ConfigurationDevice = {
 
 export type ConfigurationDraft = {
   id: string
-  tenant_id: string
+  operator_id: string
   location_id: string | null
   scope_key: string
   source: ConfigurationSource
@@ -24,7 +24,7 @@ export type ConfigurationDraft = {
 
 export type ConfigurationVersion = {
   id: string
-  tenant_id?: string
+  operator_id?: string
   location_id?: string | null
   scope_key?: string
   source: ConfigurationSource
@@ -35,7 +35,7 @@ export type ConfigurationVersion = {
 
 export type ConfigurationBinding = {
   id: string
-  tenant_id?: string
+  operator_id?: string
   location_id?: string | null
   scope_key: string
   source: ConfigurationSource
@@ -45,7 +45,7 @@ export type ConfigurationBinding = {
 
 export type ConfigurationDeployment = {
   id: string
-  tenant_id?: string
+  operator_id?: string
   location_id?: string
   device_id: string
   source: ConfigurationSource
@@ -85,7 +85,7 @@ export function normalizeConfigurationReport(payload: unknown): ConfigurationRep
   const drafts = Array.isArray(root.drafts) ? root.drafts.map(value => {
     const item = objectValue(value)
     return {
-      id: stringValue(item.id), tenant_id: stringValue(item.tenant_id), location_id: typeof item.location_id === 'string' && item.location_id ? item.location_id : null,
+      id: stringValue(item.id), operator_id: stringValue(item.operator_id || item.tenant_id), location_id: typeof item.location_id === 'string' && item.location_id ? item.location_id : null,
       scope_key: stringValue(item.scope_key, 'default'), source: sourceValue(item.source), config: normalizeConfig(item.config),
       revision: typeof item.revision === 'number' ? item.revision : 0, reason: stringValue(item.reason), inherit: item.inherit === true,
       created_at: stringValue(item.created_at) || undefined, updated_at: stringValue(item.updated_at) || undefined,
@@ -93,15 +93,15 @@ export function normalizeConfigurationReport(payload: unknown): ConfigurationRep
   }) : []
   const versions = Array.isArray(root.versions) ? root.versions.map(value => {
     const item = objectValue(value)
-    return { id: stringValue(item.id), tenant_id: stringValue(item.tenant_id) || undefined, location_id: typeof item.location_id === 'string' ? item.location_id : null, scope_key: stringValue(item.scope_key) || undefined, source: sourceValue(item.source), config: normalizeConfig(item.config), reason: stringValue(item.reason) || undefined, created_at: stringValue(item.created_at) || undefined }
+    return { id: stringValue(item.id), operator_id: stringValue(item.operator_id || item.tenant_id) || undefined, location_id: typeof item.location_id === 'string' ? item.location_id : null, scope_key: stringValue(item.scope_key) || undefined, source: sourceValue(item.source), config: normalizeConfig(item.config), reason: stringValue(item.reason) || undefined, created_at: stringValue(item.created_at) || undefined }
   }) : []
   const bindings = Array.isArray(root.bindings) ? root.bindings.map(value => {
     const item = objectValue(value)
-    return { id: stringValue(item.id), tenant_id: stringValue(item.tenant_id) || undefined, location_id: typeof item.location_id === 'string' ? item.location_id : null, scope_key: stringValue(item.scope_key, 'default'), source: sourceValue(item.source), version_id: stringValue(item.version_id), updated_at: stringValue(item.updated_at) || undefined }
+    return { id: stringValue(item.id), operator_id: stringValue(item.operator_id || item.tenant_id) || undefined, location_id: typeof item.location_id === 'string' ? item.location_id : null, scope_key: stringValue(item.scope_key, 'default'), source: sourceValue(item.source), version_id: stringValue(item.version_id), updated_at: stringValue(item.updated_at) || undefined }
   }) : []
   const deployments = Array.isArray(root.deployments) ? root.deployments.map(value => {
     const item = objectValue(value)
-    return { id: stringValue(item.id), tenant_id: stringValue(item.tenant_id) || undefined, location_id: stringValue(item.location_id) || undefined, device_id: stringValue(item.device_id), source: sourceValue(item.source), version_id: stringValue(item.version_id), binding_version_id: stringValue(item.binding_version_id), kind: stringValue(item.kind), status: stringValue(item.status), operation_id: stringValue(item.operation_id) || undefined, message: stringValue(item.message) || undefined, created_at: stringValue(item.created_at) || undefined }
+    return { id: stringValue(item.id), operator_id: stringValue(item.operator_id || item.tenant_id) || undefined, location_id: stringValue(item.location_id) || undefined, device_id: stringValue(item.device_id), source: sourceValue(item.source), version_id: stringValue(item.version_id), binding_version_id: stringValue(item.binding_version_id), kind: stringValue(item.kind), status: stringValue(item.status), operation_id: stringValue(item.operation_id) || undefined, message: stringValue(item.message) || undefined, created_at: stringValue(item.created_at) || undefined }
   }) : []
   const devices = Array.isArray(root.devices) ? root.devices.map(value => {
     const item = objectValue(value)
@@ -120,10 +120,10 @@ export function parseConfigurationText(text: string): Record<string, unknown> {
   return parsed as Record<string, unknown>
 }
 
-export function createConfigurationDraftPayload(input: { id?: string; tenantId?: string; locationId: string; source: ConfigurationSource; configText: string; reason: string; revision?: number; inherit?: boolean }): Record<string, unknown> {
+export function createConfigurationDraftPayload(input: { id?: string; operatorId?: string; locationId: string; source: ConfigurationSource; configText: string; reason: string; revision?: number; inherit?: boolean }): Record<string, unknown> {
   const payload: Record<string, unknown> = { source: input.source, config: parseConfigurationText(input.configText), reason: input.reason.trim() }
   if (input.id) payload.id = input.id
-  if (input.tenantId?.trim()) payload.operator_id = input.tenantId.trim()
+  if (input.operatorId?.trim()) payload.operator_id = input.operatorId.trim()
   if (input.locationId.trim()) payload.location_id = input.locationId.trim()
   if (input.revision !== undefined) payload.revision = input.revision
   if (input.inherit) payload.inherit = true

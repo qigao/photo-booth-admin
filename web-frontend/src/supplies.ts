@@ -1,6 +1,6 @@
 export type SupplyProfile = {
   id: string
-  tenant_id: string
+  operator_id: string
   model: string
   source: 'device' | 'simulation'
   paper_capacity: number
@@ -13,7 +13,7 @@ export type SupplyProfile = {
 
 export type SupplyInventory = {
   id: string
-  tenant_id: string
+  operator_id: string
   location_id: string
   model: string
   source: 'device' | 'simulation'
@@ -47,7 +47,7 @@ export type SupplyDevice = {
 
 export type SupplyHistory = {
   id: string
-  tenant_id: string
+  operator_id: string
   location_id: string
   device_id: string
   model: string
@@ -78,12 +78,12 @@ function source(value: unknown): 'device' | 'simulation' { return value === 'sim
 
 function normalizeProfile(value: unknown): SupplyProfile | null {
   if (!record(value) || !text(value.model)) return null
-  return { id: text(value.id), tenant_id: text(value.tenant_id), model: text(value.model), source: source(value.source), paper_capacity: whole(value.paper_capacity), ribbon_capacity: whole(value.ribbon_capacity), paper_per_copy: whole(value.paper_per_copy), ribbon_per_copy: whole(value.ribbon_per_copy), low_threshold_percent: whole(value.low_threshold_percent), revision: whole(value.revision) }
+  return { id: text(value.id), operator_id: text(value.operator_id || value.tenant_id), model: text(value.model), source: source(value.source), paper_capacity: whole(value.paper_capacity), ribbon_capacity: whole(value.ribbon_capacity), paper_per_copy: whole(value.paper_per_copy), ribbon_per_copy: whole(value.ribbon_per_copy), low_threshold_percent: whole(value.low_threshold_percent), revision: whole(value.revision) }
 }
 
 function normalizeInventory(value: unknown): SupplyInventory | null {
   if (!record(value) || !text(value.location_id) || !text(value.model)) return null
-  return { id: text(value.id), tenant_id: text(value.tenant_id), location_id: text(value.location_id), model: text(value.model), source: source(value.source), paper: whole(value.paper), ribbon: whole(value.ribbon), revision: whole(value.revision), reason: text(value.reason), updated_at: text(value.updated_at) }
+  return { id: text(value.id), operator_id: text(value.operator_id || value.tenant_id), location_id: text(value.location_id), model: text(value.model), source: source(value.source), paper: whole(value.paper), ribbon: whole(value.ribbon), revision: whole(value.revision), reason: text(value.reason), updated_at: text(value.updated_at) }
 }
 
 function normalizeDevice(value: unknown): SupplyDevice | null {
@@ -94,7 +94,7 @@ function normalizeDevice(value: unknown): SupplyDevice | null {
 
 function normalizeHistory(value: unknown): SupplyHistory | null {
   if (!record(value) || !text(value.id) || !text(value.model)) return null
-  return { id: text(value.id), tenant_id: text(value.tenant_id), location_id: text(value.location_id), device_id: text(value.device_id), model: text(value.model), source: source(value.source), action: text(value.action), actor_id: text(value.actor_id), reason: text(value.reason), before: value.before, after: value.after, created_at: text(value.created_at) }
+  return { id: text(value.id), operator_id: text(value.operator_id || value.tenant_id), location_id: text(value.location_id), device_id: text(value.device_id), model: text(value.model), source: source(value.source), action: text(value.action), actor_id: text(value.actor_id), reason: text(value.reason), before: value.before, after: value.after, created_at: text(value.created_at) }
 }
 
 export function normalizeSuppliesResponse(payload: unknown): SuppliesResponse {

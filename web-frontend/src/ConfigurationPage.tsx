@@ -13,7 +13,7 @@ function formatJSON(value: unknown): string { return JSON.stringify(value, null,
 
 export function ConfigurationPage({ client, canManage, isPlatformAdmin }: ConfigurationPageProps) {
   const [source, setSource] = useState<ConfigurationSource>('device')
-  const [tenantId, setTenantId] = useState('')
+  const [operatorId, setOperatorId] = useState('')
   const [operators, setOperators] = useState<Operator[]>([])
   const [report, setReport] = useState<ConfigurationReport | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -28,9 +28,9 @@ export function ConfigurationPage({ client, canManage, isPlatformAdmin }: Config
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
 
-  const query = isPlatformAdmin && tenantId ? `?operator_id=${encodeURIComponent(tenantId)}&source=${source}` : `?source=${source}`
+  const query = isPlatformAdmin && operatorId ? `?operator_id=${encodeURIComponent(operatorId)}&source=${source}` : `?source=${source}`
   const load = async () => {
-    if (!canManage || isPlatformAdmin && !tenantId) return
+    if (!canManage || isPlatformAdmin && !operatorId) return
     setLoading(true)
     setError('')
     try { setReport(normalizeConfigurationReport(await client.get<unknown>(`/api/v1/operator/configuration${query}`))) } catch (cause) { setError(cause instanceof ApiError ? cause.message : '配置发布记录暂不可用，请稍后重试') } finally { setLoading(false) }
@@ -41,11 +41,11 @@ export function ConfigurationPage({ client, canManage, isPlatformAdmin }: Config
     client.get<unknown>('/api/v1/operator/distributors').then(response => {
       const values = normalizeOperatorsResponse(response)
       setOperators(values)
-      setTenantId(current => current || values[0]?.id || '')
+      setOperatorId(current => current || values[0]?.id || '')
     }).catch(cause => setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用'))
   }, [canManage, client, isPlatformAdmin])
 
-  useEffect(() => { void load() }, [canManage, client, isPlatformAdmin, source, tenantId])
+  useEffect(() => { void load() }, [canManage, client, isPlatformAdmin, source, operatorId])
 
   const locations = useMemo(() => [...new Set((report?.devices ?? []).map(device => device.location).filter((value): value is string => Boolean(value)))].sort(), [report])
   const openNew = () => { setDraftID(''); setDraftRevision(undefined); setLocationID(''); setReason(''); setConfigDraft(emptyConfig); setInherit(false); setPreview(null); setSaved(false) }
@@ -54,7 +54,7 @@ export function ConfigurationPage({ client, canManage, isPlatformAdmin }: Config
   const save = async () => {
     setSaving(true); setError(''); setSaved(false)
     try {
-      const payload = createConfigurationDraftPayload({ id: draftID || undefined, tenantId: isPlatformAdmin ? tenantId : undefined, locationId: locationID, source, configText: configDraft, reason, revision: draftRevision, inherit })
+      const payload = createConfigurationDraftPayload({ id: draftID || undefined, operatorId: isPlatformAdmin ? operatorId : undefined, locationId: locationID, source, configText: configDraft, reason, revision: draftRevision, inherit })
       const savedDraft = await client.post<ConfigurationDraft>('/api/v1/operator/configuration/drafts', payload)
       setDraftID(savedDraft.id); setDraftRevision(savedDraft.revision); setSaved(true); await load()
     } catch (cause) { setError(cause instanceof ApiError ? cause.message : cause instanceof Error ? cause.message : '配置草稿保存失败') } finally { setSaving(false) }
@@ -62,17 +62,17 @@ export function ConfigurationPage({ client, canManage, isPlatformAdmin }: Config
 
   const showPreview = async (draft: ConfigurationDraft) => {
     setError('')
-    try { setPreview(await client.get<Preview>(`/api/v1/operator/configuration/drafts/${encodeURIComponent(draft.id)}/preview${isPlatformAdmin && tenantId ? `?operator_id=${encodeURIComponent(tenantId)}` : ''}`)) } catch (cause) { setError(cause instanceof ApiError ? cause.message : '配置影响预览失败') }
+    try { setPreview(await client.get<Preview>(`/api/v1/operator/configuration/drafts/${encodeURIComponent(draft.id)}/preview${isPlatformAdmin && operatorId ? `?operator_id=${encodeURIComponent(operatorId)}` : ''}`)) } catch (cause) { setError(cause instanceof ApiError ? cause.message : '配置影响预览失败') }
   }
 
   const publish = async () => {
     if (!preview) return
     setSaving(true); setError('')
-    try { await client.post(`/api/v1/operator/configuration/drafts/${encodeURIComponent(preview.draft.id)}/publish${isPlatformAdmin && tenantId ? `?operator_id=${encodeURIComponent(tenantId)}` : ''}`, createConfigurationPublishPayload(preview.draft.revision, preview.expected_version_id)); setPreview(null); openNew(); await load() } catch (cause) { setError(cause instanceof ApiError ? cause.message : '配置发布失败，请刷新后重试') } finally { setSaving(false) }
+    try { await client.post(`/api/v1/operator/configuration/drafts/${encodeURIComponent(preview.draft.id)}/publish${isPlatformAdmin && operatorId ? `?operator_id=${encodeURIComponent(operatorId)}` : ''}`, createConfigurationPublishPayload(preview.draft.revision, preview.expected_version_id)); setPreview(null); openNew(); await load() } catch (cause) { setError(cause instanceof ApiError ? cause.message : '配置发布失败，请刷新后重试') } finally { setSaving(false) }
   }
 
   const retry = async (deploymentID: string) => {
-    try { await client.post(`/api/v1/operator/configuration/deployments/${encodeURIComponent(deploymentID)}/retry${isPlatformAdmin && tenantId ? `?operator_id=${encodeURIComponent(tenantId)}` : ''}`, {}); await load() } catch (cause) { setError(cause instanceof ApiError ? cause.message : '重新下发失败') }
+    try { await client.post(`/api/v1/operator/configuration/deployments/${encodeURIComponent(deploymentID)}/retry${isPlatformAdmin && operatorId ? `?operator_id=${encodeURIComponent(operatorId)}` : ''}`, {}); await load() } catch (cause) { setError(cause instanceof ApiError ? cause.message : '重新下发失败') }
   }
 
   if (!canManage) return <><section className="page-panel"><h2>配置发布</h2><p className="empty-state">当前角色没有配置发布权限。</p></section><PaymentConfigsPage client={client} canManage={false} isPlatformAdmin={isPlatformAdmin} /></>
@@ -81,7 +81,7 @@ export function ConfigurationPage({ client, canManage, isPlatformAdmin }: Config
     <section className="page-panel configuration-page" aria-labelledby="configuration-title" aria-busy={loading || saving}>
       <header className="page-heading"><div><p className="eyebrow">VERSIONED CONFIGURATION</p><h2 id="configuration-title">配置发布</h2><p className="page-description">沿用 legacy 的草稿、影响预览、不可变版本和设备证据链。发送命令不等于设备已生效。</p></div><button className="primary-button" type="button" onClick={openNew}>新建草稿</button></header>
       <div className="album-tabs" role="tablist" aria-label="配置来源"><button className={source === 'device' ? 'album-tab selected' : 'album-tab'} type="button" role="tab" aria-selected={source === 'device'} onClick={() => { setSource('device'); setPreview(null) }}>实体设备</button><button className={source === 'simulation' ? 'album-tab selected' : 'album-tab'} type="button" role="tab" aria-selected={source === 'simulation'} onClick={() => { setSource('simulation'); setPreview(null) }}>模拟设备</button></div>
-      {isPlatformAdmin && <label className="configuration-scope">运营商<select value={tenantId} onChange={event => { setTenantId(event.target.value); setPreview(null) }}><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
+      {isPlatformAdmin && <label className="configuration-scope">运营商<select value={operatorId} onChange={event => { setOperatorId(event.target.value); setPreview(null) }}><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
       {error && <p className="inline-error" role="alert">{error}</p>}{saved && <p className="save-status" role="status">草稿已保存。</p>}
       {!report && loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载配置发布记录" /> : report && <>
         <section className="legacy-contract"><article><strong>{report.drafts.length}</strong><span>待审核草稿</span></article><article><strong>{report.versions.length}</strong><span>不可变版本</span></article><article><strong>{report.deployments.filter(item => item.status === 'applied').length}</strong><span>已确认生效</span></article></section>

@@ -30,14 +30,18 @@ test('applies the same search and credential filters as the legacy device list',
 test('normalizes a legacy device detail from the Go station response', () => {
   assert.deepEqual(normalizeDeviceDetail({ station: {
     id: 'station-1', name: 'Lobby booth', serial: 'PB-001', type: 'booth', location: 'Lobby', status: 'online',
-    tenant_id: 'operator-1', group: 'main', latitude: 31.2, longitude: 121.5,
+    operator_id: 'operator-1', tenant_id: 'legacy-operator', group: 'main', latitude: 31.2, longitude: 121.5,
     created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-02T00:00:00Z',
     mqtt: { enabled: true, sync_status: 'synced', last_synced_at: '2026-09-02T01:00:00Z' },
   } }), {
     id: 'station-1', name: 'Lobby booth', serial: 'PB-001', model: 'booth', locationId: '', locationName: 'Lobby', status: 'online', credentialStatus: 'active', lifecycleState: 'active',
-    tenantId: 'operator-1', group: 'main', latitude: 31.2, longitude: 121.5, createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-02T00:00:00Z',
+    operatorId: 'operator-1', group: 'main', latitude: 31.2, longitude: 121.5, createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-02T00:00:00Z',
     mqtt: { enabled: true, syncStatus: 'synced', lastError: '', lastSyncedAt: '2026-09-02T01:00:00Z' },
   })
+})
+
+test('falls back to tenant_id for old station details', () => {
+  assert.equal(normalizeDeviceDetail({ id: 'station-1', name: 'Lobby booth', tenant_id: 'operator-legacy' })?.operatorId, 'operator-legacy')
 })
 
 test('selects the requested device from a station collection', () => {

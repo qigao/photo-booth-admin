@@ -147,7 +147,7 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin }: 
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '通知状态更新失败，请稍后重试') } finally { setSaving(false) }
   }
 
-  const selectedSettings = data.settings.find(setting => setting.location_id === settingsLocation && (!isPlatformAdmin || !setting.tenant_id || setting.tenant_id === operatorId))
+  const selectedSettings = data.settings.find(setting => setting.location_id === settingsLocation && (!isPlatformAdmin || !setting.operator_id || setting.operator_id === operatorId))
   const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
     const form = new FormData(event.currentTarget)

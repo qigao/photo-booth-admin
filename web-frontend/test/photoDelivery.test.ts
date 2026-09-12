@@ -18,6 +18,10 @@ test('labels only the states supported by the migrated contract', () => {
 test('normalizes retention policy and lifecycle fields', () => {
   const response = normalizePhotoDeliveryResponse({ collections: [{ order_id: 'o-1', source: 'simulation', retention_status: 'eligible', retention_due_at: '2026-09-10T00:00:00Z', retention_held: false, photo_count: 2, available_photos: 2 }] })
   assert.deepEqual(response.collections[0], { orderId: 'o-1', orderStatus: '', collectionState: 'unknown', source: 'simulation', retentionStatus: 'eligible', retentionDueAt: '2026-09-10T00:00:00Z', retentionHeld: false, retentionHoldReason: '', deviceId: '', stationName: '', stationSerial: '', location: '', createdAt: '', updatedAt: '', photoCount: 2, availablePhotos: 2, claim: null })
-  assert.deepEqual(normalizePhotoRetentionPolicy({ policy: { revision: 3, claim_ttl_seconds: 120, signed_ttl_seconds: 30, retention_days: null } }), { tenantId: '', revision: 3, claimTtlSeconds: 120, signedTtlSeconds: 30, retentionDays: null, updatedBy: '' })
+  assert.deepEqual(normalizePhotoRetentionPolicy({ policy: { operator_id: 'operator-a', tenant_id: 'legacy-operator', revision: 3, claim_ttl_seconds: 120, signed_ttl_seconds: 30, retention_days: null } }), { operatorId: 'operator-a', revision: 3, claimTtlSeconds: 120, signedTtlSeconds: 30, retentionDays: null, updatedBy: '' })
   assert.equal(photoRetentionStateLabel('pending'), '清理中，可重试')
+})
+
+test('falls back to tenant_id for old retention policies', () => {
+  assert.equal(normalizePhotoRetentionPolicy({ tenant_id: 'operator-legacy' }).operatorId, 'operator-legacy')
 })

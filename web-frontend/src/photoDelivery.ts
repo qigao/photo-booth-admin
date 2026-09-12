@@ -4,7 +4,7 @@ export type PhotoDeliveryCollection = {
   orderId: string; orderStatus: string; collectionState: 'available' | 'unavailable' | 'unknown'; source: 'device' | 'simulation' | 'unknown'; retentionStatus: PhotoRetentionStatus; retentionDueAt: string; retentionHeld: boolean; retentionHoldReason: string; deviceId: string; stationName: string; stationSerial: string; location: string; createdAt: string; updatedAt: string; photoCount: number; availablePhotos: number; claim: PhotoDeliveryClaim | null
 }
 export type PhotoDeliveryResponse = { collections: PhotoDeliveryCollection[]; total: number; page: number; pageSize: number; contractNote: string }
-export type PhotoRetentionPolicy = { tenantId: string; revision: number; claimTtlSeconds: number; signedTtlSeconds: number; retentionDays: number | null; updatedBy: string }
+export type PhotoRetentionPolicy = { operatorId: string; revision: number; claimTtlSeconds: number; signedTtlSeconds: number; retentionDays: number | null; updatedBy: string }
 
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null }
 function string(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
@@ -24,7 +24,7 @@ function normalizeCollection(value: unknown): PhotoDeliveryCollection | null {
 
 export function normalizePhotoRetentionPolicy(payload: unknown): PhotoRetentionPolicy {
   const value = record(payload) && record(payload.policy) ? payload.policy : record(payload) ? payload : {}
-  return { tenantId: string(value.tenant_id || value.tenantId), revision: nonNegative(value.revision), claimTtlSeconds: nonNegative(value.claim_ttl_seconds || value.claimTtlSeconds) || 86400, signedTtlSeconds: nonNegative(value.signed_ttl_seconds || value.signedTtlSeconds) || 60, retentionDays: value.retention_days === null || value.retentionDays === null ? null : nonNegative(value.retention_days || value.retentionDays) || null, updatedBy: string(value.updated_by || value.updatedBy) }
+  return { operatorId: string(value.operator_id || value.tenant_id || value.operatorId || value.tenantId), revision: nonNegative(value.revision), claimTtlSeconds: nonNegative(value.claim_ttl_seconds || value.claimTtlSeconds) || 86400, signedTtlSeconds: nonNegative(value.signed_ttl_seconds || value.signedTtlSeconds) || 60, retentionDays: value.retention_days === null || value.retentionDays === null ? null : nonNegative(value.retention_days || value.retentionDays) || null, updatedBy: string(value.updated_by || value.updatedBy) }
 }
 export function normalizePhotoDeliveryResponse(payload: unknown): PhotoDeliveryResponse { if (!record(payload)) return { collections: [], total: 0, page: 1, pageSize: 50, contractNote: '' }; const collections = Array.isArray(payload.collections) ? payload.collections.flatMap(value => { const item = normalizeCollection(value); return item ? [item] : [] }) : []; return { collections, total: typeof payload.total === 'number' && payload.total >= 0 ? payload.total : collections.length, page: typeof payload.page === 'number' && payload.page > 0 ? payload.page : 1, pageSize: typeof payload.page_size === 'number' && payload.page_size > 0 ? payload.page_size : 50, contractNote: string(payload.contract_note || payload.contractNote) } }
 export function photoDeliveryStateLabel(state: string): string { if (state === 'available') return '可发放访问码'; if (state === 'unavailable') return '订单暂不可用'; return '状态未知' }

@@ -9,10 +9,16 @@ test('creates a settlement query with an explicit operator scope', () => {
 })
 
 test('normalizes immutable settlement bills and reconciliation cases', () => {
-  const result = normalizeSettlement({ total: 1, page: 1, page_size: 20, bills: [{ id: 'bill-1', status: 'payable', currency: 'CNY', source: 'channel', totals: { due_minor: 1234 }, entries: [{ id: 'entry-1', amount_minor: 1234, kind: 'payment' }] }], cases: [{ id: 'case-1', status: 'open', type: 'amount_difference', description: 'evidence differs' }] })
+  const result = normalizeSettlement({ total: 1, page: 1, page_size: 20, bills: [{ id: 'bill-1', operator_id: 'operator-a', tenant_id: 'legacy-operator', status: 'payable', currency: 'CNY', source: 'channel', totals: { due_minor: 1234 }, entries: [{ id: 'entry-1', amount_minor: 1234, kind: 'payment' }] }], cases: [{ id: 'case-1', status: 'open', type: 'amount_difference', description: 'evidence differs' }] })
+  assert.equal(result.bills[0].operator_id, 'operator-a')
   assert.equal(result.bills[0].totals.due_minor, 1234)
   assert.equal(result.bills[0].entries[0].kind, 'payment')
   assert.equal(result.cases[0].status, 'open')
+})
+
+test('falls back to tenant_id for old settlement bills', () => {
+  const result = normalizeSettlement({ bills: [{ id: 'bill-1', tenant_id: 'operator-legacy', status: 'draft' }] })
+  assert.equal(result.bills[0].operator_id, 'operator-legacy')
 })
 
 test('normalizes Go billing usage for the operator settlement summary', () => {

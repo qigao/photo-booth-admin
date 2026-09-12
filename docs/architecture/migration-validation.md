@@ -26,7 +26,7 @@ The deployment, cutover and rollback procedure is in
 - Root legacy suite: 389 tests passed.
 - Root legacy browser smoke suite: 39 tests passed, including responsive,
   modal, device, payment, settlement and message-flow coverage.
-- Web frontend: 74 tests passed; TypeScript check and Vite production build
+- Web frontend: 81 tests passed; TypeScript check and Vite production build
   passed.
 - Miniapp: 15 tests, TypeScript check, WeChat production build and Alipay
   production build passed.
