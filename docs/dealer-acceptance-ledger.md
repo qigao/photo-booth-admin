@@ -255,3 +255,7 @@ After adding that matrix, the default serial installed-Chrome command passed **4
 The focused `business-matrix.test.ts` then passed 1/1 in installed Chrome. Two independent owners see only their own Analytics business totals and supporting records; CNY, USD, simulation-source and empty date selections retain their explicit states. A location-scoped finance member can read the report while operations is denied. This strengthens #47 software evidence; real provider reconciliation and production data remain open.
 
 The full default serial installed-Chrome suite after this addition passed **41/41** in 213 seconds. The new test is included in that total; prior 40/40 evidence remains a pre-matrix baseline.
+
+The full default serial installed-Chrome suite after the Service Center matrix passed **42/42** in 219 seconds. This is the current local browser baseline; supplier integration and physical delivery remain outside browser evidence.
+
+The focused `service-center-matrix.test.ts` passed 1/1 in installed Chrome. Two workspaces retain separate warranty, replenishment and repair-ticket records; owner/manager/operations can read their own records, while finance/clerk/viewer/refund approver receive 403, and direct foreign device/ticket/location URLs return 404. This strengthens #48 browser evidence; supplier integration and physical delivery remain open.
