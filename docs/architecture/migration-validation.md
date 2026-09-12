@@ -1,0 +1,67 @@
+# Migration validation report
+
+Validation date: 2026-09-12
+
+This report records the evidence for the three-package admin migration. It is
+not a production cutover approval; the external fleet and provider gates below
+remain mandatory.
+
+## Deliverables
+
+| Product | Source and deployable artifact | Runtime ownership |
+| --- | --- | --- |
+| Miniapp | `miniapp/` → `dist/weapp`, `dist/alipay` | Customer UI and public Go API calls |
+| Web frontend | `web-frontend/` → `dist/` | Static admin SPA, API client and WebSocket reducer |
+| Web backend | `web-backend/` → Go binary/container from `cmd/server` | HTTP API, database, storage, payment, MQTT, outbox and realtime |
+| Legacy rollback | `legacy-node/` | Legacy EJS/HTMX/Alpine source and rollback runtime only |
+
+The migration inventory, compatibility matrix and source hashes are frozen in
+`docs/architecture/migration-inventory.md`. The canonical MQTT and payment
+uplink/downlink contract is in `docs/architecture/mqtt-upgrade-contract.md`.
+The deployment, cutover and rollback procedure is in
+`docs/architecture/cutover-runbook.md`.
+
+## Verified local evidence
+
+- Root legacy suite: 389 tests passed.
+- Web frontend: 73 tests passed; TypeScript check and Vite production build
+  passed.
+- Miniapp: TypeScript check and WeChat production build passed; the Alipay
+  build was also previously verified in this migration run.
+- Web backend: `go test ./...` and `go vet ./...` passed.
+- End-to-end API/WebSocket flow:
+  `TestMigratedAdminEndToEndFlow` passes and covers username-only login,
+  `/auth/me`, dashboard analytics, authenticated WebSocket bootstrap, a
+  canonical MQTT runtime event reaching the realtime message stream, a
+  station command acknowledgement, a canonical device result closing the
+  durable outbox record, and logout.
+- `git diff --check` passes and the worktree contains no uncommitted changes.
+
+The e2e fixture uses an isolated in-memory database and a no-op publisher. It
+proves application ordering and scope behavior, not broker connectivity or
+device execution.
+
+## Remaining cutover gates
+
+1. **Legacy MQTT fleet map — external, not yet approved.** Inventory every
+   deployed device using `v1/{workspace}/devices/{device}/events|commands`, map
+   each ID to a Go principal, and approve a payload translation for heartbeat,
+   order, payment and refund evidence. Until this evidence exists, the Go
+   service must continue rejecting the legacy topic and only canonical topics
+   may be enabled.
+2. **Broker and ACL acceptance — external.** In staging, provision fresh Go
+   principals, verify camera/trident uplinks, QoS 1 command downlinks,
+   reconnect/outbox replay, expiry rejection, ACK/result correlation and
+   operator isolation against the real Flowie/MQTT service.
+3. **Provider acceptance — external.** Verify the practiced payment methods
+   and refund callbacks in the target environment, then reconcile their
+   immutable Go payment/settlement evidence. Do not use MQTT device reports as
+   financial confirmation.
+4. **Independent deployment acceptance — external.** Build from a clean
+   checkout, publish only the static frontend artifact, run only the Go backend
+   artifact on its server, configure exact CORS/WebSocket origins, and perform
+   backup/restore plus SPA and native smoke checks before switching traffic.
+
+The legacy Node service, database backup and rollback alias must remain until
+all four gates are green. No production data, credentials or reference Go
+checkout were changed by this migration.

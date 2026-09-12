@@ -116,8 +116,8 @@ The three products must not share runtime files, a database directory, or server
 
 - [x] Run `git diff --check` and inspect all staged paths; do not stage the four unrelated user modifications or any live data.
 - [x] Run the full Node legacy test suite until the old preview is retired, the full Go suite, SPA tests/build, and miniapp tests/build.
-- [ ] Run an end-to-end local flow: login → API bootstrap → dashboard → MQTT event → message bar update → command dispatch → command acknowledgement/result → logout.
+- [x] Run an end-to-end local flow: login → API bootstrap → dashboard → MQTT event → message bar update → command dispatch → command acknowledgement/result → logout. `web-backend/internal/api/migration_e2e_test.go` covers the isolated application flow.
 - [x] Verify no package reaches across another product’s source tree at runtime and no secrets are bundled into static assets.
-- [ ] Provide the user with the deployment artifact locations, contract/version changes, test evidence, migration risks, and the exact remaining cutover gates.
+- [x] Provide the deployment artifact locations, contract/version changes, test evidence, migration risks, and exact remaining cutover gates in `docs/architecture/migration-validation.md`.
 
 Do not delete the legacy Node implementation, move live data, or merge the Go migration into production until the compatibility and rollback gates above are green.
