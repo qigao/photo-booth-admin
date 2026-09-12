@@ -6,6 +6,9 @@
 
 需要 Node.js 22 或更新版本。已在 Node.js 24.5.0 验证。配置中只有公开 API origin，平台 secret / private key 必须保留在服务端。
 
+`.env.example` 仅作为发布配置模板；也可以在构建进程中直接设置
+`FRAME_MINIAPP_API_ORIGIN`。不要把服务端环境文件或平台密钥复制到本目录。
+
 ```powershell
 cd miniapp
 npm ci
