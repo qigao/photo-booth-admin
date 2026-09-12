@@ -29,6 +29,10 @@ The deployment, cutover and rollback procedure is in
 - Miniapp: TypeScript check and WeChat production build passed; the Alipay
   build was also previously verified in this migration run.
 - Web backend: `go test ./...` and `go vet ./...` passed.
+- Versioned API auth rejection returns one stable JSON error body in
+  `TestVersionedAPIAliasDoesNotContinueAfterLegacyMiddlewareAborts`; the
+  running local proxy smoke at `/api/v1/auth/me` returns HTTP 401 with the
+  same single body.
 - End-to-end API/WebSocket flow:
   `TestMigratedAdminEndToEndFlow` passes and covers username-only login,
   `/auth/me`, dashboard analytics, authenticated WebSocket bootstrap, a
