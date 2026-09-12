@@ -19,3 +19,16 @@ test('keeps supply source labels explicit', () => {
   assert.equal(suppliesConfidenceLabel('uncertain'), '需要复核')
   assert.equal(suppliesConfidenceLabel('unknown'), '未知')
 })
+
+test('normalizes paginated supply workspace metadata and summary', () => {
+  const result = normalizeSuppliesResponse({
+    view: 'history', page: 3, page_size: 10, models: ['Mini'],
+    summary: { total: 12, low: 2, uncertain: 1, unknown: 4 },
+    workspace: { history: { total: 205, page: 3, page_size: 10, pages: 21 } },
+  })
+  assert.deepEqual(result.summary, { total: 12, low: 2, uncertain: 1, unknown: 4 })
+  assert.equal(result.workspace.history.total, 205)
+  assert.equal(result.workspace.history.pages, 21)
+  assert.equal(result.view, 'history')
+  assert.deepEqual(result.models, ['Mini'])
+})
