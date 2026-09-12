@@ -2,7 +2,7 @@
 
 #38 完成状态：未证实。此清单按 GitHub #39–#49 的58条验收要求逐项记录当前证据和缺口，不修改原始范围，也不勾选尚未验收的项目。
 
-核对基线：`c1613de`（2026-09-10，PR #92）。该代码全量289项后端测试通过；默认Playwright Chromium和显式Chrome分别27/27通过，类型检查通过。远程[CI run34420101881](https://github.com/qigao/photo-booth-admin/actions/runs/34420101881)也在该提交完成构建、289项后端及27项Chromium测试（均零失败）。测试通过仅证明对应覆盖行为，草稿PR不代表已合并或上线。浏览器场景与限制见[验收记录](browser-acceptance.md)。
+当前核对基线：`5dba37b`（2026-09-13，PR #130 已合并）。该代码通过 `npm test` 的389项后端测试、`npm run pilot:acceptance` 的11项双经销商/MQTT恢复测试、默认串行安装版 Chrome 的40项浏览器测试、类型检查和完整构建。并发浏览器运行曾出现首屏资源争用；受影响用例逐个通过，默认验收命令已固定为 `--test-concurrency=1`。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
 
 实现入口用于定位代码与测试，不能单独作为该条要求完成的证明。需要实际部署、浏览器、设备或支付渠道的条目保持开放。
 
@@ -12,12 +12,12 @@
 
 | 编号 | 原验收要求 | 当前证据与未完成部分 |
 |---|---|---|
-| 39.1 | 直接创建独立用户账号、停用及门店范围管理（取消邀请制），所有编辑操作使用模态窗口；禁止移除最后一位负责人 | 真实Chrome已验证独立店员创建、创建弹窗Tab/Escape/焦点恢复、首次改密及密码不匹配；另已通过新经销商负责人初始密码登录、强制改密、旧密码401/新密码重登及外部工作区设备404；成员角色替换与停用对已登录浏览器生效也有Chrome场景；最后负责人保护仍以后台测试为证，完整角色矩阵待验收。 |
-| 39.2 | 实现平台管理员、经销商负责人、门店管理员、运维、财务、店员、只读模板及明确权限矩阵 | Chrome已验证平台创建经销商负责人、密码错误回到弹窗且不回显密码、独立归属/首次改密标志/无平台角色，以及平台撤权旧表单403无数据新增；完整角色与成员矩阵仍待验收。 |
-| 39.3 | 统一后端 authorize(actor, permission, resource) 与列表查询范围；覆盖 HTTP、HTMX、CSV、照片、WebSocket、MQTT 指令入口 | 后台入口有权限测试；Chrome已覆盖工单私有附件、取片访问、设备交接与Overview实时撤权等路径。完整HTTP/HTMX/CSV/照片/WS/MQTT权限组合仍未逐项完成浏览器/设备验收。 |
-| 39.4 | 权限撤销后下一次请求生效，现有实时订阅立即重鉴权或关闭；后台任务执行时重新鉴权 | Chrome中Overview存量连接在撤销财务权限或会话后隐藏财务区域并清空净收值；成员停用及多个旧表单下一次请求被拒绝。后台任务有回归，真实设备存量连接仍待验收。 |
+| 39.1 | 直接创建独立用户账号、停用及门店范围管理（取消邀请制），所有编辑操作使用模态窗口；禁止移除最后一位负责人 | 真实Chrome已验证独立店员创建、创建弹窗Tab/Escape/焦点恢复、首次改密及密码不匹配；另已通过新经销商负责人初始密码登录、强制改密、旧密码401/新密码重登及外部工作区设备404；成员角色替换、停用和两个经销商的七角色资源矩阵已通过 Chrome；最后负责人保护仍以后台测试为证。 |
+| 39.2 | 实现平台管理员、经销商负责人、门店管理员、运维、财务、店员、只读模板及明确权限矩阵 | `role-resource-matrix.test.ts` 在两个隔离经销商中为 owner/manager/operations/finance/clerk/viewer/refund_approver 检查设备、订单、结算和成员路径；平台创建与撤权弹窗也有 Chrome 证据。实体组织和生产账号仍待验收。 |
+| 39.3 | 统一后端 authorize(actor, permission, resource) 与列表查询范围；覆盖 HTTP、HTMX、CSV、照片、WebSocket、MQTT 指令入口 | 后台入口有权限测试；Chrome已覆盖工单私有附件、取片访问、设备交接、Overview实时撤权和两个经销商资源路径。现有 MQTT/WebSocket ACL、导出、照片和跨归属回归均通过自动化，但逐项实体设备验收仍开放。 |
+| 39.4 | 权限撤销后下一次请求生效，现有实时订阅立即重鉴权或关闭；后台任务执行时重新鉴权 | Chrome中Overview存量连接在撤销财务权限或会话后隐藏财务区域并清空净收值；成员停用及多个旧表单下一次请求被拒绝。`transfer-telemetry.test.ts` 已用真实 MQTT-over-WebSocket 与浏览器 live 连接验证完成交接后旧连接同时关闭，旧凭证不能重连；实体硬件仍待验收。 |
 | 39.5 | 旧 admin 迁移为本 workspace 负责人，viewer 保留只读；不得自动授予平台管理员；保留可验证的备份恢复方案 | 迁移与恢复有演练证据；真实部署切换尚未执行。 |
-| 39.6 | 跨经销商、跨门店、直接 URL、聚合计数、照片缓存、导出和实时推送均有越权回归测试 | 自动化回归存在；不能据此声称所有浏览器资源路径已验收。 |
+| 39.6 | 跨经销商、跨门店、直接 URL、聚合计数、照片缓存、导出和实时推送均有越权回归测试 | 新增 Chrome 两经销商矩阵覆盖跨经销商订单 URL、隐藏门店、资源路径和停用后的现有会话；照片缓存、导出、实时推送的专项自动化也通过。生产数据和实体设备矩阵仍未验收。 |
 
 补充39.1/39.4浏览器证据（2026-09-11）：两位负责人并发打开成员编辑表单后，一方先降权另一方；被降权者的旧停用/权限替换表单均403，唯一负责人和成员目录不变，也没有新增审计。自己的管理按钮/编辑弹窗不存在。Chrome重点1/1、Chromium成员与经销商UI12/12、成员后端4/4及类型检查通过。该场景验证HTTP即时撤权与自编辑入口保护；内部最后负责人计数守卫仍以后台测试为证，不扩大为完整角色矩阵验收。
 
@@ -251,3 +251,7 @@ The unrestricted installed-Chrome browser run reproduced four initial-navigation
 The focused `role-resource-matrix.test.ts` then passed 1/1 in installed Chrome. Across two isolated dealer workspaces it checks all seven assignable roles against device, order, settlement and member paths, visible/hidden location order scope, foreign-dealer isolation and an already-open session after member disable. This strengthens #39 browser evidence but leaves physical connection revocation and the remaining resource combinations open.
 
 After adding that matrix, the default serial installed-Chrome command passed **40/40** in 209 seconds. The earlier 39/39 run remains recorded as the pre-matrix baseline; no failed browser assertion was hidden by the change.
+
+The focused `business-matrix.test.ts` then passed 1/1 in installed Chrome. Two independent owners see only their own Analytics business totals and supporting records; CNY, USD, simulation-source and empty date selections retain their explicit states. A location-scoped finance member can read the report while operations is denied. This strengthens #47 software evidence; real provider reconciliation and production data remain open.
+
+The full default serial installed-Chrome suite after this addition passed **41/41** in 213 seconds. The new test is included in that total; prior 40/40 evidence remains a pre-matrix baseline.

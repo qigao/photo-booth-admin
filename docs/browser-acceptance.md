@@ -269,13 +269,17 @@ Limits: this is generated/isolated channel evidence and backend simulation, not 
 
 The unrestricted browser command was reproduced with the installed Chrome executable: 25 of 29 reported cases passed, while four cases timed out during initial navigation or a dependent page load. Each affected file then passed in isolation, including the dealer navigation, overview finance, overview map and order responsibility scenarios. A full serial run with the same executable (`npx tsx --test --test-concurrency=1 legacy-node/test/browser/*.test.ts`) passed all 39 tests in 199 seconds. The default `npm run test:browser` now uses that serial setting; `test:browser:parallel` is retained for contention diagnosis. No product timeout, assertion or behavior was changed.
 
-This establishes a repeatable local browser baseline for the current 40-test suite. It does not close the remaining #38 gates for all role/resource combinations, physical devices, real payment providers, public HTTPS/WSS, external notifications or production recovery targets.
+This establishes a repeatable local browser baseline for the current 41-test suite. It does not close the remaining #38 gates for all role/resource combinations, physical devices, real payment providers, public HTTPS/WSS, external notifications or production recovery targets.
 
 ## Two-dealer role/resource matrix (2026-09-13)
 
 `role-resource-matrix.test.ts` runs against two independent dealer workspaces in installed Chrome. It creates all seven assignable roles with a location-scoped grant for non-owners and checks the literal device, order operations, settlement and member resource matrix for each role in each dealer. It follows visible and hidden location order URLs, rejects foreign-dealer order URLs, and then disables a manager through the store and verifies that the already-open browser session is redirected to login on its next device request.
 
 Focused installed Chrome validation passed 1/1 and TypeScript checks passed. This is browser authorization and scope evidence using isolated simulated records; it does not prove physical connection revocation, device custody, external payment or production deployment acceptance.
+
+## Two-dealer business analytics matrix (2026-09-13)
+
+`business-matrix.test.ts` opens the real Analytics business page for two isolated dealer workspaces. It verifies that each owner sees only its own aggregate and location comparison, follows the aggregate-to-supporting-record link without crossing dealer data, switches between CNY/USD and backend-selected simulation records, and receives the documented empty-range summary plus empty supporting-record page. A location-scoped finance member can read the matching report; an operations member receives 403. Focused installed Chrome passed 1/1. This covers the software source/currency/empty-state matrix with synthetic records; real payment channels and production data remain separate gates.
 # Business analysis live performance follow-up (2026-09-10)
 
 Both PR #113 CI runs passed at head 57a3d30: [34433491344](https://github.com/qigao/photo-booth-admin/actions/runs/34433491344) and [34433488289](https://github.com/qigao/photo-booth-admin/actions/runs/34433488289), including build, backend and browser steps.
