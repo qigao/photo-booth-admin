@@ -12,6 +12,14 @@ test('EU SPA build uses a relative same-origin API gateway for embedded browsers
 })
 
 test('EU admin edge rewrites same-origin gateway API and websocket paths to the Go backend', () => {
-  assert.match(euEdge, /server_name \$ADMIN_DOMAIN;[\s\S]*location \^~ \/gateway\/[\s\S]*rewrite \^\/gateway\/\(\.\*\)\$ \/api\/\$1 break;[\s\S]*proxy_pass http:\/\/backend:8081;/)
+  assert.match(euEdge, /server_name \$ADMIN_DOMAIN;[\s\S]*location \^~ \/gateway\/[\s\S]*rewrite \^\/gateway\/\(\.\*\)\$ \/api\/\$1 break;[\s\S]*proxy_pass http:\/\/\$backend_upstream;/)
   assert.match(euEdge, /location \^~ \/gateway\/[\s\S]*proxy_set_header Upgrade \$http_upgrade;[\s\S]*proxy_set_header Connection \$connection_upgrade;/)
+})
+
+test('EU admin edge resolves recreated Compose services dynamically', () => {
+  assert.match(euEdge, /resolver 127\.0\.0\.11 ipv6=off valid=10s;/)
+  assert.match(euEdge, /set \$backend_upstream backend:8081;/)
+  assert.match(euEdge, /set \$frontend_upstream frontend:80;/)
+  assert.match(euEdge, /proxy_pass http:\/\/\$backend_upstream;/)
+  assert.match(euEdge, /proxy_pass http:\/\/\$frontend_upstream;/)
 })

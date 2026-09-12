@@ -81,3 +81,7 @@ docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
 storage, MQTT, and Flowie-management readiness, so it is expected to remain
 non-200 until its real production dependencies are configured. Do not publish
 the temporary tunnel ports used during development.
+
+The edge resolves Compose service names through Docker DNS on each proxied
+request. This keeps the API reachable when a `--build` update recreates the
+frontend or Go backend container with a different internal IP address.
