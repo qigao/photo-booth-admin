@@ -168,6 +168,13 @@ func (h *CustomerHandler) Claim(c *gin.Context) {
 		if err := tx.Where("id = ? AND tenant_id = ?", claim.OrderID, claim.TenantID).First(&order).Error; err != nil {
 			return err
 		}
+		blocked, err := photoDeliveryCollectionBlocked(tx, order.TenantID, order.ID)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return gorm.ErrRecordNotFound
+		}
 		var existing models.CustomerAlbum
 		existingErr := tx.Where("order_id = ?", order.ID).First(&existing).Error
 		if existingErr == nil {
@@ -616,12 +623,17 @@ func (h *CustomerHandler) Photo(c *gin.Context) {
 		customerError(c, http.StatusNotFound, "not_found", "Photo unavailable")
 		return
 	}
+	policy, err := loadPhotoRetentionPolicy(h.db, association.TenantID)
+	if err != nil {
+		customerError(c, http.StatusServiceUnavailable, "unavailable", "Photo delivery is not configured")
+		return
+	}
 	photoURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), key)
 	if err != nil || !safeCustomerPhotoURL(photoURL) {
 		customerError(c, http.StatusServiceUnavailable, "unavailable", "Photo delivery is not configured")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"url": photoURL, "expiresInSeconds": 60})
+	c.JSON(http.StatusOK, gin.H{"url": photoURL, "expiresInSeconds": policy.SignedTTLSeconds})
 }
 
 // IssueClaim creates the short-lived QR payload an operator can show to a
@@ -663,8 +675,13 @@ func (h *CustomerHandler) IssueClaim(c *gin.Context) {
 		customerError(c, http.StatusInternalServerError, "unavailable", "Unable to issue album code")
 		return
 	}
+	policy, err := loadPhotoRetentionPolicy(h.db, order.TenantID)
+	if err != nil {
+		customerError(c, http.StatusInternalServerError, "unavailable", "Unable to load photo retention policy")
+		return
+	}
 	now := time.Now()
-	expiresAt := now.Add(10 * time.Minute)
+	expiresAt := now.Add(time.Duration(policy.ClaimTTLSeconds) * time.Second)
 	err = h.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("tenant_id = ? AND order_id = ? AND consumed_by IS NULL", order.TenantID, order.ID).Delete(&models.CustomerAlbumClaim{}).Error; err != nil {
 			return err
@@ -741,6 +758,13 @@ func (h *CustomerHandler) findCustomerAlbum(customerID, orderID string) (*models
 	if err := h.db.Where("customer_id = ? AND order_id = ?", customerID, strings.TrimSpace(orderID)).First(&association).Error; err != nil {
 		return nil, err
 	}
+	blocked, err := photoDeliveryCollectionBlocked(h.db, association.TenantID, association.OrderID)
+	if err != nil {
+		return nil, err
+	}
+	if blocked {
+		return nil, gorm.ErrRecordNotFound
+	}
 	return &association, nil
 }
 
@@ -752,6 +776,13 @@ func (h *CustomerHandler) loadCustomerOrder(tenantID, orderID string) (*models.P
 }
 
 func (h *CustomerHandler) customerAlbum(association models.CustomerAlbum) (gin.H, error) {
+	blocked, err := photoDeliveryCollectionBlocked(h.db, association.TenantID, association.OrderID)
+	if err != nil {
+		return nil, err
+	}
+	if blocked {
+		return nil, gorm.ErrRecordNotFound
+	}
 	order, err := h.loadCustomerOrder(association.TenantID, association.OrderID)
 	if err != nil {
 		return nil, err
