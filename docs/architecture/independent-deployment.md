@@ -44,7 +44,9 @@ The copied Go baseline `/api` paths remain as a rollback alias. The SPA and mini
 
 The web units can share one EU host while retaining their deployment boundary:
 [`deploy/eu/`](../../deploy/eu/README.md) builds `web-frontend` with public
-API/WebSocket origins, runs `web-backend` with server-only configuration, and
-routes the two public domains through a TLS edge. It does not package or deploy
-`miniapp/`, and it keeps MQTT, Flowie, payment, JWT, and certificate secrets in
-the host-only `deploy/eu/.env` and Docker volumes.
+same-origin API/WebSocket origins for the admin SPA, runs `web-backend` with
+server-only configuration, and routes the two public domains through a TLS
+edge. The public API domain remains separately addressable; the same-origin
+admin proxy is an embedded-browser compatibility path. It does not package or
+deploy `miniapp/`, and it keeps MQTT, Flowie, payment, JWT, and certificate
+secrets in the host-only `deploy/eu/.env` and Docker volumes.

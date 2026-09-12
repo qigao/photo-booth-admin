@@ -5,12 +5,17 @@ backend on the EU host. It creates one HTTPS edge on ports 80/443:
 
 | Public origin | Container target |
 | --- | --- |
-| `https://admin.dev.my-photo.xyz` | static `web-frontend` SPA |
+| `https://admin.dev.my-photo.xyz` | static `web-frontend` SPA and its same-origin `/api` + `/api/v1/ws` proxy |
 | `https://api.dev.my-photo.xyz` | Go `web-backend` API and `/api/v1/ws` |
 
 The miniapp remains a separate native package and is not part of this Compose
 stack. It may use the HTTPS API origin only after its own platform-domain
 configuration is ready.
+
+The SPA is deliberately built to call the same-origin admin `/api` path. This
+keeps embedded browsers that block an `api` subdomain from preventing login,
+while retaining `api.dev.my-photo.xyz` as the separately addressable public API
+for miniapp and non-browser integrations.
 
 ## One-time host setup
 

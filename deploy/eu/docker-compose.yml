@@ -20,7 +20,7 @@ services:
     environment:
       BACKEND_LISTEN_HOST: 0.0.0.0
       CONTENT_PATH: /data/content
-      CONTENT_URL: https://${API_DOMAIN}/api/v1/media
+      CONTENT_URL: https://${ADMIN_DOMAIN}/api/v1/media
       PUBLIC_BASE_DOMAIN: ${PUBLIC_BASE_DOMAIN}
       WEBAUTHN_RP_ID: ${ADMIN_DOMAIN}
       WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Frame Admin}
@@ -39,8 +39,8 @@ services:
       context: ../../web-frontend
       dockerfile: Dockerfile
       args:
-        VITE_API_BASE_URL: https://${API_DOMAIN}
-        VITE_WS_BASE_URL: wss://${API_DOMAIN}
+        VITE_API_BASE_URL: https://${ADMIN_DOMAIN}
+        VITE_WS_BASE_URL: wss://${ADMIN_DOMAIN}
     image: frame-admin-frontend:${FRAME_ADMIN_IMAGE_TAG:-latest}
     restart: unless-stopped
     expose:
