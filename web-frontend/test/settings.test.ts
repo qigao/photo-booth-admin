@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createOperatorSettingsPayload, normalizeOperatorSettings, parsePricePlansText, type OperatorSettings } from '../src/settings'
+import { createOperatorSettingsPayload, createOperatorSettingsQuery, normalizeOperatorSettings, parsePricePlansText, type OperatorSettings } from '../src/settings'
+
+test('creates an explicit operator scope query for platform settings', () => {
+  assert.equal(createOperatorSettingsQuery(' operator-a '), '?tenant_id=operator-a')
+  assert.equal(createOperatorSettingsQuery(''), '')
+})
 
 test('normalizes Go operator settings without exposing unrelated fields', () => {
   assert.deepEqual(normalizeOperatorSettings({ id: 'operator-1', name: 'Studio', brand_color: '#2f5d50', features: { gallery: true }, price_plans: { basic: {} } }), {

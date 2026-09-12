@@ -569,6 +569,41 @@ func TestGetTenantSettingsRejectsNonAdmin(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 }
 
+func TestSuperAdminTenantSettingsUseExplicitOperatorScope(t *testing.T) {
+	r, tenantID, _ := setupTenantTestRouter()
+	targetID := "other-operator-id"
+	assert.NoError(t, database.DB.Create(&models.Tenant{ID: targetID, Name: "Other Operator", Slug: "other-operator", SiteTitle: "Other Site"}).Error)
+
+	withRole := func(handler gin.HandlerFunc) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			c.Set("user_role", "super_admin")
+			handler(c)
+		}
+	}
+	r.GET("/api/operator/settings", withRole(GetTenantSettings))
+	r.PUT("/api/operator/settings", withRole(UpdateTenantSettings))
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/operator/settings?tenant_id="+targetID, nil)
+	getWriter := httptest.NewRecorder()
+	r.ServeHTTP(getWriter, getReq)
+	assert.Equal(t, http.StatusOK, getWriter.Code)
+	var response models.Tenant
+	assert.NoError(t, json.Unmarshal(getWriter.Body.Bytes(), &response))
+	assert.Equal(t, targetID, response.ID)
+
+	updateReq := httptest.NewRequest(http.MethodPut, "/api/operator/settings?tenant_id="+targetID, bytes.NewBufferString(`{"site_title":"Scoped Site"}`))
+	updateReq.Header.Set("Content-Type", "application/json")
+	updateWriter := httptest.NewRecorder()
+	r.ServeHTTP(updateWriter, updateReq)
+	assert.Equal(t, http.StatusOK, updateWriter.Code)
+
+	var target, current models.Tenant
+	assert.NoError(t, database.DB.First(&target, "id = ?", targetID).Error)
+	assert.NoError(t, database.DB.First(&current, "id = ?", tenantID).Error)
+	assert.Equal(t, "Scoped Site", target.SiteTitle)
+	assert.NotEqual(t, "Scoped Site", current.SiteTitle)
+}
+
 func TestUpdateTenantSettings(t *testing.T) {
 	r, tenantID, adminUserID := setupTenantTestRouter()
 

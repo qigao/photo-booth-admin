@@ -11,6 +11,11 @@ export type OperatorSettings = {
   price_plans: Record<string, PricePlan>
 }
 
+export function createOperatorSettingsQuery(operatorId?: string): string {
+  const value = operatorId?.trim()
+  return value ? `?tenant_id=${encodeURIComponent(value)}` : ''
+}
+
 export type PricePlan = {
   note: string
   currencies: Record<string, PriceRule>

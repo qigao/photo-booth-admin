@@ -264,7 +264,7 @@ export function App() {
 
       {route === 'locations' && <LocationsPage client={client} canRead={stationRoles.has(user?.role ?? '')} />}
 
-      {route === 'settings' && <SettingsPage client={client} canRead={canReadSettings} />}
+      {route === 'settings' && <SettingsPage client={client} canRead={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'configuration' && <ConfigurationPage client={client} canManage={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 

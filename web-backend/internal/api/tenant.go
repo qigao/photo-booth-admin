@@ -129,9 +129,8 @@ func GetTenantSettings(c *gin.Context) {
 		return
 	}
 
-	tenantID := GetTenantID(c)
-	if tenantID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Operator context missing"})
+	tenantID, ok := resolveScopedTenantID(c, c.Query("tenant_id"))
+	if !ok {
 		return
 	}
 
@@ -149,9 +148,8 @@ func UpdateTenantSettings(c *gin.Context) {
 		return
 	}
 
-	tenantID := GetTenantID(c)
-	if tenantID == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Operator context missing"})
+	tenantID, ok := resolveScopedTenantID(c, c.Query("tenant_id"))
+	if !ok {
 		return
 	}
 
