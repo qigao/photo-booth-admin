@@ -1,9 +1,13 @@
 package api
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"time"
 
@@ -64,6 +68,13 @@ func recordOperationAudit(tx *gorm.DB, c *gin.Context, tenantID, action, resourc
 	return tx.Create(&models.AuditLog{UserID: strings.TrimSpace(c.GetString("user_id")), TenantID: tenantID, Action: action, Resource: resource, Status: "success", IPAddress: c.ClientIP(), UserAgent: c.GetHeader("User-Agent"), Metadata: metadata}).Error
 }
 
+func recordOperationTicketEvent(tx *gorm.DB, ticket models.OperationTicket, actorID, action, reason string) error {
+	if !tx.Migrator().HasTable(&models.OperationTicketEvent{}) {
+		return nil
+	}
+	return tx.Create(&models.OperationTicketEvent{TenantID: ticket.TenantID, TicketID: ticket.ID, ActorID: strings.TrimSpace(actorID), Action: action, Reason: strings.TrimSpace(reason)}).Error
+}
+
 func operationTenantQuery(c *gin.Context, query *gorm.DB) *gorm.DB {
 	if c.GetString("user_role") == "super_admin" {
 		if tenantID := strings.TrimSpace(c.Query("tenant_id")); tenantID != "" {
@@ -74,34 +85,171 @@ func operationTenantQuery(c *gin.Context, query *gorm.DB) *gorm.DB {
 	return query.Where("tenant_id = ?", GetTenantID(c))
 }
 
+func operationSettingFor(c *gin.Context, tenantID, locationID string) models.OperationSetting {
+	setting := defaultOperationSetting(tenantID, locationID)
+	if !database.DB.Migrator().HasTable(&models.OperationSetting{}) {
+		return setting
+	}
+	_ = operationTenantQuery(c, database.DB.Model(&models.OperationSetting{})).Where("location_id = ?", locationID).First(&setting).Error
+	return setting
+}
+
+func operationNotification(c *gin.Context, alert models.OperationAlert, kind, key string, now time.Time) error {
+	if !database.DB.Migrator().HasTable(&models.OperationNotification{}) {
+		return nil
+	}
+	return database.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&models.OperationNotification{TenantID: alert.TenantID, LocationID: alert.LocationID, AlertID: alert.ID, Kind: kind, DedupeKey: alert.ID + ":" + key, CreatedAt: now}).Error
+}
+
+type operationNotificationView struct {
+	ID         string                `json:"id"`
+	TenantID   string                `json:"tenant_id"`
+	LocationID string                `json:"location_id"`
+	AlertID    string                `json:"alert_id"`
+	Kind       string                `json:"kind"`
+	CreatedAt  time.Time             `json:"created_at"`
+	ReadAt     *time.Time            `json:"read_at,omitempty"`
+	Alert      models.OperationAlert `json:"alert"`
+}
+
+func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNotificationView, int, error) {
+	if !database.DB.Migrator().HasTable(&models.OperationNotification{}) {
+		return []operationNotificationView{}, 0, nil
+	}
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	query := operationTenantQuery(c, database.DB.Model(&models.OperationNotification{})).Order("created_at DESC").Limit(limit)
+	if locationID := strings.TrimSpace(c.Query("location_id")); locationID != "" {
+		query = query.Where("location_id = ?", locationID)
+	}
+	var notifications []models.OperationNotification
+	if err := query.Find(&notifications).Error; err != nil {
+		return nil, 0, err
+	}
+	rows := make([]operationNotificationView, 0, len(notifications))
+	unread := 0
+	for _, notification := range notifications {
+		var alert models.OperationAlert
+		if err := operationTenantQuery(c, database.DB.Model(&models.OperationAlert{})).Where("id = ?", notification.AlertID).First(&alert).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return nil, 0, err
+		}
+		var read models.OperationNotificationRead
+		readErr := database.DB.Where("notification_id = ? AND user_id = ?", notification.ID, strings.TrimSpace(c.GetString("user_id"))).First(&read).Error
+		if errors.Is(readErr, gorm.ErrRecordNotFound) {
+			unread++
+		} else if readErr != nil {
+			return nil, 0, readErr
+		}
+		row := operationNotificationView{ID: notification.ID, TenantID: notification.TenantID, LocationID: notification.LocationID, AlertID: notification.AlertID, Kind: notification.Kind, CreatedAt: notification.CreatedAt, Alert: alert}
+		if readErr == nil {
+			row.ReadAt = &read.ReadAt
+		}
+		rows = append(rows, row)
+	}
+	return rows, unread, nil
+}
+
 func syncOperationAlerts(c *gin.Context) error {
+	return syncOperationAlertsAt(c, time.Now())
+}
+
+// SyncAllOperationAlerts is used by the server evaluator. The HTTP endpoint
+// also invokes the same evaluator so the UI remains immediately consistent.
+func SyncAllOperationAlerts() error {
+	c := &gin.Context{Request: httptest.NewRequest(http.MethodGet, "/api/v1/operator/operations", nil)}
+	c.Set("user_role", "super_admin")
+	c.Set("user_id", "system:operations")
+	return syncOperationAlerts(c)
+}
+
+func syncOperationAlertsAt(c *gin.Context, now time.Time) error {
 	var stations []models.Station
 	query := operationTenantQuery(c, database.DB.Model(&models.Station{}))
 	if err := query.Where("deleted_at IS NULL").Find(&stations).Error; err != nil {
 		return err
 	}
-	now := time.Now()
 	for _, station := range stations {
 		bad := strings.EqualFold(strings.TrimSpace(station.Status), "offline") || strings.EqualFold(strings.TrimSpace(station.Status), "error") || strings.EqualFold(strings.TrimSpace(station.Status), "maintenance")
 		if station.LastSeen == nil || now.Sub(*station.LastSeen) > 2*time.Minute {
 			bad = true
 		}
+		locationID := strings.TrimSpace(station.Location)
+		source := "device"
+		if station.Type == "simulation" {
+			source = "simulation"
+		}
+		setting := operationSettingFor(c, station.TenantID, locationID)
+		if database.DB.Migrator().HasTable(&models.OperationCondition{}) {
+			var condition models.OperationCondition
+			conditionQuery := database.DB.Where("tenant_id = ? AND location_id = ? AND device_id = ? AND source = ? AND kind = ?", station.TenantID, locationID, station.ID, source, "offline")
+			findCondition := conditionQuery.First(&condition)
+			if errors.Is(findCondition.Error, gorm.ErrRecordNotFound) {
+				condition = models.OperationCondition{TenantID: station.TenantID, LocationID: locationID, DeviceID: station.ID, Source: source, Kind: "offline", LastAt: now}
+			} else if findCondition.Error != nil {
+				return findCondition.Error
+			}
+			if !condition.LastAt.IsZero() && (now.Before(condition.LastAt) || now.Sub(condition.LastAt) > 10*time.Minute) {
+				condition.BadSince = nil
+				condition.GoodSince = nil
+			}
+			condition.LastAt = now
+			if bad {
+				if condition.BadSince == nil {
+					condition.BadSince = &now
+				}
+				condition.GoodSince = nil
+			} else {
+				condition.BadSince = nil
+				if condition.GoodSince == nil {
+					condition.GoodSince = &now
+				}
+			}
+			if err := database.DB.Save(&condition).Error; err != nil {
+				return err
+			}
+			if condition.BadSince != nil && now.Sub(*condition.BadSince) < time.Duration(setting.DelaySeconds)*time.Second {
+				continue
+			}
+			if !bad && condition.GoodSince != nil && now.Sub(*condition.GoodSince) < time.Duration(setting.RecoverySeconds)*time.Second {
+				continue
+			}
+		}
 		var alert models.OperationAlert
-		find := database.DB.Where("tenant_id = ? AND device_id = ? AND kind = ? AND source = ? AND status <> ?", station.TenantID, station.ID, "offline", "device", "resolved").First(&alert)
+		find := database.DB.Where("tenant_id = ? AND device_id = ? AND kind = ? AND source = ? AND status <> ?", station.TenantID, station.ID, "offline", source, "resolved").First(&alert)
 		if bad {
 			if find.Error == nil {
+				if setting.EscalationSeconds > 0 && now.Sub(alert.CreatedAt) >= time.Duration(setting.EscalationSeconds)*time.Second {
+					if err := operationNotification(c, alert, "escalated", "escalated", now); err != nil {
+						return err
+					}
+					if setting.ReminderSeconds > 0 {
+						bucket := int((now.Sub(alert.CreatedAt) - time.Duration(setting.EscalationSeconds)*time.Second) / (time.Duration(setting.ReminderSeconds) * time.Second))
+						if bucket > 0 && bucket < 100 {
+							if err := operationNotification(c, alert, "reminder", fmt.Sprintf("reminder:%d", bucket), now); err != nil {
+								return err
+							}
+						}
+					}
+				}
 				continue
 			}
 			if !errors.Is(find.Error, gorm.ErrRecordNotFound) {
 				return find.Error
 			}
-			alert = models.OperationAlert{TenantID: station.TenantID, LocationID: strings.TrimSpace(station.Location), LocationName: strings.TrimSpace(station.Location), DeviceID: station.ID, DeviceName: station.Name, Kind: "offline", Source: "device", Status: "open", Reason: "设备心跳超时"}
+			alert = models.OperationAlert{TenantID: station.TenantID, LocationID: locationID, LocationName: locationID, DeviceID: station.ID, DeviceName: station.Name, Kind: "offline", Source: source, Status: "open", Reason: "设备心跳超时", CreatedAt: now, UpdatedAt: now}
 			if err := database.DB.Create(&alert).Error; err != nil {
+				return err
+			}
+			if err := operationNotification(c, alert, "opened", "opened", now); err != nil {
 				return err
 			}
 			continue
 		}
-		if find.Error == nil {
+		if find.Error == nil && !bad {
 			resolvedAt := now
 			if err := database.DB.Model(&alert).Updates(map[string]interface{}{"status": "resolved", "resolved_at": resolvedAt}).Error; err != nil {
 				return err
@@ -165,7 +313,34 @@ func ListOperations(c *gin.Context) {
 		}
 		assignees = append(assignees, gin.H{"id": user.ID, "username": username, "role": user.Role})
 	}
-	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "tickets": tickets, "stations": stations, "assignees": assignees, "settings": settings})
+	notifications, unreadNotifications, err := operationNotificationsForVisible(c, 100)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation notifications"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "tickets": tickets, "stations": stations, "assignees": assignees, "settings": settings, "notifications": notifications, "unread_notifications": unreadNotifications})
+}
+
+func ReadOperationNotification(c *gin.Context) {
+	if !canManageOperations(c.GetString("user_role")) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+	if !database.DB.Migrator().HasTable(&models.OperationNotification{}) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Operation notification not found"})
+		return
+	}
+	var notification models.OperationNotification
+	if err := operationTenantQuery(c, database.DB.Model(&models.OperationNotification{})).Where("id = ?", c.Param("id")).First(&notification).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Operation notification not found"})
+		return
+	}
+	read := models.OperationNotificationRead{NotificationID: notification.ID, UserID: strings.TrimSpace(c.GetString("user_id")), ReadAt: time.Now()}
+	if err := database.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&read).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to mark notification read"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"id": notification.ID, "read": true, "read_at": read.ReadAt})
 }
 
 func UpdateOperationSettings(c *gin.Context) {
@@ -257,7 +432,12 @@ func CreateOperationTicket(c *gin.Context) {
 		}
 		ticket.AlertID = &alert.ID
 	}
-	if err := database.DB.Create(&ticket).Error; err != nil {
+	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&ticket).Error; err != nil {
+			return err
+		}
+		return recordOperationTicketEvent(tx, ticket, actorID, "created", ticket.Description)
+	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create operation ticket"})
 		return
 	}
@@ -272,6 +452,7 @@ func UpdateOperationTicketStatus(c *gin.Context) {
 	}
 	var input struct {
 		Status string `json:"status" binding:"required"`
+		Reason string `json:"reason"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -291,7 +472,12 @@ func UpdateOperationTicketStatus(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Assign a member before progressing the ticket"})
 		return
 	}
-	if err := database.DB.Model(&ticket).Update("status", input.Status).Error; err != nil {
+	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&ticket).Update("status", input.Status).Error; err != nil {
+			return err
+		}
+		return recordOperationTicketEvent(tx, ticket, c.GetString("user_id"), "status_changed", input.Reason)
+	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update operation ticket"})
 		return
 	}
@@ -306,6 +492,7 @@ func AssignOperationTicket(c *gin.Context) {
 	}
 	var input struct {
 		UserID string `json:"user_id" binding:"required"`
+		Reason string `json:"reason"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -325,7 +512,12 @@ func AssignOperationTicket(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid assignee"})
 		return
 	}
-	if err := database.DB.Model(&ticket).Updates(map[string]interface{}{"assignee_id": assignee.ID, "status": gorm.Expr("CASE WHEN status = 'open' THEN 'assigned' ELSE status END")}).Error; err != nil {
+	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&ticket).Updates(map[string]interface{}{"assignee_id": assignee.ID, "status": gorm.Expr("CASE WHEN status = 'open' THEN 'assigned' ELSE status END")}).Error; err != nil {
+			return err
+		}
+		return recordOperationTicketEvent(tx, ticket, c.GetString("user_id"), "assigned", input.Reason)
+	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to assign operation ticket"})
 		return
 	}
@@ -386,4 +578,174 @@ func SilenceOperationAlert(c *gin.Context) {
 	alert.SilenceUntil = &until
 	alert.Reason = strings.TrimSpace(input.Reason)
 	c.JSON(http.StatusOK, alert)
+}
+
+type operationTicketDetail struct {
+	models.OperationTicket
+	History     []models.OperationTicketEvent `json:"history"`
+	Attachments []models.OperationAttachment  `json:"attachments"`
+}
+
+func operationTicketForRequest(c *gin.Context) (models.OperationTicket, bool) {
+	var ticket models.OperationTicket
+	if err := operationTenantQuery(c, database.DB.Model(&models.OperationTicket{})).Where("id = ?", c.Param("id")).First(&ticket).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Operation ticket not found"})
+		return ticket, false
+	}
+	return ticket, true
+}
+
+func GetOperationTicket(c *gin.Context) {
+	ticket, ok := operationTicketForRequest(c)
+	if !ok {
+		return
+	}
+	detail := operationTicketDetail{OperationTicket: ticket, History: []models.OperationTicketEvent{}, Attachments: []models.OperationAttachment{}}
+	if database.DB.Migrator().HasTable(&models.OperationTicketEvent{}) {
+		if err := database.DB.Where("tenant_id = ? AND ticket_id = ?", ticket.TenantID, ticket.ID).Order("created_at ASC").Find(&detail.History).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation ticket history"})
+			return
+		}
+	}
+	if database.DB.Migrator().HasTable(&models.OperationAttachment{}) {
+		if err := database.DB.Model(&models.OperationAttachment{}).Select("id, tenant_id, ticket_id, name, mime, size, created_at").Where("tenant_id = ? AND ticket_id = ?", ticket.TenantID, ticket.ID).Order("created_at ASC").Find(&detail.Attachments).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation ticket attachments"})
+			return
+		}
+	}
+	c.JSON(http.StatusOK, detail)
+}
+
+func AddOperationTicketNote(c *gin.Context) {
+	if !canManageOperations(c.GetString("user_role")) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+	ticket, ok := operationTicketForRequest(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Note string `json:"note" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.Note) == "" || len(input.Note) > 2000 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ticket note"})
+		return
+	}
+	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&ticket).Update("updated_at", time.Now()).Error; err != nil {
+			return err
+		}
+		return recordOperationTicketEvent(tx, ticket, c.GetString("user_id"), "note_added", input.Note)
+	}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to add ticket note"})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"ticket_id": ticket.ID, "note": strings.TrimSpace(input.Note)})
+}
+
+func AddOperationTicketAttachment(c *gin.Context) {
+	if !canManageOperations(c.GetString("user_role")) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+	ticket, ok := operationTicketForRequest(c)
+	if !ok {
+		return
+	}
+	if !database.DB.Migrator().HasTable(&models.OperationAttachment{}) {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "Operation attachments are not available"})
+		return
+	}
+	var input struct {
+		Name string `json:"name" binding:"required"`
+		Data string `json:"data" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid attachment"})
+		return
+	}
+	name := strings.TrimSpace(input.Name)
+	name = strings.Map(func(r rune) rune {
+		if r == '\\' || r == '/' || r == '"' || r < 32 {
+			return '_'
+		}
+		return r
+	}, name)
+	if name == "" || len(name) > 200 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid attachment name"})
+		return
+	}
+	body, err := base64.StdEncoding.DecodeString(input.Data)
+	if err != nil || len(body) == 0 || len(body) > 2*1024*1024 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid attachment size or encoding"})
+		return
+	}
+	mimeType := ""
+	switch {
+	case len(body) >= 8 && bytes.Equal(body[:8], []byte{137, 80, 78, 71, 13, 10, 26, 10}):
+		mimeType = "image/png"
+	case len(body) >= 3 && bytes.Equal(body[:3], []byte{255, 216, 255}):
+		mimeType = "image/jpeg"
+	case len(body) >= 5 && string(body[:5]) == "%PDF-":
+		mimeType = "application/pdf"
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported attachment type"})
+		return
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(body))
+	var existing models.OperationAttachment
+	if err := database.DB.Where("tenant_id = ? AND ticket_id = ? AND digest = ?", ticket.TenantID, ticket.ID, digest).First(&existing).Error; err == nil {
+		c.JSON(http.StatusOK, existing)
+		return
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to inspect attachments"})
+		return
+	}
+	var count int64
+	if err := database.DB.Model(&models.OperationAttachment{}).Where("tenant_id = ? AND ticket_id = ?", ticket.TenantID, ticket.ID).Count(&count).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to inspect attachments"})
+		return
+	}
+	var total int64
+	if err := database.DB.Model(&models.OperationAttachment{}).Where("tenant_id = ? AND ticket_id = ?", ticket.TenantID, ticket.ID).Select("COALESCE(SUM(size), 0)").Scan(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to inspect attachments"})
+		return
+	}
+	if count >= 10 || total+int64(len(body)) > 20*1024*1024 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Attachment limit exceeded"})
+		return
+	}
+	attachment := models.OperationAttachment{TenantID: ticket.TenantID, TicketID: ticket.ID, Name: name, MIME: mimeType, Size: len(body), Digest: digest, Body: body}
+	err = database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&attachment).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&ticket).Update("updated_at", time.Now()).Error; err != nil {
+			return err
+		}
+		return recordOperationTicketEvent(tx, ticket, c.GetString("user_id"), "attachment_added", name)
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save ticket attachment"})
+		return
+	}
+	c.JSON(http.StatusCreated, attachment)
+}
+
+func GetOperationAttachment(c *gin.Context) {
+	if !database.DB.Migrator().HasTable(&models.OperationAttachment{}) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Operation attachment not found"})
+		return
+	}
+	var attachment models.OperationAttachment
+	query := operationTenantQuery(c, database.DB.Model(&models.OperationAttachment{})).Where("id = ?", c.Param("id"))
+	if err := query.First(&attachment).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Operation attachment not found"})
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", attachment.Name))
+	c.Data(http.StatusOK, attachment.MIME, attachment.Body)
 }

@@ -32,6 +32,10 @@ export type OperationTicket = {
   updated_at: string
 }
 
+export type OperationTicketEvent = { id: string; actor_id: string; action: string; reason?: string; created_at: string }
+export type OperationAttachment = { id: string; name: string; mime: string; size: number; created_at: string }
+export type OperationNotification = { id: string; location_id: string; alert_id: string; kind: 'opened' | 'escalated' | 'reminder' | string; created_at: string; read_at?: string; alert: OperationAlert }
+
 export type OperationAssignee = { id: string; username: string; role: string }
 export type OperationSetting = { tenant_id: string; location_id: string; delay_seconds: number; recovery_seconds: number; escalation_seconds: number; reminder_seconds: number }
 
@@ -41,6 +45,8 @@ export type OperationsResponse = {
   stations: Station[]
   assignees: OperationAssignee[]
   settings: OperationSetting[]
+  notifications: OperationNotification[]
+  unread_notifications: number
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -77,7 +83,7 @@ function normalizeTickets(value: unknown): OperationTicket[] {
 }
 
 export function normalizeOperationsResponse(payload: unknown): OperationsResponse {
-  if (!isRecord(payload)) return { alerts: [], tickets: [], stations: [], assignees: [], settings: [] }
+  if (!isRecord(payload)) return { alerts: [], tickets: [], stations: [], assignees: [], settings: [], notifications: [], unread_notifications: 0 }
   const stations = Array.isArray(payload.stations) ? payload.stations.flatMap(item => {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') return []
     return [{ id: item.id, name: item.name, serial: text(item.serial), tenant_id: text(item.tenant_id), type: text(item.type), location: text(item.location), status: text(item.status), ...(typeof item.last_seen === 'string' ? { last_seen: item.last_seen } : {}) }]
@@ -91,7 +97,14 @@ export function normalizeOperationsResponse(payload: unknown): OperationsRespons
     const integer = (value: unknown, fallback: number) => typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : fallback
     return [{ tenant_id: text(item.tenant_id), location_id: item.location_id.trim(), delay_seconds: integer(item.delay_seconds, 30), recovery_seconds: integer(item.recovery_seconds, 10), escalation_seconds: integer(item.escalation_seconds, 900), reminder_seconds: integer(item.reminder_seconds, 300) }]
   }) : []
-  return { alerts: normalizeAlerts(payload.alerts), tickets: normalizeTickets(payload.tickets), stations, assignees, settings }
+  const notifications = Array.isArray(payload.notifications) ? payload.notifications.flatMap(item => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.alert_id !== 'string' || typeof item.kind !== 'string' || !isRecord(item.alert)) return []
+    const alert = normalizeAlerts([item.alert])[0]
+    if (!alert) return []
+    return [{ id: item.id.trim(), location_id: text(item.location_id), alert_id: item.alert_id, kind: item.kind, created_at: text(item.created_at), ...(typeof item.read_at === 'string' ? { read_at: item.read_at } : {}), alert }]
+  }) : []
+  const unread = typeof payload.unread_notifications === 'number' && Number.isInteger(payload.unread_notifications) && payload.unread_notifications >= 0 ? payload.unread_notifications : 0
+  return { alerts: normalizeAlerts(payload.alerts), tickets: normalizeTickets(payload.tickets), stations, assignees, settings, notifications, unread_notifications: unread }
 }
 
 export function operationStatusLabel(status: string): string {

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
-import { normalizeOperationsResponse, operationKindLabel, operationStatusLabel, type OperationAlert, type OperationsResponse } from './operations'
+import { normalizeOperationsResponse, operationKindLabel, operationStatusLabel, type OperationAlert, type OperationAttachment, type OperationNotification, type OperationTicketEvent, type OperationsResponse } from './operations'
 
 type OperationsPageProps = { client: ApiClient; canRead: boolean; canManage: boolean }
 
-const emptyData: OperationsResponse = { alerts: [], tickets: [], stations: [], assignees: [], settings: [] }
+const emptyData: OperationsResponse = { alerts: [], tickets: [], stations: [], assignees: [], settings: [], notifications: [], unread_notifications: 0 }
+
+type TicketDetail = { id: string; history: OperationTicketEvent[]; attachments: OperationAttachment[] }
 
 const nextTicketStatuses: Record<string, string[]> = {
   open: ['assigned'], assigned: ['in_progress'], in_progress: ['resolved'], resolved: ['closed', 'open'], closed: ['open'],
@@ -33,6 +35,8 @@ export function OperationsPage({ client, canRead, canManage }: OperationsPagePro
   const [silenceUntil, setSilenceUntil] = useState('')
   const [silenceReason, setSilenceReason] = useState('')
   const [settingsLocation, setSettingsLocation] = useState('')
+  const [ticketDetail, setTicketDetail] = useState<TicketDetail | null>(null)
+  const [ticketNote, setTicketNote] = useState('')
 
   const load = () => {
     if (!canRead) { setLoading(false); return }
@@ -83,6 +87,38 @@ export function OperationsPage({ client, canRead, canManage }: OperationsPagePro
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '工单指派失败，请稍后重试') } finally { setSaving(false) }
   }
 
+  const openTicket = async (id: string) => {
+    setSaving(true); setError('')
+    try { setTicketDetail(await client.get<TicketDetail>(`/api/v1/operator/operations/tickets/${encodeURIComponent(id)}`)) }
+    catch (cause) { setError(cause instanceof ApiError ? cause.message : '工单详情暂不可用，请稍后重试') } finally { setSaving(false) }
+  }
+
+  const addNote = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!ticketDetail || !ticketNote.trim()) return
+    setSaving(true); setError(''); setNotice('')
+    try { await client.post(`/api/v1/operator/operations/tickets/${encodeURIComponent(ticketDetail.id)}/notes`, { note: ticketNote }); setTicketNote(''); setNotice('工单备注已添加。'); await openTicket(ticketDetail.id); load() }
+    catch (cause) { setError(cause instanceof ApiError ? cause.message : '工单备注添加失败，请稍后重试'); setSaving(false) }
+  }
+
+  const addAttachment = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file || !ticketDetail) return
+    setSaving(true); setError(''); setNotice('')
+    try {
+      const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] ?? ''); reader.onerror = () => reject(new Error('read failed')); reader.readAsDataURL(file) })
+      await client.post(`/api/v1/operator/operations/tickets/${encodeURIComponent(ticketDetail.id)}/attachments`, { name: file.name, data })
+      setNotice('工单附件已上传。'); await openTicket(ticketDetail.id); load()
+    } catch (cause) { setError(cause instanceof ApiError ? cause.message : '工单附件上传失败，请稍后重试'); setSaving(false) } finally { event.target.value = '' }
+  }
+
+  const readNotification = async (notification: OperationNotification) => {
+    if (notification.read_at) return
+    setSaving(true); setError('')
+    try { await client.post(`/api/v1/operator/operations/notifications/${encodeURIComponent(notification.id)}/read`, {}); load() }
+    catch (cause) { setError(cause instanceof ApiError ? cause.message : '通知状态更新失败，请稍后重试') } finally { setSaving(false) }
+  }
+
   const selectedSettings = data.settings.find(setting => setting.location_id === settingsLocation)
   const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
@@ -103,6 +139,8 @@ export function OperationsPage({ client, canRead, canManage }: OperationsPagePro
       {canManage && <article className="detail-card"><h3>创建工单</h3><form className="compact-form operation-form" onSubmit={createTicket}><label htmlFor="operation-source">来源<select id="operation-source" value={source} onChange={event => { const next = event.target.value as 'device' | 'simulation'; setSource(next); setDeviceId('') }}><option value="device">实体设备</option><option value="simulation">模拟设备</option></select></label><label htmlFor="operation-device">设备<select id="operation-device" value={deviceId} onChange={event => setDeviceId(event.target.value)} required><option value="">选择设备</option>{availableDevices.map(station => <option value={station.id} key={station.id}>{station.name} · {station.location || '未设置位置'}</option>)}</select></label><label htmlFor="operation-title">标题<input id="operation-title" value={title} maxLength={200} onChange={event => setTitle(event.target.value)} required /></label><label htmlFor="operation-description">描述<textarea id="operation-description" rows={4} value={description} maxLength={2000} onChange={event => setDescription(event.target.value)} required /></label><button type="submit" className="primary-button" disabled={saving}>创建工单</button></form></article>}
       {canManage && <article className="detail-card"><div className="section-heading"><div><h3>告警时序策略</h3><p>按位置配置告警延迟、恢复确认、升级和重复提醒，匹配 legacy operations 的 settings。</p></div></div><form className="compact-form operation-form" onSubmit={saveSettings}><label>位置<select value={settingsLocation} onChange={event => setSettingsLocation(event.target.value)} required><option value="">选择位置</option>{locations.map(value => <option value={value} key={value}>{value}</option>)}</select></label><label>首次告警延迟（秒）<input name="delay_seconds" type="number" min="1" max="86400" defaultValue={selectedSettings?.delay_seconds ?? 30} required /></label><label>恢复确认（秒）<input name="recovery_seconds" type="number" min="1" max="86400" defaultValue={selectedSettings?.recovery_seconds ?? 10} required /></label><label>升级延迟（秒）<input name="escalation_seconds" type="number" min="0" max="86400" defaultValue={selectedSettings?.escalation_seconds ?? 900} required /></label><label>重复提醒间隔（秒）<input name="reminder_seconds" type="number" min="60" max="86400" defaultValue={selectedSettings?.reminder_seconds ?? 300} required /></label><button type="submit" className="primary-button" disabled={saving || !settingsLocation}>保存时序策略</button></form></article>}
     </>}
+    {canManage && <article className="detail-card"><div className="section-heading"><div><h3>工单详情</h3><p className="page-description">查看 legacy 工单的历史、备注和附件。</p></div></div><label htmlFor="operation-ticket-detail">工单<select id="operation-ticket-detail" value={ticketDetail?.id ?? ''} onChange={event => { if (event.target.value) void openTicket(event.target.value) }}><option value="">选择工单</option>{data.tickets.map(ticket => <option value={ticket.id} key={ticket.id}>{ticket.title}</option>)}</select></label>{ticketDetail && <><form className="compact-form operation-form" onSubmit={addNote}><label htmlFor="operation-ticket-note">新增备注<textarea id="operation-ticket-note" rows={3} value={ticketNote} onChange={event => setTicketNote(event.target.value)} maxLength={2000} required /></label><button type="submit" className="primary-button" disabled={saving}>添加备注</button></form><label htmlFor="operation-ticket-attachment">上传附件（PNG/JPEG/PDF，单个不超过 2 MiB）<input id="operation-ticket-attachment" type="file" accept="image/png,image/jpeg,application/pdf" onChange={event => void addAttachment(event)} disabled={saving} /></label><div className="operation-list">{ticketDetail.history.map(event => <div className="operation-row" key={event.id}><div><strong>{event.action}</strong><small>{event.reason || '无原因'} · {date(event.created_at)}</small></div></div>)}{ticketDetail.attachments.map(attachment => <div className="operation-row" key={attachment.id}><div><strong>{attachment.name}</strong><small>{attachment.mime} · {Math.ceil(attachment.size / 1024)} KiB · {date(attachment.created_at)}</small></div></div>)}</div></> }</article>}
+    {data.notifications.length > 0 && <article className="detail-card"><div className="section-heading"><div><h3>通知</h3><p className="page-description">告警打开、升级和重复提醒会保留在通知历史中。</p></div><span>{data.unread_notifications} 条未读</span></div><div className="operation-list">{data.notifications.map(notification => <div className="operation-row" key={notification.id}><div><strong>{notification.alert.device_name || notification.alert.device_id}</strong><span>{operationKindLabel(notification.alert.kind)} · {notification.kind === 'opened' ? '告警打开' : notification.kind === 'escalated' ? '告警升级' : '重复提醒'} · {date(notification.created_at)}</span></div><div className="detail-actions">{notification.read_at ? <span className="order-status">已读</span> : <button type="button" className="secondary-button" disabled={saving} onClick={() => void readNotification(notification)}>标记已读</button>}</div></div>)}</div></article>}
     {silencing && <dialog open className="inline-dialog" aria-labelledby="silence-operation-title"><div className="dialog-heading"><h2 id="silence-operation-title">静默告警</h2><button type="button" className="secondary-button" onClick={() => setSilencing(null)}>取消</button></div><p>{silencing.device_name} · {operationKindLabel(silencing.kind)}</p><form className="compact-form" onSubmit={silence}><label htmlFor="operation-silence-until">静默至<input id="operation-silence-until" type="datetime-local" value={silenceUntil} onChange={event => setSilenceUntil(event.target.value)} required /></label><label htmlFor="operation-silence-reason">原因<textarea id="operation-silence-reason" rows={3} value={silenceReason} onChange={event => setSilenceReason(event.target.value)} required /></label><button type="submit" className="primary-button" disabled={saving}>确认静默</button></form></dialog>}
   </section>
 }

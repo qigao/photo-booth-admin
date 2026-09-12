@@ -312,6 +312,15 @@ func main() {
 			}
 		}
 	}()
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if err := api.SyncAllOperationAlerts(); err != nil {
+				log.Printf("Operation alert evaluator deferred: %v", err)
+			}
+		}
+	}()
 
 	// Initialize Gin router
 	r := gin.Default()
@@ -416,9 +425,14 @@ func main() {
 				admin.GET("/settings", api.GetTenantSettings)
 				admin.PUT("/settings", api.UpdateTenantSettings)
 				admin.GET("/operations", api.RoleMiddleware("admin", "super_admin"), api.ListOperations)
+				admin.GET("/operations/tickets/:id", api.RoleMiddleware("admin", "super_admin"), api.GetOperationTicket)
 				admin.POST("/operations/tickets", api.RoleMiddleware("admin", "super_admin"), api.CreateOperationTicket)
 				admin.PATCH("/operations/tickets/:id/status", api.RoleMiddleware("admin", "super_admin"), api.UpdateOperationTicketStatus)
 				admin.PATCH("/operations/tickets/:id/assignee", api.RoleMiddleware("admin", "super_admin"), api.AssignOperationTicket)
+				admin.POST("/operations/tickets/:id/notes", api.RoleMiddleware("admin", "super_admin"), api.AddOperationTicketNote)
+				admin.POST("/operations/tickets/:id/attachments", api.RoleMiddleware("admin", "super_admin"), api.AddOperationTicketAttachment)
+				admin.GET("/operations/attachments/:id", api.RoleMiddleware("admin", "super_admin"), api.GetOperationAttachment)
+				admin.POST("/operations/notifications/:id/read", api.RoleMiddleware("admin", "super_admin"), api.ReadOperationNotification)
 				admin.PATCH("/operations/alerts/:id/acknowledge", api.RoleMiddleware("admin", "super_admin"), api.AcknowledgeOperationAlert)
 				admin.PATCH("/operations/alerts/:id/silence", api.RoleMiddleware("admin", "super_admin"), api.SilenceOperationAlert)
 				admin.PUT("/operations/settings", api.RoleMiddleware("admin", "super_admin"), api.UpdateOperationSettings)

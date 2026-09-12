@@ -1,0 +1,61 @@
+package api
+
+import (
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func setupOperationLifecycleTest(t *testing.T) *gin.Context {
+	t.Helper()
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Station{}, &models.OperationAlert{}, &models.OperationSetting{}, &models.OperationCondition{}, &models.OperationNotification{}, &models.OperationNotificationRead{}))
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set("user_role", "admin")
+	c.Set("tenant_id", "tenant-a")
+	c.Set("user_id", "operator-a")
+	return c
+}
+
+func TestOperationLifecycleHonorsDelayRecoveryAndNotificationDedupe(t *testing.T) {
+	c := setupOperationLifecycleTest(t)
+	base := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
+	station := models.Station{ID: "device-a", TenantID: "tenant-a", Name: "Booth A", Type: "booth", Location: "location-a", Status: "offline", LastSeen: func() *time.Time { value := base; return &value }()}
+	require.NoError(t, database.DB.Create(&station).Error)
+	require.NoError(t, database.DB.Create(&models.OperationSetting{TenantID: "tenant-a", LocationID: "location-a", DelaySeconds: 30, RecoverySeconds: 10, EscalationSeconds: 60, ReminderSeconds: 20}).Error)
+
+	require.NoError(t, syncOperationAlertsAt(c, base))
+	var alerts []models.OperationAlert
+	require.NoError(t, database.DB.Find(&alerts).Error)
+	require.Empty(t, alerts)
+	require.NoError(t, syncOperationAlertsAt(c, base.Add(29*time.Second)))
+	require.NoError(t, database.DB.Find(&alerts).Error)
+	require.Empty(t, alerts)
+	require.NoError(t, syncOperationAlertsAt(c, base.Add(30*time.Second)))
+	require.NoError(t, database.DB.Find(&alerts).Error)
+	require.Len(t, alerts, 1)
+	var notifications []models.OperationNotification
+	require.NoError(t, database.DB.Find(&notifications).Error)
+	require.Len(t, notifications, 1)
+
+	require.NoError(t, syncOperationAlertsAt(c, base.Add(91*time.Second)))
+	require.NoError(t, syncOperationAlertsAt(c, base.Add(112*time.Second)))
+	require.NoError(t, database.DB.Find(&notifications).Error)
+	require.Len(t, notifications, 3)
+
+	lastSeen := base.Add(112 * time.Second)
+	require.NoError(t, database.DB.Model(&station).Updates(map[string]any{"status": "active", "last_seen": lastSeen}).Error)
+	require.NoError(t, syncOperationAlertsAt(c, base.Add(113*time.Second)))
+	require.NoError(t, syncOperationAlertsAt(c, base.Add(123*time.Second)))
+	require.NoError(t, database.DB.First(&alerts, "id = ?", alerts[0].ID).Error)
+	require.Equal(t, "resolved", alerts[0].Status)
+}
