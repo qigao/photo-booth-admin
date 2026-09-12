@@ -31,10 +31,10 @@ The three products must not share runtime files, a database directory, or server
 - Deploy `web-backend` as an independently built Go service to its own server; it must not serve the SPA or contain frontend build output.
 - Build/publish `miniapp` independently; no miniapp secret may be embedded in the package.
 - Keep API URLs versioned (`/api/v1`) and define CORS, cookie/token transport, WebSocket origin, and public asset/media URL behavior explicitly.
-- Preserve the current MQTT topic/message behavior during migration or provide a tested compatibility adapter. Do not silently change device topics.
+- Use the Go reference MQTT topic/message contract for the upgrade. Do not silently accept or translate legacy Node topics; devices must be upgraded before cutover.
 - Do not move or edit live data, secrets, databases, uploads, or binaries in the Go reference repository.
 - Preserve the four existing user-modified files in the current admin worktree: `src/devices/store.ts`, `src/devices/telemetry.ts`, `src/devices/types.ts`, and `src/simulator.ts`. Treat the Node implementation as migration source and do not overwrite those files.
-- Do not claim the migration is complete until backend, SPA, miniapp, MQTT compatibility, and independent deployment checks pass.
+- Do not claim the migration is complete until backend, SPA, miniapp, canonical MQTT, and independent deployment checks pass.
 
 ---
 
@@ -68,7 +68,7 @@ The three products must not share runtime files, a database directory, or server
 **Files:** `web-backend/cmd/server`, `web-backend/internal/**`, `web-backend/go.mod`, `web-backend/Dockerfile`, `web-backend/.env.example`, backend tests.
 
 - [x] Port the Go reference service in bounded slices, beginning with configuration/database/bootstrap, auth, operator scope, MQTT protocol, messaging, trace, outbox, device command, and realtime WebSocket.
-- [ ] Add a compatibility layer for any Node-only topic or payload still used by deployed devices. It must be explicit, observable, covered by tests, and removable after the device fleet is upgraded.
+- [x] Product decision: do not add a Node-only topic/payload compatibility layer. The upgraded system supports only the Go canonical MQTT contract; legacy topics are explicitly rejected and deployed devices must be upgraded before cutover. The rejection is covered by the shared fixture regression, while the actual fleet upgrade remains an external gate.
 - [x] Expose `/health`, `/ready`, `/api/v1/...`, and `/api/v1/ws` with production-safe CORS and exact origin allowlists. Keep MQTT broker credentials and management credentials server-side.
 - [x] Implement the SPA/miniapp API adapters for the route matrix in Task 1; keep response/error envelopes stable and include request/trace IDs for command and MQTT failures.
 - [x] Preserve message expiry, topic validation, ACL scope, principal synchronization, QoS, reconnect, outbox retry, and audit behavior from the Go baseline. Avoid reintroducing the weaker fire-and-forget behavior from the old Node runtime.
@@ -120,4 +120,4 @@ The three products must not share runtime files, a database directory, or server
 - [x] Verify no package reaches across another product’s source tree at runtime and no secrets are bundled into static assets.
 - [x] Provide the deployment artifact locations, contract/version changes, test evidence, migration risks, and exact remaining cutover gates in `docs/architecture/migration-validation.md`.
 
-Do not delete the legacy Node implementation, move live data, or merge the Go migration into production until the compatibility and rollback gates above are green.
+Do not delete the legacy Node implementation, move live data, or merge the Go migration into production until the canonical MQTT fleet-upgrade and rollback gates above are green.

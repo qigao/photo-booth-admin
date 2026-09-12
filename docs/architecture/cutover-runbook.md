@@ -43,8 +43,9 @@ Only canonical Go topics are enabled by default. Before moving a device, sync
 its Go principal/ACL, provision a new device credential, verify camera and
 trident event uplinks plus command ACK/result downlinks, and confirm payment
 and refund evidence in the Go ledger path. Old Node topic traffic is not
-silently accepted. A legacy-topic bridge requires a separately reviewed
-device-ID/principal map, payload tests, staged enablement and a removal date.
+silently accepted. The target migration does not provide a legacy-topic
+bridge; devices still using the old topics must be upgraded and provisioned
+with the Go principal before they are admitted.
 
 ## Rollback and restore
 

@@ -65,12 +65,13 @@ device execution.
 
 ## Remaining cutover gates
 
-1. **Legacy MQTT fleet map — external, not yet approved.** Inventory every
+1. **Legacy MQTT fleet upgrade — external, not yet approved.** Inventory every
    deployed device using `v1/{workspace}/devices/{device}/events|commands`, map
-   each ID to a Go principal, and approve a payload translation for heartbeat,
-   order, payment and refund evidence. Until this evidence exists, the Go
-   service must continue rejecting the legacy topic and only canonical topics
-   may be enabled.
+   each ID to a Go principal, provision the Go credential, and upgrade the
+   device to publish/consume the canonical Go topics. This migration does not
+   introduce a Node-topic or payload translation bridge. Until each device is
+   upgraded, the Go service must continue rejecting legacy topics and only
+   canonical topics may be enabled.
 2. **Broker and ACL acceptance — external.** In staging, provision fresh Go
    principals, verify camera/trident uplinks, QoS 1 command downlinks,
    reconnect/outbox replay, expiry rejection, ACK/result correlation and
