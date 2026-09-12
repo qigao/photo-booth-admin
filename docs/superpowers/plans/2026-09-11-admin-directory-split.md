@@ -67,11 +67,11 @@ The three products must not share runtime files, a database directory, or server
 
 **Files:** `web-backend/cmd/server`, `web-backend/internal/**`, `web-backend/go.mod`, `web-backend/Dockerfile`, `web-backend/.env.example`, backend tests.
 
-- [ ] Port the Go reference service in bounded slices, beginning with configuration/database/bootstrap, auth, tenant scope, MQTT protocol, messaging, trace, outbox, device command, and realtime WebSocket.
+- [x] Port the Go reference service in bounded slices, beginning with configuration/database/bootstrap, auth, operator scope, MQTT protocol, messaging, trace, outbox, device command, and realtime WebSocket.
 - [ ] Add a compatibility layer for any Node-only topic or payload still used by deployed devices. It must be explicit, observable, covered by tests, and removable after the device fleet is upgraded.
 - [x] Expose `/health`, `/ready`, `/api/v1/...`, and `/api/v1/ws` with production-safe CORS and exact origin allowlists. Keep MQTT broker credentials and management credentials server-side.
-- [ ] Implement the SPA/miniapp API adapters for the route matrix in Task 1; keep response/error envelopes stable and include request/trace IDs for command and MQTT failures.
-- [ ] Preserve message expiry, topic validation, ACL scope, principal synchronization, QoS, reconnect, outbox retry, and audit behavior from the Go baseline. Avoid reintroducing the weaker fire-and-forget behavior from the old Node runtime.
+- [x] Implement the SPA/miniapp API adapters for the route matrix in Task 1; keep response/error envelopes stable and include request/trace IDs for command and MQTT failures.
+- [x] Preserve message expiry, topic validation, ACL scope, principal synchronization, QoS, reconnect, outbox retry, and audit behavior from the Go baseline. Avoid reintroducing the weaker fire-and-forget behavior from the old Node runtime.
 - [x] Add migration checks for the existing database schema and an explicit snapshot export/import path if Node data must be retained. The importer is dry-run by default, requires `-apply`, is idempotent, and never copies credentials or payment evidence.
 - [x] Add structured logs and metrics for API requests, MQTT connection state, inbound/outbound topic counts, rejected messages, outbox depth, and command completion. JSON logs redact credential-like fields and metrics remain low-cardinality.
 
@@ -81,11 +81,11 @@ The three products must not share runtime files, a database directory, or server
 
 **Files:** `web-frontend/src/**`, `web-frontend/index.html`, `web-frontend/vite.config.ts`, `web-frontend/Dockerfile`, `web-frontend/.env.example`.
 
-- [ ] Migrate the current EJS/HTMX/Alpine screens into typed SPA routes and components, starting with login/session bootstrap, dashboard, message/device status, stations/printers, images, orders, and analytics.
-- [ ] Replace direct server-rendered fragments with a typed API client targeting `VITE_API_BASE_URL`; centralize auth renewal/logout, request errors, pagination, upload/media URLs, and WebSocket reconnect behavior.
-- [ ] Recreate the message bar using the documented realtime envelope and tenant-scoped event reducer. Ensure duplicate events, reconnect replay, unsupported events, and command acknowledgements are handled deterministically.
-- [ ] Keep visual behavior consistent with the current admin UI and existing Taroify/UnoCSS direction where practical; use accessible focus, keyboard, loading, error, and empty states.
-- [ ] Produce only static output (`dist/`) and configure SPA fallback, immutable asset caching, API origin, WebSocket origin, and media origin independently of the backend server.
+- [x] Migrate the current EJS/HTMX/Alpine screens into typed SPA routes and components, starting with login/session bootstrap, dashboard, message/device status, stations/printers, images, orders, and analytics.
+- [x] Replace direct server-rendered fragments with a typed API client targeting `VITE_API_BASE_URL`; centralize auth renewal/logout, request errors, pagination, upload/media URLs, and WebSocket reconnect behavior.
+- [x] Recreate the message bar using the documented realtime envelope and tenant-scoped event reducer. Ensure duplicate events, reconnect replay, unsupported events, and command acknowledgements are handled deterministically.
+- [x] Keep visual behavior consistent with the current admin UI and existing Taroify/UnoCSS direction where practical; use accessible focus, keyboard, loading, error, and empty states.
+- [x] Produce only static output (`dist/`) and configure SPA fallback, immutable asset caching, API origin, WebSocket origin, and media origin independently of the backend server.
 
 **Verification:** run frontend typecheck, unit/component tests, production build, preview smoke tests for login, dashboard, message bar, device command acknowledgement, image/media loading, and WebSocket reconnect.
 
@@ -93,10 +93,10 @@ The three products must not share runtime files, a database directory, or server
 
 **Files:** `miniapp/src/**`, `miniapp/config/**`, `miniapp/project.*`, `miniapp/.env.example`, miniapp tests.
 
-- [ ] Replace any dependency on the Node/EJS server or old MQTT/browser assumptions with the Go `/api/v1` contract.
-- [ ] Keep MQTT device credentials and broker management out of the miniapp; use backend-issued, scoped operations and realtime data.
-- [ ] Add environment-specific API/media origins for development, staging, and production without hardcoding secrets.
-- [ ] Cover login, tenant selection, gallery/order flows, upload/media URLs, command/status views, and offline/retry behavior.
+- [x] Replace any dependency on the Node/EJS server or old MQTT/browser assumptions with the Go `/api/v1` contract.
+- [x] Keep MQTT device credentials and broker management out of the miniapp; use backend-issued, scoped operations and realtime data.
+- [x] Add environment-specific API/media origins for development, staging, and production without hardcoding secrets.
+- [x] Cover login, operator selection, gallery/order flows, upload/media URLs, command/status views, and offline/retry behavior.
 
 **Verification:** run miniapp typecheck/tests and each configured platform build; smoke-test against the local Go backend with disposable data.
 
@@ -114,10 +114,10 @@ The three products must not share runtime files, a database directory, or server
 
 ## Task 7: Final validation and integration
 
-- [ ] Run `git diff --check` and inspect all staged paths; do not stage the four unrelated user modifications or any live data.
-- [ ] Run the full Node legacy test suite until the old preview is retired, the full Go suite, SPA tests/build, and miniapp tests/build.
+- [x] Run `git diff --check` and inspect all staged paths; do not stage the four unrelated user modifications or any live data.
+- [x] Run the full Node legacy test suite until the old preview is retired, the full Go suite, SPA tests/build, and miniapp tests/build.
 - [ ] Run an end-to-end local flow: login → API bootstrap → dashboard → MQTT event → message bar update → command dispatch → command acknowledgement/result → logout.
-- [ ] Verify no package reaches across another product’s source tree at runtime and no secrets are bundled into static assets.
+- [x] Verify no package reaches across another product’s source tree at runtime and no secrets are bundled into static assets.
 - [ ] Provide the user with the deployment artifact locations, contract/version changes, test evidence, migration risks, and the exact remaining cutover gates.
 
 Do not delete the legacy Node implementation, move live data, or merge the Go migration into production until the compatibility and rollback gates above are green.
