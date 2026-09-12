@@ -46,6 +46,10 @@ export class ApiClient {
     return this.request<T>(path, { method: 'GET' })
   }
 
+  async getBlob(path: string): Promise<Blob> {
+    return this.request<Blob>(path, { method: 'GET' }, response => response.blob())
+  }
+
   async post<T>(path: string, body: unknown): Promise<T> {
     return this.request<T>(path, { method: 'POST', body: JSON.stringify(body) })
   }
@@ -62,7 +66,7 @@ export class ApiClient {
     return this.request<T>(path, { method: 'DELETE' })
   }
 
-  private async request<T>(path: string, init: RequestInit): Promise<T> {
+  private async request<T>(path: string, init: RequestInit, parse?: (response: Response) => Promise<T>): Promise<T> {
     const headers = new Headers(init.headers)
     headers.set('accept', 'application/json')
     if (init.body !== undefined) headers.set('content-type', 'application/json')
@@ -70,6 +74,7 @@ export class ApiClient {
     if (token) headers.set('authorization', `Bearer ${token}`)
 
     const response = await this.fetcher(resolveApiUrl(this.options.baseUrl, path), { ...init, headers, credentials: init.credentials ?? 'include' })
+    if (parse && response.ok) return parse(response)
     const raw = await response.text()
     let body: unknown = undefined
     if (raw) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { normalizeOperationsResponse, operationKindLabel, operationStatusLabel } from '../src/operations'
+import { normalizeOperationsResponse, operationKindLabel, operationSettingsFormKey, operationStatusLabel } from '../src/operations'
 
 test('normalizes operation alerts, tickets and username-only assignees', () => {
   const result = normalizeOperationsResponse({
@@ -19,6 +19,11 @@ test('labels operation states and fault kinds', () => {
   assert.equal(operationStatusLabel('in_progress'), '处理中')
   assert.equal(operationKindLabel('offline'), '设备离线')
   assert.equal(operationKindLabel('custom'), 'custom')
+})
+
+test('changes the settings form identity when the selected location changes', () => {
+  assert.notEqual(operationSettingsFormKey('location-a'), operationSettingsFormKey('location-b'))
+  assert.equal(operationSettingsFormKey(''), 'no-location')
 })
 
 test('normalizes per-location operation timing settings', () => {

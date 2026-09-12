@@ -42,6 +42,23 @@ test('ApiClient sends JSON PUT requests with bearer credentials', async () => {
   assert.deepEqual(await request?.json(), { name: 'Studio' })
 })
 
+test('ApiClient downloads binary responses with bearer credentials', async () => {
+  let request: Request | undefined
+  const client = new ApiClient({
+    baseUrl: 'https://api.example.test',
+    token: () => 'session-token',
+    fetcher: async (input, init) => {
+      request = new Request(input, init)
+      return new Response(new Uint8Array([37, 80, 68, 70]), { status: 200, headers: { 'content-type': 'application/pdf' } })
+    },
+  })
+
+  const result = await client.getBlob('/api/v1/operator/operations/attachments/attachment-1')
+
+  assert.equal(request?.headers.get('authorization'), 'Bearer session-token')
+  assert.deepEqual(Array.from(new Uint8Array(await result.arrayBuffer())), [37, 80, 68, 70])
+})
+
 test('ApiClient exposes backend error status and message', async () => {
   const client = new ApiClient({
     baseUrl: 'https://api.example.test',

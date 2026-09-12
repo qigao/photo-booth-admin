@@ -579,13 +579,13 @@ func LinkServiceTicket(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "Source does not match device"})
 			return
 		}
-		locationID, _ = serviceLocation(station)
+		serviceLocationID, _ := serviceLocation(station)
 		custody, err := currentServiceCustody(station)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read device custody"})
 			return
 		}
-		tenantID, locationID, targetID, targetKind, custodyID = station.TenantID, locationID, station.ID, "device", custody.ID
+		tenantID, locationID, targetID, targetKind, custodyID = station.TenantID, serviceLocationID, station.ID, "device", custody.ID
 		deviceID = &station.ID
 		if input.ExpectedCustodyID != custody.ID {
 			c.JSON(http.StatusConflict, gin.H{"error": "Stale device custody"})

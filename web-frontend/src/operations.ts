@@ -111,6 +111,10 @@ export function operationStatusLabel(status: string): string {
   return ({ open: '待处理', acknowledged: '已确认', assigned: '已指派', in_progress: '处理中', resolved: '已解决', closed: '已关闭' } as Record<string, string>)[status] ?? '未知状态'
 }
 
+export function operationSettingsFormKey(locationId: string): string {
+  return locationId || 'no-location'
+}
+
 export function operationKindLabel(kind: string): string {
   return ({ offline: '设备离线', printer: '打印机', camera: '相机', paper: '纸张', upload: '上传' } as Record<string, string>)[kind] ?? (kind || '未知故障')
 }
