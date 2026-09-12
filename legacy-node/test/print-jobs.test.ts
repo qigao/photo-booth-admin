@@ -98,6 +98,37 @@ test('sent attempt is queried with its original ID after timeout and blocks refu
  }finally{f.store.close();}
 });
 
+test('exceptional early refunds require explicit approval and allow one post-refund compensation attempt',()=>{
+ const f=fixture();try{
+  f.store.workflows.simulatePayment(f.actor,f.orderId,{requestKey:randomUUID()});f.store.printJobs.plan(f.actor,f.orderId,2,'Two copies');
+  f.store.telemetry.ingest(f.device,{v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'sim-1',config:'1',printProtocol:1},f.base,'simulation');
+  const first=f.store.printJobs.commands(f.device,'simulation',f.base+100)[0]!;assert.ok(first);assert.equal(f.store.printJobs.forwarded(f.device,'simulation',first,f.base+100),true);
+  const approver=f.store.createUser({email:'early-approver@print.test',passwordHash:'test',workspaceId:f.actor.workspaceId,role:'admin'});
+  const refund=f.store.workflows.requestRefund(f.actor,f.orderId,{requestKey:randomUUID(),amountMinor:1000,reason:'Customer cannot wait',early:true});
+  assert.equal(refund.earlyRefund,1);
+  assert.throws(()=>f.store.workflows.approveRefund(approver,refund.id,true,'Reviewed'),/acknowledge|early/i);
+  f.store.workflows.approveRefund(approver,refund.id,true,'Reviewed early print risk',{acceptEarly:true});
+  assert.equal(f.store.workflows.processSimulatedRefund(f.actor,refund.id,'success').status,'succeeded');
+  const attempt=f.store.printJobs.summary(f.actor.workspaceId,f.orderId)!.attempts[0]!;
+  f.store.telemetry.ingest(f.device,{v:1,id:randomUUID(),type:'fulfillment',orderId:f.orderId,operationId:attempt.id,stage:'print',status:'failed',sequence:1,occurredAt:f.base+200,message:'Paper jam',printedCopies:1,wastedCopies:1},f.base+200,'simulation');
+  const compensation=f.store.printJobs.createCompensation(f.actor,f.orderId,refund.id,randomUUID(),'Customer still wants the missing copy',f.base+300);
+  assert.equal(compensation.status,'queued');assert.equal(compensation.copies,1);
+  assert.equal(f.store.printJobs.createCompensation(f.actor,f.orderId,refund.id,compensation.requestKey,'Customer still wants the missing copy',f.base+301).id,compensation.id);
+  assert.equal(f.store.printJobs.summary(f.actor.workspaceId,f.orderId)!.attempts.length,2);
+  const next=f.store.printJobs.commands(f.device,'simulation',f.base+302)[0]!;assert.equal(next.id,compensation.attemptId);assert.equal(next.copies,1);
+  assert.equal(f.store.printJobs.forwarded(f.device,'simulation',next,f.base+302),true);
+  f.store.telemetry.ingest(f.device,{v:1,id:randomUUID(),type:'fulfillment',orderId:f.orderId,operationId:compensation.attemptId,stage:'print',status:'succeeded',sequence:1,occurredAt:f.base+400,message:'Compensation complete',printedCopies:1,wastedCopies:0},f.base+400,'simulation');
+  assert.equal(f.store.printJobs.summary(f.actor.workspaceId,f.orderId)!.compensation?.status,'succeeded');
+ }finally{f.store.close();}
+});
+
+test('exceptional early refund cannot be used when the print result is already safe',()=>{
+ const f=fixture();try{
+  f.store.workflows.simulatePayment(f.actor,f.orderId,{requestKey:randomUUID()});f.store.printJobs.plan(f.actor,f.orderId,1,'One copy');
+  assert.throws(()=>f.store.workflows.requestRefund(f.actor,f.orderId,{requestKey:randomUUID(),amountMinor:1000,reason:'No risk',early:true}),/only available while print evidence is unresolved/i);
+ }finally{f.store.close();}
+});
+
 test('delivery requires explicit capability, original owner, authorized actor and matching evidence source',()=>{
  const f=fixture();try{
   f.store.workflows.simulatePayment(f.actor,f.orderId,{requestKey:randomUUID()});f.store.printJobs.plan(f.actor,f.orderId,2,'Two copies');

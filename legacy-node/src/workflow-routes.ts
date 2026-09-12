@@ -23,9 +23,10 @@ function responsibilityLocals(store: PlatformStore, actor: User, selected: Workf
     ...responsibility.history.flatMap(event=>[event.actorId,event.assigneeId,event.previousAssigneeId]),
   ].filter((id):id is string=>typeof id==='string');
   const actionEligibility=workflowActionEligibility(store,actor,selected,simulation?.status(selected.deviceId).running===true);
-  const nextStep=orderNextStep({summary:selected,actorId:actor.id,actions:actionEligibility,refundBlockedReason:refundSafetyBlock(store,actor,id)});
+  const refundBlockedReason=refundSafetyBlock(store,actor,id);
+  const nextStep=orderNextStep({summary:selected,actorId:actor.id,actions:actionEligibility,refundBlockedReason});
   return { actionEligibility, nextStep, responsibility, responsibilityCandidates: store.can(actor, 'order.manage', selected.locationId) ? store.orderResponsibility.candidates(actor, id) : [], assignmentDraft: null,
-    actorLabels: store.orderResponsibility.actorLabels(actor,id,actorIds), commands };
+    actorLabels: store.orderResponsibility.actorLabels(actor,id,actorIds), commands, refundBlockedReason };
 }
 
 function queueFilters(query: Record<string, unknown>): Record<string, unknown> {
@@ -67,7 +68,7 @@ export function installWorkflowRoutes(app: Express, store: PlatformStore, simula
       store.orders.get(actor.workspaceId, id, store.scope(actor, 'order.read'));
       const summary = store.workflows.summary(actor.workspaceId, id);
       const refundId = typeof req.body.refundId === 'string' ? req.body.refundId : '';
-      if (['approve', 'reject', 'simulate-refund'].includes(String(req.params.action)) && !summary.refunds.some(refund => refund.id === refundId)) throw new RegistryError(404, 'Refund not found');
+      if (['approve', 'reject', 'simulate-refund', 'compensate'].includes(String(req.params.action)) && !summary.refunds.some(refund => refund.id === refundId)) throw new RegistryError(404, 'Refund not found');
       switch (req.params.action) {
         case 'assign':
           store.orderResponsibility.assign(actor, id, {
@@ -83,12 +84,16 @@ export function installWorkflowRoutes(app: Express, store: PlatformStore, simula
           store.telemetry.fulfillmentCommand(actor, id, req.params.action, req.body.requestKey, req.body.reason, Date.now(), simulation?.status(summary.deviceId).running === true); break;
         case 'request-refund':
           store.workflows.requestRefund(actor, id, { requestKey: req.body.requestKey, amountMinor: Number(req.body.amountMinor), reason: req.body.reason }); break;
+        case 'request-early-refund':
+          store.workflows.requestRefund(actor, id, { requestKey: req.body.requestKey, amountMinor: Number(req.body.amountMinor), reason: req.body.reason, early: true }); break;
         case 'approve': case 'reject':
-          store.workflows.approveRefund(actor, refundId, req.params.action === 'approve', req.body.reason); break;
+          store.workflows.approveRefund(actor, refundId, req.params.action === 'approve', req.body.reason, { acceptEarly: req.body.acceptEarly === 'yes' }); break;
         case 'simulate-payment':
           store.workflows.simulatePayment(actor, id, { requestKey: req.body.requestKey }); break;
         case 'simulate-refund':
           store.workflows.processSimulatedRefund(actor, refundId, req.body.result); break;
+        case 'compensate':
+          store.printJobs.createCompensation(actor, id, refundId, req.body.requestKey, req.body.reason); break;
         default: throw new RegistryError(404, 'Operation not found');
       }
       // An action can remove the last row of a page. Keep filters, restart pagination.

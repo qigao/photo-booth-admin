@@ -30,11 +30,17 @@ export function workflowActionEligibility(store:PlatformStore,actor:User,summary
       store.authorize(actor,'refund.request',summary.locationId);
       if(summary.remainingRefundableMinor<=0)throw new RegistryError(409,'No confirmed balance remains refundable');
     }),
+    'request-early-refund':check(()=>{
+      store.authorize(actor,'refund.request',summary.locationId);
+      if(summary.remainingRefundableMinor<=0)throw new RegistryError(409,'No confirmed balance remains refundable');
+      if(!refundSafetyBlock(store,actor,id))throw new RegistryError(409,'Early refund is only available while print evidence is unresolved');
+    }),
   };
   for(const refund of summary.refunds) actions[`approval-${refund.id}`]=check(()=>{
     store.authorize(actor,'refund.approve',summary.locationId);
     if(refund.requesterId===actor.id)throw new RegistryError(409,'Requester cannot approve their own refund');
     if(refund.status!=='requested')throw new RegistryError(409,'Refund is no longer awaiting approval');
   });
+  for(const refund of summary.refunds) if(refund.earlyRefund===1&&refund.status==='succeeded') actions[`compensation-${refund.id}`]=check(()=>store.printJobs.assertCompensationEligible(actor,id,refund.id));
   return actions;
 }
