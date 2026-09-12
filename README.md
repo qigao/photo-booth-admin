@@ -55,7 +55,7 @@ npm run user:create -- --email admin@example.com --workspace "Frame Studio" --ro
 npm start
 ```
 
-The provisioning command prompts for a hidden password (minimum 12 characters). There are no default credentials. For automation, supply `FRAME_ADMIN_PASSWORD` through the process environment; never pass passwords as command-line arguments. Use `--role viewer` to provision a read-only account. Re-running the command for an existing email fails without changing its credentials.
+The legacy provisioning command prompts for a hidden password (minimum 12 characters). There are no default credentials. For automation, supply `FRAME_ADMIN_PASSWORD` through the process environment; never pass passwords as command-line arguments. Use `--role viewer` to provision a read-only account. Its email-shaped account identifier is legacy rollback behavior only; the new web frontend provisions and logs in with a username. Re-running the command for an existing email fails without changing its credentials.
 
 Open http://127.0.0.1:3000/login. Startup type-checks and builds the server, client script and component CSS automatically. Use `npm run dev` for TypeScript server watch mode and `npm test` for the integration tests.
 

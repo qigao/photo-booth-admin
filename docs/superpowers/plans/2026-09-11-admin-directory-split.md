@@ -104,11 +104,11 @@ The three products must not share runtime files, a database directory, or server
 
 **Files:** `web-frontend/Dockerfile`, `web-backend/Dockerfile`, `miniapp/README.md`, deployment manifests/workflows, root docs.
 
-- [ ] Add separate build/deploy instructions and environment examples for each product. A frontend deployment must never receive backend secrets; a backend deployment must receive MQTT/database/storage/payment secrets only through its server secret mechanism.
+- [x] Add separate build/deploy instructions and environment examples for each product. A frontend deployment receives no backend secrets; backend secrets stay in its server secret mechanism. See `docs/architecture/cutover-runbook.md`.
 - [x] Add backend readiness checks for database, storage configuration, Flowie/MQTT management configuration, and MQTT connection state as separate diagnostics.
-- [ ] Add staged rollout instructions: shadow/dual-read where safe, migrate one API slice at a time, switch SPA/miniapp base URLs, monitor MQTT compatibility, and retain Node rollback until parity gates pass.
-- [ ] Define rollback and data backup/restore procedures before any production schema or MQTT principal migration.
-- [ ] Update CI to run the three package pipelines independently and publish separate artifacts.
+- [x] Add staged rollout instructions: shadow/read-only where safe, migrate one API slice at a time, switch SPA/miniapp base URLs, monitor MQTT compatibility, and retain Node rollback until parity gates pass.
+- [x] Define rollback and data backup/restore procedures before any production schema or MQTT principal migration.
+- [x] Update CI to run the three package pipelines independently and publish separate artifacts.
 
 **Verification:** build each artifact in isolation from a clean checkout, run container/startup checks with disposable credentials, verify frontend-to-backend CORS and WebSocket origin behavior, and document rollback evidence.
 
