@@ -77,6 +77,8 @@ jobs:
             echo "server-only secret name or value was bundled into the frontend artifact"
             exit 1
           fi
+      - name: Build web frontend container
+        run: docker build --build-arg VITE_API_BASE_URL="$VITE_API_BASE_URL" --build-arg VITE_WS_BASE_URL="$VITE_WS_BASE_URL" -t frame-admin-web-frontend:ci .
       - name: Publish web frontend artifact
         uses: actions/upload-artifact@v4
         with:
@@ -98,6 +100,8 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
       - run: go build -trimpath -ldflags="-s -w" -o picimpact-backend ./cmd/server
+      - name: Build web backend container
+        run: docker build -t frame-admin-web-backend:ci .
       - name: Publish web backend artifact
         uses: actions/upload-artifact@v4
         with:

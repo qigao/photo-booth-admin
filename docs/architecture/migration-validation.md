@@ -38,6 +38,9 @@ The deployment, cutover and rollback procedure is in
   `VITE_WS_BASE_URL` build arguments for a static server on a different
   origin; the current explicit-origin build embedded both values and passed
   the server-secret scan.
+- CI also builds the web frontend and Go backend container definitions; the
+  local host has no Docker daemon, so image builds are intentionally verified
+  by the CI runner rather than claimed as local evidence.
 - Clean Git-archive verification passed with independent `npm ci` in
   `miniapp/` and `web-frontend/`, plus an isolated Go build/test/vet in
   `web-backend/`; no root `node_modules`, local database, or binary was used.
