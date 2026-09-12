@@ -27,6 +27,7 @@ import { OperatorsPage } from './OperatorsPage'
 import { LocationsPage } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
 import { ConfigurationPage } from './ConfigurationPage'
+import { sessionBootstrapError } from './session'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
@@ -102,6 +103,13 @@ export function App() {
       setDashboardError('')
       setStationError('')
       setLoading(true)
+      if (!sessionStorage.getItem('frame.session')?.trim()) {
+        setUser(null)
+        setOverview(null)
+        setStations(null)
+        setError('请先登录后访问管理后台')
+        return
+      }
       const result = await client.get<SessionUser>('/api/v1/auth/me')
       setUser(result)
       if (!analyticsRoles.has(result.role ?? '')) {
@@ -128,7 +136,7 @@ export function App() {
       setUser(null)
       setOverview(null)
       setStations(null)
-      setError(cause instanceof ApiError && cause.status === 401 ? '请先登录后访问管理后台' : '后端暂不可用，请稍后重试')
+      setError(sessionBootstrapError(cause))
     } finally {
       setLoading(false)
     }
