@@ -14,6 +14,8 @@ Deploy these units independently: serve `web-frontend/dist/` from the static web
 
 See [the independent deployment boundary](docs/architecture/independent-deployment.md) and [the MQTT upgrade contract](docs/architecture/mqtt-upgrade-contract.md). The Go source was copied from `C:\projects\photo-booth\PicImpact\backend` without its local `.env`, databases, uploads, caches or binaries; that reference checkout is not modified.
 
+For the EU development host, [the Compose deployment guide](deploy/eu/README.md) provides a Git-managed HTTPS edge for `admin.dev.my-photo.xyz` and `api.dev.my-photo.xyz`. It composes only the separately owned web frontend and Go backend; the miniapp remains independently released.
+
 ## Run
 
 ### New independently deployed products

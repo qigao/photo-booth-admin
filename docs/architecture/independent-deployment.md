@@ -39,3 +39,12 @@ The copied Go baseline `/api` paths remain as a rollback alias. The SPA and mini
 2. Build and run `web-backend` in its own workspace; inject `.env.example` values through the server secret manager, expose `/health` and `/ready` through the backend health routing, and do not mount the frontend artifact.
 3. Build `miniapp` independently for each native target; inject only the public HTTPS API origin and configure platform request/image domains separately.
 4. During rollout, point new SPA and miniapp clients at `/api/v1`, monitor `/ready`, `/metrics`, MQTT traces and command outbox depth, and retain the legacy Node service plus `/api` alias until customer API parity and end-to-end rollback evidence are complete.
+
+## EU development convenience stack
+
+The web units can share one EU host while retaining their deployment boundary:
+[`deploy/eu/`](../../deploy/eu/README.md) builds `web-frontend` with public
+API/WebSocket origins, runs `web-backend` with server-only configuration, and
+routes the two public domains through a TLS edge. It does not package or deploy
+`miniapp/`, and it keeps MQTT, Flowie, payment, JWT, and certificate secrets in
+the host-only `deploy/eu/.env` and Docker volumes.
