@@ -112,6 +112,39 @@ func TestLogin(t *testing.T) {
 		assert.Equal(t, http.StatusOK, w.Code)
 	})
 
+	t.Run("Legacy API may use the email-shaped compatibility identifier", func(t *testing.T) {
+		reqBody := map[string]string{
+			"email":       "login",
+			"password":    pw,
+			"tenant_slug": "default",
+		}
+		body, _ := json.Marshal(reqBody)
+		req, _ := http.NewRequest("POST", "/api/auth/login", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+
+	t.Run("Versioned API rejects email-only login", func(t *testing.T) {
+		versioned := gin.New()
+		versioned.POST("/api/v1/auth/login", func(c *gin.Context) {
+			c.Set(versionedAPIContextKey, true)
+			Login(c)
+		})
+		reqBody := map[string]string{
+			"email":       "login",
+			"password":    pw,
+			"tenant_slug": "default",
+		}
+		body, _ := json.Marshal(reqBody)
+		req, _ := http.NewRequest("POST", "/api/v1/auth/login", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+		versioned.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
 	t.Run("Failed Login - Wrong Password", func(t *testing.T) {
 		reqBody := map[string]string{
 			"username":    "login",
@@ -1060,6 +1093,25 @@ func TestCreateUser(t *testing.T) {
 		assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		assert.Equal(t, "store-owner", resp.User.Username)
 		assert.Nil(t, resp.User.MQTT)
+	})
+
+	t.Run("Versioned API rejects email-only member creation", func(t *testing.T) {
+		versioned := gin.New()
+		versioned.POST("/api/v1/auth/users", func(c *gin.Context) {
+			c.Set(versionedAPIContextKey, true)
+			c.Set("user_id", "root-user")
+			c.Set("user_role", "super_admin")
+			c.Set("tenant_id", "def-tenant")
+			CreateUser(c)
+		})
+		reqBody := bytes.NewBufferString(`{"email":"email-only","password":"password123","role":"accountant","target_operator_id":"other-tenant"}`)
+		req, _ := http.NewRequest("POST", "/api/v1/auth/users", reqBody)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		versioned.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "username")
 	})
 
 	t.Run("Tenant admin cannot create accountant", func(t *testing.T) {

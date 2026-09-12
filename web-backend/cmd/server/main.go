@@ -185,6 +185,7 @@ func loopbackOriginAliases(rawOrigin string) []string {
 // handler behavior remain identical during the rollout.
 func installVersionedAPIAlias(r *gin.Engine) {
 	alias := func(c *gin.Context) {
+		api.MarkVersionedAPIRequest(c)
 		originalPath := c.Request.URL.Path
 		originalRawPath := c.Request.URL.RawPath
 		suffix := strings.TrimPrefix(originalPath, "/api/v1")

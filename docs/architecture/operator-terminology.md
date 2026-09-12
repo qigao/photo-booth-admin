@@ -12,5 +12,6 @@ During the migration, these implementation identifiers remain stable for data an
 | Organization scope | 运营商范围 | `tenant_id` | Keep in JWT, realtime filtering, and persisted records for compatibility. |
 | Organization login selector | 运营商标识 | `operator_slug` | New clients send this key; Go still accepts `tenant_slug` from legacy clients. |
 | Organization settings route | 运营商设置 | `/api/v1/operator/settings` | New clients use this route; `/api/v1/tenant/settings` remains a compatibility alias. |
+| Operator member account | 用户名 | `User.Email` (email-shaped compatibility value) | `/api/v1` requires `username`; only the rollback `/api` routes accept email-shaped input during rollout. |
 
 New public response aliases may use `operator`, `operator_id`, `operators`, or `total_operators` alongside the old fields. Clients should prefer the operator names and accept the tenant names during rollout. This vocabulary change does not alter MQTT topics, payment envelopes, authorization scope checks, or stored identifiers.

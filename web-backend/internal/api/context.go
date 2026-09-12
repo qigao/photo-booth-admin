@@ -6,6 +6,19 @@ import (
 	"gorm.io/gorm"
 )
 
+const versionedAPIContextKey = "frame.versioned_api"
+
+// MarkVersionedAPIRequest preserves the public API contract while the
+// versioned router re-enters the legacy route tree internally.
+func MarkVersionedAPIRequest(c *gin.Context) {
+	c.Set(versionedAPIContextKey, true)
+}
+
+func isVersionedAPIRequest(c *gin.Context) bool {
+	value, exists := c.Get(versionedAPIContextKey)
+	return exists && value == true
+}
+
 // TenantDB returns a GORM DB instance scoped to the current tenant and user
 func TenantDB(c *gin.Context) *gorm.DB {
 	db := database.DB

@@ -17,6 +17,7 @@ import (
 
 type CreateUserRequest struct {
 	Username         string `json:"username"`
+	// Email is accepted only by the legacy /api compatibility routes.
 	Email            string `json:"email"`
 	Password         string `json:"password"`
 	Role             string `json:"role" binding:"required"`
@@ -29,6 +30,7 @@ type CreateUserRequest struct {
 
 type UpdateUserRequest struct {
 	Username    *string `json:"username"`
+	// Email is accepted only by the legacy /api compatibility routes.
 	Email       *string `json:"email"`
 	Password    *string `json:"password"`
 	Role        *string `json:"role"`
@@ -126,7 +128,7 @@ func CreateUser(c *gin.Context) {
 		}
 	}
 	identifier := req.Username
-	if strings.TrimSpace(identifier) == "" {
+	if strings.TrimSpace(identifier) == "" && !isVersionedAPIRequest(c) {
 		identifier = req.Email
 	}
 	email, err := normalizeManagedUserEmail(identifier, targetTenantID)
@@ -212,7 +214,11 @@ func UpdateUser(c *gin.Context) {
 
 	updates := map[string]any{}
 	identifier := req.Username
-	if identifier == nil {
+	if identifier == nil && isVersionedAPIRequest(c) && req.Email != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "username is required"})
+		return
+	}
+	if identifier == nil && !isVersionedAPIRequest(c) {
 		identifier = req.Email
 	}
 	if identifier != nil {

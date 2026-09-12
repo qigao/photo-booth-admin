@@ -16,6 +16,7 @@ import (
 )
 
 type LoginRequest struct {
+	// Email is accepted only by the legacy /api compatibility routes.
 	Email        string `json:"email"`
 	Username     string `json:"username"`
 	OperatorSlug string `json:"operator_slug"`
@@ -46,8 +47,12 @@ func Login(c *gin.Context) {
 	}
 
 	identifier := strings.TrimSpace(req.Username)
-	if identifier == "" {
+	if identifier == "" && !isVersionedAPIRequest(c) {
 		identifier = strings.TrimSpace(req.Email)
+	}
+	if identifier == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid credentials"})
+		return
 	}
 	scopeSlug := strings.TrimSpace(req.OperatorSlug)
 	if scopeSlug == "" {
@@ -452,6 +457,8 @@ func UpdateUserRole(c *gin.Context) {
 func UpdateProfile(c *gin.Context) {
 	userID, _ := c.Get("user_id")
 	var req struct {
+		Username string `json:"username"`
+		// Email is accepted only by the legacy /api compatibility routes.
 		Email       string `json:"email"`
 		ContactName string `json:"contact_name"`
 		Phone       string `json:"phone"`
@@ -464,13 +471,21 @@ func UpdateProfile(c *gin.Context) {
 	}
 
 	updates := map[string]interface{}{}
-	if req.Email != "" {
+	username := strings.TrimSpace(req.Username)
+	if username == "" && isVersionedAPIRequest(c) && strings.TrimSpace(req.Email) != "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "username is required"})
+		return
+	}
+	if username == "" && !isVersionedAPIRequest(c) {
+		username = strings.TrimSpace(req.Email)
+	}
+	if username != "" {
 		var user models.User
 		if err := database.DB.First(&user, "id = ?", userID).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
 			return
 		}
-		username := strings.ToLower(strings.TrimSpace(req.Email))
+		username = strings.ToLower(username)
 		if strings.Contains(username, "@") {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "username must not include a domain"})
 			return
