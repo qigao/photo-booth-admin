@@ -26,7 +26,7 @@ The deployment, cutover and rollback procedure is in
 - Root legacy suite: 389 tests passed.
 - Root legacy browser smoke suite: 39 tests passed, including responsive,
   modal, device, payment, settlement and message-flow coverage.
-- Web frontend: 73 tests passed; TypeScript check and Vite production build
+- Web frontend: 74 tests passed; TypeScript check and Vite production build
   passed.
 - Miniapp: 15 tests, TypeScript check, WeChat production build and Alipay
   production build passed.
@@ -47,6 +47,10 @@ The deployment, cutover and rollback procedure is in
   `TestVersionedAPIAliasDoesNotContinueAfterLegacyMiddlewareAborts`; the
   running local proxy smoke at `/api/v1/auth/me` returns HTTP 401 with the
   same single body.
+- Versioned operator requests use `operator_id` for explicit scope and
+  `username` for account identity. The Go alias maps query/body scope keys to
+  internal compatibility fields, while `/api/v1` rejects email-only account
+  login and creation; legacy `/api` fallback behavior remains covered.
 - End-to-end API/WebSocket flow:
   `TestMigratedAdminEndToEndFlow` passes and covers username-only login,
   `/auth/me`, dashboard analytics, authenticated WebSocket bootstrap, a
