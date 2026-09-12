@@ -269,7 +269,7 @@ Limits: this is generated/isolated channel evidence and backend simulation, not 
 
 The unrestricted browser command was reproduced with the installed Chrome executable: 25 of 29 reported cases passed, while four cases timed out during initial navigation or a dependent page load. Each affected file then passed in isolation, including the dealer navigation, overview finance, overview map and order responsibility scenarios. A full serial run with the same executable (`npx tsx --test --test-concurrency=1 legacy-node/test/browser/*.test.ts`) passed all 39 tests in 199 seconds. The default `npm run test:browser` now uses that serial setting; `test:browser:parallel` is retained for contention diagnosis. No product timeout, assertion or behavior was changed.
 
-This establishes a repeatable local browser baseline for the current 41-test suite. It does not close the remaining #38 gates for all role/resource combinations, physical devices, real payment providers, public HTTPS/WSS, external notifications or production recovery targets.
+This establishes a repeatable local browser baseline for the current 42-test suite. It does not close the remaining #38 gates for all role/resource combinations, physical devices, real payment providers, public HTTPS/WSS, external notifications or production recovery targets.
 
 ## Two-dealer role/resource matrix (2026-09-13)
 

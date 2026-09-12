@@ -256,4 +256,6 @@ The focused `business-matrix.test.ts` then passed 1/1 in installed Chrome. Two i
 
 The full default serial installed-Chrome suite after this addition passed **41/41** in 213 seconds. The new test is included in that total; prior 40/40 evidence remains a pre-matrix baseline.
 
+The full default serial installed-Chrome suite after the Service Center matrix passed **42/42** in 219 seconds. This is the current local browser baseline; supplier integration and physical delivery remain outside browser evidence.
+
 The focused `service-center-matrix.test.ts` passed 1/1 in installed Chrome. Two workspaces retain separate warranty, replenishment and repair-ticket records; owner/manager/operations can read their own records, while finance/clerk/viewer/refund approver receive 403, and direct foreign device/ticket/location URLs return 404. This strengthens #48 browser evidence; supplier integration and physical delivery remain open.
