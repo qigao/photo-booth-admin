@@ -34,6 +34,10 @@ The deployment, cutover and rollback procedure is in
 - CI publishes the three deployment outputs independently as `miniapp-packages`,
   `web-frontend-dist`, and `web-backend-linux`; the frontend job also rejects
   server-only secret names in its static artifact.
+- The web frontend Dockerfile accepts public `VITE_API_BASE_URL` and
+  `VITE_WS_BASE_URL` build arguments for a static server on a different
+  origin; the current explicit-origin build embedded both values and passed
+  the server-secret scan.
 - Clean Git-archive verification passed with independent `npm ci` in
   `miniapp/` and `web-frontend/`, plus an isolated Go build/test/vet in
   `web-backend/`; no root `node_modules`, local database, or binary was used.
