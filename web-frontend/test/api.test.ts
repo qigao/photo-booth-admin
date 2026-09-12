@@ -6,6 +6,10 @@ test('resolveApiUrl joins a backend origin and versioned path safely', () => {
   assert.equal(resolveApiUrl('https://api.example.test/', '/api/v1/auth/me'), 'https://api.example.test/api/v1/auth/me')
 })
 
+test('resolveApiUrl hides the Go API prefix behind an admin gateway base path', () => {
+  assert.equal(resolveApiUrl('https://admin.example.test/gateway', '/api/v1/auth/me'), 'https://admin.example.test/gateway/v1/auth/me')
+})
+
 test('ApiClient sends bearer credentials and parses JSON responses', async () => {
   let request: Request | undefined
   const client = new ApiClient({

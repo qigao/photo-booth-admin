@@ -10,6 +10,13 @@ export class ApiError extends Error {
 export function resolveApiUrl(baseUrl: string, path: string): string {
   const base = baseUrl.trim().replace(/\/$/, '')
   const suffix = path.startsWith('/') ? path : `/${path}`
+  // The EU edge exposes the Go API through a neutral same-origin gateway for
+  // embedded browsers which block `/api` before a request reaches the network.
+  // The backend still receives its canonical `/api/...` path after Nginx
+  // rewrites `/gateway/...` internally.
+  if (/\/gateway$/i.test(base) && suffix.startsWith('/api/')) {
+    return `${base}${suffix.slice('/api'.length)}`
+  }
   return `${base}${suffix}`
 }
 

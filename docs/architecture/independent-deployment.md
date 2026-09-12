@@ -12,7 +12,7 @@ The old root Node/EJS application is a migration source and rollback path. It is
 
 ## Server contracts
 
-- Web frontend is deployed to a static host/CDN. `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` are public origins only.
+- Web frontend is deployed to a static host/CDN. `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` are public HTTPS base URLs; a host-specific reverse-proxy path is allowed when it is still public and contains no secrets.
 - Web backend is deployed separately and receives database, storage, payment, Flowie, JWT/OIDC, and MQTT secrets through server-side environment/secret injection.
 - Web backend exposes `/health` for liveness, `/ready` for database/storage/Flowie-management/MQTT readiness, and `/metrics` for low-cardinality operational counters. These endpoints never return secret values. Operator-scoped admin APIs use `/api/v1/operator/*`; legacy `/api/v1/tenant/*` names remain compatibility aliases.
 - Settlement APIs under `/api/v1/operator/settlements` are owned by Go but preserve the legacy admin workflow: confirmed payment/refund evidence becomes an immutable minor-unit ledger, then bills move through draft → reviewed → payable → paid/simulated_paid/settled_zero with independent receipt verification. MQTT device reports are not treated as money.
@@ -44,9 +44,9 @@ The copied Go baseline `/api` paths remain as a rollback alias. The SPA and mini
 
 The web units can share one EU host while retaining their deployment boundary:
 [`deploy/eu/`](../../deploy/eu/README.md) builds `web-frontend` with public
-same-origin API/WebSocket origins for the admin SPA, runs `web-backend` with
-server-only configuration, and routes the two public domains through a TLS
-edge. The public API domain remains separately addressable; the same-origin
-admin proxy is an embedded-browser compatibility path. It does not package or
-deploy `miniapp/`, and it keeps MQTT, Flowie, payment, JWT, and certificate
-secrets in the host-only `deploy/eu/.env` and Docker volumes.
+same-origin `/gateway` API/WebSocket base paths for the admin SPA, runs
+`web-backend` with server-only configuration, and routes the two public domains
+through a TLS edge. The public API domain remains separately addressable; the
+same-origin admin proxy is an embedded-browser compatibility path. It does not
+package or deploy `miniapp/`, and it keeps MQTT, Flowie, payment, JWT, and
+certificate secrets in the host-only `deploy/eu/.env` and Docker volumes.

@@ -13,7 +13,7 @@ npm run dev
 npm run preview
 ```
 
-During `npm run dev`, requests under `/api` and the authenticated WebSocket are proxied to `http://127.0.0.1:8081` by default. Set `VITE_DEV_BACKEND_ORIGIN` to override that local Go address. For a separately deployed static artifact, set the public `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` values shown in `.env.example`; `npm run preview` does not proxy to a backend.
+During `npm run dev`, requests under `/api` and the authenticated WebSocket are proxied to `http://127.0.0.1:8081` by default. Set `VITE_DEV_BACKEND_ORIGIN` to override that local Go address. For a separately deployed static artifact, set the public HTTPS `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` values shown in `.env.example`; a reverse-proxy deployment may use the `/gateway` base path to keep browser-visible requests free of the Go `/api` prefix. `npm run preview` does not proxy to a backend.
 
 The Dockerfile accepts the same public origins as build arguments. When the
 static image is deployed on a different server from the Go API, pass both

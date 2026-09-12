@@ -39,10 +39,12 @@ server {
     return 200 "ok\n";
   }
 
-  # Keep browser traffic same-origin. Some embedded browsers block requests to
-  # an `api` subdomain before they reach the network; the public API domain
-  # below remains available for non-SPA clients.
-  location ^~ /api/ {
+  # Keep browser traffic both same-origin and free of `/api` in the public
+  # path. Some embedded browsers block either an `api` subdomain or `/api`
+  # before a request reaches the network. The public API domain below remains
+  # available for miniapp and non-browser clients.
+  location ^~ /gateway/ {
+    rewrite ^/gateway/(.*)$ /api/$1 break;
     proxy_pass http://backend:8081;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
