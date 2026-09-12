@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/metrics"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
@@ -271,6 +272,9 @@ func (s *Service) Enqueue(tx *gorm.DB, message Message) (EnqueueResult, error) {
 	if err := db.Create(&record).Error; err != nil {
 		return "", fmt.Errorf("create device command outbox message: %w", err)
 	}
+	if tx == nil {
+		s.refreshDepth(db)
+	}
 	return EnqueueCreated, nil
 }
 
@@ -281,6 +285,7 @@ func (s *Service) FlushPending(ctx context.Context, limit int) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	defer s.refreshDepth(nil)
 	select {
 	case s.flushGate <- struct{}{}:
 		defer func() { <-s.flushGate }()
@@ -444,7 +449,11 @@ func (s *Service) failCommand(ctx context.Context, record models.DeviceCommandOu
 		if result.Error != nil {
 			return result.Error
 		}
-		if result.RowsAffected == 0 || s.options.OnFailed == nil {
+		if result.RowsAffected == 0 {
+			return nil
+		}
+		metrics.ObserveCommandCompleted("failed")
+		if s.options.OnFailed == nil {
 			return nil
 		}
 		return s.options.OnFailed(tx, record.MessageID, reason)
@@ -526,6 +535,7 @@ func (s *Service) recordResult(db *gorm.DB, messageID, resultMessageID, status s
 		return fmt.Errorf("record device command result: %w", result.Error)
 	}
 	if result.RowsAffected > 0 {
+		metrics.ObserveCommandCompleted(status)
 		return nil
 	}
 	var current models.DeviceCommandOutbox
@@ -577,7 +587,26 @@ func (s *Service) markApplied(db *gorm.DB, messageID, resultMessageID string) er
 	if result.RowsAffected == 0 {
 		return fmt.Errorf("device command result conflict for message_id %q", messageID)
 	}
+	metrics.ObserveCommandCompleted("applied")
 	return nil
+}
+
+func (s *Service) refreshDepth(db *gorm.DB) {
+	if s == nil {
+		return
+	}
+	if db == nil {
+		db = s.db
+	}
+	if db == nil {
+		return
+	}
+	var depth int64
+	if err := db.Model(&models.DeviceCommandOutbox{}).
+		Where("status IN ?", []string{models.DeviceCommandOutboxPending, models.DeviceCommandOutboxSent}).
+		Count(&depth).Error; err == nil {
+		metrics.SetOutboxDepth(depth)
+	}
 }
 
 func validateMessage(message Message) error {

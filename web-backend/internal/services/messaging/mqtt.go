@@ -16,6 +16,7 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/metrics"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/besscroft/picimpact/backend/internal/services/mqtttrace"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -107,6 +108,7 @@ func (s *MQTTService) Reconnect() error {
 	s.mu.Lock()
 	previousClient := s.client
 	s.connected.Store(false)
+	metrics.SetMQTTConnected(false)
 	s.client = nextClient
 	s.mu.Unlock()
 
@@ -144,6 +146,7 @@ func newMQTTClientOptions(service *MQTTService, broker string) *mqtt.ClientOptio
 			return
 		}
 		log.Printf("MQTT Connected to %s", broker)
+		metrics.SetMQTTConnected(true)
 		if err := service.resubscribeAll(); err != nil {
 			log.Printf("MQTT resubscribe failed: %v", err)
 		}
@@ -154,6 +157,7 @@ func newMQTTClientOptions(service *MQTTService, broker string) *mqtt.ClientOptio
 			return
 		}
 		log.Printf("MQTT Connection lost: %v", err)
+		metrics.SetMQTTConnected(false)
 		service.startNetworkReconnect(err)
 	}
 	return opts
@@ -228,6 +232,7 @@ func (s *MQTTService) setConnected(client mqtt.Client, connected bool) bool {
 		return false
 	}
 	s.connected.Store(connected)
+	metrics.SetMQTTConnected(connected)
 	return true
 }
 
@@ -276,6 +281,7 @@ func (s *MQTTService) PublishContext(ctx context.Context, topic string, payload 
 	if err := waitMQTTToken(ctx, token); err != nil {
 		return classifyPublishError(err)
 	}
+	metrics.ObserveMQTTOutbound()
 	traceDB := database.DB
 	if traceDB != nil {
 		traceDB = traceDB.WithContext(ctx)
@@ -466,10 +472,12 @@ func (s *MQTTService) ReplaceSubscriptions(topics []string, handler func(string,
 func mqttMessageHandler(handler func(string, []byte)) mqtt.MessageHandler {
 	return func(_ mqtt.Client, message mqtt.Message) {
 		payload := append([]byte(nil), message.Payload()...)
+		metrics.ObserveMQTTInbound()
 		if err := mqtttrace.RecordMessage(database.DB, message.Topic(), models.DeviceTopicTraceDirectionInbound, payload); err != nil {
 			log.Printf("MQTT trace record failed direction=inbound topic=%s: %v", message.Topic(), err)
 		}
 		if err := validateInboundMessageExpiry(payload, time.Now()); err != nil {
+			metrics.ObserveMQTTRejected()
 			log.Printf("MQTT inbound message rejected topic=%s: %v", message.Topic(), err)
 			return
 		}

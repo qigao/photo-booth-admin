@@ -1,0 +1,74 @@
+package mqttprotocol
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/besscroft/picimpact/backend/internal/services/devicecommand"
+	"github.com/stretchr/testify/require"
+)
+
+type sharedMQTTFixture struct {
+	Valid struct {
+		CameraEventTopic    string          `json:"camera_event_topic"`
+		TridentEventTopic   string          `json:"trident_event_topic"`
+		CameraCommandTopic  string          `json:"camera_command_topic"`
+		TridentCommandTopic string          `json:"trident_command_topic"`
+		CameraEvent         json.RawMessage `json:"camera_event"`
+		TridentEvent        json.RawMessage `json:"trident_event"`
+		StationCommand      json.RawMessage `json:"station_command"`
+	} `json:"valid"`
+	Expired struct {
+		Message json.RawMessage `json:"message"`
+	} `json:"expired"`
+	InvalidTopics      []string `json:"invalid_topics"`
+	ForeignDomainTopic string   `json:"foreign_domain_topic"`
+}
+
+func loadSharedMQTTFixture(t *testing.T) sharedMQTTFixture {
+	t.Helper()
+	_, currentFile, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	fixturePath := filepath.Join(filepath.Dir(currentFile), "..", "..", "..", "..", "docs", "architecture", "mqtt-fixtures.json")
+	data, err := os.ReadFile(fixturePath)
+	require.NoError(t, err)
+	var fixture sharedMQTTFixture
+	require.NoError(t, json.Unmarshal(data, &fixture))
+	return fixture
+}
+
+func TestSharedMQTTFixtureMatchesGoTopicAndEnvelopeContracts(t *testing.T) {
+	fixture := loadSharedMQTTFixture(t)
+
+	for _, topic := range []string{fixture.Valid.CameraEventTopic, fixture.Valid.TridentEventTopic} {
+		parsed, ok := ParseServiceEventTopic(topic)
+		require.True(t, ok, topic)
+		require.Equal(t, "demo-domain", parsed.DomainID)
+	}
+	for _, topic := range []string{fixture.Valid.CameraCommandTopic, fixture.Valid.TridentCommandTopic} {
+		parsed, ok := ParseDeviceTopic(topic)
+		require.True(t, ok, topic)
+		require.Equal(t, "demo-domain", parsed.DomainID)
+	}
+
+	var command devicecommand.Envelope
+	require.NoError(t, json.Unmarshal(fixture.Valid.StationCommand, &command))
+	require.NoError(t, devicecommand.Validate(command))
+	for _, payload := range []json.RawMessage{fixture.Valid.CameraEvent, fixture.Valid.TridentEvent} {
+		var envelope map[string]any
+		require.NoError(t, json.Unmarshal(payload, &envelope))
+		require.Equal(t, "picimpact.device.v2", envelope["schema"])
+		require.Equal(t, "event", envelope["kind"])
+	}
+
+	for _, topic := range fixture.InvalidTopics {
+		_, deviceOK := ParseDeviceTopic(topic)
+		_, serviceOK := ParseServiceEventTopic(topic)
+		require.False(t, deviceOK || serviceOK, topic)
+	}
+	_, ok := ParseServiceEventTopic(fixture.ForeignDomainTopic)
+	require.True(t, ok)
+}

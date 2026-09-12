@@ -2,10 +2,37 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestRealtimeOriginRequiresAnExactConfiguredOrigin(t *testing.T) {
+	t.Setenv("CORS_ALLOW_ORIGINS", "https://admin.example.com")
+
+	require.True(t, realtimeOriginAllowed(realtimeOriginRequest("https://admin.example.com")))
+	require.False(t, realtimeOriginAllowed(realtimeOriginRequest("https://evil.example.com")))
+	require.False(t, realtimeOriginAllowed(realtimeOriginRequest("https://admin.example.com.attacker.test")))
+	require.False(t, realtimeOriginAllowed(realtimeOriginRequest("https://admin.example.com/path")))
+}
+
+func TestRealtimeOriginDoesNotAllowArbitraryLoopbackPorts(t *testing.T) {
+	t.Setenv("CORS_ALLOW_ORIGINS", "http://localhost:4173")
+	require.True(t, realtimeOriginAllowed(realtimeOriginRequest("http://localhost:4173")))
+	require.False(t, realtimeOriginAllowed(realtimeOriginRequest("http://localhost:5173")))
+}
+
+func TestRealtimeOriginAllowsRequestsWithoutBrowserOrigin(t *testing.T) {
+	require.True(t, realtimeOriginAllowed(httptest.NewRequest("GET", "http://api.example.com/live", nil)))
+}
+
+func realtimeOriginRequest(origin string) *http.Request {
+	request := httptest.NewRequest("GET", "http://api.example.com/live", nil)
+	request.Header.Set("Origin", origin)
+	return request
+}
 
 func TestRealtimeHubSendToUserIsolatesTenantAndUser(t *testing.T) {
 	hub := &realtimeHub{clients: make(map[*realtimeClient]struct{})}

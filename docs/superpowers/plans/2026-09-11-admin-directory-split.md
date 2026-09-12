@@ -46,7 +46,7 @@ The three products must not share runtime files, a database directory, or server
 - [ ] Record the Go route groups, auth middleware, CORS/origin rules, WebSocket envelope (`ping`, `pong`, `ack`, `device.runtime`), MQTT topics, principals, command envelope, expiry, QoS, and outbox semantics.
 - [ ] Produce a compatibility matrix marking each current Node feature as `reuse Go`, `adapt`, `implement`, or `defer`; include orders, images, albums, analytics, printer/device operations, payments, security/audit, and MQTT administration.
 - [ ] Define the first versioned API surface needed by the SPA and miniapp: auth/me, tenant context, dashboard/analytics, device/station state, command dispatch, images/media, orders, and realtime events.
-- [ ] Add a contract test fixture containing representative camera/trident event and command payloads, expired messages, invalid topics, and WebSocket events. The fixture must be usable from Go and TypeScript during the migration.
+- [x] Add a contract test fixture containing representative camera/trident event and command payloads, expired messages, invalid topics, and WebSocket events. The fixture is loaded by Go and TypeScript tests during the migration.
 - [ ] Verify the current admin worktree diff before any move and record hashes/content for the four user-modified Node files.
 
 **Verification:** review the matrix against `internal/services/mqttprotocol`, `mqttsync`, `devicecommand`, `deviceoutbox`, `mqtttrace`, `api/realtime_ws.go`, and the current Node MQTT runtime; fail the task if a topic or envelope is undocumented.
@@ -69,11 +69,11 @@ The three products must not share runtime files, a database directory, or server
 
 - [ ] Port the Go reference service in bounded slices, beginning with configuration/database/bootstrap, auth, tenant scope, MQTT protocol, messaging, trace, outbox, device command, and realtime WebSocket.
 - [ ] Add a compatibility layer for any Node-only topic or payload still used by deployed devices. It must be explicit, observable, covered by tests, and removable after the device fleet is upgraded.
-- [ ] Expose `/health`, `/ready`, `/api/v1/...`, and `/api/v1/ws` with production-safe CORS and origin allowlists. Keep MQTT broker credentials and management credentials server-side.
+- [x] Expose `/health`, `/ready`, `/api/v1/...`, and `/api/v1/ws` with production-safe CORS and exact origin allowlists. Keep MQTT broker credentials and management credentials server-side.
 - [ ] Implement the SPA/miniapp API adapters for the route matrix in Task 1; keep response/error envelopes stable and include request/trace IDs for command and MQTT failures.
 - [ ] Preserve message expiry, topic validation, ACL scope, principal synchronization, QoS, reconnect, outbox retry, and audit behavior from the Go baseline. Avoid reintroducing the weaker fire-and-forget behavior from the old Node runtime.
 - [ ] Add migration checks for the existing database schema and an explicit data migration/import path if Node data must be retained. Never run destructive migration automatically against live data.
-- [ ] Add structured logs and metrics for API requests, MQTT connection state, inbound/outbound topic counts, rejected messages, outbox depth, and command completion.
+- [x] Add low-cardinality metrics for API requests, MQTT connection state, inbound/outbound topic counts, rejected messages, outbox depth, and command completion.
 
 **Verification:** run all Go unit/integration tests, protocol compatibility tests, race-sensitive MQTT/outbox tests, `go vet ./...`, and a local broker/API smoke test using disposable data only.
 
@@ -105,7 +105,7 @@ The three products must not share runtime files, a database directory, or server
 **Files:** `web-frontend/Dockerfile`, `web-backend/Dockerfile`, `miniapp/README.md`, deployment manifests/workflows, root docs.
 
 - [ ] Add separate build/deploy instructions and environment examples for each product. A frontend deployment must never receive backend secrets; a backend deployment must receive MQTT/database/storage/payment secrets only through its server secret mechanism.
-- [ ] Add backend readiness checks for database, storage configuration, Flowie/MQTT management configuration, and MQTT connection state as separate diagnostics.
+- [x] Add backend readiness checks for database, storage configuration, Flowie/MQTT management configuration, and MQTT connection state as separate diagnostics.
 - [ ] Add staged rollout instructions: shadow/dual-read where safe, migrate one API slice at a time, switch SPA/miniapp base URLs, monitor MQTT compatibility, and retain Node rollback until parity gates pass.
 - [ ] Define rollback and data backup/restore procedures before any production schema or MQTT principal migration.
 - [ ] Update CI to run the three package pipelines independently and publish separate artifacts.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -68,25 +69,95 @@ func realtimeOriginAllowed(r *http.Request) bool {
 	if origin == "" {
 		return true
 	}
-	parsed, err := url.Parse(origin)
-	if err != nil {
+	candidate, ok := normalizeRealtimeOrigin(origin)
+	if !ok {
 		return false
 	}
-	originHost := strings.ToLower(parsed.Hostname())
-	requestHost := strings.ToLower(strings.Split(r.Host, ":")[0])
-	if originHost == requestHost {
-		return true
+	for _, allowed := range realtimeAllowedOrigins() {
+		if candidate == allowed {
+			return true
+		}
 	}
-	if originHost == "localhost" || originHost == "127.0.0.1" || requestHost == "localhost" || requestHost == "127.0.0.1" {
-		return true
+	return false
+}
+
+// realtimeAllowedOrigins intentionally mirrors the browser CORS deployment
+// inputs, but compares complete origins. A base-domain suffix is not an
+// authorization boundary: an unrelated subdomain must not open a socket.
+func realtimeAllowedOrigins() []string {
+	values := make([]string, 0, 12)
+	seen := make(map[string]struct{})
+	add := func(raw string) {
+		if normalized, ok := normalizeRealtimeOrigin(raw); ok {
+			if _, exists := seen[normalized]; !exists {
+				seen[normalized] = struct{}{}
+				values = append(values, normalized)
+			}
+		}
 	}
-	baseDomain := strings.TrimSpace(os.Getenv("PUBLIC_BASE_DOMAIN"))
-	baseDomain = strings.TrimPrefix(strings.TrimPrefix(baseDomain, "https://"), "http://")
-	baseDomain = strings.Trim(strings.ToLower(baseDomain), ". /")
-	if baseDomain == "" {
-		return false
+	if explicit := strings.TrimSpace(os.Getenv("CORS_ALLOW_ORIGINS")); explicit != "" {
+		for _, raw := range strings.FieldsFunc(explicit, func(r rune) bool { return r == ',' || r == ';' || r == '\n' }) {
+			add(raw)
+		}
+		return values
 	}
-	return originHost == baseDomain || strings.HasSuffix(originHost, "."+baseDomain)
+	add(os.Getenv("WEBAUTHN_ORIGIN"))
+	if parsed, err := url.Parse(strings.TrimSpace(os.Getenv("WEBAUTHN_ORIGIN"))); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+		for _, host := range []string{"localhost", "127.0.0.1", "[::1]"} {
+			alias := *parsed
+			if host == parsed.Hostname() {
+				continue
+			}
+			if parsed.Port() != "" {
+				alias.Host = host + ":" + parsed.Port()
+			} else {
+				alias.Host = host
+			}
+			add(alias.String())
+		}
+	}
+	for _, key := range []string{"NGINX_ADMIN_SERVER_NAME", "NGINX_API_SERVER_NAME", "NGINX_MSG_SERVER_NAME"} {
+		for _, host := range strings.Fields(strings.TrimSpace(os.Getenv(key))) {
+			add("http://" + host)
+			add("https://" + host)
+		}
+	}
+	if baseDomain := strings.TrimSpace(os.Getenv("PUBLIC_BASE_DOMAIN")); baseDomain != "" {
+		baseDomain = strings.TrimPrefix(strings.TrimPrefix(baseDomain, "https://"), "http://")
+		baseDomain = strings.TrimRight(baseDomain, "/")
+		for _, host := range []string{baseDomain, "admin." + baseDomain, "api." + baseDomain, "msg." + baseDomain} {
+			add("http://" + host)
+			add("https://" + host)
+		}
+	}
+	if len(values) == 0 {
+		add("http://localhost:4173")
+		add("http://127.0.0.1:4173")
+	}
+	return values
+}
+
+func normalizeRealtimeOrigin(raw string) (string, bool) {
+	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(raw), "/"))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "" {
+		return "", false
+	}
+	port := parsed.Port()
+	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+		port = ""
+	}
+	if port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	return scheme + "://" + host, true
 }
 
 func (h *realtimeHub) add(client *realtimeClient) {

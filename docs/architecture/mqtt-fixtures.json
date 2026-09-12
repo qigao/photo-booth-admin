@@ -4,6 +4,37 @@
     "trident_event_topic": "demo-domain/service/station-1/trident/event",
     "camera_command_topic": "demo-domain/groups/group-1/devices/station-1/camera/command",
     "trident_command_topic": "demo-domain/groups/group-1/devices/station-1/trident/command",
+    "camera_event": {
+      "schema": "picimpact.device.v2",
+      "kind": "event",
+      "event_type": "station.status",
+      "event_id": "event-camera-1",
+      "message_id": "event-camera-1",
+      "operation_id": "station-status-1",
+      "correlation_id": "station-1",
+      "causation_id": "station-1",
+      "aggregate_id": "station-1",
+      "generation": "station-runtime-v2",
+      "aggregate_sequence": 1,
+      "status": "online",
+      "expires_at": 1799999999
+    },
+    "trident_event": {
+      "schema": "picimpact.device.v2",
+      "kind": "event",
+      "event_type": "device.command.applied",
+      "event_id": "event-trident-1",
+      "message_id": "event-trident-1",
+      "operation_id": "op-1",
+      "correlation_id": "op-1",
+      "causation_id": "op-1:station-1",
+      "aggregate_id": "op-1",
+      "generation": "station-command-v1",
+      "aggregate_sequence": 1,
+      "command_type": "status_app",
+      "success": true,
+      "expires_at": 1799999999
+    },
     "station_command": {
       "schema": "picimpact.station.command.v1",
       "kind": "command",
@@ -15,7 +46,30 @@
       "aggregate_id": "op-1",
       "generation": "station-command-v1",
       "aggregate_sequence": 1,
-      "payload": {}
+      "payload": {},
+      "expires_at": 1799999999
+    },
+    "websocket_events": [
+      {
+        "type": "device.runtime",
+        "payload": {
+          "operator_id": "operator-1",
+          "device_id": "station-1",
+          "kind": "camera/event",
+          "seen_at": "2026-09-11T08:00:00.000Z",
+          "payload": {"status": "online"}
+        }
+      },
+      {"type": "ack", "payload": {"id": "op-1", "ok": true}},
+      {"type": "ping", "payload": {}}
+    ]
+  },
+  "expired": {
+    "message": {
+      "schema": "picimpact.device.v2",
+      "kind": "event",
+      "event_type": "station.status",
+      "expires_at": 1700000000
     }
   },
   "invalid_topics": [

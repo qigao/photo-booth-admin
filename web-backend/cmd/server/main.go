@@ -18,6 +18,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
 	"github.com/besscroft/picimpact/backend/internal/services/image"
 	"github.com/besscroft/picimpact/backend/internal/services/messaging"
+	"github.com/besscroft/picimpact/backend/internal/services/metrics"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/besscroft/picimpact/backend/internal/services/payment"
 	"github.com/besscroft/picimpact/backend/internal/services/storage"
@@ -204,20 +205,40 @@ func installVersionedAPIAlias(r *gin.Engine) {
 }
 
 func readinessStatus(databaseReady, mqttReady bool) (int, gin.H) {
+	return readinessStatusDetailed(databaseReady, true, true, mqttReady)
+}
+
+func readinessStatusDetailed(databaseReady, storageReady, flowieReady, mqttReady bool) (int, gin.H) {
 	checks := gin.H{
-		"database": map[string]string{"status": "unavailable"},
-		"mqtt":     map[string]string{"status": "disconnected"},
+		"database":          map[string]string{"status": "unavailable"},
+		"storage":           map[string]string{"status": "unavailable"},
+		"flowie_management": map[string]string{"status": "unavailable"},
+		"mqtt":              map[string]string{"status": "disconnected"},
 	}
 	if databaseReady {
 		checks["database"] = map[string]string{"status": "ready"}
 	}
+	if storageReady {
+		checks["storage"] = map[string]string{"status": "ready"}
+	}
+	if flowieReady {
+		checks["flowie_management"] = map[string]string{"status": "configured"}
+	}
 	if mqttReady {
 		checks["mqtt"] = map[string]string{"status": "connected"}
 	}
-	if databaseReady && mqttReady {
+	if databaseReady && storageReady && flowieReady && mqttReady {
 		return 200, gin.H{"status": "ready", "checks": checks}
 	}
 	return 503, gin.H{"status": "not_ready", "checks": checks}
+}
+
+func flowieManagementConfigReady() bool {
+	config, err := flowieconfig.Load(database.ConfigDB)
+	if err != nil {
+		return false
+	}
+	return config.PasswordConfigured && strings.TrimSpace(config.BusinessDomain) != "" && strings.TrimSpace(config.ManagementPrincipal) != ""
 }
 
 func main() {
@@ -336,6 +357,7 @@ func main() {
 
 	// Initialize Gin router
 	r := gin.Default()
+	r.Use(metrics.HTTPMiddleware())
 
 	// CORS middleware
 	r.Use(cors.New(cors.Config{
@@ -349,6 +371,7 @@ func main() {
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{"status": "ok"})
 	})
+	r.GET("/metrics", metrics.Handler)
 	r.GET("/ready", func(c *gin.Context) {
 		databaseReady := false
 		if database.DB != nil {
@@ -356,8 +379,10 @@ func main() {
 				databaseReady = sqlDB.Ping() == nil
 			}
 		}
+		storageReady := storageSvc != nil
+		flowieReady := flowieManagementConfigReady()
 		mqttReady := messaging.GlobalMQTT != nil && messaging.GlobalMQTT.IsConnected()
-		status, body := readinessStatus(databaseReady, mqttReady)
+		status, body := readinessStatusDetailed(databaseReady, storageReady, flowieReady, mqttReady)
 		c.JSON(status, body)
 	})
 

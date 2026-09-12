@@ -363,6 +363,15 @@ func TestReadinessStatusRequiresDatabaseAndMQTT(t *testing.T) {
 	}
 }
 
+func TestReadinessStatusReportsIndependentInfrastructureChecks(t *testing.T) {
+	status, body := readinessStatusDetailed(true, true, false, true)
+	assert.Equal(t, http.StatusServiceUnavailable, status)
+	assert.Equal(t, "ready", body["checks"].(gin.H)["database"].(map[string]string)["status"])
+	assert.Equal(t, "ready", body["checks"].(gin.H)["storage"].(map[string]string)["status"])
+	assert.Equal(t, "unavailable", body["checks"].(gin.H)["flowie_management"].(map[string]string)["status"])
+	assert.Equal(t, "connected", body["checks"].(gin.H)["mqtt"].(map[string]string)["status"])
+}
+
 func bearerTokenForRole(t *testing.T, role string) string {
 	t.Helper()
 
