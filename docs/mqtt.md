@@ -1,5 +1,11 @@
 # MQTT device loop (provisional v1)
 
+> **Legacy rollback runtime only.** The new web frontend, miniapp and Go
+> backend use the canonical contract in
+> [`architecture/mqtt-upgrade-contract.md`](architecture/mqtt-upgrade-contract.md).
+> The `v1/{workspace}/...` topics documented below belong to the retained
+> `legacy-node` runtime and are explicitly rejected by the Go service.
+
 This milestone provides an embedded Aedes broker and a simulator. No physical camera, printer or payment hardware has been integrated. Confirm hardware capabilities before adding operations. Supported operations are capability- and permission-gated; current payment-request and managed-print integration is described in [Customer printing](customer-printing.md).
 
 ## Start simulation from the UI
@@ -82,4 +88,4 @@ Order uplinks and private S3 photo references: [MQTT orders](orders.md).
 
 ## Customer payment and deferred print integration
 
-See [Customer printing](customer-printing.md#payment-request-uplink) for `payment.request`, backend-only payment confirmation, deferred target printers and authenticated S3 manifests. Device-reported payment telemetry does not grant printing entitlement.
+See [Customer printing](customer-printing.md#payment-uplinkdownlink) for the canonical `payment_update` downlink, backend-only payment confirmation, deferred target printers and authenticated S3 manifests. Device-reported payment telemetry does not grant printing entitlement.

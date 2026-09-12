@@ -1,5 +1,10 @@
 # MQTT orders and S3 photos
 
+> **Legacy rollback runtime only.** New products do not publish these
+> `v1/{workspace}/...` topics. Use the canonical Go MQTT contract in
+> [`architecture/mqtt-upgrade-contract.md`](architecture/mqtt-upgrade-contract.md);
+> the Go backend rejects legacy Node topics during the upgrade.
+
 Orders replaces the old event Bookings UI. Order photos reuses the Booth models card grid, with a photo cover and machine/order information on each card. Open a card for full-size previews and photo actions. The list includes order ID, authenticated machine ID/serial, expected/available photo counts, reported payment amount/currency and paid time. Open **Order & photos** for modal details. Device Data links to its filtered orders. Lists default to real device data; simulation stays separate. Dates use Asia/Shanghai. CSV exports the current filtered page (50 rows maximum).
 
 Legacy bookings remain in SQLite for explicit legacy import/history compatibility; they are not converted into machine orders. Browser order creation is disabled (POST /bookings returns 405). Registered device model choices remain available to device management.

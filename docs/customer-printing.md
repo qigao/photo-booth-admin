@@ -7,7 +7,7 @@ User scope (2026-09-11): device/payment operations use MQTT, referencing PicImpa
 - Per-device web settings: mode immediate/deferred, copies, printer enabled. Snapshot mode/copies/operator when the order is first ingested; settings never rewrite sold orders. Old orders retain immediate behavior.
 - Immediate confirmation uses the existing durable print job; deferred confirmation creates no executable attempt until a customer has claimed the album, all reported photo keys are present, and selects an enabled same-dealer printer by its QR code.
 - Customer sessions are separate opaque, hashed and expiring tokens backed by permanent customer accounts. Album association uses a short-lived single-use random QR claim, issued only by an authorized operator. GET/preview does not consume a claim. Explicit POST associates it atomically with one customer. Printer QR selects a target, never grants an album or payment entitlement.
-- Customer can view associated S3 albums and request simulated Alipay/WeChat/PayPal payment. Read the immutable stored order amount/currency and dealer merchant on the backend; payment requests cannot override them. When a pricing package exists, the reported order must match it. Unconfigured demonstration orders retain their simulated MQTT order amount; this is not a real payment pricing authority. Payment requests enter a durable queue and are processed through an internal MQTT publication inaccessible to device clients. Device MQTT payment.request only requests payment; it cannot confirm funds.
+- Customer can view associated S3 albums and request simulated Alipay/WeChat/PayPal payment. Read the immutable stored order amount/currency and dealer merchant on the backend; payment requests cannot override them. When a pricing package exists, the reported order must match it. Unconfigured demonstration orders retain their simulated MQTT order amount; this is not a real payment pricing authority. Payment requests enter a durable queue and are processed by the Go payment transition. Confirmed provider/simulation state is delivered to the source camera through the canonical `picimpact.payment.v1` `payment_update` envelope; device reports never confirm funds.
 - Reuse existing PrintJobStore attempts, result sequencing, refund holds, remaining-copy accounting and unknown-result querying. Target printer is a separate field from source booth. The target ownership epoch and location are captured and rechecked. Same-dealer printing only; cross-dealer settlement is outside scope.
 - A customer print request is idempotent and consumes one initial print entitlement. Another scan cannot create duplicate attempts; partial/failed/unknown recovery remains an authorized admin workflow. Refund hold, deletion, incomplete photos, disabled/transferred printer and insufficient payment prevent dispatch.
 - Print material endpoints require the actual target device credential or active simulation lease. Private photo keys/signatures and MQTT credentials never appear in public QR data. Recheck authorization after async S3 reads/signing. Retain source attribution and no real-money claims.
@@ -16,7 +16,7 @@ User scope (2026-09-11): device/payment operations use MQTT, referencing PicImpa
 ## Implementation plan
 
 - [x] Domain: migration29, CustomerPrintStore, immutable mode snapshots, customer claims/payments, PrintJobStore deferred release/target routing and material authorization. Tests cover ownership, replay, frozen settings, amount/provider binding, refunds/deletion, target receipts and legacy behavior.
-- [x] MQTT: durable payment request queue published internally, reauthorize then confirm in transaction; add device payment.request and daemon integration. Actual broker integration tests ensure devices cannot publish trusted payment events and replay produces one payment/job.
+- [x] MQTT: durable payment request queue processed by Go, reauthorized before the transaction, and delivered through the canonical camera command topic with `payment_update`; canonical device application/failure results close the outbox idempotently. Actual broker integration tests ensure device reports cannot create trusted payment state and replay produces one payment/job.
 - [x] UI/HTTP: native modal print settings and QR issuance from device/order pages; mobile customer session, album claim, gallery/payment, printer QR and purchased-album selection. CSRF/origin/rate limits, scoped reads and accessible responsive dialogs. qrcode 1.5.4 creates local SVG QR codes.
 - [x] Verification: backend/build/full-browser, actual mobile browser flow, independent review and migration rehearsal. Issue/PR based directly on main; track native acceptance and publishing explicitly. No PicImpact business files are modified.
 
@@ -48,15 +48,52 @@ The mobile browser entry `/customer` creates an independent customer session; it
 4. The selected printer receives `print.execute` through its existing authenticated MQTT commands topic. Deferred commands include a relative `manifestPath`. A device fetches that path using HTTP Basic authentication with its device ID and current credential (or active simulator lease). Production transport must use HTTPS. The response contains short-lived private S3 URLs; neither the QR nor the MQTT command carries a broker password or permanent S3 credential.
 5. The printer reports progress/results using the existing operation ID and monotonic sequence. Backend state distinguishes command dispatch, unknown outcomes, partial output and confirmed success. A second customer scan cannot issue another initial attempt; authorized recovery uses the existing remaining-copy workflow.
 
-### Payment request uplink
+### Payment uplink/downlink
 
-Use the already authenticated device's exact `v1/{workspaceId}/devices/{deviceId}/events` topic, QoS 1, not retained:
+The customer browser or miniapp sends only `requestKey` to the Go HTTP API at
+`/api/v1/customer/albums/:id/payment`. It does not publish MQTT messages and
+cannot provide an amount, currency, merchant, transaction ID or trusted result.
+The request is persisted as `pending`; a duplicate key replays the same request
+and a conflicting order/provider binding is rejected.
+
+After a verified provider callback, or an explicitly labelled backend simulation,
+the Go payment transition writes the authoritative payment state and publishes
+the device notification using the canonical PicImpact command topic:
+`{domain}/groups/{group}/devices/{device}/camera/command`.
+The downlink uses the `picimpact.payment.v1` envelope and the durable outbox:
 
 ```json
-{"v":1,"id":"9d6d1247-3252-4090-a84d-039d99555d12","type":"payment.request","orderId":"3d75196a-e4b4-494a-b390-e60849076ddf","provider":"wechat","requestKey":"c605a31a-49b7-4a18-a1ac-cef022c09072"}
+{
+  "schema": "picimpact.payment.v1",
+  "kind": "event",
+  "type": "payment_update",
+  "message_id": "payment:payment-1:success",
+  "operation_id": "payment:payment-1",
+  "correlation_id": "order-1",
+  "causation_id": "provider:wechat:transaction-1",
+  "aggregate_id": "payment-1",
+  "generation": "payment-v1",
+  "aggregate_sequence": 1,
+  "payload": {
+    "payment_id": "payment-1",
+    "order_id": "order-1",
+    "status": "success",
+    "amount": 12.5,
+    "provider": "wechat",
+    "transaction_id": "transaction-1"
+  }
+}
 ```
 
-`provider` is `alipay`, `wechat`, or `paypal`. Keep `requestKey` stable across retries. Scope comes from the authenticated device, and the request cannot supply an amount, currency, merchant or trusted payment result. Existing `payment` telemetry remains an untrusted device report. Only the internal backend payment processor confirms the simulated channel receipt and creates the print job transactionally. Pending requests survive restart; internal `v1/internal/payment/events` publications are inaccessible to device clients.
+The device reports application/failed results back through the canonical event
+topic `{domain}/service/{client}/camera/event` (or `trident/event`) using the
+`picimpact.device.v2` event envelope. `payment.complete.applied` and
+`payment.failed` carry the command `causation_id` and result `message_id`; the
+backend checks both against the outbox and closes the command exactly once.
+Device reports never create money or confirm a payment on their own. The old
+Node topics `v1/{workspace}/devices/{device}/events|commands` and the former
+`v1/internal/payment/events` bridge are not part of this upgrade and remain
+rejected.
 
 ### Integration still required for a real mini-program
 
