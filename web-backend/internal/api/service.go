@@ -125,6 +125,11 @@ func listServiceRecords(c *gin.Context, detail bool) error {
 			"device_id": station.ID, "device_name": station.Name, "device_serial": station.Serial, "location_id": locationID, "location_name": locationName,
 			"model": station.Type, "source": source, "current": true, "warranty": warranty, "warranty_status": warrantyStatus(warranty, time.Now().UTC()),
 		}
+		links, candidates, err := serviceTicketContext(c, station.TenantID, locationID, "device", station.ID, station.ID, source)
+		if err != nil {
+			return err
+		}
+		device["ticket_links"], device["ticket_candidates"] = links, candidates
 		devices = append(devices, device)
 		if detail && station.ID == deviceFilter {
 			stationCopy, deviceCopy := station, device
@@ -149,7 +154,15 @@ func listServiceRecords(c *gin.Context, detail bool) error {
 		if err := database.DB.Where("request_id = ?", request.ID).Order("created_at ASC").Find(&events).Error; err != nil {
 			return err
 		}
-		requests = append(requests, gin.H{"id": request.ID, "tenant_id": request.TenantID, "location_id": request.LocationID, "device_id": request.DeviceID, "model": request.Model, "source": request.Source, "paper": request.Paper, "ribbon": request.Ribbon, "reason": request.Reason, "status": request.Status, "revision": request.Revision, "created_at": request.CreatedAt, "updated_at": request.UpdatedAt, "history": events})
+		deviceID := ""
+		if request.DeviceID != nil {
+			deviceID = *request.DeviceID
+		}
+		links, candidates, err := serviceTicketContext(c, request.TenantID, request.LocationID, "request", request.ID, deviceID, request.Source)
+		if err != nil {
+			return err
+		}
+		requests = append(requests, gin.H{"id": request.ID, "tenant_id": request.TenantID, "location_id": request.LocationID, "device_id": request.DeviceID, "model": request.Model, "source": request.Source, "paper": request.Paper, "ribbon": request.Ribbon, "reason": request.Reason, "status": request.Status, "revision": request.Revision, "created_at": request.CreatedAt, "updated_at": request.UpdatedAt, "history": events, "ticket_links": links, "ticket_candidates": candidates})
 	}
 	if detail {
 		if detailStation != nil {
@@ -176,8 +189,50 @@ func writeServiceDevice(c *gin.Context, station models.Station, source string, d
 	if err := database.DB.Where("tenant_id = ? AND device_id = ? AND source = ?", station.TenantID, station.ID, source).Order("revision DESC").Find(&history).Error; err != nil {
 		return err
 	}
+	links, candidates, err := serviceTicketContext(c, station.TenantID, strings.TrimSpace(station.Location), "device", station.ID, station.ID, source)
+	if err != nil {
+		return err
+	}
+	device["ticket_links"], device["ticket_candidates"] = links, candidates
 	c.JSON(http.StatusOK, gin.H{"source": source, "locations": orderedServiceLocations(locations), "device": device, "devices": []gin.H{device}, "device_total": 1, "warranty_history": history, "warranty_total": len(history), "requests": requests, "total": len(requests), "page": 1, "page_size": 50})
 	return nil
+}
+
+func serviceTicketContext(c *gin.Context, tenantID, locationID, targetKind, targetID, deviceID, source string) ([]gin.H, []gin.H, error) {
+	links := []gin.H{}
+	candidates := []gin.H{}
+	if !database.DB.Migrator().HasTable(&models.OperationTicket{}) {
+		return links, candidates, nil
+	}
+	ticketQuery := operationTenantQuery(c, database.DB.Model(&models.OperationTicket{})).Where("location_id = ? AND source = ?", locationID, source)
+	if deviceID != "" {
+		ticketQuery = ticketQuery.Where("device_id = ?", deviceID)
+	}
+	var tickets []models.OperationTicket
+	if err := ticketQuery.Order("created_at DESC").Limit(100).Find(&tickets).Error; err != nil {
+		return nil, nil, err
+	}
+	for _, ticket := range tickets {
+		candidates = append(candidates, gin.H{"id": ticket.ID, "title": ticket.Title, "status": ticket.Status})
+	}
+	if !database.DB.Migrator().HasTable(&models.ServiceTicketLink{}) {
+		return links, candidates, nil
+	}
+	var records []models.ServiceTicketLink
+	if err := database.DB.Where("tenant_id = ? AND location_id = ? AND source = ? AND target_kind = ? AND target_id = ?", tenantID, locationID, source, targetKind, targetID).Order("created_at DESC").Find(&records).Error; err != nil {
+		return nil, nil, err
+	}
+	for _, record := range records {
+		var ticket models.OperationTicket
+		if err := operationTenantQuery(c, database.DB.Model(&models.OperationTicket{})).Where("id = ?", record.TicketID).First(&ticket).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return nil, nil, err
+		}
+		links = append(links, gin.H{"id": record.ID, "ticket_id": ticket.ID, "title": ticket.Title, "status": ticket.Status, "target_kind": record.TargetKind, "target_id": record.TargetID, "revision": record.Revision, "created_at": record.CreatedAt})
+	}
+	return links, candidates, nil
 }
 
 type serviceWarrantyInput struct {
@@ -376,4 +431,94 @@ func UpdateServiceRequestStatus(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, request)
+}
+
+func LinkServiceTicket(c *gin.Context) {
+	if !canManageService(c.GetString("user_role")) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+	var input struct {
+		DeviceID         string `json:"device_id"`
+		RequestID        string `json:"request_id"`
+		TicketID         string `json:"ticket_id" binding:"required"`
+		Source           string `json:"source" binding:"required"`
+		ExpectedRevision int    `json:"expected_revision"`
+		Reason           string `json:"reason" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid service ticket link"})
+		return
+	}
+	input.DeviceID, input.RequestID, input.TicketID, input.Source, input.Reason = strings.TrimSpace(input.DeviceID), strings.TrimSpace(input.RequestID), strings.TrimSpace(input.TicketID), strings.TrimSpace(input.Source), strings.TrimSpace(input.Reason)
+	if (input.DeviceID == "") == (input.RequestID == "") || !serviceSource(input.Source) || input.TicketID == "" || input.Reason == "" || len(input.Reason) > 1000 || input.ExpectedRevision < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Choose exactly one service target and provide a reason"})
+		return
+	}
+	tenantID, locationID, targetID, targetKind, currentRevision := "", "", "", "", 0
+	var deviceID *string
+	if input.DeviceID != "" {
+		var station models.Station
+		if err := operationTenantQuery(c, database.DB.Model(&models.Station{})).Where("id = ? AND deleted_at IS NULL", input.DeviceID).First(&station).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Device not found"})
+			return
+		}
+		if serviceSourceForStation(station) != input.Source {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Source does not match device"})
+			return
+		}
+		tenantID, locationID, targetID, targetKind = station.TenantID, strings.TrimSpace(station.Location), station.ID, "device"
+		deviceID = &station.ID
+		warranty, err := latestServiceWarranty(tenantID, station.ID, input.Source)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read warranty revision"})
+			return
+		}
+		if warranty != nil {
+			currentRevision = warranty.Revision
+		}
+	} else {
+		var request models.ServiceRequest
+		if err := operationTenantQuery(c, database.DB.Model(&models.ServiceRequest{})).Where("id = ?", input.RequestID).First(&request).Error; err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Service request not found"})
+			return
+		}
+		if request.Source != input.Source {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Source does not match request"})
+			return
+		}
+		tenantID, locationID, targetID, targetKind, currentRevision = request.TenantID, request.LocationID, request.ID, "request", request.Revision
+		deviceID = request.DeviceID
+	}
+	if input.ExpectedRevision != currentRevision {
+		c.JSON(http.StatusConflict, gin.H{"error": "Stale service revision"})
+		return
+	}
+	var ticket models.OperationTicket
+	ticketQuery := operationTenantQuery(c, database.DB.Model(&models.OperationTicket{})).Where("id = ? AND location_id = ? AND source = ?", input.TicketID, locationID, input.Source)
+	if deviceID != nil {
+		ticketQuery = ticketQuery.Where("device_id = ?", *deviceID)
+	}
+	if err := ticketQuery.First(&ticket).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Ticket not found for this service context"})
+		return
+	}
+	link := models.ServiceTicketLink{TenantID: tenantID, LocationID: locationID, TargetKind: targetKind, TargetID: targetID, DeviceID: deviceID, Source: input.Source, TicketID: ticket.ID, Revision: currentRevision, Reason: input.Reason, CreatedByID: c.GetString("user_id")}
+	if database.DB.Migrator().HasTable(&models.ServiceTicketLink{}) {
+		var existing models.ServiceTicketLink
+		if err := database.DB.Where("tenant_id = ? AND target_kind = ? AND target_id = ? AND ticket_id = ? AND source = ?", tenantID, targetKind, targetID, ticket.ID, input.Source).First(&existing).Error; err == nil {
+			c.JSON(http.StatusOK, gin.H{"id": existing.ID, "ticket_id": ticket.ID, "title": ticket.Title, "status": ticket.Status, "target_kind": targetKind, "target_id": targetID, "revision": existing.Revision, "created_at": existing.CreatedAt})
+			return
+		}
+	}
+	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&link).Error; err != nil {
+			return err
+		}
+		return recordOperationAudit(tx, c, tenantID, "service_ticket_linked", link.ID, input.Reason)
+	}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to link service ticket"})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"id": link.ID, "ticket_id": ticket.ID, "title": ticket.Title, "status": ticket.Status, "target_kind": targetKind, "target_id": targetID, "revision": link.Revision, "created_at": link.CreatedAt})
 }

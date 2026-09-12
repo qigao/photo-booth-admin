@@ -441,6 +441,7 @@ func main() {
 				admin.POST("/service/warranties", api.RoleMiddleware("admin", "super_admin"), api.SaveServiceWarranty)
 				admin.POST("/service/requests", api.RoleMiddleware("admin", "super_admin"), api.CreateServiceRequest)
 				admin.PATCH("/service/requests/:id/status", api.RoleMiddleware("admin", "super_admin"), api.UpdateServiceRequestStatus)
+				admin.POST("/service/tickets", api.RoleMiddleware("admin", "super_admin"), api.LinkServiceTicket)
 				admin.GET("/supplies", api.RoleMiddleware("admin", "super_admin"), api.ListSupplyRecords)
 				admin.POST("/supplies/profiles", api.RoleMiddleware("admin", "super_admin"), api.SaveSupplyProfile)
 				admin.POST("/supplies/stock", api.RoleMiddleware("admin", "super_admin"), api.AdjustSupplyStock)

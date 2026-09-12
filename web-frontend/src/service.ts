@@ -23,7 +23,12 @@ export type ServiceDevice = {
   current: boolean
   warranty: ServiceWarranty | null
   warranty_status: 'unknown' | 'upcoming' | 'active' | 'expired' | string
+  ticket_links: ServiceTicketLink[]
+  ticket_candidates: ServiceTicket[]
 }
+
+export type ServiceTicket = { id: string; title: string; status: string }
+export type ServiceTicketLink = { id: string; ticket_id: string; title: string; status: string; target_kind: string; target_id: string; revision: number; created_at: string }
 
 export type ServiceRequest = {
   id: string
@@ -39,6 +44,8 @@ export type ServiceRequest = {
   created_at: string
   updated_at: string
   history: Array<{ action: string; status: string; reason: string; reference?: string; created_at: string }>
+  ticket_links: ServiceTicketLink[]
+  ticket_candidates: ServiceTicket[]
 }
 
 export type ServiceLocation = { id: string; name: string }
@@ -61,8 +68,18 @@ function normalizeDevices(value: unknown): ServiceDevice[] {
   if (!Array.isArray(value)) return []
   return value.flatMap(item => {
     if (!isRecord(item) || typeof item.device_id !== 'string' || !item.device_id.trim()) return []
-    return [{ device_id: item.device_id, device_name: text(item.device_name), device_serial: text(item.device_serial), location_id: text(item.location_id), location_name: text(item.location_name), model: text(item.model), source: text(item.source), current: item.current === true, warranty: normalizeWarranty(item.warranty), warranty_status: text(item.warranty_status) || 'unknown' }]
+    return [{ device_id: item.device_id, device_name: text(item.device_name), device_serial: text(item.device_serial), location_id: text(item.location_id), location_name: text(item.location_name), model: text(item.model), source: text(item.source), current: item.current === true, warranty: normalizeWarranty(item.warranty), warranty_status: text(item.warranty_status) || 'unknown', ticket_links: normalizeTicketLinks(item.ticket_links), ticket_candidates: normalizeTicketCandidates(item.ticket_candidates) }]
   })
+}
+
+function normalizeTicketCandidates(value: unknown): ServiceTicket[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(item => isRecord(item) && typeof item.id === 'string' && typeof item.title === 'string' ? [{ id: item.id, title: item.title, status: text(item.status) }] : [])
+}
+
+function normalizeTicketLinks(value: unknown): ServiceTicketLink[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(item => isRecord(item) && typeof item.id === 'string' && typeof item.ticket_id === 'string' ? [{ id: item.id, ticket_id: item.ticket_id, title: text(item.title), status: text(item.status), target_kind: text(item.target_kind), target_id: text(item.target_id), revision: typeof item.revision === 'number' ? item.revision : 0, created_at: text(item.created_at) }] : [])
 }
 
 function normalizeRequests(value: unknown): ServiceRequest[] {
@@ -70,7 +87,7 @@ function normalizeRequests(value: unknown): ServiceRequest[] {
   return value.flatMap(item => {
     if (!isRecord(item) || typeof item.id !== 'string' || !item.id.trim() || typeof item.status !== 'string') return []
     const history = Array.isArray(item.history) ? item.history.flatMap(event => isRecord(event) && typeof event.action === 'string' && typeof event.status === 'string' ? [{ action: event.action, status: event.status, reason: text(event.reason), ...(typeof event.reference === 'string' ? { reference: event.reference } : {}), created_at: text(event.created_at) }] : []) : []
-    return [{ id: item.id, location_id: text(item.location_id), ...(typeof item.device_id === 'string' ? { device_id: item.device_id } : {}), model: text(item.model), source: text(item.source), paper: typeof item.paper === 'number' ? item.paper : 0, ribbon: typeof item.ribbon === 'number' ? item.ribbon : 0, reason: text(item.reason), status: item.status, revision: typeof item.revision === 'number' ? item.revision : 0, created_at: text(item.created_at), updated_at: text(item.updated_at), history }]
+    return [{ id: item.id, location_id: text(item.location_id), ...(typeof item.device_id === 'string' ? { device_id: item.device_id } : {}), model: text(item.model), source: text(item.source), paper: typeof item.paper === 'number' ? item.paper : 0, ribbon: typeof item.ribbon === 'number' ? item.ribbon : 0, reason: text(item.reason), status: item.status, revision: typeof item.revision === 'number' ? item.revision : 0, created_at: text(item.created_at), updated_at: text(item.updated_at), history, ticket_links: normalizeTicketLinks(item.ticket_links), ticket_candidates: normalizeTicketCandidates(item.ticket_candidates) }]
   })
 }
 

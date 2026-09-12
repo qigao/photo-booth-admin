@@ -174,6 +174,7 @@ func Migrate() error {
 		&models.ServiceWarranty{},
 		&models.ServiceRequest{},
 		&models.ServiceRequestEvent{},
+		&models.ServiceTicketLink{},
 		&models.SupplyProfile{},
 		&models.SupplyInventory{},
 		&models.SupplyLoad{},
