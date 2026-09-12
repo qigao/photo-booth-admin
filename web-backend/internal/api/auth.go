@@ -161,6 +161,7 @@ func GetCurrentUser(c *gin.Context) {
 func authUserResponse(user models.User) gin.H {
 	resp := gin.H{
 		"id":                       user.ID,
+		"username":                 usernameFromStoredIdentifier(user.Email),
 		"email":                    user.Email,
 		"tenant_id":                user.TenantID,
 		"operator_id":              user.TenantID,
@@ -174,6 +175,16 @@ func authUserResponse(user models.User) gin.H {
 		resp["mqtt"] = sanitizeMQTTPrincipal(user.MQTT)
 	}
 	return resp
+}
+
+// usernameFromStoredIdentifier exposes the new account vocabulary while the
+// existing email-shaped storage value remains available to legacy clients.
+func usernameFromStoredIdentifier(identifier string) string {
+	value := strings.TrimSpace(identifier)
+	if at := strings.Index(value, "@"); at > 0 {
+		return value[:at]
+	}
+	return value
 }
 
 func GetCurrentUserMQTTCredentials(c *gin.Context) {

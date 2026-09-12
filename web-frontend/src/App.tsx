@@ -36,6 +36,7 @@ const stationRoles = new Set(['admin', 'super_admin'])
 
 type SessionUser = {
   id?: string
+  username?: string
   email?: string
   role?: string
   operator_id?: string
@@ -192,7 +193,7 @@ export function App() {
   const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const canReadSettlements = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
-  const displayUsername = usernameFromStoredIdentifier(user?.email ?? '')
+  const displayUsername = usernameFromStoredIdentifier(user?.username ?? user?.email ?? '')
   const printSettingsDeviceId = route === 'customer-print-settings' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const deviceDetailId = route === 'devices' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
   const supplyDeviceId = route === 'supplies' && window.location.pathname.split('/').includes('devices') ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''

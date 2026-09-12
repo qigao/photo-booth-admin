@@ -157,6 +157,7 @@ func TestLogin(t *testing.T) {
 		assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 		user, _ := resp["user"].(map[string]any)
 		assert.Equal(t, "operator@my-photo.xyz", user["email"])
+		assert.Equal(t, "operator", user["username"])
 		assert.Equal(t, "dev-tenant", user["tenant_id"])
 	})
 
@@ -455,6 +456,7 @@ func TestAuthMiddlewareAcceptsCookieToken(t *testing.T) {
 	var resp map[string]any
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "cookie-user@example.com", resp["email"])
+	assert.Equal(t, "cookie-user", resp["username"])
 }
 
 func TestGetCurrentUserRejectsStaleCookieSession(t *testing.T) {
@@ -628,6 +630,7 @@ func TestGetCurrentUser(t *testing.T) {
 	var resp map[string]interface{}
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "me@test.com", resp["email"])
+	assert.Equal(t, "me", resp["username"])
 	assert.NotContains(t, resp, "mqtt")
 
 	var principalCount int64
