@@ -76,3 +76,32 @@ test('order operations render scoped modals and enforce refund separation, CSRF 
     assert.equal((await request(`/orders/operations/${simulated}`,undefined,true)).status,403);
   } finally { await new Promise<void>(resolve=>server.close(()=>resolve())); store.close(); }
 });
+
+test('order operations expose explicit early-refund acknowledgement and one compensation modal', async () => {
+  const store = new PlatformStore(':memory:'), workspace = store.createWorkspace('Early refund dealer');
+  const owner = store.createUser({email:'early-owner@test.com',passwordHash:'unused',workspaceId:workspace.id,role:'admin'});
+  const approver = store.createUser({email:'early-reviewer@test.com',passwordHash:'unused',workspaceId:workspace.id,role:'admin'});
+  const location = store.devices.addLocation(owner,{name:'Early shop'}), device = store.devices.register(owner,{name:'Early booth',serial:'EARLY-WORKFLOW',model:'Mini',locationId:location.id});
+  const now = Date.now(), orderId = randomUUID();
+  store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'order',orderId,transactionId:randomUUID(),amountMinor:2000,currency:'CNY',paidAt:now,photoCount:0,photos:[]},now,'simulation');
+  store.workflows.simulatePayment(owner,orderId,{requestKey:randomUUID()},now+1); store.printJobs.plan(owner,orderId,2,'Two copies',now+2);
+  store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'heartbeat',availability:'available',health:'healthy',firmware:'sim',config:'1',printProtocol:1},now+3,'simulation');
+  const sent = store.printJobs.commands(device,'simulation',now+4)[0]!; store.printJobs.forwarded(device,'simulation',sent,now+4);
+  const server = createApp({store}).listen(0,'127.0.0.1'); await once(server,'listening'); const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const ownerSession = store.createSession(owner.id), reviewerSession = store.createSession(approver.id);
+  const request = (path:string, body?:Record<string,string>, reviewer=false) => { const auth=reviewer?reviewerSession:ownerSession; return fetch(base+path,{redirect:'manual',method:body?'POST':'GET',headers:{Cookie:`frame_session=${auth.token}`,...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{})},body:body?new URLSearchParams({_csrf:auth.csrf,...body}):undefined}); };
+  try {
+    let html = await (await request(`/orders/operations/${orderId}`)).text(); assert.match(html,/Request exceptional early refund/);
+    const refundResponse = await request(`/orders/operations/${orderId}/request-early-refund`,{requestKey:randomUUID(),amountMinor:'1000',reason:'Customer cannot wait'}); assert.equal(refundResponse.status,303);
+    const refund = store.workflows.summary(workspace.id,orderId).refunds[0]!;
+    assert.match(await (await request(`/orders/operations/${orderId}`,undefined,true)).text(),/acknowledge the unresolved print risk/);
+    assert.equal((await request(`/orders/operations/${orderId}/approve`,{refundId:refund.id,reason:'Reviewed'},true)).status,409);
+    assert.equal((await request(`/orders/operations/${orderId}/approve`,{refundId:refund.id,reason:'Reviewed early risk',acceptEarly:'yes'},true)).status,303);
+    assert.equal((await request(`/orders/operations/${orderId}/simulate-refund`,{refundId:refund.id,result:'success'})).status,303);
+    const original = store.printJobs.summary(workspace.id,orderId)!.attempts[0]!;
+    store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'fulfillment',orderId,operationId:original.id,stage:'print',status:'failed',sequence:1,occurredAt:now+10,message:'Jam',printedCopies:1,wastedCopies:1},now+10,'simulation');
+    html = await (await request(`/orders/operations/${orderId}`)).text(); assert.match(html,/Request compensation print/);
+    assert.equal((await request(`/orders/operations/${orderId}/compensate`,{refundId:refund.id,requestKey:randomUUID(),reason:'Deliver missing copy'})).status,303);
+    html = await (await request(`/orders/operations/${orderId}`)).text(); assert.match(html,/Compensation print queued/);
+  } finally { await new Promise<void>(resolve=>server.close(()=>resolve())); store.close(); }
+});

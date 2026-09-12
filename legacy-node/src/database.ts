@@ -424,6 +424,18 @@ const migrations = [
    CREATE TABLE customer_platform_identities(provider TEXT NOT NULL CHECK(provider IN ('wechat','alipay')),app_id TEXT NOT NULL,subject TEXT NOT NULL,customer_id TEXT NOT NULL REFERENCES customer_accounts(id),PRIMARY KEY(provider,app_id,subject),UNIQUE(customer_id,provider,app_id)) STRICT;
    CREATE TABLE customer_account_links(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,initiator_id TEXT NOT NULL REFERENCES customer_accounts(id),other_id TEXT REFERENCES customer_accounts(id),status TEXT NOT NULL CHECK(status IN ('pending','joined','confirmed','cancelled')),created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,confirmed_at INTEGER) STRICT;
    CREATE INDEX customer_account_link_initiator ON customer_account_links(initiator_id,expires_at);`,
+  `ALTER TABLE refund_requests ADD COLUMN early_refund INTEGER NOT NULL DEFAULT 0 CHECK(early_refund IN (0,1));
+   CREATE TABLE print_compensations(
+     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, order_id TEXT NOT NULL, refund_id TEXT NOT NULL,
+     attempt_id TEXT NOT NULL UNIQUE, request_key TEXT NOT NULL, requester_id TEXT NOT NULL,
+     reason TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('queued','succeeded','failed','cancelled')),
+     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+     UNIQUE(workspace_id,refund_id), UNIQUE(workspace_id,order_id,request_key),
+     FOREIGN KEY(workspace_id,order_id) REFERENCES device_orders(workspace_id,order_id),
+     FOREIGN KEY(refund_id) REFERENCES refund_requests(id),
+     FOREIGN KEY(attempt_id) REFERENCES print_attempts(id)
+   ) STRICT;
+   CREATE INDEX print_compensation_scope ON print_compensations(workspace_id,order_id,status);`,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

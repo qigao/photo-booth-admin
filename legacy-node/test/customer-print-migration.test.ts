@@ -23,7 +23,7 @@ test('migration 29 preserves historical orders and immediate print jobs without 
   store=new PlatformStore(file);
   const db=new DatabaseSync(file,{readOnly:true});
   try {
-   assert.equal(db.prepare('SELECT MAX(version) version FROM schema_migrations').get()!.version,30);
+   assert.equal(db.prepare('SELECT MAX(version) version FROM schema_migrations').get()!.version,31);
    assert.deepEqual(db.prepare(`SELECT ${columns.join(',')} FROM device_orders`).all(),orders);
    assert.equal(db.prepare('SELECT print_snapshot_json snapshot FROM device_orders').get()!.snapshot,'null');
    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);

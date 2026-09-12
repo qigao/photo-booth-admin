@@ -25,6 +25,20 @@ export interface PrintAttempt {
     finishedAt: number | null;
     supplyLoadId: string | null;
 }
+export interface PrintCompensation {
+    id: string;
+    workspaceId: string;
+    orderId: string;
+    refundId: string;
+    attemptId: string;
+    requestKey: string;
+    requesterId: string;
+    reason: string;
+    status: 'queued' | 'succeeded' | 'failed' | 'cancelled';
+    copies: number;
+    createdAt: number;
+    updatedAt: number;
+}
 interface Job {
     mode?: 'immediate' | 'deferred';
     sourceOwnershipStartedAt?: number;
@@ -52,6 +66,7 @@ export interface PrintSummary extends Job {
     wastedCopies: number | null;
     remainingCopies: number | null;
     refundHeld: boolean;
+    compensation: PrintCompensation | null;
     consumables: {
         operationId: string;
         reason: string;
@@ -90,6 +105,27 @@ export class PrintJobStore {
     } }
     private job(ws: string, orderId: string): Job | null { const row = this.db.prepare('SELECT payload FROM print_jobs WHERE workspace_id=? AND order_id=?').get(ws, orderId); return row ? JSON.parse(String(row.payload)) as Job : null; }
     private attempts(id: string): PrintAttempt[] { return this.db.prepare('SELECT payload FROM print_attempts WHERE job_id=? ORDER BY rowid').all(id).map(r => JSON.parse(String(r.payload)) as PrintAttempt); }
+    private compensationByAttempt(attemptId: string): PrintCompensation | null {
+        const row = this.db.prepare('SELECT id,workspace_id workspaceId,order_id orderId,refund_id refundId,attempt_id attemptId,request_key requestKey,requester_id requesterId,reason,status,created_at createdAt,updated_at updatedAt FROM print_compensations WHERE attempt_id=?').get(attemptId) as Record<string, unknown> | undefined;
+        if (!row) return null;
+        const attempt = this.db.prepare('SELECT payload FROM print_attempts WHERE id=?').get(attemptId) as { payload?: string } | undefined;
+        const payload = attempt ? JSON.parse(String(attempt.payload)) as PrintAttempt : null;
+        return { ...row, status: String(row.status) as PrintCompensation['status'], copies: payload?.copies ?? 0 } as PrintCompensation;
+    }
+    private compensationForRefund(ws: string, refundId: string): PrintCompensation | null {
+        const row = this.db.prepare('SELECT id,workspace_id workspaceId,order_id orderId,refund_id refundId,attempt_id attemptId,request_key requestKey,requester_id requesterId,reason,status,created_at createdAt,updated_at updatedAt FROM print_compensations WHERE workspace_id=? AND refund_id=?').get(ws, refundId) as Record<string, unknown> | undefined;
+        if (!row) return null;
+        const attempt = this.db.prepare('SELECT payload FROM print_attempts WHERE id=?').get(String(row.attemptId)) as { payload?: string } | undefined;
+        const payload = attempt ? JSON.parse(String(attempt.payload)) as PrintAttempt : null;
+        return { ...row, status: String(row.status) as PrintCompensation['status'], copies: payload?.copies ?? 0 } as PrintCompensation;
+    }
+    compensation(ws: string, orderId: string): PrintCompensation | null {
+        const row = this.db.prepare('SELECT id,workspace_id workspaceId,order_id orderId,refund_id refundId,attempt_id attemptId,request_key requestKey,requester_id requesterId,reason,status,created_at createdAt,updated_at updatedAt FROM print_compensations WHERE workspace_id=? AND order_id=? ORDER BY created_at DESC LIMIT 1').get(ws, orderId) as Record<string, unknown> | undefined;
+        if (!row) return null;
+        const attempt = this.db.prepare('SELECT payload FROM print_attempts WHERE id=?').get(String(row.attemptId)) as { payload?: string } | undefined;
+        const payload = attempt ? JSON.parse(String(attempt.payload)) as PrintAttempt : null;
+        return { ...row, status: String(row.status) as PrintCompensation['status'], copies: payload?.copies ?? 0 } as PrintCompensation;
+    }
     private saveAttempt(a: PrintAttempt) { this.db.prepare('UPDATE print_attempts SET payload=? WHERE id=?').run(JSON.stringify(a), a.id); }
     private authorized(actor: User, orderId: string): Job { const job = this.job(actor.workspaceId, orderId); if (!job)
         fail('Print job not found', 404); this.authorize(actor, 'order.manage', job!.locationId); return job!; }
@@ -124,14 +160,14 @@ export class PrintJobStore {
         const job = this.job(ws, orderId);
         if (!job)
             return null;
-        const attempts = this.attempts(job.id), refundHeld = this.refundHeld(ws, orderId);
+        const attempts = this.attempts(job.id), refundHeld = this.refundHeld(ws, orderId), compensation = this.compensation(ws, orderId);
         const completed = attempts.filter(a => a.state !== 'cancelled' && terminal(a.state));
         const uncertain = completed.some(a => a.printedCopies === null || a.wastedCopies === null);
         const printedCopies = uncertain ? null : completed.reduce((sum, a) => sum + a.printedCopies!, 0), wastedCopies = uncertain ? null : completed.reduce((sum, a) => sum + a.wastedCopies!, 0);
         const remainingCopies = job.expectedCopies === null || printedCopies === null ? null : Math.max(0, job.expectedCopies - printedCopies);
         const live = attempts.find(a => !terminal(a.state));
-        const state = refundHeld ? 'refund_hold' : !this.confirmed(job) ? 'payment_issue' : live ? (live.sentAt !== null && now - live.sentAt >= 30000 ? 'unknown' : live.state) : uncertain ? 'unknown' : job.mode === 'deferred' && !job.releaseKey ? 'awaiting_scan' : job.expectedCopies === null ? 'awaiting_plan' : remainingCopies === 0 ? 'completed' : printedCopies! > 0 ? 'partial' : 'needs_print';
-        return { ...job, attempts, state, printedCopies, wastedCopies, remainingCopies, refundHeld };
+        const state = compensation && ['queued'].includes(compensation.status) ? 'compensation_queued' : compensation && compensation.status === 'failed' ? 'compensation_failed' : compensation && compensation.status === 'succeeded' ? 'compensation_succeeded' : refundHeld ? 'refund_hold' : !this.confirmed(job) ? 'payment_issue' : live ? (live.sentAt !== null && now - live.sentAt >= 30000 ? 'unknown' : live.state) : uncertain ? 'unknown' : job.mode === 'deferred' && !job.releaseKey ? 'awaiting_scan' : job.expectedCopies === null ? 'awaiting_plan' : remainingCopies === 0 ? 'completed' : printedCopies! > 0 ? 'partial' : 'needs_print';
+        return { ...job, attempts, state, printedCopies, wastedCopies, remainingCopies, refundHeld, compensation };
     }
     summary(ws: string, orderId: string, now = Date.now()): PrintSummary | null {
         const job = this.status(ws, orderId, now);
@@ -190,12 +226,46 @@ export class PrintJobStore {
     assertLegacyReprintSafe(ws: string, orderId: string) { if (this.job(ws, orderId))
         fail('Use the managed print job'); if (this.refundHeld(ws, orderId))
         fail('Printing is on refund hold'); }
+    refundSafetyReason(ws: string, orderId: string): string | null {
+        try { this.assertRefundSafe(ws, orderId); return null; }
+        catch (error) { if (error instanceof RegistryError) return error.message; throw error; }
+    }
     assertRefundSafe(ws: string, orderId: string) {
         if (this.db.prepare("SELECT 1 FROM device_commands c WHERE c.workspace_id=? AND c.order_id=? AND c.type='reprint' AND NOT EXISTS (SELECT 1 FROM order_fulfillment_events e WHERE e.workspace_id=c.workspace_id AND e.order_id=c.order_id AND e.operation_id=c.id AND e.stage='print' AND e.accepted=1 AND e.status IN ('succeeded','failed'))").get(ws, orderId))
             fail('Legacy print result is pending or unknown; reconcile device evidence before refund processing');
         const job = this.job(ws, orderId);
         if (job && this.attempts(job.id).some(a => !terminal(a.state) && a.sentAt !== null))
             fail('Print result is pending or unknown. Reconcile the original attempt before refund processing');
+    }
+    assertCompensationEligible(actor: User, orderId: string, refundId: string): void {
+        const job = this.authorized(actor, orderId), refund = this.db.prepare('SELECT early_refund,status,order_id FROM refund_requests WHERE workspace_id=? AND id=?').get(actor.workspaceId, refundId) as { early_refund?: number; status?: string; order_id?: string } | undefined;
+        if (!refund || refund.order_id !== orderId) fail('Refund not found', 404);
+        if (Number(refund.early_refund) !== 1 || refund.status !== 'succeeded') fail('Only a succeeded exceptional refund can create compensation', 409);
+        if (this.compensationForRefund(actor.workspaceId, refundId)) fail('A compensation attempt already exists');
+        if (job.expectedCopies === null) fail('Print quantity is unknown; reconcile the sold package first');
+        const attempts = this.attempts(job.id);
+        if (!attempts.length || attempts.some(a => !terminal(a.state))) fail('Reconcile the original print attempt before compensation');
+        if (attempts.some(a => a.printedCopies === null || a.wastedCopies === null)) fail('Print quantities are unknown; reconcile device evidence');
+        const printed = attempts.filter(a => a.state !== 'cancelled').reduce((sum, a) => sum + (a.printedCopies ?? 0), 0), remaining = Math.max(0, job.expectedCopies - printed);
+        if (remaining <= 0) fail('No uncompensated print copies remain');
+        const blocked = this.deviceBlock(job); if (blocked) fail(blocked);
+    }
+    createCompensation(actor: User, orderId: string, refundId: string, requestKeyInput: unknown, reasonInput: unknown, now = Date.now()): PrintCompensation {
+        return this.tx(() => {
+            const requestKey = typeof requestKeyInput === 'string' && requestKeyInput.trim() && requestKeyInput.length <= 128 ? requestKeyInput.trim() : fail('Invalid compensation request key', 422), why = reason(reasonInput);
+            const existing = this.db.prepare('SELECT id,workspace_id workspaceId,order_id orderId,refund_id refundId,attempt_id attemptId,request_key requestKey,requester_id requesterId,reason,status,created_at createdAt,updated_at updatedAt FROM print_compensations WHERE workspace_id=? AND order_id=? AND request_key=?').get(actor.workspaceId, orderId, requestKey) as Record<string, unknown> | undefined;
+            if (existing) {
+                if (String(existing.refundId) !== refundId || String(existing.requesterId) !== actor.id || String(existing.reason) !== why) fail('Conflicting compensation request');
+                return this.compensationForRefund(actor.workspaceId, refundId)!;
+            }
+            this.assertCompensationEligible(actor, orderId, refundId);
+            const job = this.job(actor.workspaceId, orderId)!;
+            const attempts = this.attempts(job.id), printed = attempts.filter(a => a.state !== 'cancelled').reduce((sum, a) => sum + (a.printedCopies ?? 0), 0), copies = job.expectedCopies! - printed;
+            const attempt = this.createAttempt(job, actor, `compensation:${refundId}`, why, copies, now), id = randomUUID();
+            this.db.prepare('INSERT INTO print_compensations(id,workspace_id,order_id,refund_id,attempt_id,request_key,requester_id,reason,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,? ,\'queued\',?,?)').run(id, actor.workspaceId, orderId, refundId, attempt.id, requestKey, actor.id, why, now, now);
+            this.audit(actor, 'order.print.compensation.queued', id, 'queued');
+            return this.compensationForRefund(actor.workspaceId, refundId)!;
+        });
     }
     private materialKeys(job: Job): string[] {
         const row = this.db.prepare('SELECT photo_count,photos_json FROM device_orders WHERE workspace_id=? AND order_id=?').get(job.workspaceId,job.orderId);
@@ -239,7 +309,7 @@ export class PrintJobStore {
         if(!actor||actor.mustChangePassword)fail('Print material operator is no longer authorized',403);
         this.authorize({...actor,workspaceId:job.workspaceId},'order.manage',job.locationId);
         this.authorize({...actor,workspaceId:job.workspaceId},'order.manage',job.targetLocationId!);
-        if(!this.confirmed(job)||this.refundHeld(job.workspaceId,orderId))fail('Print material entitlement is unavailable',403);
+        if(!this.confirmed(job)||(this.refundHeld(job.workspaceId,orderId)&&!this.compensationByAttempt(attemptId)))fail('Print material entitlement is unavailable',403);
         return this.materialKeys(job).map((key,index)=>({key,index}));
     }
     acceptsReceipt(device: Pick<Device,'id'|'workspaceId'>,orderId:string,operationId:string,source?:Source): boolean {
@@ -287,7 +357,7 @@ export class PrintJobStore {
         catch {
             return false;
         }
-        return this.confirmed(job) && !this.refundHeld(job.workspaceId, job.orderId);
+        return this.confirmed(job) && (!this.refundHeld(job.workspaceId, job.orderId) || this.compensationByAttempt(a.id)!==null);
     }
     commands(device: Pick<Device, 'workspaceId' | 'id'>, source: Source, now = Date.now()): PrintEnvelope[] {
         const rows = this.db.prepare("SELECT j.payload FROM print_jobs j WHERE j.workspace_id=? AND COALESCE(json_extract(j.payload,'$.targetDeviceId'),json_extract(j.payload,'$.deviceId'))=? AND EXISTS (SELECT 1 FROM print_attempts a WHERE a.job_id=j.id AND json_extract(a.payload,'$.state') NOT IN ('succeeded','failed','cancelled')) ORDER BY j.rowid LIMIT 100").all(device.workspaceId, device.id);
@@ -352,6 +422,8 @@ export class PrintJobStore {
             a.wastedCopies = event.wastedCopies ?? null;
             a.finishedAt = now;
             a.supplyLoadId = event.supplyLoadId ?? null;
+            const compensation = this.compensationByAttempt(a.id);
+            if (compensation) this.db.prepare('UPDATE print_compensations SET status=?,updated_at=? WHERE attempt_id=?').run(event.status === 'succeeded' ? 'succeeded' : 'failed', now, a.id);
         }
         else {
             a.state = 'running';

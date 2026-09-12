@@ -25,10 +25,11 @@ test('migration30 preserves legacy customer cookies, claimed albums and pending 
    DROP TABLE customer_album_claims; DROP TABLE customer_albums; DROP TABLE customer_sessions; DROP TABLE customer_accounts;
    ALTER TABLE sessions29 RENAME TO customer_sessions; ALTER TABLE claims29 RENAME TO customer_album_claims; ALTER TABLE albums29 RENAME TO customer_albums;
    CREATE INDEX customer_album_claim_order ON customer_album_claims(workspace_id,order_id); CREATE INDEX customer_album_owner ON customer_albums(customer_id,created_at);
+   DROP TABLE IF EXISTS print_compensations; ALTER TABLE refund_requests DROP COLUMN early_refund;
    DELETE FROM schema_migrations WHERE version>=30;`);
   const snapshots=['device_orders','customer_album_claims','customer_albums','customer_payment_requests'].map(table=>({table,rows:old.prepare(`SELECT * FROM ${table}`).all()}));old.close();
   store=new PlatformStore(file);const db=new DatabaseSync(file,{readOnly:true});try {
-   assert.equal(db.prepare('SELECT MAX(version) version FROM schema_migrations').get()!.version,30);
+   assert.equal(db.prepare('SELECT MAX(version) version FROM schema_migrations').get()!.version,31);
    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
    for(const {table,rows} of snapshots)assert.deepEqual(db.prepare(`SELECT * FROM ${table}`).all(),rows);
   }finally{db.close();}
