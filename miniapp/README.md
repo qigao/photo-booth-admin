@@ -48,7 +48,7 @@ npm run build:alipay
 
 固定的 transitive overrides 修复 Swiper 原型污染、esbuild 开发服务跨域、qs 拒绝服务、UUID 越界、webpack/dev-server 漏洞、PostCSS 和 serialize-javascript。Swiper 12 的 override 只对本项目两个原生目标验证；未支持或验证 H5 构建。Webpack dev server 没有在此项目启动。
 
-`npm audit --omit=dev`：2 项（1 high / 1 low），来自 Taro React 运行时依赖链中的 Vite；完整 `npm audit`：20 项（1 critical / 10 high / 8 moderate / 1 low），仍主要来自 Taro CLI 的模板下载/诊断和附带测试工具，详情见 `DEPENDENCY-AUDIT.md`。未使用会降级 Taro 或产生 breaking change 的 `npm audit fix --force` 来掩盖这些结果；不要使用此 CLI 从不可信仓库下载模板。后续 Taro 更新需重新检查，已构建小程序不包含这些 Node 工具。
+`npm audit --omit=dev`：0 项；完整 `npm audit`：20 项（1 critical / 10 high / 8 moderate / 1 low），仅来自 Taro 4.2.1 的开发/构建工具链，详情见 `DEPENDENCY-AUDIT.md`。未使用会降级 Taro 或产生 breaking change 的 `npm audit fix --force` 来掩盖这些结果；不要使用此 CLI 从不可信仓库下载模板。后续 Taro 更新需重新检查，已构建小程序不包含这些 Node 工具。
 
 ## 官方来源
 
