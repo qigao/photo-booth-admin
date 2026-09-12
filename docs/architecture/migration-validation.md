@@ -28,9 +28,12 @@ The deployment, cutover and rollback procedure is in
   modal, device, payment, settlement and message-flow coverage.
 - Web frontend: 73 tests passed; TypeScript check and Vite production build
   passed.
-- Miniapp: TypeScript check and WeChat production build passed; the Alipay
-  build was also previously verified in this migration run.
+- Miniapp: 15 tests, TypeScript check, WeChat production build and Alipay
+  production build passed.
 - Web backend: `go test ./...` and `go vet ./...` passed.
+- Clean Git-archive verification passed with independent `npm ci` in
+  `miniapp/` and `web-frontend/`, plus an isolated Go build/test/vet in
+  `web-backend/`; no root `node_modules`, local database, or binary was used.
 - Backend source contains no JSON development seed or fixed-password account;
   development bootstrap is opt-in through server-only
   `FRAME_DEV_SEED_USERNAME` / `FRAME_DEV_SEED_PASSWORD` variables, with
