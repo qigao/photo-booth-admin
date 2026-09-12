@@ -279,7 +279,12 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .supplies-page .workspace-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
 .supplies-page .workspace-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; color: #6e746e; cursor: pointer; font: inherit; padding: 9px 12px; }
 .supplies-page .workspace-tabs button.active { border-bottom-color: #2f5d50; color: #2f5d50; font-weight: 700; }
-.supplies-filters { grid-template-columns: repeat(4, minmax(140px, 1fr)); }
+.supplies-filters { grid-template-columns: repeat(5, minmax(140px, 1fr)); }
+.workspace-summary { align-items: center; background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 12px; color: #5f675f; display: flex; flex-wrap: wrap; gap: 16px; margin: -6px 0 18px; padding: 10px 12px; }
+.workspace-summary span { font-size: .82rem; }
+.workspace-pagination { align-items: center; display: flex; gap: 12px; justify-content: center; margin: 18px 0 4px; }
+.workspace-pagination span { color: #6e746e; font-size: .82rem; }
+.supply-history-json { background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 10px; color: #4f5a54; font: .75rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; margin: 18px 0 0; max-height: 260px; overflow: auto; padding: 12px; white-space: pre-wrap; word-break: break-word; }
 .supplies-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .supply-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; padding: 16px; }
 .supply-card h3 { margin: 0 0 6px; overflow-wrap: anywhere; }

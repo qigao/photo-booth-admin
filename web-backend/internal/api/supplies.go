@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -246,11 +248,12 @@ func ListSupplyRecords(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 		return
 	}
-	source := strings.TrimSpace(c.DefaultQuery("source", "device"))
-	if !supplySource(source) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid supply source"})
+	params, err := parseSupplyPageParams(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	source := params.source
 	locationFilter := strings.TrimSpace(c.Query("location_id"))
 	modelFilter := strings.TrimSpace(c.Query("model"))
 	deviceFilter := strings.TrimSpace(c.Query("device_id"))
@@ -263,26 +266,32 @@ func ListSupplyRecords(c *gin.Context) {
 	if tenantID != "" {
 		stationQuery = stationQuery.Where("tenant_id = ?", tenantID)
 	}
-	if err := stationQuery.Order("name ASC").Find(&stations).Error; err != nil {
+	if err := stationQuery.Order("name ASC, id ASC").Find(&stations).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch supply devices"})
 		return
 	}
 	locations := map[string]gin.H{}
+	allDevices := make([]gin.H, 0, len(stations))
 	devices := make([]gin.H, 0, len(stations))
+	modelsSet := map[string]struct{}{}
 	for _, station := range stations {
+		if supplyStationSource(station) != source {
+			continue
+		}
 		if deviceFilter != "" && station.ID != deviceFilter {
-			continue
-		}
-		if locationFilter != "" && strings.TrimSpace(station.Location) != locationFilter {
-			continue
-		}
-		if modelFilter != "" && station.Type != modelFilter {
 			continue
 		}
 		locationID := strings.TrimSpace(station.Location)
 		if locationID == "" {
 			locationID = "unassigned"
 		}
+		if locationFilter != "" && locationID != locationFilter {
+			continue
+		}
+		if modelFilter != "" && !strings.EqualFold(station.Type, modelFilter) {
+			continue
+		}
+		modelsSet[station.Type] = struct{}{}
 		locations[locationID] = gin.H{"id": locationID, "name": locationNameOrUnassigned(station.Location)}
 		profile, err := supplyProfileFor(station.TenantID, station.Type, source)
 		if err != nil {
@@ -299,7 +308,12 @@ func ListSupplyRecords(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch supply observations"})
 			return
 		}
-		devices = append(devices, supplyDeviceResponse(station, source, profile, load, record))
+		device := supplyDeviceResponse(station, source, profile, load, record)
+		allDevices = append(allDevices, device)
+		if !supplyDeviceMatches(device, params.q, params.status) {
+			continue
+		}
+		devices = append(devices, device)
 	}
 	inventoryQuery := database.DB.Model(&models.SupplyInventory{}).Where("source = ?", source)
 	if tenantID != "" {
@@ -313,18 +327,32 @@ func ListSupplyRecords(c *gin.Context) {
 		}
 	}
 	var inventory []models.SupplyInventory
-	if err := inventoryQuery.Order("location_id ASC, model ASC").Find(&inventory).Error; err != nil {
+	if modelFilter != "" {
+		inventoryQuery = inventoryQuery.Where("model = ?", modelFilter)
+	}
+	if err := inventoryQuery.Order("location_id ASC, model ASC, id ASC").Find(&inventory).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch supply inventory"})
 		return
+	}
+	inventory = filterSupplyInventory(inventory, params.q)
+	for _, item := range inventory {
+		modelsSet[item.Model] = struct{}{}
 	}
 	profileQuery := database.DB.Model(&models.SupplyProfile{}).Where("source = ?", source)
 	if tenantID != "" {
 		profileQuery = profileQuery.Where("tenant_id = ?", tenantID)
 	}
 	var profiles []models.SupplyProfile
-	if err := profileQuery.Order("model ASC").Find(&profiles).Error; err != nil {
+	if modelFilter != "" {
+		profileQuery = profileQuery.Where("model = ?", modelFilter)
+	}
+	if err := profileQuery.Order("model ASC, id ASC").Find(&profiles).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch supply profiles"})
 		return
+	}
+	profiles = filterSupplyProfiles(profiles, params.q)
+	for _, item := range profiles {
+		modelsSet[item.Model] = struct{}{}
 	}
 	historyQuery := database.DB.Model(&models.SupplyHistory{}).Where("source = ?", source)
 	if tenantID != "" {
@@ -333,12 +361,211 @@ func ListSupplyRecords(c *gin.Context) {
 	if locationFilter != "" {
 		historyQuery = historyQuery.Where("location_id = ?", locationFilter)
 	}
+	if modelFilter != "" {
+		historyQuery = historyQuery.Where("model = ?", modelFilter)
+	}
+	if params.historyAction != "" {
+		historyQuery = historyQuery.Where("action = ?", params.historyAction)
+	}
+	if params.q != "" {
+		like := "%" + params.q + "%"
+		historyQuery = historyQuery.Where("model LIKE ? OR location_id LIKE ? OR action LIKE ? OR reason LIKE ?", like, like, like, like)
+	}
+	var historyTotal int64
+	if err := historyQuery.Count(&historyTotal).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count supply history"})
+		return
+	}
 	var history []models.SupplyHistory
-	if err := historyQuery.Order("created_at DESC").Limit(200).Find(&history).Error; err != nil {
+	if err := historyQuery.Order("created_at DESC, id DESC").Offset(params.offset).Limit(params.pageSize).Find(&history).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch supply history"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"source": source, "locations": mapValues(locations), "devices": devices, "inventory": inventory, "profiles": profiles, "history": history, "contract_note": "Device observations are read from canonical Go device records; absent or partial observations remain unknown. Manual stock and load actions use revision checks."})
+	for _, item := range history {
+		modelsSet[item.Model] = struct{}{}
+	}
+	modelsList := make([]string, 0, len(modelsSet))
+	for model := range modelsSet {
+		if params.q == "" || strings.Contains(strings.ToLower(model), params.q) {
+			modelsList = append(modelsList, model)
+		}
+	}
+	sort.Strings(modelsList)
+	deviceSummary := supplyDeviceSummary(allDevices)
+	viewTotals := map[string]int{"devices": len(devices), "stock": len(inventory), "history": int(historyTotal), "models": len(profiles)}
+	viewRows := map[string]interface{}{
+		"devices": pageSlice(devices, params.page, params.pageSize),
+		"stock":   pageSlice(inventory, params.page, params.pageSize),
+		"history": history,
+		"models":  pageSlice(profiles, params.page, params.pageSize),
+	}
+	workspace := map[string]gin.H{}
+	for name, total := range viewTotals {
+		workspace[name] = supplyPageMeta(total, params.page, params.pageSize)
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"source": source, "view": params.view, "locations": mapValues(locations), "models": modelsList,
+		"devices": viewRows["devices"], "inventory": viewRows["stock"], "profiles": viewRows["models"], "history": viewRows["history"],
+		"summary": deviceSummary, "workspace": workspace, "page": params.page, "page_size": params.pageSize,
+		"contract_note": "Device observations are read from canonical Go device records; absent or partial observations remain unknown. Manual stock and load actions use revision checks.",
+	})
+}
+
+type supplyPageParams struct {
+	source        string
+	view          string
+	page          int
+	pageSize      int
+	offset        int
+	q             string
+	status        string
+	historyAction string
+}
+
+func parseSupplyPageParams(c *gin.Context) (supplyPageParams, error) {
+	result := supplyPageParams{source: strings.TrimSpace(c.DefaultQuery("source", "device")), view: strings.TrimSpace(c.DefaultQuery("view", "devices")), page: 1, pageSize: 25, q: strings.ToLower(strings.TrimSpace(c.Query("q"))), status: strings.TrimSpace(c.DefaultQuery("status", "all")), historyAction: strings.TrimSpace(c.Query("history_action"))}
+	if !supplySource(result.source) {
+		return supplyPageParams{}, fmt.Errorf("Invalid supply source")
+	}
+	if result.view != "devices" && result.view != "stock" && result.view != "history" && result.view != "models" {
+		return supplyPageParams{}, fmt.Errorf("Invalid supply view")
+	}
+	if result.status != "all" && result.status != "low" && result.status != "uncertain" && result.status != "unknown" && result.status != "healthy" {
+		return supplyPageParams{}, fmt.Errorf("Invalid supply status")
+	}
+	if result.historyAction != "" && result.historyAction != "configure" && result.historyAction != "stock" && result.historyAction != "inspect" && result.historyAction != "replace" {
+		return supplyPageParams{}, fmt.Errorf("Invalid supply history action")
+	}
+	if len(result.q) > 100 {
+		return supplyPageParams{}, fmt.Errorf("Supply search is too long")
+	}
+	if raw := strings.TrimSpace(c.Query("page")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 {
+			return supplyPageParams{}, fmt.Errorf("Invalid supply page")
+		}
+		result.page = value
+	}
+	if raw := strings.TrimSpace(c.Query("page_size")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || (value != 10 && value != 25 && value != 50) {
+			return supplyPageParams{}, fmt.Errorf("Invalid supply page size")
+		}
+		result.pageSize = value
+	}
+	result.offset = (result.page - 1) * result.pageSize
+	return result, nil
+}
+
+func supplyStationSource(station models.Station) string {
+	if strings.EqualFold(strings.TrimSpace(station.Type), "simulation") {
+		return "simulation"
+	}
+	return "device"
+}
+
+func supplyDeviceMatches(device gin.H, query, status string) bool {
+	if query != "" {
+		values := []string{fmt.Sprint(device["device_id"]), fmt.Sprint(device["device_name"]), fmt.Sprint(device["model"]), fmt.Sprint(device["location_name"])}
+		matched := false
+		for _, value := range values {
+			if strings.Contains(strings.ToLower(value), query) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	low, _ := device["low"].(bool)
+	confidence, _ := device["confidence"].(string)
+	available := device["available_copies"]
+	unknown := supplyValueUnknown(available) || confidence == "unknown"
+	switch status {
+	case "low":
+		return low
+	case "uncertain":
+		return confidence == "uncertain"
+	case "unknown":
+		return unknown
+	case "healthy":
+		return !low && !unknown && confidence != "uncertain"
+	default:
+		return true
+	}
+}
+
+func filterSupplyInventory(values []models.SupplyInventory, query string) []models.SupplyInventory {
+	if query == "" {
+		return values
+	}
+	result := make([]models.SupplyInventory, 0, len(values))
+	for _, value := range values {
+		if strings.Contains(strings.ToLower(value.LocationID), query) || strings.Contains(strings.ToLower(value.Model), query) {
+			result = append(result, value)
+		}
+	}
+	return result
+}
+
+func filterSupplyProfiles(values []models.SupplyProfile, query string) []models.SupplyProfile {
+	if query == "" {
+		return values
+	}
+	result := make([]models.SupplyProfile, 0, len(values))
+	for _, value := range values {
+		if strings.Contains(strings.ToLower(value.Model), query) {
+			result = append(result, value)
+		}
+	}
+	return result
+}
+
+func supplyDeviceSummary(values []gin.H) gin.H {
+	result := gin.H{"total": len(values), "low": 0, "uncertain": 0, "unknown": 0}
+	for _, value := range values {
+		if low, _ := value["low"].(bool); low {
+			result["low"] = result["low"].(int) + 1
+		}
+		if confidence, _ := value["confidence"].(string); confidence == "uncertain" {
+			result["uncertain"] = result["uncertain"].(int) + 1
+		}
+		if supplyValueUnknown(value["available_copies"]) {
+			result["unknown"] = result["unknown"].(int) + 1
+		}
+	}
+	return result
+}
+
+func supplyValueUnknown(value interface{}) bool {
+	if value == nil {
+		return true
+	}
+	if pointer, ok := value.(*int); ok {
+		return pointer == nil
+	}
+	return false
+}
+
+func pageSlice[T any](values []T, page, pageSize int) []T {
+	start := (page - 1) * pageSize
+	if start >= len(values) {
+		return []T{}
+	}
+	end := start + pageSize
+	if end > len(values) {
+		end = len(values)
+	}
+	return values[start:end]
+}
+
+func supplyPageMeta(total, page, pageSize int) gin.H {
+	pages := 0
+	if total > 0 {
+		pages = (total + pageSize - 1) / pageSize
+	}
+	return gin.H{"total": total, "page": page, "page_size": pageSize, "pages": pages}
 }
 
 func mapValues(values map[string]gin.H) []gin.H {

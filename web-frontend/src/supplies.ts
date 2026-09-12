@@ -60,6 +60,9 @@ export type SupplyHistory = {
   created_at: string
 }
 
+export type SupplyPageMeta = { total: number; page: number; page_size: number; pages: number }
+export type SupplySummary = { total: number; low: number; uncertain: number; unknown: number }
+
 export type SuppliesResponse = {
   source: 'device' | 'simulation'
   locations: Array<{ id: string; name: string }>
@@ -67,6 +70,12 @@ export type SuppliesResponse = {
   inventory: SupplyInventory[]
   profiles: SupplyProfile[]
   history: SupplyHistory[]
+  models: string[]
+  summary: SupplySummary
+  workspace: Record<'devices' | 'stock' | 'history' | 'models', SupplyPageMeta>
+  view: 'devices' | 'stock' | 'history' | 'models'
+  page: number
+  page_size: number
   contractNote: string
 }
 
@@ -98,13 +107,24 @@ function normalizeHistory(value: unknown): SupplyHistory | null {
 }
 
 export function normalizeSuppliesResponse(payload: unknown): SuppliesResponse {
-  if (!record(payload)) return { source: 'device', locations: [], devices: [], inventory: [], profiles: [], history: [], contractNote: '' }
+  const emptyMeta = (page = 1, pageSize = 25): SupplyPageMeta => ({ total: 0, page, page_size: pageSize, pages: 0 })
+  const empty = { source: 'device' as const, locations: [], devices: [], inventory: [], profiles: [], history: [], models: [], summary: { total: 0, low: 0, uncertain: 0, unknown: 0 }, workspace: { devices: emptyMeta(), stock: emptyMeta(), history: emptyMeta(), models: emptyMeta() }, view: 'devices' as const, page: 1, page_size: 25, contractNote: '' }
+  if (!record(payload)) return empty
   const locations = Array.isArray(payload.locations) ? payload.locations.flatMap(value => record(value) && text(value.id) ? [{ id: text(value.id), name: text(value.name) || text(value.id) }] : []) : []
   const devices = Array.isArray(payload.devices) ? payload.devices.flatMap(value => { const item = normalizeDevice(value); return item ? [item] : [] }) : []
   const inventory = Array.isArray(payload.inventory) ? payload.inventory.flatMap(value => { const item = normalizeInventory(value); return item ? [item] : [] }) : []
   const profiles = Array.isArray(payload.profiles) ? payload.profiles.flatMap(value => { const item = normalizeProfile(value); return item ? [item] : [] }) : []
   const history = Array.isArray(payload.history) ? payload.history.flatMap(value => { const item = normalizeHistory(value); return item ? [item] : [] }) : []
-  return { source: source(payload.source), locations, devices, inventory, profiles, history, contractNote: text(payload.contract_note || payload.contractNote) }
+  const page = whole(payload.page) || 1
+  const pageSize = whole(payload.page_size) || 25
+  const readMeta = (key: string): SupplyPageMeta => {
+    const value = record(payload.workspace) && record(payload.workspace[key]) ? payload.workspace[key] : null
+    return { total: whole(value?.total), page: whole(value?.page) || page, page_size: whole(value?.page_size) || pageSize, pages: whole(value?.pages) }
+  }
+  const summaryValue = record(payload.summary) ? payload.summary : {}
+  const view = payload.view === 'stock' || payload.view === 'history' || payload.view === 'models' ? payload.view : 'devices'
+  const models = Array.isArray(payload.models) ? payload.models.flatMap(value => typeof value === 'string' && value.trim() ? [value.trim()] : []) : []
+  return { source: source(payload.source), locations, devices, inventory, profiles, history, models, summary: { total: whole(summaryValue.total), low: whole(summaryValue.low), uncertain: whole(summaryValue.uncertain), unknown: whole(summaryValue.unknown) }, workspace: { devices: readMeta('devices'), stock: readMeta('stock'), history: readMeta('history'), models: readMeta('models') }, view, page, page_size: pageSize, contractNote: text(payload.contract_note || payload.contractNote) }
 }
 
 export function suppliesConfidenceLabel(value: string): string {
