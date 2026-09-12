@@ -1,6 +1,6 @@
 # Miniapp dependency audit
 
-2026-09-11: after adding UnoCSS/Taroify, production audit 2 (1 high, 1 low); full audit 20 (1 critical, 10 high, 8 moderate, 1 low).
+2026-09-12: after moving Taro configuration and platform plugins to `devDependencies`, production audit is clean; full audit remains 20 (1 critical, 10 high, 8 moderate, 1 low).
 
 Direct advisory-bearing development dependencies (propagated parent findings are omitted below):
 
@@ -16,7 +16,7 @@ Direct advisory-bearing development dependencies (propagated parent findings are
 - `image-size` (high): [image-size: ICNS parser allows denial of service through an infinite loop](https://github.com/advisories/GHSA-w3rx-r6r6-pgpr); affected `<=2.0.2`.
 - `image-size` (high): [image-size: JXL and HEIF parsers allow denial of service through infinite loops](https://github.com/advisories/GHSA-5p2g-fcmc-qvqq); affected `<=2.0.2`.
 
-The package-lock pins the complete resolution. Build-only dependency findings remain disclosed; the production Vite findings are inherited from `@tarojs/plugin-framework-react@4.2.1`. `npm audit fix --force` suggests a Taro downgrade and is not applied. Both native production targets must be rebuilt after changing overrides.
+The package-lock pins the complete resolution. All remaining findings are in the development/build toolchain and are not shipped as miniapp runtime dependencies. `@tarojs/plugin-framework-react@4.2.1` still resolves Vite 4.5.14 during native builds. `npm audit fix --force` suggests a Taro downgrade and is not applied. Both native production targets must be rebuilt after changing overrides.
 
 ## Verified compatible fix
 
