@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"sync/atomic"
+	"time"
 
+	"github.com/besscroft/picimpact/backend/internal/services/observability"
 	"github.com/gin-gonic/gin"
 )
 
@@ -26,12 +28,19 @@ var (
 // cardinality or leak through an operational endpoint.
 func HTTPMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		started := time.Now()
 		c.Next()
 		apiRequestsTotal.Add(1)
 		status := c.Writer.Status()
 		if status >= http.StatusBadRequest {
 			apiRequestErrorsTotal.Add(1)
 		}
+		observability.LogEvent("http.request", map[string]any{
+			"method":      c.Request.Method,
+			"route":       c.FullPath(),
+			"status":      status,
+			"duration_ms": time.Since(started).Milliseconds(),
+		})
 	}
 }
 

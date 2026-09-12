@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/metrics"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/besscroft/picimpact/backend/internal/services/mqtttrace"
+	"github.com/besscroft/picimpact/backend/internal/services/observability"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"github.com/eclipse/paho.mqtt.golang/packets"
 )
@@ -80,7 +80,7 @@ func InitMQTT() {
 	token := client.Connect()
 	go func() {
 		if token.Wait() && token.Error() != nil {
-			log.Printf("MQTT Connection failed: %v", token.Error())
+			observability.LogEvent("mqtt.connection_failed", map[string]any{"error": token.Error().Error()})
 			service.startNetworkReconnect(token.Error())
 		}
 	}()
@@ -145,10 +145,10 @@ func newMQTTClientOptions(service *MQTTService, broker string) *mqtt.ClientOptio
 		if !service.setConnected(c, true) {
 			return
 		}
-		log.Printf("MQTT Connected to %s", broker)
+		observability.LogEvent("mqtt.connected", map[string]any{"broker": broker})
 		metrics.SetMQTTConnected(true)
 		if err := service.resubscribeAll(); err != nil {
-			log.Printf("MQTT resubscribe failed: %v", err)
+			observability.LogEvent("mqtt.resubscribe_failed", map[string]any{"error": err.Error()})
 		}
 		runOnConnectHandlers()
 	}
@@ -156,7 +156,7 @@ func newMQTTClientOptions(service *MQTTService, broker string) *mqtt.ClientOptio
 		if !service.setConnected(c, false) {
 			return
 		}
-		log.Printf("MQTT Connection lost: %v", err)
+		observability.LogEvent("mqtt.connection_lost", map[string]any{"error": fmt.Sprint(err)})
 		metrics.SetMQTTConnected(false)
 		service.startNetworkReconnect(err)
 	}
@@ -167,7 +167,7 @@ func (s *MQTTService) startNetworkReconnect(cause error) {
 	classified := classifyPublishError(cause)
 	retryable, ok := classified.(interface{ RetryableNetwork() bool })
 	if !ok || !retryable.RetryableNetwork() {
-		log.Printf("MQTT reconnect stopped after terminal failure: %v", cause)
+		observability.LogEvent("mqtt.reconnect_stopped", map[string]any{"error": fmt.Sprint(cause)})
 		return
 	}
 	if !s.reconnecting.CompareAndSwap(false, true) {
@@ -186,10 +186,10 @@ func (s *MQTTService) startNetworkReconnect(cause error) {
 				nextClassified := classifyPublishError(err)
 				nextRetryable, nextOK := nextClassified.(interface{ RetryableNetwork() bool })
 				if !nextOK || !nextRetryable.RetryableNetwork() {
-					log.Printf("MQTT reconnect stopped after terminal failure: %v", err)
+					observability.LogEvent("mqtt.reconnect_stopped", map[string]any{"error": err.Error()})
 					return
 				}
-				log.Printf("MQTT reconnect deferred after network failure: %v", err)
+				observability.LogEvent("mqtt.reconnect_deferred", map[string]any{"error": err.Error()})
 			}
 			time.Sleep(delay)
 			if delay < 30*time.Second {
@@ -287,7 +287,7 @@ func (s *MQTTService) PublishContext(ctx context.Context, topic string, payload 
 		traceDB = traceDB.WithContext(ctx)
 	}
 	if err := mqtttrace.RecordMessage(traceDB, topic, models.DeviceTopicTraceDirectionOutbound, data); err != nil {
-		log.Printf("MQTT trace record failed direction=outbound topic=%s: %v", topic, err)
+		observability.LogEvent("mqtt.trace_failed", map[string]any{"direction": "outbound", "topic": topic, "error": err.Error()})
 	}
 	return nil
 }
@@ -412,7 +412,7 @@ func (s *MQTTService) Subscribe(topic string, handler func(string, []byte)) erro
 	}
 	if err := s.subscribeRaw(topic, 1, wrapped); err != nil {
 		if isTransientSubscribeError(err) {
-			log.Printf("MQTT subscribe deferred until reconnect topic=%s: %v", topic, err)
+			observability.LogEvent("mqtt.subscribe_deferred", map[string]any{"topic": topic, "error": err.Error()})
 			return nil
 		}
 		return err
@@ -474,11 +474,11 @@ func mqttMessageHandler(handler func(string, []byte)) mqtt.MessageHandler {
 		payload := append([]byte(nil), message.Payload()...)
 		metrics.ObserveMQTTInbound()
 		if err := mqtttrace.RecordMessage(database.DB, message.Topic(), models.DeviceTopicTraceDirectionInbound, payload); err != nil {
-			log.Printf("MQTT trace record failed direction=inbound topic=%s: %v", message.Topic(), err)
+			observability.LogEvent("mqtt.trace_failed", map[string]any{"direction": "inbound", "topic": message.Topic(), "error": err.Error()})
 		}
 		if err := validateInboundMessageExpiry(payload, time.Now()); err != nil {
 			metrics.ObserveMQTTRejected()
-			log.Printf("MQTT inbound message rejected topic=%s: %v", message.Topic(), err)
+			observability.LogEvent("mqtt.message_rejected", map[string]any{"topic": message.Topic(), "error": err.Error()})
 			return
 		}
 		handler(message.Topic(), payload)
@@ -493,7 +493,7 @@ func (s *MQTTService) resubscribeAll() error {
 	var failures []string
 	for _, subscription := range subscriptions {
 		if err := s.subscribeRaw(subscription.topic, subscription.qos, subscription.handler); err != nil {
-			log.Printf("MQTT resubscribe failed for %s: %v", subscription.topic, err)
+			observability.LogEvent("mqtt.resubscribe_failed", map[string]any{"topic": subscription.topic, "error": err.Error()})
 			failures = append(failures, fmt.Sprintf("%s: %v", subscription.topic, err))
 		}
 	}
