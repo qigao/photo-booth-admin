@@ -42,7 +42,7 @@ export type ServiceRequest = {
 }
 
 export type ServiceLocation = { id: string; name: string }
-export type ServiceResponse = { source: string; locations: ServiceLocation[]; devices: ServiceDevice[]; device_total: number; requests: ServiceRequest[]; total: number }
+export type ServiceResponse = { source: string; locations: ServiceLocation[]; devices: ServiceDevice[]; device_total: number; requests: ServiceRequest[]; total: number; warranty_history: ServiceWarranty[] }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -75,11 +75,12 @@ function normalizeRequests(value: unknown): ServiceRequest[] {
 }
 
 export function normalizeServiceResponse(payload: unknown): ServiceResponse {
-  if (!isRecord(payload)) return { source: 'device', locations: [], devices: [], device_total: 0, requests: [], total: 0 }
+  if (!isRecord(payload)) return { source: 'device', locations: [], devices: [], device_total: 0, requests: [], total: 0, warranty_history: [] }
   const locations = Array.isArray(payload.locations) ? payload.locations.flatMap(item => isRecord(item) && typeof item.id === 'string' && typeof item.name === 'string' ? [{ id: item.id, name: item.name }] : []) : []
   const devices = normalizeDevices(payload.devices)
   const requests = normalizeRequests(payload.requests)
-  return { source: text(payload.source) || 'device', locations, devices, device_total: typeof payload.device_total === 'number' ? payload.device_total : devices.length, requests, total: typeof payload.total === 'number' ? payload.total : requests.length }
+  const warrantyHistory = Array.isArray(payload.warranty_history) ? payload.warranty_history.flatMap(item => { const warranty = normalizeWarranty(item); return warranty ? [warranty] : [] }) : []
+  return { source: text(payload.source) || 'device', locations, devices, device_total: typeof payload.device_total === 'number' ? payload.device_total : devices.length, requests, total: typeof payload.total === 'number' ? payload.total : requests.length, warranty_history: warrantyHistory }
 }
 
 export function serviceWarrantyLabel(status: string): string {
