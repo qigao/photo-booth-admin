@@ -26,6 +26,10 @@ type sharedMQTTFixture struct {
 	} `json:"expired"`
 	InvalidTopics      []string `json:"invalid_topics"`
 	ForeignDomainTopic string   `json:"foreign_domain_topic"`
+	LegacyNodeTopics   struct {
+		Event   string `json:"event"`
+		Command string `json:"command"`
+	} `json:"legacy_node_topics"`
 }
 
 func loadSharedMQTTFixture(t *testing.T) sharedMQTTFixture {
@@ -65,6 +69,12 @@ func TestSharedMQTTFixtureMatchesGoTopicAndEnvelopeContracts(t *testing.T) {
 	}
 
 	for _, topic := range fixture.InvalidTopics {
+		_, deviceOK := ParseDeviceTopic(topic)
+		_, serviceOK := ParseServiceEventTopic(topic)
+		require.False(t, deviceOK || serviceOK, topic)
+	}
+	for _, topic := range []string{fixture.LegacyNodeTopics.Event, fixture.LegacyNodeTopics.Command} {
+		require.NotEmpty(t, topic)
 		_, deviceOK := ParseDeviceTopic(topic)
 		_, serviceOK := ParseServiceEventTopic(topic)
 		require.False(t, deviceOK || serviceOK, topic)
