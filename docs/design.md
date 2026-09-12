@@ -4,6 +4,11 @@
 
 This document records the historical Node/EJS foundation and the original dealer roadmap. The current target is the three-package architecture in [independent deployment](architecture/independent-deployment.md): React/Vite web frontend, Go web backend and Taro miniapp. Legacy pages remain as the UI/design reference and rollback runtime; statements below about the foundation are not claims about the migrated Go product.
 
+The protocol examples in this historical document describe the retained
+Node/EJS runtime. New devices and clients must follow
+[`architecture/mqtt-upgrade-contract.md`](architecture/mqtt-upgrade-contract.md);
+the Go service does not accept the legacy Node topics.
+
 ## Current implementation
 
 The foundation has a strict TypeScript Express server, EJS templates, daisyUI/Tailwind components, Alpine interactions, HTMX booking filters and forms, and CSV export. The database/authentication increment adds SQLite migrations, explicit legacy JSON import, password-based admin/viewer accounts, hashed server-side sessions, CSRF checks and workspace-scoped bookings/audit history. Device availability/session counts are sample data. Booked revenue is not payment settlement data. Actual hardware connectivity and payments are not implemented.

@@ -1,5 +1,11 @@
 # 订单异常与退款流程（#41）
 
+> **Legacy rollback runtime only.** The MQTT examples in this historical
+> document use the old Node topic shape. New clients and devices must use the
+> canonical Go contract in
+> [`architecture/mqtt-upgrade-contract.md`](architecture/mqtt-upgrade-contract.md);
+> no Node-topic compatibility bridge is deployed.
+
 实现入口为 `/orders/operations`，订单记录页提供导航。列表用于筛选和阅读；订单审核、补传、重打、退款申请、审批和模拟结果均在独立模态窗口中操作。设备详情的检查历史只展示诊断；订单指令在该订单审核窗口展示。
 
 ## 证据与授权
