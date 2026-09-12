@@ -51,13 +51,19 @@ func operationSettingsForVisible(c *gin.Context, stations []models.Station) ([]m
 	settings := make([]models.OperationSetting, 0, len(stations))
 	for _, station := range stations {
 		locationID := strings.TrimSpace(station.Location)
-		if locationID == "" || seen[locationID] {
+		scopeKey := strings.TrimSpace(station.TenantID) + "\x00" + locationID
+		if locationID == "" || seen[scopeKey] {
 			continue
 		}
-		seen[locationID] = true
+		seen[scopeKey] = true
 		setting := defaultOperationSetting(station.TenantID, locationID)
-		if err := operationTenantQuery(c, database.DB.Model(&models.OperationSetting{})).Where("location_id = ?", locationID).First(&setting).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, err
+		var stored models.OperationSetting
+		if err := operationTenantQuery(c, database.DB.Model(&models.OperationSetting{})).Where("tenant_id = ? AND location_id = ?", station.TenantID, locationID).First(&stored).Error; err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, err
+			}
+		} else {
+			setting = stored
 		}
 		settings = append(settings, setting)
 	}
@@ -90,7 +96,10 @@ func operationSettingFor(c *gin.Context, tenantID, locationID string) models.Ope
 	if !database.DB.Migrator().HasTable(&models.OperationSetting{}) {
 		return setting
 	}
-	_ = operationTenantQuery(c, database.DB.Model(&models.OperationSetting{})).Where("location_id = ?", locationID).First(&setting).Error
+	var stored models.OperationSetting
+	if err := operationTenantQuery(c, database.DB.Model(&models.OperationSetting{})).Where("tenant_id = ? AND location_id = ?", tenantID, locationID).First(&stored).Error; err == nil {
+		setting = stored
+	}
 	return setting
 }
 

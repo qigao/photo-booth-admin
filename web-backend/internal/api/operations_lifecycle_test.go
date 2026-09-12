@@ -59,3 +59,29 @@ func TestOperationLifecycleHonorsDelayRecoveryAndNotificationDedupe(t *testing.T
 	require.NoError(t, database.DB.First(&alerts, "id = ?", alerts[0].ID).Error)
 	require.Equal(t, "resolved", alerts[0].Status)
 }
+
+func TestOperationSettingsKeepSameLocationSeparatePerOperator(t *testing.T) {
+	c := setupOperationLifecycleTest(t)
+	c.Set("user_role", "super_admin")
+
+	stations := []models.Station{
+		{ID: "device-a", TenantID: "operator-a", Name: "Booth A", Type: "booth", Location: "shared-location"},
+		{ID: "device-b", TenantID: "operator-b", Name: "Booth B", Type: "booth", Location: "shared-location"},
+	}
+	for _, station := range stations {
+		require.NoError(t, database.DB.Create(&station).Error)
+	}
+	require.NoError(t, database.DB.Create(&models.OperationSetting{TenantID: "operator-a", LocationID: "shared-location", DelaySeconds: 30, RecoverySeconds: 10, EscalationSeconds: 60, ReminderSeconds: 120}).Error)
+	require.NoError(t, database.DB.Create(&models.OperationSetting{TenantID: "operator-b", LocationID: "shared-location", DelaySeconds: 90, RecoverySeconds: 20, EscalationSeconds: 180, ReminderSeconds: 240}).Error)
+
+	settings, err := operationSettingsForVisible(c, stations)
+	require.NoError(t, err)
+	require.Len(t, settings, 2)
+	byTenant := map[string]models.OperationSetting{}
+	for _, setting := range settings {
+		byTenant[setting.TenantID] = setting
+	}
+	require.Equal(t, 30, byTenant["operator-a"].DelaySeconds)
+	require.Equal(t, 90, byTenant["operator-b"].DelaySeconds)
+	require.Equal(t, 90, operationSettingFor(c, "operator-b", "shared-location").DelaySeconds)
+}
