@@ -37,7 +37,8 @@ The deployment, cutover and rollback procedure is in
 - Web frontend full `npm audit` is clean after upgrading Vite to `7.3.6`.
   Miniapp production dependencies are clean; its 20 advisories are confined
   to the Taro 4.2.1 build toolchain, whose automatic fix would downgrade the
-  framework to Taro 3 and was not applied. Native builds still pass.
+  framework to Taro 3 and was not applied. Native builds still pass. CI now
+  enforces the frontend full audit and miniapp production audit independently.
 - Backend source contains no JSON development seed or fixed-password account;
   development bootstrap is opt-in through server-only
   `FRAME_DEV_SEED_USERNAME` / `FRAME_DEV_SEED_PASSWORD` variables, with
