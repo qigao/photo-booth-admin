@@ -52,7 +52,7 @@ Payments remain **simulated**. The WeChat build requests the wechat simulation c
 
 ## Build and platform acceptance
 
-See [miniapp/README.md](../miniapp/README.md) for exact install/build/import steps. Configure `FRAME_MINIAPP_API_ORIGIN` to the public canonical HTTPS backend origin at client build time. It is a public address, never a secret. `npm run miniapp:verify` at repo root typechecks, tests and builds both mini-program targets after `npm --prefix miniapp ci`.
+See [miniapp/README.md](../miniapp/README.md) for exact install/build/import steps. Configure `FRAME_MINIAPP_API_ORIGIN` to the public canonical HTTPS backend origin at client build time. It is a public address, never a secret. `npm run miniapp:verify` at repo root typechecks, tests, builds both mini-program targets and scans both output directories for server-only credentials after `npm --prefix miniapp ci`.
 
 Inside either mini-program, scanning a supported `/customer/claim/:token`, `/customer/printer/:token` or `/customer/link/:token` URL works through the client parser and explicit confirmation flow. Opening the mini-program directly from the host app's external scanner additionally requires each platform's registered URL-QR/launch configuration. A generated ordinary HTTPS QR is not automatically a platform-issued mini-program code. Platform-generated code APIs and routing rules must be configured/validated for the actual AppIDs; the client handles supported launch-query URLs without assuming that registration exists.
 

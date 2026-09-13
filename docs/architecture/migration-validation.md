@@ -23,7 +23,7 @@ The deployment, cutover and rollback procedure is in
 
 ## Verified local evidence
 
-- Root legacy suite: 398 tests passed.
+- Root legacy suite: 400 tests passed.
 - Root legacy browser smoke suite: the previous 42-test serial baseline remains
   green; the focused installed-Chromium map pair now passes 2/2, including
   Overview read-only behavior and editable Locations gestures.
@@ -72,6 +72,10 @@ The deployment, cutover and rollback procedure is in
   liveness/readiness/metrics, SPA mount/assets, staged `503 not_ready`, final
   `--require-ready`, and secret-like metric rejection. It never prints
   response bodies.
+- Both built miniapp targets passed the artifact scan (`weapp`: 30 files,
+  `alipay`: 27 files). The scan validates entry/page manifests and rejects
+  server-only credential names, credential files and private-key headers
+  without echoing matches; native platform login and release remain external.
 - Versioned operator requests use `operator_id` for explicit scope and
   `username` for account identity. The Go alias maps query/body scope keys to
   internal compatibility fields, while `/api/v1` rejects email-only account

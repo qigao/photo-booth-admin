@@ -21,6 +21,11 @@ npm run build:alipay
 
 产物分别为 `dist/weapp` 与 `dist/alipay`，两者可同时存在。未设置 origin 仍可检查编译，但实际请求会给出“请联系运营方设置 HTTPS API 地址并重新构建小程序”，不会模拟身份或使用测试 token。origin 必须是没有路径、查询或认证信息的 HTTPS origin。
 
+构建后可运行 `npm run artifact-check`（或仓库根目录的
+`npm run miniapp:artifact-check`）检查两个包的入口、页面清单和文件内容。
+检查会拒绝服务端密钥名称、私钥文件、凭据文件或私钥头，并且不会打印
+匹配到的文件内容。它不能替代平台开发工具、真机登录或发布审核。
+
 结构根据 npm `@tarojs/cli@4.2.1/templates/default` 的 React / TypeScript / Webpack5 模板与官方编译配置适配，仅保留两个目标平台。所有 Taro 包固定 4.2.1，React 18.3.1，TypeScript 5.9.2；依赖修复后的 Webpack 为 5.110.3。样式基础采用 `unocss@66.6.8` + `unocss-applet`，组件采用 `@taroify/core@0.9.2`，设计 token 位于 `src/app.scss`，UnoCSS 规则位于 `unocss.config.ts`。Taro 的旧 webpackbar 向新版 ProgressPlugin 传入废弃参数，因此只关闭构建进度条；编译检查保留。
 
 ## 平台开发工具配置

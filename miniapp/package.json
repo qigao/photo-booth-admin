@@ -5,6 +5,7 @@
   "scripts": {
     "build:weapp": "taro build --type weapp",
     "build:alipay": "taro build --type alipay",
+    "artifact-check": "node check-artifacts.mjs --root dist",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts"
   },
