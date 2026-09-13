@@ -22,6 +22,6 @@ The normal broker policies stay enabled: 120 events per device per minute and 12
 
 ## Evidence recorded locally
 
-A 20-device / 200-order / 50 requested orders-per-second run accepted 201 orders including the offline-buffered order, with 502500 minor units and no duplicate revenue. Observed throughput was about 50.2 orders/second, ACK P95 about 17.0 ms and scheduling-lag P95 about 14.3 ms. Backup and isolated restore verified schema 23. These values describe that single local run only. A 4-device / 500-order burst exceeded normal event limits, exited nonzero and produced no success report.
+A 20-device / 200-order / 50 requested orders-per-second run on 2026-09-13 (main `d2399c2`) accepted 201 orders including the offline-buffered order, with 502500 minor units and no duplicate revenue. Observed throughput was 50.10 orders/second, ACK P95 14.3 ms and scheduling-lag P95 15.3 ms; backup and isolated restore verified schema 31. The retained artifacts are under `data/pilot-current-20260913/` and contain no credentials. These values describe that single local run only. A 4-device / 500-order burst exceeded normal event limits, exited nonzero and produced no success report.
 
 All-role HTTP/browser access, refund approval and channel reconciliation remain separate pilot checks. Confirm device/concurrency/peak-order and RPO/RTO targets before treating any workload as acceptance. Actual hardware, provider, TLS/WSS deployment and browser interaction evidence remain open in #49.
