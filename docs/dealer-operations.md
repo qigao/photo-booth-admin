@@ -5,7 +5,7 @@ Implementation for #43 and the direct-account requirement in #39, stacked on set
 Current preferred-stack checkpoint (2026-09-14): the independently deployed
 `web-backend` + `web-frontend` + `miniapp` path is tracked in
 [`migration-validation.md`](architecture/migration-validation.md). Current
-evidence is Go full test/vet, React 108 tests/typecheck/build, root 401 tests,
+evidence is Go full test/vet, React 109 tests/typecheck/build, root 401 tests,
 serial Chromium 43/43, Mini App WeChat/Alipay builds and pilot 11/11. The
 operations behavior below remains the product contract; external notification
 delivery is deliberately unconfigured and real hardware/broker recovery remain

@@ -28,7 +28,7 @@ The deployment, cutover and rollback procedure is in
   passed 43/43 in about 228 seconds, including Overview read-only behavior,
   editable Locations gestures, the two-dealer business matrix and mobile
   layouts.
-- Web frontend: 108 tests passed; TypeScript check and Vite production build
+- Web frontend: 109 tests passed; TypeScript check and Vite production build
   passed. The React Locations page uses Leaflet for persisted station
   coordinates: managers can open add/edit/delete dialogs from the map, while
   Overview renders the same map read-only and links markers to device detail.
@@ -38,6 +38,10 @@ The deployment, cutover and rollback procedure is in
 - Device list and detail management actions (status check, restart, edit and
   delete) now require explicit modal confirmation; the delete dialog explains
   MQTT credential revocation before the irreversible action.
+- Device detail exposes a separate paginated data-history route at
+  `/devices/:id/data`. It reads tenant-scoped canonical `DeviceRecord` rows,
+  supports event/source/category/status filters, and keeps raw MQTT payloads
+  out of Overview and Analytics.
 - MQTT credentials are available only to device managers, default to a masked
   token in a temporary dialog, and are cleared when that dialog closes.
 - Miniapp: 15 tests, TypeScript check, WeChat production build and Alipay
