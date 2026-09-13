@@ -23,6 +23,11 @@ The Go baseline routes remain available under `/api` for rollback compatibility.
 
 The service must not serve the static SPA and must not expose MQTT passwords to browser clients. Configure CORS and WebSocket origins with the exact deployed frontend/miniapp origins.
 
+Device troubleshooting history is available to station managers at
+`GET /api/v1/operator/stations/:id/data`. The endpoint pages and filters
+canonical `DeviceRecord` MQTT events by the current tenant and station; it
+does not feed raw payloads into Overview or Analytics aggregates.
+
 Operator member accounts use a username and password. The versioned `/api/v1` contract requires `username` for login, member creation, profile updates, and member-name changes; it rejects email-only account requests. The rollback `/api` routes temporarily accept legacy `email` request keys and store a normalized email-shaped compatibility identifier in the existing user record. The new frontend never asks for or sends an account email. Contact email fields in service records are business contacts, not login credentials.
 
 The operator operations contract is available under `/api/v1/operator/operations`: a one-second evaluator persists per-location alert conditions, applies delay/recovery/escalation/reminder settings, and emits deduplicated in-app notifications. The API supports scoped work-order creation, assignment, state transitions, acknowledgement, silence deadlines, immutable history, notes, and bounded PNG/JPEG/PDF attachments. It is deliberately separate from the payment/MQTT message contract; payment uplink/downlink behavior remains owned by the existing Go payment implementation.

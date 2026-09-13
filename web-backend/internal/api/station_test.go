@@ -28,7 +28,7 @@ func setupStationTestRouter(t *testing.T) (*gin.Engine, string) {
 	db, _ := database.NewTestConnection()
 	database.DB = db
 	database.ConfigDB = db
-	db.AutoMigrate(&models.SystemConfig{}, &models.Tenant{}, &models.Station{}, &models.MQTTPrincipal{}, &models.StoragePrincipal{}, &models.AuditLog{}, &models.DeviceCommandOutbox{})
+	db.AutoMigrate(&models.SystemConfig{}, &models.Tenant{}, &models.Station{}, &models.MQTTPrincipal{}, &models.StoragePrincipal{}, &models.AuditLog{}, &models.DeviceCommandOutbox{}, &models.DeviceRecord{})
 	db.Exec("DELETE FROM audit_logs")
 	db.Exec("DELETE FROM stations")
 	db.Exec("DELETE FROM tenants")
@@ -112,6 +112,55 @@ func TestGetStation(t *testing.T) {
 	assert.NotNil(t, station.MQTT)
 	assert.Empty(t, station.MQTT.Username)
 	assert.Empty(t, station.MQTT.Password)
+}
+
+func TestGetStationDataReturnsScopedPaginatedDeviceRecords(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	r.GET("/api/tenant/stations/:id/data", withStationActor(tenantID, "admin"), GetStationData)
+
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "Lobby booth", TenantID: tenantID}).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "foreign", Name: "Foreign booth", TenantID: "foreign-tenant"}).Error)
+	for index, eventType := range []string{"device.status", "payment.confirmed", "print.completed"} {
+		assert.NoError(t, database.DB.Create(&models.DeviceRecord{
+			ID: "record-" + eventType, TenantID: tenantID, DeviceID: "s1", Topic: "booth/service/s1/camera/event",
+			EventID: "event-" + eventType, Schema: "picimpact.device.v2", Kind: "event", Source: "device",
+			Category: "camera", EventType: eventType, Status: models.DeviceRecordStatusAccepted,
+			Payload: []byte(`{"event_type":"` + eventType + `","index":` + string(rune('0'+index)) + `}`),
+		}).Error)
+	}
+	assert.NoError(t, database.DB.Create(&models.DeviceRecord{
+		ID: "foreign-record", TenantID: "foreign-tenant", DeviceID: "foreign", Topic: "foreign", EventID: "foreign-event",
+		Schema: "picimpact.device.v2", Kind: "event", Source: "device", Category: "camera", EventType: "device.status",
+		Status: models.DeviceRecordStatusAccepted, Payload: []byte(`{"secret":"must-not-leak"}`),
+	}).Error)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/tenant/stations/s1/data?page=1&page_size=2&category=camera", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, request)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var response struct {
+		Station  models.Station        `json:"station"`
+		Records  []models.DeviceRecord `json:"records"`
+		Total    int64                 `json:"total"`
+		Page     int                   `json:"page"`
+		PageSize int                   `json:"page_size"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, "s1", response.Station.ID)
+	assert.Len(t, response.Records, 2)
+	assert.Equal(t, int64(3), response.Total)
+	assert.Equal(t, 1, response.Page)
+	assert.Equal(t, 2, response.PageSize)
+	for _, record := range response.Records {
+		assert.Equal(t, tenantID, record.TenantID)
+		assert.NotContains(t, string(record.Payload), "must-not-leak")
+	}
+
+	foreignRequest := httptest.NewRequest(http.MethodGet, "/api/tenant/stations/foreign/data", nil)
+	foreignResponse := httptest.NewRecorder()
+	r.ServeHTTP(foreignResponse, foreignRequest)
+	assert.Equal(t, http.StatusNotFound, foreignResponse.Code)
 }
 
 func TestGetStationMQTTCredentials(t *testing.T) {

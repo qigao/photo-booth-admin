@@ -27,6 +27,28 @@ export type DeviceDetail = LegacyDevice & {
   mqtt: { enabled: boolean; syncStatus: string; lastError: string; lastSyncedAt: string } | null
 }
 
+export type DeviceRecord = {
+  id: string
+  eventId: string
+  schema: string
+  kind: string
+  source: string
+  category: string
+  eventType: string
+  status: string
+  topic: string
+  createdAt: string
+  payload: Record<string, unknown>
+}
+
+export type DeviceDataPage = {
+  station: LegacyDevice | null
+  records: DeviceRecord[]
+  total: number
+  page: number
+  pageSize: number
+}
+
 export type DeviceManagementDialog = 'edit' | 'status' | 'restart' | 'delete'
 
 export function deviceManagementDialogCopy(kind: Exclude<DeviceManagementDialog, 'edit'>): {
@@ -61,6 +83,54 @@ function isRecord(value: unknown): value is RecordValue {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+function objectValue(value: unknown): Record<string, unknown> {
+  if (isRecord(value)) return value
+  if (typeof value === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(value)
+      return isRecord(parsed) ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+  return {}
+}
+
+function positiveInteger(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback
+}
+
+export function normalizeDeviceDataResponse(value: unknown): DeviceDataPage {
+  if (!isRecord(value)) return { station: null, records: [], total: 0, page: 1, pageSize: 25 }
+  const station = normalizeDevice(value.station)
+  const values = Array.isArray(value.records) ? value.records : []
+  const records = values.flatMap(recordValue => {
+    if (!isRecord(recordValue)) return []
+    const id = text(recordValue.id)
+    if (!id) return []
+    return [{
+      id,
+      eventId: text(recordValue.event_id || recordValue.eventId),
+      schema: text(recordValue.schema),
+      kind: text(recordValue.kind),
+      source: text(recordValue.source),
+      category: text(recordValue.category),
+      eventType: text(recordValue.event_type || recordValue.eventType),
+      status: text(recordValue.status) || 'unknown',
+      topic: text(recordValue.topic),
+      createdAt: text(recordValue.created_at || recordValue.createdAt),
+      payload: objectValue(recordValue.payload),
+    }]
+  })
+  return {
+    station,
+    records,
+    total: typeof value.total === 'number' && value.total >= 0 ? Math.trunc(value.total) : records.length,
+    page: positiveInteger(value.page, 1),
+    pageSize: positiveInteger(value.page_size || value.pageSize, 25),
+  }
 }
 
 function credentialStatus(value: RecordValue): LegacyDevice['credentialStatus'] {

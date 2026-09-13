@@ -1,6 +1,6 @@
 # Business performance and supporting records
 
-Current destinations: `/` is the compact Overview with read-only monitoring map and daily financial/readiness/workload links. `/dealer` redirects to `/`; the duplicate dealer homepage is not restored. `/analytics` retains device-reported analysis, while `/analytics/business` provides confirmed business comparisons under the same Analytics sidebar entry (#111). `/dealer/details/:metric` holds supporting records and historical filter modals. Order/photo records and device history remain on their dedicated pages. Account provisioning remains independent direct creation, never invitations.
+Current destinations: `/` is the compact Overview with read-only monitoring map and daily financial/readiness/workload links. `/dealer` redirects to `/`; the duplicate dealer homepage is not restored. `/analytics` retains device-reported analysis, while `/analytics/business` provides confirmed business comparisons under the same Analytics sidebar entry (#111). `/dealer/details/:metric` holds supporting records and historical filter modals. Order/photo records remain on their dedicated pages, and the React device detail now links to `/devices/:id/data` for paginated, tenant-scoped MQTT records. Account provisioning remains independent direct creation, never invitations.
 
 ## Dates and financial definitions
 

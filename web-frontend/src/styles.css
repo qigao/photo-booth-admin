@@ -356,6 +356,8 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .trace-direction.outbound { background: #eee9f4; color: #66517a; }
 .legacy-table code { color: #6e746e; display: block; font-size: .7rem; max-width: 260px; overflow-wrap: anywhere; }
 .legacy-table td small { color: #8a8c84; display: block; font-size: .7rem; margin-top: 5px; }
+.device-data-page .legacy-table { min-width: 960px; }
+.device-payload { background: #f7f5ef; border: 1px solid #e7e1d7; border-radius: 8px; color: #26322f; font-size: .72rem; margin: 8px 0 0; max-width: 420px; overflow: auto; padding: 10px; white-space: pre-wrap; }
 .configuration-editor { background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 16px; margin: 18px 0 24px; padding: 18px; }
 .configuration-editor h3, .configuration-page > section > h3 { margin: 0 0 10px; }
 .configuration-scope { color: #5f675f; display: grid; font-size: .88rem; gap: 7px; margin-bottom: 16px; max-width: 420px; }

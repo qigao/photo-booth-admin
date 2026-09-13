@@ -1,6 +1,6 @@
 export type AppRoute =
   | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration'
-  | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle'
+  | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data'
   | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events'
   | 'customer-print-settings' | 'images' | 'users' | 'settings' | 'mqtt-activity'
 
@@ -14,6 +14,7 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/devices' || path.startsWith('/devices/')) {
     if (path.includes('/print-settings')) return 'customer-print-settings'
     if (path.includes('/lifecycle')) return 'device-lifecycle'
+    if (path.includes('/data')) return 'device-data'
     if (path.includes('/supplies')) return 'supplies'
     return 'devices'
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deviceCredentialDialogCopy, deviceManagementDialogCopy, filterLegacyDevices, normalizeDeviceDetail, normalizeDeviceDetailResponse, normalizeLegacyDevicesResponse } from '../src/devices'
+import { deviceCredentialDialogCopy, deviceManagementDialogCopy, filterLegacyDevices, normalizeDeviceDataResponse, normalizeDeviceDetail, normalizeDeviceDetailResponse, normalizeLegacyDevicesResponse } from '../src/devices'
 
 test('keeps device management confirmation copy aligned with each operation', () => {
   assert.deepEqual(deviceManagementDialogCopy('status'), {
@@ -65,4 +65,18 @@ test('falls back to tenant_id for old station details', () => {
 test('selects the requested device from a station collection', () => {
   assert.equal(normalizeDeviceDetailResponse({ stations: [{ id: 'other', name: 'Other' }, { id: 'wanted', name: 'Wanted', status: 'offline' }] }, 'wanted')?.name, 'Wanted')
   assert.equal(normalizeDeviceDetailResponse({ stations: [{ id: 'other', name: 'Other' }] }, 'missing'), null)
+})
+
+test('normalizes scoped device MQTT history without exposing malformed payloads', () => {
+  const result = normalizeDeviceDataResponse({
+    station: { id: 'station-1', name: 'Lobby booth', serial: 'PB-001', type: 'booth', location: 'Lobby', status: 'online' },
+    records: [{ id: 'record-1', event_id: 'event-1', schema: 'picimpact.device.v2', kind: 'event', source: 'device', category: 'camera', event_type: 'payment.confirmed', status: 'accepted', topic: 'booth/service/station-1/camera/event', created_at: '2026-09-14T01:02:03Z', payload: '{"amount_minor":1200}' }, { id: '' }],
+    total: 4, page: 2, page_size: 2,
+  })
+
+  assert.equal(result.station?.id, 'station-1')
+  assert.equal(result.records.length, 1)
+  assert.equal(result.records[0]?.eventType, 'payment.confirmed')
+  assert.deepEqual(result.records[0]?.payload, { amount_minor: 1200 })
+  assert.deepEqual({ total: result.total, page: result.page, pageSize: result.pageSize }, { total: 4, page: 2, pageSize: 2 })
 })
