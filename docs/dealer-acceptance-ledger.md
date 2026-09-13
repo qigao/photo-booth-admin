@@ -2,7 +2,7 @@
 
 #38 完成状态：未证实。此清单按 GitHub #39–#49 的58条验收要求逐项记录当前证据和缺口，不修改原始范围，也不勾选尚未验收的项目。
 
-当前核对基线：`5a2aad7`（2026-09-14，包含 PR #135 合并后的 Leaflet 位置地图、独立部署、小程序产物扫描、设备操作模态、实时权限撤销、MQTT 角色切换撤销、成员角色确认模态、全局告警栏、独立 React 经销商概览、EU edge gateway smoke、支付 readiness 状态、React Analytics 业务比较、平台管理员经销商范围选择、汇总到明细范围传递、结算报告周期过滤、结算差异案件范围过滤、案件创建维度校验、零收入门店比较、跨期退款统计、支付确认时间、结算确认时间、报告更新时间、当前可营业设备快照、设备数据历史页及经营指标卡明细导航，以及后续验收文档更新）。该代码在本地通过 Go 后端 `go test ./...`、`go vet ./...`，React 前端 109项测试、typecheck 和 production build，并通过根目录 `npm test` 的401项测试；React 静态预览使用 Chrome 验证了认证、Locations 地图加载、标记编辑模态和空白地图登记模态，Overview 地图保持只读。设备列表和设备详情的状态检查、重启、编辑、删除均通过模态窗口确认，MQTT 凭据也只在临时安全窗口中显示，关闭后清空，且只有设备管理角色看到凭据入口。Go 认证中间件会在每次 HTTP 请求及实时 WebSocket 广播前从当前数据库刷新角色和租户范围，旧 JWT 在成员降权、停用或租户变更后立即失效；角色变更若已有 MQTT principal，则先撤销旧远程身份，撤销失败不会写入新角色，成功后再创建并同步新 ACL；回归测试覆盖旧 principal 不复用及 Flowie 撤销失败保护。React 成员页的角色操作也改为确认模态，并提示旧 MQTT 权限撤销后新 ACL 尚待重试的状态。既有浏览器、试点和恢复证据仍按历史记录保留。GitHub CI 本次四个 job 均在执行步骤前失败，未产生日志，记录为仓库 runner/billing 配置门槛，不替代本地验证。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
+当前核对基线：`6f386f2`（2026-09-14，包含 PR #135 合并后的 Leaflet 位置地图、独立部署、小程序产物扫描、设备操作模态、实时权限撤销、MQTT 角色切换撤销、成员角色确认模态、全局告警栏、独立 React 经销商概览、EU edge gateway smoke、支付 readiness 状态、React Analytics 业务比较、平台管理员经销商范围选择、汇总到明细范围传递、结算报告周期过滤、结算差异案件范围过滤、案件创建维度校验、零收入门店比较、跨期退款统计、支付确认时间、结算确认时间、报告更新时间、当前可营业设备快照、设备数据历史页及经营指标卡明细导航，以及后续验收文档更新）。该代码在本地通过 Go 后端 `go test ./...`、`go vet ./...`，React 前端 109项测试、typecheck 和 production build，并通过根目录 `npm test` 的401项测试；React 静态预览使用 Chrome 验证了认证、Locations 地图加载、标记编辑模态和空白地图登记模态，Overview 地图保持只读。设备列表和设备详情的状态检查、重启、编辑、删除均通过模态窗口确认，MQTT 凭据也只在临时安全窗口中显示，关闭后清空，且只有设备管理角色看到凭据入口。Go 认证中间件会在每次 HTTP 请求及实时 WebSocket 广播前从当前数据库刷新角色和租户范围，旧 JWT 在成员降权、停用或租户变更后立即失效；角色变更若已有 MQTT principal，则先撤销旧远程身份，撤销失败不会写入新角色，成功后再创建并同步新 ACL；回归测试覆盖旧 principal 不复用及 Flowie 撤销失败保护。React 成员页的角色操作也改为确认模态，并提示旧 MQTT 权限撤销后新 ACL 尚待重试的状态。既有浏览器、试点和恢复证据仍按历史记录保留。GitHub CI 本次四个 job 均在执行步骤前失败，未产生日志，记录为仓库 runner/billing 配置门槛，不替代本地验证。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
 
 实现入口用于定位代码与测试，不能单独作为该条要求完成的证明。需要实际部署、浏览器、设备或支付渠道的条目保持开放。
 
@@ -46,7 +46,7 @@
 
 补充当前主干 Mini App 与 pilot 复核（2026-09-14）：执行 `npm run miniapp:verify` 通过 TypeScript、15 项客户端测试、Taro WeChat/Alipay 双构建及产物秘密扫描（weapp 30 文件、Alipay 27 文件）；执行 `npm run pilot:acceptance` 通过 11/11 项，覆盖双经销商、七角色、MQTT 重放、退款审批、结算访问和备份恢复。两项均使用模拟/隔离环境，不代表微信/支付宝发布审核、真实设备、真实支付、公网部署或生产恢复已验收。
 
-补充设备数据页（当前主干）：Go 新增 `GET /api/v1/operator/stations/:id/data`，按当前租户/设备范围分页读取 canonical `DeviceRecord`，支持事件类型、来源、类别和状态过滤；React 设备详情新增“数据历史”入口，原始 MQTT payload 留在设备专用页，不回流到 Overview/Analytics。回归覆盖租户隔离、分页、React 记录规范化和路由；Go `go test ./...`、`go vet ./...`、React 109 项测试、typecheck、production build 及根目录 401 项测试通过。真实设备上报仍需现场验收。
+补充设备子页路由边界（当前主干）：`6f386f2` 统一从 `/devices/:id/...` 路径读取设备 ID，修复设备详情与耗材子页误把 `devices` 当作设备 ID 的问题，并覆盖 URL 编码 ID 回归。React 110 项测试、typecheck 和 production build 通过。\n\n补充设备数据页（当前主干）：Go 新增 `GET /api/v1/operator/stations/:id/data`，按当前租户/设备范围分页读取 canonical `DeviceRecord`，支持事件类型、来源、类别和状态过滤；React 设备详情新增“数据历史”入口，原始 MQTT payload 留在设备专用页，不回流到 Overview/Analytics。回归覆盖租户隔离、分页、React 记录规范化和路由；Go `go test ./...`、`go vet ./...`、React 109 项测试、typecheck、production build 及根目录 401 项测试通过。真实设备上报仍需现场验收。
 
 补充经营指标导航（当前主干）：`5b37fe9` 将独立 React Overview/Analytics 的确认收入、退款/净收和可营业设备卡片改为可访问链接，沿用当前后端快照的周期、币种、来源、门店及平台管理员运营商范围，分别进入订单、结算或运维明细；设备历史仍只从设备页进入。React 109 项测试、typecheck、production build 及根目录 401 项测试通过。浏览器全矩阵和真实生产数据仍需验收。
 
