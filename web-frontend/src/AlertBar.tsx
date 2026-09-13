@@ -27,6 +27,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
   const [error, setError] = useState('')
   const [operators, setOperators] = useState<Operator[]>([])
   const [operatorId, setOperatorId] = useState('')
+  const [page, setPage] = useState(1)
 
   useEffect(() => {
     if (!canRead || !isPlatformAdmin) return
@@ -51,7 +52,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
     setLoading(true)
     setError('')
     let cancelled = false
-    const query = new URLSearchParams({ notification_page: '1' })
+    const query = new URLSearchParams({ notification_page: String(page) })
     if (isPlatformAdmin) query.set('operator_id', operatorId)
     client.get<unknown>(`/api/v1/operator/operations?${query.toString()}`).then(response => {
       if (!cancelled) setData(normalizeOperationsResponse(response))
@@ -66,7 +67,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
   useEffect(() => {
     const cancel = load()
     return typeof cancel === 'function' ? cancel : undefined
-  }, [canRead, client, isPlatformAdmin, operatorId])
+  }, [canRead, client, isPlatformAdmin, operatorId, page])
 
   const markRead = async (notification: OperationNotification) => {
     if (notification.read_at) return
@@ -93,11 +94,11 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
     {open && <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false) }}>
       <dialog className="inline-dialog alert-dialog" open aria-labelledby="alert-dialog-title" onKeyDown={event => { if (event.key === 'Escape') setOpen(false) }}>
         <div className="dialog-heading"><div><p className="eyebrow">ALERTS</p><h2 id="alert-dialog-title">告警提醒</h2></div><button type="button" className="text-button" autoFocus onClick={() => setOpen(false)} aria-label="关闭告警提醒">×</button></div>
-        {isPlatformAdmin && <label className="alert-scope" htmlFor="alert-operator">运营商<select id="alert-operator" value={operatorId} onChange={event => setOperatorId(event.target.value)} disabled={loading || operators.length === 0}><option value="">选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
+        {isPlatformAdmin && <label className="alert-scope" htmlFor="alert-operator">运营商<select id="alert-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setPage(1) }} disabled={loading || operators.length === 0}><option value="">选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
         {error && <p className="inline-error" role="alert">{error}</p>}
         {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看告警。</p> : null}
         {(!isPlatformAdmin || operatorId) && (loading && data.notifications.length === 0 ? <p className="empty-state">正在加载通知…</p> : data.notifications.length === 0 ? <p className="empty-state">暂无通知。</p> : <div className="alert-list">{data.notifications.map(notification => { const scope = isPlatformAdmin && operatorId ? `&operator_id=${encodeURIComponent(operatorId)}` : ''; const path = `/operations?location_id=${encodeURIComponent(notification.alert.location_id)}${scope}`; return <article className={`alert-item${notification.read_at ? ' is-read' : ''}`} key={notification.id}><div><strong>{notification.alert.device_name || notification.alert.device_id}</strong><span>{notification.alert.location_name || '未设置位置'} · {operationKindLabel(notification.alert.kind)} · {notification.kind === 'opened' ? '告警打开' : notification.kind === 'escalated' ? '告警升级' : '重复提醒'} · {date(notification.created_at)}</span></div><div className="detail-actions"><a className="text-button" href={path} onClick={event => { event.preventDefault(); setOpen(false); onNavigate(path) }}>查看运维</a>{notification.read_at ? <span className="order-status">已读</span> : <button type="button" className="secondary-button" disabled={loading} onClick={() => void markRead(notification)}>标记已读</button>}</div></article> })}</div>)}
-        {data.notification_total > data.notification_page_size && <p className="small-note">通知历史共 {data.notification_total} 条；历史分页仍可从后端接口读取。</p>}
+        {data.notification_total > 0 && <nav className="alert-pagination" aria-label="告警通知分页"><button type="button" className="secondary-button" disabled={loading || page <= 1} onClick={() => setPage(value => value - 1)}>较新通知</button><span>第 {page} / {Math.max(1, Math.ceil(data.notification_total / data.notification_page_size))} 页 · 共 {data.notification_total} 条</span><button type="button" className="secondary-button" disabled={loading || page >= Math.max(1, Math.ceil(data.notification_total / data.notification_page_size))} onClick={() => setPage(value => value + 1)}>较早通知</button></nav>}
       </dialog>
     </div>}
   </div>

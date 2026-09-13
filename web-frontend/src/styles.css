@@ -54,6 +54,8 @@ button { font: inherit; }
 .alert-item.is-read { opacity: .72; }
 .alert-item > div:first-child { display: grid; gap: 4px; min-width: 0; }
 .alert-item span { color: #6e746e; font-size: .75rem; }
+.alert-pagination { align-items: center; display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+.alert-pagination span { color: #6e746e; font-size: .78rem; }
 .text-button { background: transparent; border: 0; color: #2f5d50; cursor: pointer; font: inherit; padding: 8px; text-decoration: none; }
 .text-button:hover { color: #8a674a; }
 .text-button:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
