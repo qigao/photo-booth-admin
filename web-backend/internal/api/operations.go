@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"time"
 
@@ -121,9 +122,20 @@ type operationNotificationView struct {
 	Alert      models.OperationAlert `json:"alert"`
 }
 
-func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNotificationView, int, error) {
+func operationNotificationPage(c *gin.Context) int {
+	page, err := strconv.Atoi(strings.TrimSpace(c.Query("notification_page")))
+	if err != nil || page < 1 {
+		return 1
+	}
+	if page > 100000 {
+		return 100000
+	}
+	return page
+}
+
+func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNotificationView, int, int, error) {
 	if !database.DB.Migrator().HasTable(&models.OperationNotification{}) {
-		return []operationNotificationView{}, 0, nil
+		return []operationNotificationView{}, 0, 0, nil
 	}
 	if limit < 1 || limit > 500 {
 		limit = 100
@@ -131,6 +143,10 @@ func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNot
 	baseQuery := operationTenantQuery(c, database.DB.Model(&models.OperationNotification{}))
 	if locationID := strings.TrimSpace(c.Query("location_id")); locationID != "" {
 		baseQuery = baseQuery.Where("location_id = ?", locationID)
+	}
+	var totalCount int64
+	if err := baseQuery.Session(&gorm.Session{}).Count(&totalCount).Error; err != nil {
+		return nil, 0, 0, err
 	}
 
 	// The response is intentionally bounded, but the alert-bar badge must not
@@ -144,13 +160,14 @@ func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNot
 		Where("operation_notification_reads.user_id = ?", strings.TrimSpace(c.GetString("user_id")))
 	var unreadCount int64
 	if err := unreadQuery.Where("NOT EXISTS (?)", readQuery).Count(&unreadCount).Error; err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 
-	query := baseQuery.Order("created_at DESC").Limit(limit)
+	page := operationNotificationPage(c)
+	query := baseQuery.Order("created_at DESC").Offset((page - 1) * limit).Limit(limit)
 	var notifications []models.OperationNotification
 	if err := query.Find(&notifications).Error; err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	rows := make([]operationNotificationView, 0, len(notifications))
 	for _, notification := range notifications {
@@ -159,12 +176,12 @@ func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNot
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				continue
 			}
-			return nil, 0, err
+			return nil, 0, 0, err
 		}
 		var read models.OperationNotificationRead
 		readErr := database.DB.Where("notification_id = ? AND user_id = ?", notification.ID, strings.TrimSpace(c.GetString("user_id"))).First(&read).Error
 		if readErr != nil && !errors.Is(readErr, gorm.ErrRecordNotFound) {
-			return nil, 0, readErr
+			return nil, 0, 0, readErr
 		}
 		row := operationNotificationView{ID: notification.ID, TenantID: notification.TenantID, LocationID: notification.LocationID, AlertID: notification.AlertID, Kind: notification.Kind, CreatedAt: notification.CreatedAt, Alert: alert}
 		if readErr == nil {
@@ -172,7 +189,7 @@ func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNot
 		}
 		rows = append(rows, row)
 	}
-	return rows, int(unreadCount), nil
+	return rows, int(unreadCount), int(totalCount), nil
 }
 
 func syncOperationAlerts(c *gin.Context) error {
@@ -335,12 +352,12 @@ func ListOperations(c *gin.Context) {
 		}
 		assignees = append(assignees, gin.H{"id": user.ID, "username": username, "role": user.Role})
 	}
-	notifications, unreadNotifications, err := operationNotificationsForVisible(c, 100)
+	notifications, unreadNotifications, notificationTotal, err := operationNotificationsForVisible(c, 100)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation notifications"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "tickets": tickets, "stations": stations, "assignees": assignees, "settings": settings, "notifications": notifications, "unread_notifications": unreadNotifications})
+	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "tickets": tickets, "stations": stations, "assignees": assignees, "settings": settings, "notifications": notifications, "unread_notifications": unreadNotifications, "notification_page": operationNotificationPage(c), "notification_page_size": 100, "notification_total": notificationTotal})
 }
 
 func ReadOperationNotification(c *gin.Context) {

@@ -47,6 +47,9 @@ export type OperationsResponse = {
   settings: OperationSetting[]
   notifications: OperationNotification[]
   unread_notifications: number
+  notification_page: number
+  notification_page_size: number
+  notification_total: number
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -83,7 +86,7 @@ function normalizeTickets(value: unknown): OperationTicket[] {
 }
 
 export function normalizeOperationsResponse(payload: unknown): OperationsResponse {
-  if (!isRecord(payload)) return { alerts: [], tickets: [], stations: [], assignees: [], settings: [], notifications: [], unread_notifications: 0 }
+  if (!isRecord(payload)) return { alerts: [], tickets: [], stations: [], assignees: [], settings: [], notifications: [], unread_notifications: 0, notification_page: 1, notification_page_size: 100, notification_total: 0 }
   const stations = Array.isArray(payload.stations) ? payload.stations.flatMap(item => {
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') return []
     return [{ id: item.id, name: item.name, serial: text(item.serial), operator_id: text(item.operator_id || item.tenant_id), type: text(item.type), location: text(item.location), status: text(item.status), ...(typeof item.last_seen === 'string' ? { last_seen: item.last_seen } : {}) }]
@@ -104,7 +107,10 @@ export function normalizeOperationsResponse(payload: unknown): OperationsRespons
     return [{ id: item.id.trim(), location_id: text(item.location_id), alert_id: item.alert_id, kind: item.kind, created_at: text(item.created_at), ...(typeof item.read_at === 'string' ? { read_at: item.read_at } : {}), alert }]
   }) : []
   const unread = typeof payload.unread_notifications === 'number' && Number.isInteger(payload.unread_notifications) && payload.unread_notifications >= 0 ? payload.unread_notifications : 0
-  return { alerts: normalizeAlerts(payload.alerts), tickets: normalizeTickets(payload.tickets), stations, assignees, settings, notifications, unread_notifications: unread }
+  const page = typeof payload.notification_page === 'number' && Number.isInteger(payload.notification_page) && payload.notification_page >= 1 ? payload.notification_page : 1
+  const pageSize = typeof payload.notification_page_size === 'number' && Number.isInteger(payload.notification_page_size) && payload.notification_page_size >= 1 ? payload.notification_page_size : 100
+  const total = typeof payload.notification_total === 'number' && Number.isInteger(payload.notification_total) && payload.notification_total >= 0 ? payload.notification_total : notifications.length
+  return { alerts: normalizeAlerts(payload.alerts), tickets: normalizeTickets(payload.tickets), stations, assignees, settings, notifications, unread_notifications: unread, notification_page: page, notification_page_size: pageSize, notification_total: total }
 }
 
 export function operationStatusLabel(status: string): string {

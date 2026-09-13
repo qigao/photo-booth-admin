@@ -35,3 +35,10 @@ test('falls back to tenant_id for old operation settings', () => {
   const result = normalizeOperationsResponse({ settings: [{ tenant_id: 'operator-legacy', location_id: 'shop-a' }] })
   assert.equal(result.settings[0].operator_id, 'operator-legacy')
 })
+
+test('normalizes notification pagination metadata', () => {
+  const result = normalizeOperationsResponse({ notifications: [], notification_page: 2, notification_page_size: 50, notification_total: 101 })
+  assert.equal(result.notification_page, 2)
+  assert.equal(result.notification_page_size, 50)
+  assert.equal(result.notification_total, 101)
+})

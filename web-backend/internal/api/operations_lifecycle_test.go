@@ -81,10 +81,23 @@ func TestOperationNotificationUnreadCountIncludesRowsBeyondFirstPage(t *testing.
 	require.NoError(t, database.DB.Create(&models.OperationNotificationRead{NotificationID: "notification-000", UserID: "operator-a", ReadAt: base}).Error)
 	require.NoError(t, database.DB.Create(&models.OperationNotificationRead{NotificationID: "notification-001", UserID: "operator-a", ReadAt: base}).Error)
 
-	rows, unread, err := operationNotificationsForVisible(c, 100)
+	rows, unread, total, err := operationNotificationsForVisible(c, 100)
 	require.NoError(t, err)
 	require.Len(t, rows, 100)
 	require.Equal(t, 99, unread, "unread count must include the older notification outside the first page")
+	require.Equal(t, 101, total)
+
+	pageTwo, _ := gin.CreateTestContext(httptest.NewRecorder())
+	pageTwo.Request = httptest.NewRequest(http.MethodGet, "/api/v1/operator/operations?notification_page=2", nil)
+	pageTwo.Set("user_role", "admin")
+	pageTwo.Set("tenant_id", "tenant-a")
+	pageTwo.Set("user_id", "operator-a")
+	rows, unread, total, err = operationNotificationsForVisible(pageTwo, 100)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "notification-000", rows[0].ID)
+	require.Equal(t, 99, unread)
+	require.Equal(t, 101, total)
 }
 
 func TestOperationSettingsKeepSameLocationSeparatePerOperator(t *testing.T) {
