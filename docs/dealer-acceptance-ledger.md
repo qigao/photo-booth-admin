@@ -2,7 +2,7 @@
 
 #38 完成状态：未证实。此清单按 GitHub #39–#49 的58条验收要求逐项记录当前证据和缺口，不修改原始范围，也不勾选尚未验收的项目。
 
-当前核对基线：`708bbb7`（2026-09-13，PR #135 已合并，Leaflet 位置地图、独立部署、小程序产物扫描、设备操作模态、实时权限撤销、MQTT 角色切换撤销、成员角色确认模态和通知未读计数证据随后补充）。该代码在本地通过 Go 后端 `go test ./...`、`go vet ./...`，React 前端 typecheck、100项测试和 production build，并通过根目录 `npm test` 的400项测试；React 静态预览使用 Chrome 验证了认证、Locations 地图加载、标记编辑模态和空白地图登记模态，Overview 地图保持只读。设备列表和设备详情的状态检查、重启、编辑、删除均通过模态窗口确认，MQTT 凭据也只在临时安全窗口中显示，关闭后清空，且只有设备管理角色看到凭据入口。Go 认证中间件会在每次 HTTP 请求及实时 WebSocket 广播前从当前数据库刷新角色和租户范围，旧 JWT 在成员降权、停用或租户变更后立即失效；角色变更若已有 MQTT principal，则先撤销旧远程身份，撤销失败不会写入新角色，成功后再创建并同步新 ACL；回归测试覆盖旧 principal 不复用及 Flowie 撤销失败保护。React 成员页的角色操作也改为确认模态，并提示旧 MQTT 权限撤销后新 ACL 尚待重试的状态。既有浏览器、试点和恢复证据仍按历史记录保留。GitHub CI 本次四个 job 均在执行步骤前失败，未产生日志，记录为仓库 runner/billing 配置门槛，不替代本地验证。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
+当前核对基线：`444a136`（2026-09-13，PR #135 已合并，Leaflet 位置地图、独立部署、小程序产物扫描、设备操作模态、实时权限撤销、MQTT 角色切换撤销、成员角色确认模态和通知未读计数证据随后补充）。该代码在本地通过 Go 后端 `go test ./...`、`go vet ./...`，React 前端 typecheck、101项测试和 production build，并通过根目录 `npm test` 的400项测试；React 静态预览使用 Chrome 验证了认证、Locations 地图加载、标记编辑模态和空白地图登记模态，Overview 地图保持只读。设备列表和设备详情的状态检查、重启、编辑、删除均通过模态窗口确认，MQTT 凭据也只在临时安全窗口中显示，关闭后清空，且只有设备管理角色看到凭据入口。Go 认证中间件会在每次 HTTP 请求及实时 WebSocket 广播前从当前数据库刷新角色和租户范围，旧 JWT 在成员降权、停用或租户变更后立即失效；角色变更若已有 MQTT principal，则先撤销旧远程身份，撤销失败不会写入新角色，成功后再创建并同步新 ACL；回归测试覆盖旧 principal 不复用及 Flowie 撤销失败保护。React 成员页的角色操作也改为确认模态，并提示旧 MQTT 权限撤销后新 ACL 尚待重试的状态。既有浏览器、试点和恢复证据仍按历史记录保留。GitHub CI 本次四个 job 均在执行步骤前失败，未产生日志，记录为仓库 runner/billing 配置门槛，不替代本地验证。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
 
 实现入口用于定位代码与测试，不能单独作为该条要求完成的证明。需要实际部署、浏览器、设备或支付渠道的条目保持开放。
 
@@ -66,6 +66,8 @@
 实现与自动化入口：[src/operations.ts](../src/operations.ts), [src/operations-routes.ts](../src/operations-routes.ts), [test/operations.test.ts](../test/operations.test.ts), [test/operations-mqtt.test.ts](../test/operations-mqtt.test.ts), [test/operations-http.test.ts](../test/operations-http.test.ts).
 
 补充通知计数证据（2026-09-13）：Go `operationNotificationsForVisible` 仍将返回列表限制为100条，但未读计数改为独立按当前租户、位置和用户读取记录统计，不再把第101条及更早的未读告警漏掉。`TestOperationNotificationUnreadCountIncludesRowsBeyondFirstPage` 使用101条通知、2条已读记录验证返回100条列表且未读数为99；Go 全量测试和 vet 通过。外部通知渠道、真实硬件故障和 broker 恢复仍待配置与验收。
+
+补充通知分页证据（2026-09-13）：Go 运维接口新增 `notification_page`、`notification_page_size` 和 `notification_total`，在保持租户、位置和用户范围的同时支持历史通知翻页；React 运维页增加“较新通知/较早通知”导航，并在运营商或位置切换时回到第一页。回归测试验证101条通知的第二页包含最早记录、总数保持101且全量未读数仍为99；前端101项测试、TypeScript检查、production build、Go全量测试、Go vet和根目录400项测试均通过。
 
 | 编号 | 原验收要求 | 当前证据与未完成部分 |
 |---|---|---|
