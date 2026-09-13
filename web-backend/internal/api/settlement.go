@@ -506,7 +506,22 @@ func ListSettlements(c *gin.Context) {
 		rows = append(rows, body)
 	}
 	var cases []models.SettlementReconciliationCase
-	database.DB.Where("tenant_id = ?", tenantID).Order("created_at DESC").Find(&cases)
+	caseQuery := database.DB.Where("tenant_id = ?", tenantID)
+	for column, value := range map[string]string{"location_id": c.Query("location_id"), "currency": strings.ToUpper(c.Query("currency")), "source": c.Query("source")} {
+		if strings.TrimSpace(value) != "" {
+			caseQuery = caseQuery.Where(column+" = ?", value)
+		}
+	}
+	if windowStart != nil {
+		caseQuery = caseQuery.Where("created_at >= ?", *windowStart)
+	}
+	if windowEnd != nil {
+		caseQuery = caseQuery.Where("created_at < ?", *windowEnd)
+	}
+	if err := caseQuery.Order("created_at DESC, id DESC").Find(&cases).Error; err != nil {
+		settlementJSONError(c, 500, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"bills": rows, "total": total, "page": page, "page_size": size, "cases": cases})
 }
 

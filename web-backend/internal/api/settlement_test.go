@@ -64,21 +64,37 @@ func TestListSettlementsFiltersOverviewTimeWindow(t *testing.T) {
 	}
 	create("bill-window", windowStart.Add(time.Hour), windowStart.Add(2*time.Hour))
 	create("bill-before", windowStart.Add(-4*time.Hour), windowStart.Add(-2*time.Hour))
+	require.NoError(t, db.Create(&models.SettlementBill{ID: "bill-other-location", TenantID: tenantID, LocationID: "shop-b", Currency: "CNY", Source: "simulation", FromAt: windowStart.Add(time.Hour), ToAt: windowStart.Add(2 * time.Hour), RequestKey: "bill-other-location", Status: "draft", CreatorID: "accountant"}).Error)
+	require.NoError(t, db.Create(&models.SettlementBill{ID: "bill-other-source", TenantID: tenantID, LocationID: "shop-a", Currency: "CNY", Source: "channel", FromAt: windowStart.Add(time.Hour), ToAt: windowStart.Add(2 * time.Hour), RequestKey: "bill-other-source", Status: "draft", CreatorID: "accountant"}).Error)
+	require.NoError(t, db.Create(&models.SettlementBill{ID: "bill-other-currency", TenantID: tenantID, LocationID: "shop-a", Currency: "USD", Source: "simulation", FromAt: windowStart.Add(time.Hour), ToAt: windowStart.Add(2 * time.Hour), RequestKey: "bill-other-currency", Status: "draft", CreatorID: "accountant"}).Error)
+	require.NoError(t, db.Create(&models.SettlementReconciliationCase{ID: "case-window", TenantID: tenantID, LocationID: "shop-a", Source: "simulation", Currency: "CNY", Type: "amount_difference", Description: "inside report window", Status: "open", OpenedBy: "accountant", CreatedAt: windowStart.Add(3 * time.Hour)}).Error)
+	require.NoError(t, db.Create(&models.SettlementReconciliationCase{ID: "case-before", TenantID: tenantID, LocationID: "shop-a", Source: "simulation", Currency: "CNY", Type: "amount_difference", Description: "outside report window", Status: "open", OpenedBy: "accountant", CreatedAt: windowStart.Add(-3 * time.Hour)}).Error)
+	require.NoError(t, db.Create(&models.SettlementReconciliationCase{ID: "case-other-location", TenantID: tenantID, LocationID: "shop-b", Source: "simulation", Currency: "CNY", Type: "amount_difference", Description: "other location", Status: "open", OpenedBy: "accountant", CreatedAt: windowStart.Add(3 * time.Hour)}).Error)
+	require.NoError(t, db.Create(&models.SettlementReconciliationCase{ID: "case-other-source", TenantID: tenantID, LocationID: "shop-a", Source: "channel", Currency: "CNY", Type: "amount_difference", Description: "other source", Status: "open", OpenedBy: "accountant", CreatedAt: windowStart.Add(3 * time.Hour)}).Error)
+	require.NoError(t, db.Create(&models.SettlementReconciliationCase{ID: "case-other-currency", TenantID: tenantID, LocationID: "shop-a", Source: "simulation", Currency: "USD", Type: "amount_difference", Description: "other currency", Status: "open", OpenedBy: "accountant", CreatedAt: windowStart.Add(3 * time.Hour)}).Error)
 
 	r := gin.New()
 	r.GET("/settlements", withSettlementContext(tenantID, "accountant", "accountant", ListSettlements))
-	request := httptest.NewRequest(http.MethodGet, "/settlements?start_at="+windowStart.Format(time.RFC3339)+"&end_at="+windowEnd.Format(time.RFC3339), nil)
+	request := httptest.NewRequest(http.MethodGet, "/settlements?location_id=shop-a&source=simulation&currency=CNY&start_at="+windowStart.Format(time.RFC3339)+"&end_at="+windowEnd.Format(time.RFC3339), nil)
 	response := httptest.NewRecorder()
 	r.ServeHTTP(response, request)
 	require.Equal(t, http.StatusOK, response.Code)
 	var body struct {
 		Total int `json:"total"`
-		Bills []struct{ ID string `json:"id"` } `json:"bills"`
+		Bills []struct {
+			ID string `json:"id"`
+		} `json:"bills"`
+		Cases []struct {
+			ID string `json:"id"`
+		} `json:"cases"`
 	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
 	assert.Equal(t, 1, body.Total)
 	if assert.Len(t, body.Bills, 1) {
 		assert.Equal(t, "bill-window", body.Bills[0].ID)
+	}
+	if assert.Len(t, body.Cases, 1) {
+		assert.Equal(t, "case-window", body.Cases[0].ID)
 	}
 }
 
