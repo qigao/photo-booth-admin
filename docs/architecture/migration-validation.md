@@ -27,8 +27,13 @@ The deployment, cutover and rollback procedure is in
 - Root legacy browser smoke suite: the current installed-Chromium serial run
   passed 43/43, including Overview read-only behavior and editable Locations
   gestures.
-- Web frontend: 98 tests passed; TypeScript check and Vite production build
-  passed.
+- Web frontend: 100 tests passed; TypeScript check and Vite production build
+  passed. The React Locations page uses Leaflet for persisted station
+  coordinates: managers can open add/edit/delete dialogs from the map, while
+  Overview renders the same map read-only and links markers to device detail.
+  A native Chrome smoke also passed the browser session bootstrap, marker edit
+  dialog, and blank-map add dialog against a static Vite preview with mocked
+  API responses.
 - Device list and detail management actions (status check, restart, edit and
   delete) now require explicit modal confirmation; the delete dialog explains
   MQTT credential revocation before the irreversible action.
