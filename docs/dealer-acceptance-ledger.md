@@ -8,6 +8,8 @@
 
 补充串行浏览器验收（2026-09-13）：在当前 `main`（`41549d8`）执行 `npm run test:browser`，43/43 通过，耗时约197秒。覆盖两经销商七角色资源矩阵、成员停用后的存量会话、位置地图地址失败/键盘坐标/拖拽、Overview 地图只读与撤权、通知详情与已读、订单打印/退款/责任人、照片取片与保留清理、结算、耗材、服务中心、配置回退、移动导航/筛选和焦点/模态行为。该结果强化本地浏览器验收，不替代实体设备、真实支付、公共 HTTPS/WSS、外部通知或生产恢复门槛。
 
+补充 miniapp 产物验收（2026-09-13）：执行 `npm run miniapp:verify` 通过：TypeScript 检查、15 项 miniapp 测试、Taro WeChat 构建、Taro Alipay 构建和产物秘密扫描均通过；扫描结果为 weapp 30 个文件、Alipay 27 个文件。产物只保留客户端配置，不包含后端 JWT、MQTT 或支付私钥；真实微信/支付宝发布与登录审核仍需外部环境验收。
+
 ## #39 P0: 经销商成员、固定角色与门店数据权限
 
 实现与自动化入口：[src/permissions.ts](../src/permissions.ts), [src/member-routes.ts](../src/member-routes.ts), [src/platform-admin.ts](../src/platform-admin.ts), [test/permissions.test.ts](../test/permissions.test.ts), [test/dealer-access.test.ts](../test/dealer-access.test.ts), [test/memberships.test.ts](../test/memberships.test.ts).
