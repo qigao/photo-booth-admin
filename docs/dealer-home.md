@@ -22,6 +22,8 @@ Zero denominators produce unknown values instead of misleading percentages. Paym
 
 ## Operational evidence
 
+The Overview and Business performance pages also show a current serviceability snapshot. Online, active, ready, available, busy and printing stations are counted as serviceable; offline/disconnected stations are offline; fault/error/maintenance stations are blocked. A missing, stale (over 45 seconds), future-dated or unrecognized observation is unknown. The `serviceable / known` card and location percentage use known stations as the denominator, so unknown stations do not silently become healthy or faulty. This is a current snapshot only; historical serviceability still comes from the operations readiness intervals below.
+
 Currently serviceable means available or busy. Printer, camera, paper, upload, connectivity, lifecycle and maintenance evidence determine readiness through the existing operations service. A busy device remains serviceable. Missing or stale observations are unknown.
 
 Migration 22 introduces prospective readiness intervals. Consecutive observations with the same state, source, location and ownership extend an interval only through the observed timestamp, with a maximum five-second observation gap. Runtime restart boundaries prevent bridging downtime. MQTT ingestion remains committed if readiness persistence fails; the runtime retries observation on the next tick.
