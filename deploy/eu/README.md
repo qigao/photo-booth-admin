@@ -89,9 +89,12 @@ docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
 ```
 
 `/health` proves the Go process is alive. `/ready` also requires database,
-storage, MQTT, and Flowie-management readiness, so it is expected to remain
-non-200 until its real production dependencies are configured. Do not publish
-the temporary tunnel ports used during development.
+storage, MQTT, and Flowie-management readiness, and reports payment
+configuration independently as `configured`, `unconfigured`, or
+`unavailable`; an unconfigured payment channel is visible but does not block
+backend simulation readiness. It is expected to remain non-200 until its real
+production dependencies are configured. Do not publish the temporary tunnel
+ports used during development.
 
 The smoke command checks `/health`, `/ready`, `/metrics` and the frontend SPA
 mount. `--check-gateway` additionally calls the admin edge's same-origin

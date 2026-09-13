@@ -415,6 +415,26 @@ func TestReadinessStatusReportsIndependentInfrastructureChecks(t *testing.T) {
 	assert.Equal(t, "ready", body["checks"].(gin.H)["storage"].(map[string]string)["status"])
 	assert.Equal(t, "unavailable", body["checks"].(gin.H)["flowie_management"].(map[string]string)["status"])
 	assert.Equal(t, "connected", body["checks"].(gin.H)["mqtt"].(map[string]string)["status"])
+	assert.Contains(t, []string{"configured", "unconfigured", "unavailable"}, body["checks"].(gin.H)["payment"].(map[string]string)["status"])
+}
+
+func TestPaymentConfigurationStatusDoesNotExposeSecrets(t *testing.T) {
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	previousDB := database.DB
+	database.DB = db
+	t.Cleanup(func() {
+		if sqlDB, closeErr := db.DB(); closeErr == nil {
+			_ = sqlDB.Close()
+		}
+		database.DB = previousDB
+	})
+	require.NoError(t, db.AutoMigrate(&models.PaymentConfig{}))
+	assert.Equal(t, "unconfigured", paymentConfigurationStatus())
+	require.NoError(t, db.Create(&models.PaymentConfig{ID: "health-payment", TenantID: "tenant-health", GatewayType: "dummy", IsEnabled: true, PrivateKey: "do-not-return"}).Error)
+	assert.Equal(t, "configured", paymentConfigurationStatus())
+	require.NoError(t, db.Model(&models.PaymentConfig{}).Where("id = ?", "health-payment").Update("is_enabled", false).Error)
+	assert.Equal(t, "unconfigured", paymentConfigurationStatus())
 }
 
 func bearerTokenForRole(t *testing.T, role string) string {

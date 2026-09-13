@@ -15,6 +15,7 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/api"
 	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/customeridentity"
 	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
 	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
@@ -285,6 +286,11 @@ func readinessStatusDetailed(databaseReady, storageReady, flowieReady, mqttReady
 		"storage":           map[string]string{"status": "unavailable"},
 		"flowie_management": map[string]string{"status": "unavailable"},
 		"mqtt":              map[string]string{"status": "disconnected"},
+		// Payment is reported as an independent configuration signal. It is
+		// deliberately not part of the infrastructure-ready gate because the
+		// current dealer scope supports backend simulation without a provider
+		// credential; an unconfigured real channel must still be visible.
+		"payment": map[string]string{"status": paymentConfigurationStatus()},
 	}
 	if databaseReady {
 		checks["database"] = map[string]string{"status": "ready"}
@@ -302,6 +308,22 @@ func readinessStatusDetailed(databaseReady, storageReady, flowieReady, mqttReady
 		return 200, gin.H{"status": "ready", "checks": checks}
 	}
 	return 503, gin.H{"status": "not_ready", "checks": checks}
+}
+
+func paymentConfigurationStatus() string {
+	if database.DB == nil {
+		return "unavailable"
+	}
+	var enabled int64
+	if err := database.DB.Model(&models.PaymentConfig{}).
+		Where("is_enabled = ?", true).
+		Count(&enabled).Error; err != nil {
+		return "unavailable"
+	}
+	if enabled == 0 {
+		return "unconfigured"
+	}
+	return "configured"
 }
 
 func flowieManagementConfigReady() bool {
