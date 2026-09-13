@@ -23,7 +23,7 @@ The deployment, cutover and rollback procedure is in
 
 ## Verified local evidence
 
-- Root legacy suite: 395 tests passed.
+- Root legacy suite: 396 tests passed.
 - Root legacy browser smoke suite: the previous 42-test serial baseline remains
   green; the focused installed-Chromium map pair now passes 2/2, including
   Overview read-only behavior and editable Locations gestures.
@@ -64,6 +64,10 @@ The deployment, cutover and rollback procedure is in
   Vite production preview served the SPA index with HTTP 200. The run used no
   production data or credentials; Flowie/MQTT remained intentionally
   unconfigured, so broker acceptance is still an external gate.
+- The EU deployment preflight has four root regression tests covering complete
+  server-only configuration, placeholder/unsafe-domain rejection, duplicate
+  keys and weak secrets, plus Flowie control/RPC origin binding. It reports
+  only key names and redacted status; it never echoes secret values.
 - Versioned operator requests use `operator_id` for explicit scope and
   `username` for account identity. The Go alias maps query/body scope keys to
   internal compatibility fields, while `/api/v1` rejects email-only account
