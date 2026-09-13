@@ -23,3 +23,8 @@ test('EU admin edge resolves recreated Compose services dynamically', () => {
   assert.match(euEdge, /proxy_pass http:\/\/\$backend_upstream;/)
   assert.match(euEdge, /proxy_pass http:\/\/\$frontend_upstream;/)
 })
+
+test('EU TLS edge enables HSTS on both public HTTPS hosts', () => {
+  assert.equal((euEdge.match(/add_header Strict-Transport-Security/g) ?? []).length, 2)
+  assert.match(euEdge, /add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;/)
+})

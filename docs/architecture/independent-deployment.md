@@ -48,9 +48,11 @@ it before `docker compose config` or starting the edge.
 
 After the edge is running, use
 `node deploy/eu/smoke.mjs --backend-url <api-origin> --frontend-url
-<admin-origin>` to check liveness, readiness, metrics and the SPA mount. The
-default accepts a staged `503 not_ready`; `--require-ready` makes readiness a
-hard final-cutover requirement.
+<admin-origin> --check-gateway` to check liveness, readiness, metrics, the SPA
+mount and the same-origin unauthenticated API boundary. The default accepts a
+staged `503 not_ready`; `--require-ready` makes readiness a hard final-cutover
+requirement. The managed TLS edge sends HSTS for both public HTTPS hosts;
+certificate issuance, DNS and WSS acceptance still require the deployment host.
 
 ## EU development convenience stack
 

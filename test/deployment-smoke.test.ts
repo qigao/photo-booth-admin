@@ -67,3 +67,24 @@ test('EU deployment smoke can require readiness and rejects leaked secret-like m
     await Promise.all([once(backend.server.close(), 'close'), once(frontend.server.close(), 'close')])
   }
 })
+
+test('EU deployment smoke can verify the same-origin gateway auth boundary', async () => {
+  const backend = await startServer((request, response) => {
+    if (request.url === '/health') return write(response, 200, '{"status":"ok"}', 'application/json')
+    if (request.url === '/ready') return write(response, 200, '{"status":"ready","checks":{}}', 'application/json')
+    if (request.url === '/metrics') return write(response, 200, '# HELP picimpact_api_requests_total\npicimpact_api_requests_total 1\n# TYPE picimpact_mqtt_connected gauge\npicimpact_mqtt_connected 1\n', 'text/plain')
+    return write(response, 404, '{}', 'application/json')
+  })
+  const frontend = await startServer((request, response) => {
+    if (request.url === '/' || request.url === '/index.html') return write(response, 200, '<!doctype html><html><body><div id="root"></div><script type="module" src="/assets/index.js"></script></body></html>', 'text/html; charset=utf-8')
+    if (request.url === '/gateway/v1/auth/me') return write(response, 401, '{"error":"Authorization header or auth cookie required"}', 'application/json')
+    if (request.url === '/gateway/v1/ws') return write(response, 401, '{"error":"Invalid token"}', 'application/json')
+    return write(response, 404, 'missing', 'text/plain')
+  })
+  try {
+    const result = await run(process.execPath, [script, '--backend-url', backend.origin, '--frontend-url', frontend.origin, '--check-gateway'], { encoding: 'utf8' })
+    assert.match(result.stdout, /gateway.*401/i)
+  } finally {
+    await Promise.all([once(backend.server.close(), 'close'), once(frontend.server.close(), 'close')])
+  }
+})

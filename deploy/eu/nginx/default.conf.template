@@ -39,6 +39,7 @@ server {
   ssl_protocols TLSv1.2 TLSv1.3;
   ssl_session_cache shared:TLS:10m;
   ssl_session_timeout 1d;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
   set $backend_upstream backend:8081;
   set $frontend_upstream frontend:80;
@@ -85,6 +86,7 @@ server {
   ssl_protocols TLSv1.2 TLSv1.3;
   ssl_session_cache shared:TLS:10m;
   ssl_session_timeout 1d;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
   set $backend_upstream backend:8081;
 

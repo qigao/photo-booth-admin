@@ -80,7 +80,8 @@ curl --fail --location https://api.dev.my-photo.xyz/health
 curl --fail --location https://api.dev.my-photo.xyz/edge-health
 node deploy/eu/smoke.mjs \
   --backend-url https://api.dev.my-photo.xyz \
-  --frontend-url https://admin.dev.my-photo.xyz
+  --frontend-url https://admin.dev.my-photo.xyz \
+  --check-gateway
 
 git pull --ff-only
 docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
@@ -93,9 +94,14 @@ non-200 until its real production dependencies are configured. Do not publish
 the temporary tunnel ports used during development.
 
 The smoke command checks `/health`, `/ready`, `/metrics` and the frontend SPA
-mount. It accepts `503 not_ready` while dependencies are being staged; add
-`--require-ready` for the final cutover gate. It never prints response bodies
-or credential-like values.
+mount. `--check-gateway` additionally calls the admin edge's same-origin
+`/gateway/v1/auth/me` path and requires the Go unauthenticated JSON contract;
+this catches a static-host or Nginx rewrite that serves the SPA while silently
+breaking API proxying. It accepts `503 not_ready` while dependencies are being
+staged; add `--require-ready` for the final cutover gate. It never prints
+response bodies or credential-like values. The TLS edge sends HSTS on both
+public HTTPS server blocks; certificate and DNS acceptance remain deployment
+steps.
 
 The edge resolves Compose service names through Docker DNS on each proxied
 request. This keeps the API reachable when a `--build` update recreates the
