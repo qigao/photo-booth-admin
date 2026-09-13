@@ -2,7 +2,7 @@
 
 #38 完成状态：未证实。此清单按 GitHub #39–#49 的58条验收要求逐项记录当前证据和缺口，不修改原始范围，也不勾选尚未验收的项目。
 
-当前核对基线：`53827d3`（2026-09-13，PR #135 已合并，Leaflet 位置地图、独立部署、小程序产物扫描、设备操作模态、实时权限撤销、MQTT 角色切换撤销、成员角色确认模态、通知分页、独立 React 经销商概览、EU edge gateway smoke 和支付 readiness 状态随后补充）。该代码在本地通过 Go 后端 `go test ./...`、`go vet ./...`，React 前端 typecheck、104项测试和 production build，并通过根目录 `npm test` 的401项测试；React 静态预览使用 Chrome 验证了认证、Locations 地图加载、标记编辑模态和空白地图登记模态，Overview 地图保持只读。设备列表和设备详情的状态检查、重启、编辑、删除均通过模态窗口确认，MQTT 凭据也只在临时安全窗口中显示，关闭后清空，且只有设备管理角色看到凭据入口。Go 认证中间件会在每次 HTTP 请求及实时 WebSocket 广播前从当前数据库刷新角色和租户范围，旧 JWT 在成员降权、停用或租户变更后立即失效；角色变更若已有 MQTT principal，则先撤销旧远程身份，撤销失败不会写入新角色，成功后再创建并同步新 ACL；回归测试覆盖旧 principal 不复用及 Flowie 撤销失败保护。React 成员页的角色操作也改为确认模态，并提示旧 MQTT 权限撤销后新 ACL 尚待重试的状态。既有浏览器、试点和恢复证据仍按历史记录保留。GitHub CI 本次四个 job 均在执行步骤前失败，未产生日志，记录为仓库 runner/billing 配置门槛，不替代本地验证。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
+当前核对基线：`0f9aaf3`（2026-09-13，PR #135 已合并，Leaflet 位置地图、独立部署、小程序产物扫描、设备操作模态、实时权限撤销、MQTT 角色切换撤销、成员角色确认模态、通知分页、独立 React 经销商概览、EU edge gateway smoke、支付 readiness 状态和 React Analytics 业务比较随后补充）。该代码在本地通过 Go 后端 `go test ./...`、`go vet ./...`，React 前端 typecheck、104项测试和 production build，并通过根目录 `npm test` 的401项测试；React 静态预览使用 Chrome 验证了认证、Locations 地图加载、标记编辑模态和空白地图登记模态，Overview 地图保持只读。设备列表和设备详情的状态检查、重启、编辑、删除均通过模态窗口确认，MQTT 凭据也只在临时安全窗口中显示，关闭后清空，且只有设备管理角色看到凭据入口。Go 认证中间件会在每次 HTTP 请求及实时 WebSocket 广播前从当前数据库刷新角色和租户范围，旧 JWT 在成员降权、停用或租户变更后立即失效；角色变更若已有 MQTT principal，则先撤销旧远程身份，撤销失败不会写入新角色，成功后再创建并同步新 ACL；回归测试覆盖旧 principal 不复用及 Flowie 撤销失败保护。React 成员页的角色操作也改为确认模态，并提示旧 MQTT 权限撤销后新 ACL 尚待重试的状态。既有浏览器、试点和恢复证据仍按历史记录保留。GitHub CI 本次四个 job 均在执行步骤前失败，未产生日志，记录为仓库 runner/billing 配置门槛，不替代本地验证。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
 
 实现入口用于定位代码与测试，不能单独作为该条要求完成的证明。需要实际部署、浏览器、设备或支付渠道的条目保持开放。
 
@@ -17,6 +17,8 @@
 补充 EU edge gateway 验证（2026-09-13）：`3bf37a8` 为 `deploy/eu/smoke.mjs` 增加可选 `--check-gateway`，对 admin origin 的 `/gateway/v1/auth/me` 和带 Upgrade 头的 `/gateway/v1/ws` 发起未认证请求，要求分别保留 Go 的401 JSON认证边界；EU Nginx 两个 HTTPS server block 增加 HSTS。部署 smoke 3/3、EU edge 静态契约4/4、React 104/104、typecheck、Go 全量测试/vet 和根目录401项测试通过。该项验证可重复的代理配置和未认证边界，不声称真实公网 DNS/TLS 证书、已认证 WSS 重连、生产监控、容量或 RPO/RTO 已验收。
 
 补充支付 readiness 状态（2026-09-13）：`53827d3` 让 Go `/ready` 在不返回任何支付密钥的前提下独立报告 `payment: configured|unconfigured|unavailable`；当前模拟支付未配置时仍不阻断数据库、存储、Flowie 和 MQTT 的核心 readiness，避免把“模拟可运行”和“真实渠道已接通”混为一谈。回归覆盖启用/停用配置和无表/无数据库边界；Go 全量测试和 vet 通过。该状态是配置可见性，不代表真实支付渠道连通、商户回调或结算验收。
+
+补充 React Analytics 业务比较（2026-09-13）：`0f9aaf3` 将独立 SPA 的 `/analytics` 从旧图片/上传统计卡片改为调用后端 `/api/v1/auth/dealer-overview` 的业务报告，提供日/周/月、币种、确认收入、退款率、净收、每台收益、收入/退款趋势和门店比较；不在分析页平铺订单、照片或设备历史，而是导航到各自专用页面。来源仍由后端选择，前端没有模拟来源开关。React 104/104、typecheck 和 production build 通过；该页面尚未替代真实渠道、硬件或公网浏览器验收。
 
 ## #39 P0: 经销商成员、固定角色与门店数据权限
 
