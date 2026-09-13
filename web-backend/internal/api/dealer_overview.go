@@ -137,8 +137,13 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		return dealerOverviewResponse{}, err
 	}
 	filteredPayments := make([]models.Payment, 0, len(payments))
+	hasSourceEvidence := false
 	for _, payment := range payments {
-		if dealerOverviewPaymentSource(payment) != filter.Source || !dealerOverviewLocationAllowed(payment, orderByID, stationByID, filter.LocationID) {
+		if dealerOverviewPaymentSource(payment) != filter.Source {
+			continue
+		}
+		hasSourceEvidence = true
+		if !dealerOverviewLocationAllowed(payment, orderByID, stationByID, filter.LocationID) {
 			continue
 		}
 		filteredPayments = append(filteredPayments, payment)
@@ -178,7 +183,7 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		Devices:   dealerOverviewDeviceTotals(stations, filter.LocationID, now),
 	}
 	response.Finance = dealerOverviewFinancialTotals(filteredPayments, filteredRefunds, paymentByID, orderByID)
-	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID)
+	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence)
 	for _, payment := range filteredPayments {
 		index := dealerOverviewBucketIndex(payment.CreatedAt, filter)
 		if index >= 0 && index < len(response.Trend) {
@@ -344,9 +349,24 @@ func dealerOverviewFinancialTotals(payments []models.Payment, refunds []models.P
 	return result
 }
 
-func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models.PaymentRefundRequest, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station) []dealerOverviewLocation {
+func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models.PaymentRefundRequest, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station, stations []models.Station, locationFilter string, hasSourceEvidence bool) []dealerOverviewLocation {
 	totals := make(map[string]*dealerOverviewLocationTotals)
 	byPaymentID := make(map[string]models.Payment, len(payments))
+	// Once the dealer has evidence in the selected range, seed every configured
+	// location so the comparison can show zero-income locations alongside
+	// revenue-producing ones. Keep a true empty state when there is no evidence
+	// at all, rather than fabricating a financial row for every station.
+	if hasSourceEvidence {
+		for _, station := range stations {
+			locationID := strings.TrimSpace(station.Location)
+			if locationID == "" || (locationFilter != "" && locationID != locationFilter) {
+				continue
+			}
+			if totals[locationID] == nil {
+				totals[locationID] = &dealerOverviewLocationTotals{locationID: locationID, name: locationID}
+			}
+		}
+	}
 	for _, payment := range payments {
 		byPaymentID[payment.ID] = payment
 		order := orderByID[payment.OrderID]

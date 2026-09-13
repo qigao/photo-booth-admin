@@ -78,6 +78,11 @@ func TestGetDealerOverviewUsesBackendSourceAndScopesPeriod(t *testing.T) {
 		Trend []struct {
 			GrossMinor int64 `json:"gross_minor"`
 		} `json:"trend"`
+		Locations []struct {
+			LocationID string `json:"location_id"`
+			GrossMinor int64  `json:"gross_minor"`
+			PaidOrders int    `json:"paid_orders"`
+		} `json:"locations"`
 	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
 	require.Equal(t, "simulation", body.Source, "the backend selects the tenant's sandbox source")
@@ -99,6 +104,28 @@ func TestGetDealerOverviewUsesBackendSourceAndScopesPeriod(t *testing.T) {
 		trendGross += point.GrossMinor
 	}
 	require.Equal(t, int64(2000), trendGross)
+	require.Len(t, body.Locations, 2, "zero-income locations remain visible when the dealer has other revenue")
+	require.Equal(t, "shop-a", body.Locations[0].LocationID)
+	require.Equal(t, int64(2000), body.Locations[0].GrossMinor)
+	require.Equal(t, 2, body.Locations[0].PaidOrders)
+	require.Equal(t, "shop-b", body.Locations[1].LocationID)
+	require.Equal(t, int64(0), body.Locations[1].GrossMinor)
+	require.Equal(t, 0, body.Locations[1].PaidOrders)
+
+	filteredRequest := httptest.NewRequest(http.MethodGet, "/api/v1/auth/dealer-overview?period=day&currency=CNY&location_id=shop-b", nil)
+	filteredResponse := httptest.NewRecorder()
+	r.ServeHTTP(filteredResponse, filteredRequest)
+	require.Equal(t, http.StatusOK, filteredResponse.Code)
+	var filteredBody struct {
+		Locations []struct {
+			LocationID string `json:"location_id"`
+			GrossMinor int64  `json:"gross_minor"`
+		} `json:"locations"`
+	}
+	require.NoError(t, json.Unmarshal(filteredResponse.Body.Bytes(), &filteredBody))
+	require.Len(t, filteredBody.Locations, 1)
+	require.Equal(t, "shop-b", filteredBody.Locations[0].LocationID)
+	require.Equal(t, int64(0), filteredBody.Locations[0].GrossMinor)
 }
 
 func TestGetDealerOverviewRejectsInvalidPeriod(t *testing.T) {
@@ -120,6 +147,35 @@ func TestGetDealerOverviewRejectsInvalidPeriod(t *testing.T) {
 	response := httptest.NewRecorder()
 	r.ServeHTTP(response, request)
 	require.Equal(t, http.StatusBadRequest, response.Code)
+}
+
+func TestGetDealerOverviewKeepsLocationComparisonEmptyWithoutEvidence(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentRefundRequest{}))
+	require.NoError(t, db.Create(&models.Tenant{ID: "overview-empty", ActivePaymentEnvironment: "sandbox"}).Error)
+	require.NoError(t, db.Create(&models.Station{ID: "overview-empty-device", TenantID: "overview-empty", Location: "shop-empty", Status: "active"}).Error)
+
+	r := gin.New()
+	r.GET("/overview", func(c *gin.Context) {
+		c.Set("tenant_id", "overview-empty")
+		c.Set("user_role", "admin")
+		getDealerOverview(c, time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC))
+	})
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/overview?period=day&currency=CNY", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+	var body struct {
+		Locations []struct {
+			LocationID string `json:"location_id"`
+		} `json:"locations"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Empty(t, body.Locations, "the UI should retain its no-evidence empty state")
 }
 
 func TestGetDealerOverviewSuperAdminCanSelectDealerWithoutCrossTenantData(t *testing.T) {
