@@ -48,14 +48,18 @@ type dealerOverviewLocation struct {
 	LocationID string `json:"location_id"`
 	Name       string `json:"name"`
 	dealerOverviewFinancial
+	dealerOverviewDevices
 }
 
 type dealerOverviewDevices struct {
-	Online  int `json:"online"`
-	Offline int `json:"offline"`
-	Blocked int `json:"blocked"`
-	Unknown int `json:"unknown"`
-	Total   int `json:"total"`
+	Online          int      `json:"online"`
+	Offline         int      `json:"offline"`
+	Blocked         int      `json:"blocked"`
+	Unknown         int      `json:"unknown"`
+	Total           int      `json:"total"`
+	Serviceable     int      `json:"serviceable"`
+	Known           int      `json:"known"`
+	ServiceableRate *float64 `json:"serviceable_rate"`
 }
 
 type dealerOverviewResponse struct {
@@ -204,7 +208,7 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		Devices:   dealerOverviewDeviceTotals(stations, filter.LocationID, now),
 	}
 	response.Finance = dealerOverviewFinancialTotals(filteredPayments, filteredRefunds, paymentByID, orderByID)
-	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence, paymentByID)
+	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence, paymentByID, now)
 	for _, payment := range filteredPayments {
 		index := dealerOverviewBucketIndex(dealerOverviewPaymentTime(payment), filter)
 		if index >= 0 && index < len(response.Trend) {
@@ -383,7 +387,7 @@ func dealerOverviewFinancialTotals(payments []models.Payment, refunds []models.P
 	return result
 }
 
-func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models.PaymentRefundRequest, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station, stations []models.Station, locationFilter string, hasSourceEvidence bool, paymentByID map[string]models.Payment) []dealerOverviewLocation {
+func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models.PaymentRefundRequest, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station, stations []models.Station, locationFilter string, hasSourceEvidence bool, paymentByID map[string]models.Payment, now time.Time) []dealerOverviewLocation {
 	totals := make(map[string]*dealerOverviewLocationTotals)
 	// Once the dealer has evidence in the selected range, seed every configured
 	// location so the comparison can show zero-income locations alongside
@@ -430,7 +434,7 @@ func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models
 	}
 	result := make([]dealerOverviewLocation, 0, len(totals))
 	for _, total := range totals {
-		result = append(result, dealerOverviewLocation{LocationID: total.locationID, Name: total.name, dealerOverviewFinancial: dealerOverviewFinancialTotals(total.payments, total.refunds, paymentByID, orderByID)})
+		result = append(result, dealerOverviewLocation{LocationID: total.locationID, Name: total.name, dealerOverviewFinancial: dealerOverviewFinancialTotals(total.payments, total.refunds, paymentByID, orderByID), dealerOverviewDevices: dealerOverviewDeviceTotals(stations, total.locationID, now)})
 	}
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].GrossMinor == result[j].GrossMinor {
@@ -453,13 +457,21 @@ func dealerOverviewDeviceTotals(stations []models.Station, locationID string, no
 			continue
 		}
 		switch strings.ToLower(strings.TrimSpace(station.Status)) {
+		case "online", "active", "ready", "available", "busy", "printing":
+			result.Online++
+			result.Serviceable++
 		case "offline", "disconnected":
 			result.Offline++
 		case "fault", "error", "maintenance":
 			result.Blocked++
 		default:
-			result.Online++
+			result.Unknown++
 		}
+	}
+	result.Known = result.Total - result.Unknown
+	if result.Known > 0 {
+		rate := float64(result.Serviceable) / float64(result.Known)
+		result.ServiceableRate = &rate
 	}
 	return result
 }

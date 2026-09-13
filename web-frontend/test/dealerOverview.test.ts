@@ -18,15 +18,16 @@ test('normalizes backend-owned period, source, finance and device metrics', () =
   const result = normalizeDealerOverview({
     period: 'week', currency: 'CNY', source: 'simulation',
     finance: { gross_minor: 2500, refund_minor: 500, net_minor: 2000, paid_orders: 2, refunded_orders: 1, average_order_minor: 1250, refund_rate: 0.5, earning_devices: 1, revenue_per_earning_device_minor: 2500 },
-    devices: { online: 3, offline: 1, blocked: 1, unknown: 2, total: 7 },
+    devices: { online: 3, offline: 1, blocked: 1, unknown: 2, total: 7, serviceable: 3, known: 5, serviceable_rate: 0.6 },
     trend: [{ label: '09/07', gross_minor: 2500, refund_minor: 500 }],
-    locations: [{ location_id: 'shop-a', name: 'Shop A', gross_minor: 2500, refund_minor: 500, net_minor: 2000, paid_orders: 2, refunded_orders: 1, average_order_minor: 1250, refund_rate: 0.5, earning_devices: 1, revenue_per_earning_device_minor: 2500 }],
+    locations: [{ location_id: 'shop-a', name: 'Shop A', gross_minor: 2500, refund_minor: 500, net_minor: 2000, paid_orders: 2, refunded_orders: 1, average_order_minor: 1250, refund_rate: 0.5, earning_devices: 1, revenue_per_earning_device_minor: 2500, serviceable: 2, known: 3, serviceable_rate: 0.6667 }],
   })
   assert.equal(result.period, 'week')
   assert.equal(result.source, 'simulation')
   assert.equal(result.finance.netMinor, 2000)
-  assert.deepEqual(result.devices, { online: 3, offline: 1, blocked: 1, unknown: 2, total: 7 })
+  assert.deepEqual(result.devices, { online: 3, offline: 1, blocked: 1, unknown: 2, total: 7, serviceable: 3, known: 5, serviceableRate: 0.6 })
   assert.equal(result.locations[0].name, 'Shop A')
+  assert.equal(result.locations[0].serviceable, 2)
   assert.equal(result.trend[0].grossMinor, 2500)
 })
 

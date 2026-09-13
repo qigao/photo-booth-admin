@@ -13,6 +13,17 @@ export type DealerOverviewFinancial = {
   revenuePerEarningDeviceMinor: number | null
 }
 
+export type DealerOverviewDevices = {
+  online: number
+  offline: number
+  blocked: number
+  unknown: number
+  total: number
+  serviceable: number
+  known: number
+  serviceableRate: number | null
+}
+
 export type DealerOverview = {
   updatedAt: string
   period: DealerOverviewPeriod
@@ -21,9 +32,9 @@ export type DealerOverview = {
   from: string
   to: string
   finance: DealerOverviewFinancial
-  devices: { online: number; offline: number; blocked: number; unknown: number; total: number }
+  devices: DealerOverviewDevices
   trend: Array<{ label: string; grossMinor: number; refundMinor: number }>
-  locations: Array<DealerOverviewFinancial & { locationId: string; name: string }>
+  locations: Array<DealerOverviewFinancial & DealerOverviewDevices & { locationId: string; name: string }>
 }
 
 export function createDealerOverviewQuery(input: { period: DealerOverviewPeriod; currency: DealerOverview['currency']; operatorId?: string; locationId?: string }): string {
@@ -63,6 +74,10 @@ const emptyFinancial = (): DealerOverviewFinancial => ({
   averageOrderMinor: null, refundRate: null, earningDevices: 0, revenuePerEarningDeviceMinor: null,
 })
 
+const emptyDevices = (): DealerOverviewDevices => ({
+  online: 0, offline: 0, blocked: 0, unknown: 0, total: 0, serviceable: 0, known: 0, serviceableRate: null,
+})
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -77,6 +92,15 @@ function optionalInteger(value: unknown): number | null {
 
 function ratio(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function devices(value: unknown): DealerOverviewDevices {
+  if (!isRecord(value)) return emptyDevices()
+  return {
+    online: integer(value.online), offline: integer(value.offline), blocked: integer(value.blocked),
+    unknown: integer(value.unknown), total: integer(value.total), serviceable: integer(value.serviceable),
+    known: integer(value.known), serviceableRate: ratio(value.serviceable_rate),
+  }
 }
 
 function financial(value: unknown): DealerOverviewFinancial {
@@ -97,20 +121,19 @@ function financial(value: unknown): DealerOverviewFinancial {
 export function normalizeDealerOverview(payload: unknown): DealerOverview {
   const fallback: DealerOverview = {
     updatedAt: '', period: 'day', currency: 'CNY', source: 'unknown', from: '', to: '',
-    finance: emptyFinancial(), devices: { online: 0, offline: 0, blocked: 0, unknown: 0, total: 0 }, trend: [], locations: [],
+    finance: emptyFinancial(), devices: emptyDevices(), trend: [], locations: [],
   }
   if (!isRecord(payload)) return fallback
   const period = payload.period === 'week' || payload.period === 'month' ? payload.period : 'day'
   const currency = payload.currency === 'USD' || payload.currency === 'EUR' ? payload.currency : 'CNY'
   const source = payload.source === 'channel' || payload.source === 'simulation' ? payload.source : 'unknown'
-  const rawDevices = isRecord(payload.devices) ? payload.devices : {}
   const trend = Array.isArray(payload.trend) ? payload.trend.flatMap(value => {
     if (!isRecord(value) || typeof value.label !== 'string' || !value.label.trim()) return []
     return [{ label: value.label, grossMinor: integer(value.gross_minor), refundMinor: integer(value.refund_minor) }]
   }) : []
   const locations = Array.isArray(payload.locations) ? payload.locations.flatMap(value => {
     if (!isRecord(value) || typeof value.location_id !== 'string' || !value.location_id.trim()) return []
-    return [{ locationId: value.location_id, name: typeof value.name === 'string' && value.name.trim() ? value.name : value.location_id, ...financial(value) }]
+    return [{ locationId: value.location_id, name: typeof value.name === 'string' && value.name.trim() ? value.name : value.location_id, ...financial(value), ...devices(value) }]
   }) : []
   return {
     updatedAt: typeof payload.updated_at === 'string' ? payload.updated_at : '',
@@ -118,10 +141,7 @@ export function normalizeDealerOverview(payload: unknown): DealerOverview {
     from: typeof payload.from === 'string' ? payload.from : '',
     to: typeof payload.to === 'string' ? payload.to : '',
     finance: financial(payload.finance),
-    devices: {
-      online: integer(rawDevices.online), offline: integer(rawDevices.offline), blocked: integer(rawDevices.blocked),
-      unknown: integer(rawDevices.unknown), total: integer(rawDevices.total),
-    },
+    devices: devices(payload.devices),
     trend, locations,
   }
 }

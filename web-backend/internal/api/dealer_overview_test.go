@@ -10,6 +10,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -329,4 +330,72 @@ func TestGetDealerOverviewSuperAdminCanSelectDealerWithoutCrossTenantData(t *tes
 	require.Equal(t, int64(925), body.Finance.GrossMinor)
 	require.Len(t, body.Locations, 1)
 	require.Equal(t, "shop-b", body.Locations[0].LocationID)
+}
+
+func TestGetDealerOverviewSeparatesServiceabilityFromUnknownDeviceState(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentRefundRequest{}))
+	tenantID := "overview-serviceability"
+	now := time.Date(2026, 9, 14, 12, 0, 0, 0, time.UTC)
+	fresh := now.Add(-5 * time.Second)
+	stale := now.Add(-time.Minute)
+	require.NoError(t, db.Create(&models.Tenant{ID: tenantID, ActivePaymentEnvironment: "sandbox"}).Error)
+	stations := []models.Station{
+		{ID: "serviceable-active", TenantID: tenantID, Location: "shop-a", Status: "active", LastSeen: &fresh},
+		{ID: "serviceable-busy", TenantID: tenantID, Location: "shop-a", Status: "busy", LastSeen: &fresh},
+		{ID: "serviceable-offline", TenantID: tenantID, Location: "shop-a", Status: "offline", LastSeen: &fresh},
+		{ID: "serviceable-fault", TenantID: tenantID, Location: "shop-a", Status: "fault", LastSeen: &fresh},
+		{ID: "serviceable-unknown", TenantID: tenantID, Location: "shop-a", Status: "unreported", LastSeen: &fresh},
+		{ID: "serviceable-stale", TenantID: tenantID, Location: "shop-a", Status: "active", LastSeen: &stale},
+	}
+	for _, station := range stations {
+		require.NoError(t, db.Create(&station).Error)
+	}
+	require.NoError(t, db.Create(&models.PrintOrder{ID: "serviceability-order", TenantID: tenantID, DeviceID: "serviceable-active", CreatedAt: now, UpdatedAt: now}).Error)
+	require.NoError(t, db.Create(&models.Payment{ID: "serviceability-payment", OrderID: "serviceability-order", TenantID: tenantID, Provider: "wechat", PaymentEnvironment: "sandbox", Currency: "CNY", Amount: 1, Status: "success", ConfirmedAt: &now, CreatedAt: now, UpdatedAt: now}).Error)
+
+	r := gin.New()
+	r.GET("/overview", func(c *gin.Context) {
+		c.Set("tenant_id", tenantID)
+		c.Set("user_role", "admin")
+		getDealerOverview(c, now)
+	})
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/overview?period=day&currency=CNY", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+	var body struct {
+		Devices struct {
+			Online          int      `json:"online"`
+			Offline         int      `json:"offline"`
+			Blocked         int      `json:"blocked"`
+			Unknown         int      `json:"unknown"`
+			Total           int      `json:"total"`
+			Serviceable     int      `json:"serviceable"`
+			Known           int      `json:"known"`
+			ServiceableRate *float64 `json:"serviceable_rate"`
+		} `json:"devices"`
+		Locations []struct {
+			Serviceable     int      `json:"serviceable"`
+			Known           int      `json:"known"`
+			ServiceableRate *float64 `json:"serviceable_rate"`
+		} `json:"locations"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	assert.Equal(t, 2, body.Devices.Online)
+	assert.Equal(t, 1, body.Devices.Offline)
+	assert.Equal(t, 1, body.Devices.Blocked)
+	assert.Equal(t, 2, body.Devices.Unknown)
+	assert.Equal(t, 6, body.Devices.Total)
+	assert.Equal(t, 2, body.Devices.Serviceable)
+	assert.Equal(t, 4, body.Devices.Known)
+	require.NotNil(t, body.Devices.ServiceableRate)
+	assert.InDelta(t, 0.5, *body.Devices.ServiceableRate, 0.0001)
+	require.Len(t, body.Locations, 1)
+	assert.Equal(t, 2, body.Locations[0].Serviceable)
+	assert.Equal(t, 4, body.Locations[0].Known)
 }
