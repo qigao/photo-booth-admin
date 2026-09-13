@@ -435,6 +435,35 @@ func TestListStationsScopeAllForSuperAdmin(t *testing.T) {
 	}
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Len(t, resp.Stations, 2)
+
+	narrowed := httptest.NewRecorder()
+	r.ServeHTTP(narrowed, httptest.NewRequest(http.MethodGet, "/api/tenant/stations?scope=tenant", nil))
+	assert.Equal(t, http.StatusOK, narrowed.Code)
+	resp = struct {
+		Stations []models.Station `json:"stations"`
+	}{}
+	assert.NoError(t, json.Unmarshal(narrowed.Body.Bytes(), &resp))
+	assert.Len(t, resp.Stations, 1)
+	assert.Equal(t, tenantID, resp.Stations[0].TenantID)
+}
+
+func TestSuperAdminStationReadsDefaultToPlatformScope(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	secondTenant := models.Tenant{ID: "t2", Slug: "t2", Name: "Tenant 2", RegionID: "shanghai", GroupID: "bund"}
+	assert.NoError(t, database.DB.Create(&secondTenant).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s2", Name: "S2", TenantID: secondTenant.ID}).Error)
+
+	r.GET("/api/tenant/stations", withStationActor(tenantID, "super_admin"), ListStations)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tenant/stations", nil))
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var resp struct {
+		Stations []models.Station `json:"stations"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Len(t, resp.Stations, 2)
 }
 
 func TestSendStationCommand(t *testing.T) {

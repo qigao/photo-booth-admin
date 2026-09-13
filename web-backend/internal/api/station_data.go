@@ -51,7 +51,7 @@ func GetStationData(c *gin.Context) {
 		return
 	}
 
-	stationQuery := stationScopeDB(c, strings.TrimSpace(c.DefaultQuery("scope", "tenant")))
+	stationQuery := stationScopeDB(c, stationScopeFromRequest(c))
 	var station models.Station
 	if err := stationQuery.Where("id = ?", stationID).First(&station).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -165,6 +165,21 @@ func stationScopeDB(c *gin.Context, scope string) *gorm.DB {
 	return stationScopeDBForActor(stationCommandActorFromContext(c), scope)
 }
 
+// stationScopeFromRequest keeps platform-admin reads consistent across the
+// fleet list, device detail, credentials and device-history endpoints. A
+// platform administrator may explicitly narrow a request to the current
+// tenant with scope=tenant; an omitted scope means the platform-wide view.
+func stationScopeFromRequest(c *gin.Context) string {
+	scope := strings.TrimSpace(c.Query("scope"))
+	if scope == "" {
+		if c.GetString("user_role") == "super_admin" {
+			return "all"
+		}
+		return "tenant"
+	}
+	return scope
+}
+
 func stationScopeDBForActor(actor stationCommandActor, scope string) *gorm.DB {
 	if actor.Role == "super_admin" && scope == "all" {
 		return database.DB
@@ -312,7 +327,7 @@ func ListStations(c *gin.Context) {
 		return
 	}
 
-	scope := strings.TrimSpace(c.DefaultQuery("scope", "tenant"))
+	scope := stationScopeFromRequest(c)
 	db := stationScopeDB(c, scope)
 	var stations []models.Station
 	if err := db.Order("created_at desc").Find(&stations).Error; err != nil {
@@ -340,7 +355,7 @@ func GetStation(c *gin.Context) {
 	}
 
 	var station models.Station
-	if err := stationScopeDB(c, strings.TrimSpace(c.DefaultQuery("scope", "tenant"))).Where("id = ?", id).First(&station).Error; err != nil {
+	if err := stationScopeDB(c, stationScopeFromRequest(c)).Where("id = ?", id).First(&station).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Station not found"})
 			return
@@ -366,7 +381,7 @@ func GetStationMQTTCredentials(c *gin.Context) {
 	}
 
 	id := c.Param("id")
-	db := stationScopeDB(c, strings.TrimSpace(c.DefaultQuery("scope", "tenant")))
+	db := stationScopeDB(c, stationScopeFromRequest(c))
 
 	var station models.Station
 	if err := db.Where("id = ?", id).First(&station).Error; err != nil {
