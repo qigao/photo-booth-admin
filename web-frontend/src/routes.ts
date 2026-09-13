@@ -35,10 +35,25 @@ export function routeForPath(path: string): AppRoute {
 }
 
 export function nestedDeviceId(path: string): string {
+  return nestedPathId(path, 'devices')
+}
+
+export function nestedOrderId(path: string): string {
   const parts = path.split('/').filter(Boolean)
-  if (parts[0] !== 'devices' || !parts[1]) return ''
+  if (parts[0] !== 'orders' && parts[0] !== 'bookings') return ''
+  return decodePathPart(parts[1])
+}
+
+function nestedPathId(path: string, root: string): string {
+  const parts = path.split('/').filter(Boolean)
+  if (parts[0] !== root) return ''
+  return decodePathPart(parts[1])
+}
+
+function decodePathPart(value: string | undefined): string {
+  if (!value) return ''
   try {
-    return decodeURIComponent(parts[1])
+    return decodeURIComponent(value)
   } catch {
     return ''
   }

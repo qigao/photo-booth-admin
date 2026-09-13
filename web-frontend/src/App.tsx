@@ -16,7 +16,7 @@ import { MQTTActivityPage } from './MQTTActivityPage'
 import { AuditPage } from './AuditPage'
 import { PrintSettingsPage } from './PrintSettingsPage'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
-import { nestedDeviceId, routeForPath, type AppRoute } from './routes'
+import { nestedDeviceId, nestedOrderId, routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
 import { createStationCommand, normalizeStationsResponse, stationStatus, type Station } from './stations'
 import { legacyNavigation, legacyNavigationGroups } from './legacyRoutes'
@@ -152,7 +152,7 @@ export function App() {
   const supplyDeviceId = route === 'supplies' ? devicePathId : ''
   const lifecycleDeviceId = route === 'device-lifecycle' ? devicePathId : ''
   const deviceDataId = route === 'device-data' ? devicePathId : ''
-  const orderDetailId = route === 'orders' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
+  const orderDetailId = route === 'orders' ? nestedOrderId(window.location.pathname) : ''
   const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
   const renderUnmigratedPage = () => {
     const capability = legacyCapability(currentNavigation?.capability ?? route)

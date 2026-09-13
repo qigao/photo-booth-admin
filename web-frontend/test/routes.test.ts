@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nestedDeviceId, routeForPath } from '../src/routes'
+import { nestedDeviceId, nestedOrderId, routeForPath } from '../src/routes'
 
 test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/'), 'dashboard')
@@ -38,4 +38,12 @@ test('extracts the device id from nested device pages', () => {
   assert.equal(nestedDeviceId('/devices/%E0%A4%A/data'), '')
   assert.equal(nestedDeviceId('/devices'), '')
   assert.equal(nestedDeviceId('/supplies'), '')
+})
+
+test('extracts order ids safely from bookings and orders pages', () => {
+  assert.equal(nestedOrderId('/bookings/order-1'), 'order-1')
+  assert.equal(nestedOrderId('/orders/order%2F1'), 'order/1')
+  assert.equal(nestedOrderId('/bookings/%E0%A4%A'), '')
+  assert.equal(nestedOrderId('/bookings'), '')
+  assert.equal(nestedOrderId('/devices/order-1'), '')
 })
