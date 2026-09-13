@@ -1,6 +1,6 @@
 # Migration validation report
 
-Validation date: 2026-09-13
+Validation date: 2026-09-14
 
 This report records the evidence for the three-package admin migration. It is
 not a production cutover approval; the external fleet and provider gates below
@@ -23,11 +23,12 @@ The deployment, cutover and rollback procedure is in
 
 ## Verified local evidence
 
-- Root legacy suite: 400 tests passed.
+- Root legacy suite: 401 tests passed.
 - Root legacy browser smoke suite: the current installed-Chromium serial run
-  passed 43/43, including Overview read-only behavior and editable Locations
-  gestures.
-- Web frontend: 100 tests passed; TypeScript check and Vite production build
+  passed 43/43 in about 228 seconds, including Overview read-only behavior,
+  editable Locations gestures, the two-dealer business matrix and mobile
+  layouts.
+- Web frontend: 108 tests passed; TypeScript check and Vite production build
   passed. The React Locations page uses Leaflet for persisted station
   coordinates: managers can open add/edit/delete dialogs from the map, while
   Overview renders the same map read-only and links markers to device detail.
@@ -41,6 +42,17 @@ The deployment, cutover and rollback procedure is in
   token in a temporary dialog, and are cleared when that dialog closes.
 - Miniapp: 15 tests, TypeScript check, WeChat production build and Alipay
   production build passed.
+- Miniapp artifact scan passed with 30 WeChat files and 27 Alipay files; no
+  server-only JWT, MQTT or payment-private-key material is present in either
+  target.
+- The two-dealer pilot acceptance suite passed 11/11, covering all seven
+  assignable roles, direct-account first-login changes, MQTT replay
+  idempotency, refund approval separation, simulated settlement and verified
+  SQLite backup/restore. This is isolated simulation evidence.
+- The dealer overview now reports a current `serviceable/known` device
+  snapshot and `serviceable_rate` per location. Unknown or stale observations
+  remain outside the known denominator; this snapshot does not infer
+  historical availability.
 - Web backend: `go test ./...` and `go vet ./...` passed. Authenticated HTTP
   requests now refresh the user role and tenant from the current database row,
   so a role or tenant change takes effect on the next request even when the
