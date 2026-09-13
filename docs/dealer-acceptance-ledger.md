@@ -44,6 +44,8 @@
 
 补充当前主干浏览器验收（2026-09-14）：在 `main` `29ac28c` 执行串行 `npm run test:browser`，43/43 通过（约228秒）。新增快照字段未破坏经营分析双经销商/角色/来源/币种/空状态隔离、Overview 财务/WebSocket/撤权、地图只读、设备与位置模态、结算、耗材、服务中心及移动布局；这份证据仍不替代实体设备、真实支付、外部通知、公网 HTTPS/WSS 或生产恢复验收。
 
+补充当前主干 Mini App 与 pilot 复核（2026-09-14）：执行 `npm run miniapp:verify` 通过 TypeScript、15 项客户端测试、Taro WeChat/Alipay 双构建及产物秘密扫描（weapp 30 文件、Alipay 27 文件）；执行 `npm run pilot:acceptance` 通过 11/11 项，覆盖双经销商、七角色、MQTT 重放、退款审批、结算访问和备份恢复。两项均使用模拟/隔离环境，不代表微信/支付宝发布审核、真实设备、真实支付、公网部署或生产恢复已验收。
+
 ## #39 P0: 经销商成员、固定角色与门店数据权限
 
 实现与自动化入口：[src/permissions.ts](../src/permissions.ts), [src/member-routes.ts](../src/member-routes.ts), [src/platform-admin.ts](../src/platform-admin.ts), [test/permissions.test.ts](../test/permissions.test.ts), [test/dealer-access.test.ts](../test/dealer-access.test.ts), [test/memberships.test.ts](../test/memberships.test.ts).
