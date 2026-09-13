@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ApiClient } from './api'
 import { ApiError } from './api'
 import { normalizeOperationsResponse, operationKindLabel, type OperationNotification, type OperationsResponse } from './operations'
@@ -28,6 +28,13 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
   const [operators, setOperators] = useState<Operator[]>([])
   const [operatorId, setOperatorId] = useState('')
   const [page, setPage] = useState(1)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const wasOpenRef = useRef(false)
+
+  useEffect(() => {
+    if (wasOpenRef.current && !open) triggerRef.current?.focus()
+    wasOpenRef.current = open
+  }, [open])
 
   useEffect(() => {
     if (!canRead || !isPlatformAdmin) return
@@ -86,13 +93,13 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
   if (!canRead) return null
 
   return <div className="alert-bar">
-    <button type="button" className="alert-bar-trigger" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); void load() }}>
+    <button ref={triggerRef} type="button" className="alert-bar-trigger" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); void load() }}>
       <span className="alert-bar-icon" aria-hidden="true">!</span>
       <span>告警提醒</span>
       {data.unread_notifications > 0 && <span className="alert-bar-count" aria-label={`${data.unread_notifications} 条未读通知`}>{data.unread_notifications > 99 ? '99+' : data.unread_notifications}</span>}
     </button>
     {open && <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false) }}>
-      <dialog className="inline-dialog alert-dialog" open aria-labelledby="alert-dialog-title" onKeyDown={event => { if (event.key === 'Escape') setOpen(false) }}>
+      <dialog className="inline-dialog alert-dialog" open aria-modal="true" aria-labelledby="alert-dialog-title" onKeyDown={event => { if (event.key === 'Escape') setOpen(false) }}>
         <div className="dialog-heading"><div><p className="eyebrow">ALERTS</p><h2 id="alert-dialog-title">告警提醒</h2></div><button type="button" className="text-button" autoFocus onClick={() => setOpen(false)} aria-label="关闭告警提醒">×</button></div>
         {isPlatformAdmin && <label className="alert-scope" htmlFor="alert-operator">运营商<select id="alert-operator" value={operatorId} onChange={event => { setData(emptyData); setError(''); setOperatorId(event.target.value); setPage(1) }} disabled={loading || operators.length === 0}><option value="">选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
         {error && <p className="inline-error" role="alert">{error}</p>}
