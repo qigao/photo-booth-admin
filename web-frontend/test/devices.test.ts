@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterLegacyDevices, normalizeDeviceDetail, normalizeDeviceDetailResponse, normalizeLegacyDevicesResponse } from '../src/devices'
+import { deviceManagementDialogCopy, filterLegacyDevices, normalizeDeviceDetail, normalizeDeviceDetailResponse, normalizeLegacyDevicesResponse } from '../src/devices'
+
+test('keeps device management confirmation copy aligned with each operation', () => {
+  assert.deepEqual(deviceManagementDialogCopy('status'), {
+    title: '刷新设备状态', confirmLabel: '发送状态检查', description: '向设备发送一次状态检查命令，设备在线时会返回最新运行状态。', danger: false,
+  })
+  assert.deepEqual(deviceManagementDialogCopy('restart'), {
+    title: '重启设备应用', confirmLabel: '确认重启', description: '设备会短暂断开 MQTT 连接并重新启动应用。', danger: false,
+  })
+  assert.equal(deviceManagementDialogCopy('delete').danger, true)
+})
 
 test('normalizes Go station data into the legacy device vocabulary', () => {
   const devices = normalizeLegacyDevicesResponse({
