@@ -41,7 +41,14 @@ The deployment, cutover and rollback procedure is in
   token in a temporary dialog, and are cleared when that dialog closes.
 - Miniapp: 15 tests, TypeScript check, WeChat production build and Alipay
   production build passed.
-- Web backend: `go test ./...` and `go vet ./...` passed.
+- Web backend: `go test ./...` and `go vet ./...` passed. Authenticated HTTP
+  requests now refresh the user role and tenant from the current database row,
+  so a role or tenant change takes effect on the next request even when the
+  caller presents an older JWT. Realtime WebSocket clients perform the same
+  check before inbound handling and broadcast delivery; a downgraded or
+  revoked session is closed before it receives the next event. Regression
+  coverage is in `TestAuthMiddlewareRechecksCurrentRoleAfterJWTIssuance` and
+  the migration realtime end-to-end test.
 - CI publishes the three deployment outputs independently as `miniapp-packages`,
   `web-frontend-dist`, and `web-backend-linux`; the frontend job also rejects
   server-only secret names in its static artifact.
