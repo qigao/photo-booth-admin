@@ -33,3 +33,13 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/analytics' || path.startsWith('/analytics/')) return 'analytics'
   return 'dashboard'
 }
+
+export function nestedDeviceId(path: string): string {
+  const parts = path.split('/').filter(Boolean)
+  if (parts[0] !== 'devices' || !parts[1]) return ''
+  try {
+    return decodeURIComponent(parts[1])
+  } catch {
+    return ''
+  }
+}

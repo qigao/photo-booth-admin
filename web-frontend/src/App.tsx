@@ -16,7 +16,7 @@ import { MQTTActivityPage } from './MQTTActivityPage'
 import { AuditPage } from './AuditPage'
 import { PrintSettingsPage } from './PrintSettingsPage'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
-import { routeForPath, type AppRoute } from './routes'
+import { nestedDeviceId, routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
 import { createStationCommand, normalizeStationsResponse, stationStatus, type Station } from './stations'
 import { legacyNavigation, legacyNavigationGroups } from './legacyRoutes'
@@ -147,8 +147,9 @@ export function App() {
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
   const displayUsername = usernameFromStoredIdentifier(user?.username ?? user?.email ?? '')
   const printSettingsDeviceId = route === 'customer-print-settings' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
-  const deviceDetailId = route === 'devices' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
-  const supplyDeviceId = route === 'supplies' && window.location.pathname.split('/').includes('devices') ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
+  const devicePathId = nestedDeviceId(window.location.pathname)
+  const deviceDetailId = route === 'devices' ? devicePathId : ''
+  const supplyDeviceId = route === 'supplies' ? devicePathId : ''
   const lifecycleDeviceId = route === 'device-lifecycle' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const deviceDataId = route === 'device-data' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const orderDetailId = route === 'orders' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
