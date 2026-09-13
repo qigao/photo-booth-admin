@@ -49,6 +49,8 @@ export function createDealerOverviewDetailQuery(overview: Pick<DealerOverview, '
     set('operator_id', input.operatorId)
     set('location_id', input.locationId)
     if (target === 'settlements') {
+      set('start_at', overview.from)
+      set('end_at', overview.to)
       set('currency', overview.currency)
       if (overview.source !== 'unknown') set('source', overview.source)
     }

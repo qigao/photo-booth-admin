@@ -4,9 +4,9 @@ import { createSettlementQuery, normalizeBilling, normalizePayments, normalizeSe
 
 test('creates a settlement query with an explicit operator scope', () => {
   assert.equal(createSettlementQuery({ page: 1, pageSize: 20, operatorId: 'operator-a', status: 'success', provider: 'wechat' }), 'page=1&page_size=20&operator_id=operator-a&status=success&provider=wechat')
-  assert.equal(createSettlementQuery({ page: 1, pageSize: 20, source: 'channel', currency: 'CNY', locationId: 'shop/2' }), 'page=1&page_size=20&source=channel&currency=CNY&location_id=shop%2F2')
+  assert.equal(createSettlementQuery({ page: 1, pageSize: 20, source: 'channel', currency: 'CNY', locationId: 'shop/2', startAt: '2026-09-12T16:00:00Z', endAt: '2026-09-13T16:00:00Z' }), 'page=1&page_size=20&source=channel&currency=CNY&location_id=shop%2F2&start_at=2026-09-12T16%3A00%3A00Z&end_at=2026-09-13T16%3A00%3A00Z')
   assert.equal(createSettlementQuery({ page: 1, pageSize: 20 }), 'page=1&page_size=20')
-  assert.deepEqual(settlementScopeFromSearch('?operator_id=dealer-b&location_id=shop%2F2&source=simulation&currency=USD'), { operatorId: 'dealer-b', locationId: 'shop/2', source: 'simulation', currency: 'USD' })
+  assert.deepEqual(settlementScopeFromSearch('?operator_id=dealer-b&location_id=shop%2F2&source=simulation&currency=USD&start_at=2026-09-12T16%3A00%3A00Z&end_at=2026-09-13T16%3A00%3A00Z'), { operatorId: 'dealer-b', locationId: 'shop/2', source: 'simulation', currency: 'USD', startAt: '2026-09-12T16:00:00Z', endAt: '2026-09-13T16:00:00Z' })
 })
 
 test('normalizes immutable settlement bills and reconciliation cases', () => {

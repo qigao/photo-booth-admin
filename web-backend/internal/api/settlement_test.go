@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -45,6 +46,40 @@ func TestSettlementCalculationRejectsInt64Overflow(t *testing.T) {
 
 	_, err = totalsJSON([]settlementEntry{{Kind: "payment", AmountMinor: math.MaxInt64}, {Kind: "payment", AmountMinor: 1}}, settlementStatusDraft)
 	require.Error(t, err)
+}
+
+func TestListSettlementsFiltersOverviewTimeWindow(t *testing.T) {
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.SettlementBill{}, &models.SettlementBillEntry{}, &models.SettlementReconciliationCase{}))
+	tenantID := "settlement-window-tenant"
+	require.NoError(t, db.Create(&models.Tenant{ID: tenantID, Name: "Window Dealer", Slug: "window-dealer"}).Error)
+	windowStart := time.Date(2026, 9, 12, 16, 0, 0, 0, time.UTC)
+	windowEnd := windowStart.Add(24 * time.Hour)
+	create := func(id string, from, to time.Time) {
+		require.NoError(t, db.Create(&models.SettlementBill{ID: id, TenantID: tenantID, LocationID: "shop-a", Currency: "CNY", Source: "simulation", FromAt: from, ToAt: to, RequestKey: id, Status: "draft", CreatorID: "accountant"}).Error)
+	}
+	create("bill-window", windowStart.Add(time.Hour), windowStart.Add(2*time.Hour))
+	create("bill-before", windowStart.Add(-4*time.Hour), windowStart.Add(-2*time.Hour))
+
+	r := gin.New()
+	r.GET("/settlements", withSettlementContext(tenantID, "accountant", "accountant", ListSettlements))
+	request := httptest.NewRequest(http.MethodGet, "/settlements?start_at="+windowStart.Format(time.RFC3339)+"&end_at="+windowEnd.Format(time.RFC3339), nil)
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code)
+	var body struct {
+		Total int `json:"total"`
+		Bills []struct{ ID string `json:"id"` } `json:"bills"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	assert.Equal(t, 1, body.Total)
+	if assert.Len(t, body.Bills, 1) {
+		assert.Equal(t, "bill-window", body.Bills[0].ID)
+	}
 }
 
 func TestSyncSettlementEvidenceAddsRefundsAfterPaymentWasSynced(t *testing.T) {

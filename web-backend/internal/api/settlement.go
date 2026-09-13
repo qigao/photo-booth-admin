@@ -463,6 +463,29 @@ func ListSettlements(c *gin.Context) {
 			query = query.Where(column+" = ?", value)
 		}
 	}
+	var windowStart, windowEnd *time.Time
+	if raw := strings.TrimSpace(c.Query("start_at")); raw != "" {
+		parsed, err := parseSettlementTime(raw, false)
+		if err != nil {
+			settlementJSONError(c, http.StatusBadRequest, err)
+			return
+		}
+		windowStart = &parsed
+		query = query.Where("to_at > ?", parsed)
+	}
+	if raw := strings.TrimSpace(c.Query("end_at")); raw != "" {
+		parsed, err := parseSettlementTime(raw, true)
+		if err != nil {
+			settlementJSONError(c, http.StatusBadRequest, err)
+			return
+		}
+		windowEnd = &parsed
+		query = query.Where("from_at < ?", parsed)
+	}
+	if windowStart != nil && windowEnd != nil && !windowStart.Before(*windowEnd) {
+		settlementJSONError(c, http.StatusBadRequest, errors.New("start_at must be before end_at"))
+		return
+	}
 	var total int64
 	if err := query.Model(&models.SettlementBill{}).Count(&total).Error; err != nil {
 		settlementJSONError(c, 500, err)

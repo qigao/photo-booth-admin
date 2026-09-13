@@ -54,9 +54,11 @@ export type SettlementQuery = {
   source?: string
   currency?: string
   locationId?: string
+  startAt?: string
+  endAt?: string
 }
 
-export type SettlementScope = Pick<SettlementQuery, 'operatorId' | 'locationId' | 'source' | 'currency'>
+export type SettlementScope = Pick<SettlementQuery, 'operatorId' | 'locationId' | 'source' | 'currency' | 'startAt' | 'endAt'>
 
 export function settlementScopeFromSearch(search: string): SettlementScope {
   const params = new URLSearchParams(search)
@@ -64,7 +66,7 @@ export function settlementScopeFromSearch(search: string): SettlementScope {
     const item = params.get(key)?.trim()
     return item || undefined
   }
-  return { operatorId: value('operator_id'), locationId: value('location_id'), source: value('source'), currency: value('currency') }
+  return { operatorId: value('operator_id'), locationId: value('location_id'), source: value('source'), currency: value('currency'), startAt: value('start_at'), endAt: value('end_at') }
 }
 
 export function createSettlementQuery(params: SettlementQuery): string {
@@ -75,6 +77,8 @@ export function createSettlementQuery(params: SettlementQuery): string {
   if (params.source?.trim()) query.set('source', params.source.trim())
   if (params.currency?.trim()) query.set('currency', params.currency.trim())
   if (params.locationId?.trim()) query.set('location_id', params.locationId.trim())
+  if (params.startAt?.trim()) query.set('start_at', params.startAt.trim())
+  if (params.endAt?.trim()) query.set('end_at', params.endAt.trim())
   return query.toString()
 }
 
