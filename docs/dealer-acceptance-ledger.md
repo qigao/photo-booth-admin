@@ -42,6 +42,8 @@
 
 补充当前可营业设备快照（2026-09-14）：`f07ed5b` 为 Overview 与 Analytics 增加后端 `serviceable/known/serviceable_rate` 指标，并在门店比较中显示同一快照。在线、active、ready、available、busy、printing 计为可营业；offline/disconnected 计为离线；fault/error/maintenance 计为故障；超过45秒、未来时间戳或未识别状态计为未知。可营业率只用已知设备作分母，未知设备不被当作在线或故障，也不从当前状态推断历史可用时长。Go 回归、React 108项测试、typecheck、production build、`go vet` 和根目录401项测试通过。历史可营业率仍以运营服务的观测区间计算，实体设备和生产快照验收仍开放。
 
+补充当前主干浏览器验收（2026-09-14）：在 `main` `29ac28c` 执行串行 `npm run test:browser`，43/43 通过（约228秒）。新增快照字段未破坏经营分析双经销商/角色/来源/币种/空状态隔离、Overview 财务/WebSocket/撤权、地图只读、设备与位置模态、结算、耗材、服务中心及移动布局；这份证据仍不替代实体设备、真实支付、外部通知、公网 HTTPS/WSS 或生产恢复验收。
+
 ## #39 P0: 经销商成员、固定角色与门店数据权限
 
 实现与自动化入口：[src/permissions.ts](../src/permissions.ts), [src/member-routes.ts](../src/member-routes.ts), [src/platform-admin.ts](../src/platform-admin.ts), [test/permissions.test.ts](../test/permissions.test.ts), [test/dealer-access.test.ts](../test/dealer-access.test.ts), [test/memberships.test.ts](../test/memberships.test.ts).
