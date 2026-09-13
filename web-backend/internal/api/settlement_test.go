@@ -98,6 +98,38 @@ func TestListSettlementsFiltersOverviewTimeWindow(t *testing.T) {
 	}
 }
 
+func TestCreateSettlementCaseValidatesLocationAndDimensions(t *testing.T) {
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.SettlementReconciliationCase{}))
+	tenantID := "settlement-case-tenant"
+	require.NoError(t, db.Create(&models.Tenant{ID: tenantID, Name: "Case Dealer", Slug: "case-dealer"}).Error)
+	require.NoError(t, db.Create(&models.Station{ID: "case-station", Name: "Case Booth", TenantID: tenantID, Location: "shop-a"}).Error)
+
+	r := gin.New()
+	r.POST("/settlement-cases", withSettlementContext(tenantID, "accountant", "accountant", CreateSettlementCase))
+	request := func(body string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/settlement-cases", jsonBody(body))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(response, req)
+		return response
+	}
+	assert.Equal(t, http.StatusNotFound, request(`{"location_id":"foreign-shop","source":"simulation","currency":"CNY","type":"amount_difference","description":"invalid location"}`).Code)
+	assert.Equal(t, http.StatusUnprocessableEntity, request(`{"location_id":"shop-a","source":"invalid","currency":"CNY","type":"amount_difference","description":"invalid source"}`).Code)
+	assert.Equal(t, http.StatusUnprocessableEntity, request(`{"location_id":"shop-a","source":"simulation","currency":"US","type":"amount_difference","description":"invalid currency"}`).Code)
+	valid := request(`{"location_id":"shop-a","source":"simulation","currency":"CNY","type":"amount_difference","description":"valid case"}`)
+	require.Equal(t, http.StatusCreated, valid.Code)
+	var created models.SettlementReconciliationCase
+	require.NoError(t, json.Unmarshal(valid.Body.Bytes(), &created))
+	assert.Equal(t, "shop-a", created.LocationID)
+	assert.Equal(t, "simulation", created.Source)
+	assert.Equal(t, "CNY", created.Currency)
+}
+
 func TestSyncSettlementEvidenceAddsRefundsAfterPaymentWasSynced(t *testing.T) {
 	db, err := database.NewTestConnection()
 	require.NoError(t, err)

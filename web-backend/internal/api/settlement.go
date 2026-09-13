@@ -1219,7 +1219,31 @@ func CreateSettlementCase(c *gin.Context) {
 		settlementJSONError(c, 422, errors.New("location_id, type and description are required"))
 		return
 	}
-	caseRecord := models.SettlementReconciliationCase{ID: uuid.New().String(), TenantID: tenantID, LocationID: input.LocationID, OrderID: input.OrderID, Source: input.Source, Currency: input.Currency, Type: input.Type, Description: input.Description, Status: "open", OpenedBy: c.GetString("user_id"), CreatedAt: time.Now().UTC()}
+	locationID := strings.TrimSpace(input.LocationID)
+	var station models.Station
+	if err := database.DB.Where("tenant_id = ? AND location = ? AND deleted_at IS NULL", tenantID, locationID).First(&station).Error; err != nil {
+		settlementJSONError(c, http.StatusNotFound, errors.New("settlement location not found"))
+		return
+	}
+	source := strings.TrimSpace(input.Source)
+	if source != "" {
+		normalizedSource, sourceErr := settlementSource(source)
+		if sourceErr != nil {
+			settlementJSONError(c, http.StatusUnprocessableEntity, sourceErr)
+			return
+		}
+		source = normalizedSource
+	}
+	currency := strings.TrimSpace(input.Currency)
+	if currency != "" {
+		normalizedCurrency, currencyErr := settlementCurrency(currency)
+		if currencyErr != nil {
+			settlementJSONError(c, http.StatusUnprocessableEntity, currencyErr)
+			return
+		}
+		currency = normalizedCurrency
+	}
+	caseRecord := models.SettlementReconciliationCase{ID: uuid.New().String(), TenantID: tenantID, LocationID: locationID, OrderID: input.OrderID, Source: source, Currency: currency, Type: input.Type, Description: input.Description, Status: "open", OpenedBy: c.GetString("user_id"), CreatedAt: time.Now().UTC()}
 	if err := database.DB.Create(&caseRecord).Error; err != nil {
 		settlementJSONError(c, 500, err)
 		return
