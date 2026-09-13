@@ -45,6 +45,14 @@ export function deviceManagementDialogCopy(kind: Exclude<DeviceManagementDialog,
   }
 }
 
+export function deviceCredentialDialogCopy(): { title: string; description: string; tokenLabel: string } {
+  return {
+    title: '设备 MQTT 凭据',
+    description: '凭据只在本窗口临时显示，不会写入浏览器存储；关闭窗口后需要重新从后端获取。',
+    tokenLabel: '显示 Token',
+  }
+}
+
 type RecordValue = Record<string, unknown>
 
 function isRecord(value: unknown): value is RecordValue {
