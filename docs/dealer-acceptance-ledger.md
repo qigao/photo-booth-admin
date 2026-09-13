@@ -2,7 +2,7 @@
 
 #38 完成状态：未证实。此清单按 GitHub #39–#49 的58条验收要求逐项记录当前证据和缺口，不修改原始范围，也不勾选尚未验收的项目。
 
-当前核对基线：`4563da9`（2026-09-13，PR #133 已合并）。该代码通过 `npm test` 的392项后端测试、`npm run pilot:acceptance` 的11项双经销商/MQTT恢复测试、受影响的 Chrome 订单流程3/3、类型检查和完整构建。并发浏览器运行曾出现首屏资源争用；受影响用例逐个通过，默认验收命令已固定为 `--test-concurrency=1`。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
+当前核对基线：`19abd78`（2026-09-13，PR #135 已合并）。该代码在本地通过 Go 后端 `go test ./...`、`go vet ./...`，React 前端 typecheck、96项测试和 production build；既有浏览器、试点和恢复证据仍按历史记录保留。GitHub CI 本次四个 job 均在执行步骤前失败，未产生日志，记录为仓库 runner/billing 配置门槛，不替代本地验证。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
 
 实现入口用于定位代码与测试，不能单独作为该条要求完成的证明。需要实际部署、浏览器、设备或支付渠道的条目保持开放。
 
@@ -259,3 +259,9 @@ The full default serial installed-Chrome suite after this addition passed **41/4
 The full default serial installed-Chrome suite after the Service Center matrix passed **42/42** in 219 seconds. This is the current local browser baseline; supplier integration and physical delivery remain outside browser evidence.
 
 The focused `service-center-matrix.test.ts` passed 1/1 in installed Chrome. Two workspaces retain separate warranty, replenishment and repair-ticket records; owner/manager/operations can read their own records, while finance/clerk/viewer/refund approver receive 403, and direct foreign device/ticket/location URLs return 404. This strengthens #48 browser evidence; supplier integration and physical delivery remain open.
+
+### #134 / PR #135 — Go/React print-aware refunds and compensation
+
+PR [#135](https://github.com/qigao/photo-booth-admin/pull/135) brings the controlled refund/compensation path to the preferred `web-backend` + `web-frontend` stack. Normal refunds stay pending for independent approval and are blocked while MQTT print evidence is active or copy totals are unknown. Exceptional refunds require a separate requester/approver and persisted risk acknowledgement. After a processed exceptional refund, one idempotent compensation attempt can be queued through the device outbox; MQTT fulfillment receipts update its terminal status. Go order detail returns the safety reason, fulfillment counts, refund requests and compensation attempts, and the React order detail manages all operations in modal dialogs.
+
+Local evidence: `go test ./...`, `go vet ./...`, `npm run typecheck`, `npm test -- --run` (96/96), and `npm run build`. This closes the implementation parity issue #134. It does not close #38 or #67: provider verification, physical printer behavior, real MQTT deployment, public HTTPS/WSS, external alerting and production recovery remain open.
