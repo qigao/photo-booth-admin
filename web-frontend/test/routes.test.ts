@@ -13,6 +13,7 @@ test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/devices'), 'devices')
   assert.equal(routeForPath('/devices/device-a/lifecycle'), 'device-lifecycle')
   assert.equal(routeForPath('/devices/device-a/data'), 'device-data')
+  assert.equal(routeForPath('/devices/device-a/supplies'), 'supplies')
   assert.equal(routeForPath('/locations'), 'locations')
   assert.equal(routeForPath('/mqtt/activity'), 'mqtt-activity')
   assert.equal(routeForPath('/bookings'), 'orders')
