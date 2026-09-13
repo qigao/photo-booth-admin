@@ -18,7 +18,7 @@ Confirmed channel receipts come only from confirmed `channel_payments` with `sou
 * Reported order volume and exceptions: device-reported orders with payment time in the selected interval. Exceptions count distinct orders, even if an order has several exception types.
 * Pending settlement: the existing settlement report for the same exact UTC interval, currency, source and authorized locations. Missing fee rules produce an unknown amount with an explanation.
 
-Zero denominators produce unknown values instead of misleading percentages. Payment and refund records remain distinct, and location comparison uses each section's own authorization scope.
+Zero denominators produce unknown values instead of misleading percentages. Payment and refund records remain distinct, and location comparison uses each section's own authorization scope. When the selected source has evidence, configured locations with no income remain in the comparison with zero totals so the dealer can distinguish “no revenue” from an omitted location; when the selected source has no evidence at all, the comparison remains an explicit empty state.
 
 ## Operational evidence
 
