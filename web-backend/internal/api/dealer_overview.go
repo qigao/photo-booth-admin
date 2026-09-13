@@ -308,12 +308,15 @@ func dealerOverviewPaymentSource(payment models.Payment) string {
 }
 
 func dealerOverviewPaymentTime(payment models.Payment) time.Time {
+	return paymentConfirmationTime(payment)
+}
+
+func paymentConfirmationTime(payment models.Payment) time.Time {
 	if payment.ConfirmedAt != nil {
 		return payment.ConfirmedAt.UTC()
 	}
-	// Legacy rows predate confirmed_at. CreatedAt is the only durable timestamp
-	// available for those records, so retain it as an explicit compatibility
-	// fallback instead of silently moving historical gross revenue.
+	// Legacy rows predate confirmed_at. CreatedAt is the only durable request
+	// timestamp available when migration has not yet backfilled the row.
 	return payment.CreatedAt.UTC()
 }
 

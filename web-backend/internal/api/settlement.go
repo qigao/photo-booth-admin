@@ -1065,6 +1065,7 @@ func SyncSettlementEvidence(c *gin.Context) {
 			return err
 		}
 		for _, payment := range payments {
+			paymentAt := paymentConfirmationTime(payment)
 			var order models.PrintOrder
 			if tx.Where("id = ? AND tenant_id = ?", payment.OrderID, tenantID).First(&order).Error != nil {
 				continue
@@ -1085,23 +1086,23 @@ func SyncSettlementEvidence(c *gin.Context) {
 				return errors.New("confirmed payment amount must be positive")
 			}
 			source := settlementSourceChannel
-			if isDummyPaymentProvider(payment.Provider) {
+			if dealerOverviewPaymentSource(payment) == "simulation" {
 				source = settlementSourceSimulation
 			}
 			var recordedPayment models.SettlementLedgerEntry
 			exists := tx.Where("tenant_id = ? AND source = ? AND evidence_id = ? AND kind = ?", tenantID, source, payment.ID, "payment").First(&recordedPayment).Error
 			if exists == nil {
-				if recordedPayment.AmountMinor != amount || recordedPayment.Currency != currency || recordedPayment.OrderID != payment.OrderID || !recordedPayment.OccurredAt.Equal(payment.UpdatedAt) {
+				if recordedPayment.AmountMinor != amount || recordedPayment.Currency != currency || recordedPayment.OrderID != payment.OrderID || !recordedPayment.OccurredAt.Equal(paymentAt) {
 					return errors.New("confirmed payment evidence changed after synchronization")
 				}
 			} else if !errors.Is(exists, gorm.ErrRecordNotFound) {
 				return exists
 			} else {
-				rule, err := settlementRuleFor(tx, tenantID, input.LocationID, currency, payment.UpdatedAt)
+				rule, err := settlementRuleFor(tx, tenantID, input.LocationID, currency, paymentAt)
 				if err != nil {
 					return err
 				}
-				entry := settlementEntry{ID: uuid.New().String(), TenantID: tenantID, LocationID: input.LocationID, OrderID: payment.OrderID, Source: source, EvidenceID: payment.ID, Kind: "payment", AmountMinor: amount, Currency: currency, OccurredAt: payment.UpdatedAt, RuleAt: payment.UpdatedAt, Rule: settlementRule{ID: rule.ID, FeeBps: rule.FeeBps, FixedFeeMinor: rule.FixedFeeMinor, PlatformBps: rule.PlatformBps}}
+				entry := settlementEntry{ID: uuid.New().String(), TenantID: tenantID, LocationID: input.LocationID, OrderID: payment.OrderID, Source: source, EvidenceID: payment.ID, Kind: "payment", AmountMinor: amount, Currency: currency, OccurredAt: paymentAt, RuleAt: paymentAt, Rule: settlementRule{ID: rule.ID, FeeBps: rule.FeeBps, FixedFeeMinor: rule.FixedFeeMinor, PlatformBps: rule.PlatformBps}}
 				entry, err = calculateSettlementEntry(entry)
 				if err != nil {
 					return err

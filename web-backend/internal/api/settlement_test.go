@@ -138,10 +138,12 @@ func TestSyncSettlementEvidenceAddsRefundsAfterPaymentWasSynced(t *testing.T) {
 	t.Cleanup(func() { database.DB = originalDB })
 	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentRefundRequest{}, &models.SettlementRule{}, &models.SettlementLedgerEntry{}))
 	now := time.Now().UTC().Add(-time.Hour)
+	confirmedAt := now.Add(10 * time.Minute)
+	updatedAt := now.Add(30 * time.Minute)
 	require.NoError(t, db.Create(&models.Tenant{ID: "sync-tenant", Name: "Operator", Slug: "sync-operator"}).Error)
 	require.NoError(t, db.Create(&models.Station{ID: "sync-station", Name: "Booth", TenantID: "sync-tenant", Location: "location-1"}).Error)
 	require.NoError(t, db.Create(&models.PrintOrder{ID: "sync-order", TenantID: "sync-tenant", DeviceID: "sync-station", Status: "paid"}).Error)
-	require.NoError(t, db.Create(&models.Payment{ID: "sync-payment", OrderID: "sync-order", TenantID: "sync-tenant", Provider: "dummy", Amount: 10, Currency: "CNY", Status: "success", CreatedAt: now, UpdatedAt: now}).Error)
+	require.NoError(t, db.Create(&models.Payment{ID: "sync-payment", OrderID: "sync-order", TenantID: "sync-tenant", Provider: "wechat", PaymentEnvironment: "sandbox", Amount: 10, Currency: "CNY", Status: "success", ConfirmedAt: &confirmedAt, CreatedAt: now, UpdatedAt: updatedAt}).Error)
 	require.NoError(t, db.Create(&models.SettlementRule{ID: "sync-rule", TenantID: "sync-tenant", LocationID: "location-1", Currency: "CNY", EffectiveAt: now.Add(-time.Hour), FeeBps: 0, PlatformBps: 0}).Error)
 
 	r := gin.New()
@@ -156,6 +158,11 @@ func TestSyncSettlementEvidenceAddsRefundsAfterPaymentWasSynced(t *testing.T) {
 	w := request()
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, string(w.Body.Bytes()), `"inserted":1`)
+	var paymentEntry models.SettlementLedgerEntry
+	require.NoError(t, db.Where("evidence_id = ?", "sync-payment").First(&paymentEntry).Error)
+	assert.Equal(t, "simulation", paymentEntry.Source)
+	assert.Equal(t, confirmedAt, paymentEntry.OccurredAt)
+	assert.Equal(t, confirmedAt, paymentEntry.RuleAt)
 
 	processed := now.Add(10 * time.Minute)
 	require.NoError(t, db.Create(&models.PaymentRefundRequest{ID: "sync-refund", PaymentID: "sync-payment", TenantID: "sync-tenant", Provider: "dummy", RequestedBy: "accountant", Amount: 4, Status: "processed", ProcessedAt: &processed, CreatedAt: processed, UpdatedAt: processed}).Error)
