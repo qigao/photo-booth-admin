@@ -358,6 +358,19 @@ func GetPrintOrder(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Order not found"})
 		return
 	}
+	if order.PaymentID != "" {
+		if err := database.DB.Where("tenant_id = ? AND payment_id = ?", order.TenantID, order.PaymentID).Order("created_at ASC").Find(&order.RefundRequests).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch refund requests"})
+			return
+		}
+	}
+	if err := database.DB.Where("tenant_id = ? AND order_id = ?", order.TenantID, order.ID).Order("created_at ASC").Find(&order.PrintCompensations).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch compensation records"})
+		return
+	}
+	if reason, err := printRefundSafetyReason(database.DB, order.TenantID, order.ID); err == nil {
+		order.RefundSafetyReason = reason
+	}
 
 	switch userRole {
 	case "super_admin":

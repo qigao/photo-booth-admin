@@ -21,7 +21,7 @@ func setupPrintFulfillmentTest(t *testing.T, paymentStatus string) resourcescope
 	database.ConfigDB = db
 	require.NoError(t, db.AutoMigrate(
 		&models.Tenant{}, &models.Station{}, &models.PrinterDevice{}, &models.MQTTPrincipal{},
-		&models.PrintOrder{}, &models.Payment{}, &models.PrintFulfillment{},
+		&models.PrintOrder{}, &models.Payment{}, &models.PrintFulfillment{}, &models.PrintCompensation{},
 		&models.DeviceCommandOutbox{},
 	))
 	require.NoError(t, db.Create(&models.Tenant{

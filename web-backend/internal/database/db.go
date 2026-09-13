@@ -159,6 +159,7 @@ func Migrate() error {
 		&models.PaymentSplit{},
 		&models.PaymentPartner{},
 		&models.PaymentRefundRequest{},
+		&models.PrintCompensation{},
 		&models.SettlementRule{},
 		&models.SettlementLedgerEntry{},
 		&models.SettlementBill{},

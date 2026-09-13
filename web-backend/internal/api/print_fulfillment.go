@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -136,7 +137,7 @@ func handleCameraPrintFailure(owner resourcescope.DeviceOwner, event stationStat
 			SourceDeviceID: owner.OwnerID, TargetDeviceID: targetDeviceID, TargetOwnerType: targetOwnerType,
 			SourceEventID: sourceEventID, CommandMessageID: commandMessageID, OperationID: operationID,
 			Generation: printFulfillmentGeneration, AggregateSequence: sequence,
-			Status: models.PrintFulfillmentPending, Manifest: datatypes.JSON(manifestJSON),
+			Status: models.PrintFulfillmentPending, RequestedCopies: order.PrintCopies, Manifest: datatypes.JSON(manifestJSON),
 			LastError: detailString(details, "reason", "error", "message"),
 		}
 		if err := tx.Create(&fulfillment).Error; err != nil {
@@ -219,11 +220,29 @@ func reconcilePrintFulfillmentReport(owner resourcescope.DeviceOwner, details ma
 			"status": nextStatus, "result_message_id": resultMessageID,
 			"last_error": detailString(details, "error", "reason", "message"),
 		}
+		if printed, ok := detailNonNegativeInt(details, "printed_copies", "printedCopies"); ok {
+			updates["printed_copies"] = printed
+		}
+		if wasted, ok := detailNonNegativeInt(details, "wasted_copies", "wastedCopies"); ok {
+			updates["wasted_copies"] = wasted
+		}
 		if nextStatus == models.PrintFulfillmentCompleted || nextStatus == models.PrintFulfillmentFailed {
 			updates["completed_at"] = now
 		}
 		if err := tx.Model(&fulfillment).Updates(updates).Error; err != nil {
 			return fmt.Errorf("update print fulfillment result: %w", err)
+		}
+		var compensation models.PrintCompensation
+		if err := tx.Where("tenant_id = ? AND attempt_id = ?", fulfillment.TenantID, fulfillment.ID).First(&compensation).Error; err == nil {
+			compensationStatus := models.PrintCompensationFailed
+			if nextStatus == models.PrintFulfillmentCompleted {
+				compensationStatus = models.PrintCompensationSucceeded
+			}
+			if err := tx.Model(&compensation).Updates(map[string]interface{}{"status": compensationStatus, "updated_at": now}).Error; err != nil {
+				return fmt.Errorf("update print compensation result: %w", err)
+			}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("load print compensation result: %w", err)
 		}
 		if err := deviceoutbox.MarkAppliedTx(tx, commandMessageID, resultMessageID); err != nil {
 			return err
@@ -301,6 +320,46 @@ func validateRemotePrintManifest(value interface{}, orderID string) (map[string]
 	return normalized, normalizedJSON, nil
 }
 
+func detailNonNegativeInt(details map[string]interface{}, keys ...string) (int, bool) {
+	for _, key := range keys {
+		value, ok := details[key]
+		if !ok {
+			continue
+		}
+		var parsed int
+		switch typed := value.(type) {
+		case int:
+			parsed = typed
+		case int64:
+			parsed = int(typed)
+		case float64:
+			if typed != float64(int(typed)) {
+				return 0, false
+			}
+			parsed = int(typed)
+		case json.Number:
+			value, err := strconv.Atoi(string(typed))
+			if err != nil {
+				return 0, false
+			}
+			parsed = value
+		case string:
+			value, err := strconv.Atoi(strings.TrimSpace(typed))
+			if err != nil {
+				return 0, false
+			}
+			parsed = value
+		default:
+			return 0, false
+		}
+		if parsed < 0 {
+			return 0, false
+		}
+		return parsed, true
+	}
+	return 0, false
+}
+
 func requestDeviceCommandFlush() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), deviceoutbox.DefaultFlushTimeout)
@@ -331,6 +390,10 @@ func MarkPrintFulfillmentFailed(tx *gorm.DB, messageID, reason string) error {
 		return errors.New("print fulfillment failure requires message ID and reason")
 	}
 	now := time.Now()
+	var fulfillment models.PrintFulfillment
+	if err := tx.Where("command_message_id = ?", messageID).First(&fulfillment).Error; err != nil {
+		return fmt.Errorf("load print fulfillment failure target: %w", err)
+	}
 	result := tx.Model(&models.PrintFulfillment{}).
 		Where("command_message_id = ? AND status IN ?", messageID, []string{
 			models.PrintFulfillmentPending,
@@ -343,6 +406,13 @@ func MarkPrintFulfillmentFailed(tx *gorm.DB, messageID, reason string) error {
 		})
 	if result.Error != nil {
 		return fmt.Errorf("mark print fulfillment failed: %w", result.Error)
+	}
+	if result.RowsAffected > 0 {
+		if err := tx.Model(&models.PrintCompensation{}).
+			Where("tenant_id = ? AND attempt_id = ?", fulfillment.TenantID, fulfillment.ID).
+			Updates(map[string]interface{}{"status": models.PrintCompensationFailed, "updated_at": now}).Error; err != nil {
+			return fmt.Errorf("mark print compensation failed: %w", err)
+		}
 	}
 	return nil
 }

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import type { ApiClient } from './api'
 import { ApiError } from './api'
 import { normalizeOrderDetail, normalizeOrdersResponse, orderStatus, type OrdersResponse, type PrintOrder, type PrintOrderDetail } from './orders'
 
-type OrdersPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; orderId?: string; onOpen: (orderId: string) => void; onBack: () => void }
+type OrdersPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; canRequestRefund: boolean; canReviewRefund: boolean; currentUserId: string; orderId?: string; onOpen: (orderId: string) => void; onBack: () => void }
 
 const statuses = [
   { value: '', label: '全部状态' },
@@ -38,7 +38,7 @@ function formatDate(value: string): string {
   return value ? new Date(value).toLocaleString() : '时间未知'
 }
 
-export function OrdersPage({ client, canRead, canManage, orderId, onOpen, onBack }: OrdersPageProps) {
+export function OrdersPage({ client, canRead, canManage, canRequestRefund, canReviewRefund, currentUserId, orderId, onOpen, onBack }: OrdersPageProps) {
   const [orders, setOrders] = useState<OrdersResponse>({ total: 0, page: 1, pageSize: 20, orders: [] })
   const [status, setStatus] = useState('')
   const [loading, setLoading] = useState(true)
@@ -47,6 +47,28 @@ export function OrdersPage({ client, canRead, canManage, orderId, onOpen, onBack
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
   const [updating, setUpdating] = useState(false)
+  const [dialog, setDialog] = useState<{ kind: 'request' | 'review' | 'compensation'; refundId?: string; early?: boolean } | null>(null)
+  const [operationAmount, setOperationAmount] = useState('')
+  const [operationReason, setOperationReason] = useState('')
+  const [acceptEarly, setAcceptEarly] = useState(false)
+  const [reviewAction, setReviewAction] = useState<'approve' | 'reject'>('approve')
+  const [operationLoading, setOperationLoading] = useState(false)
+
+  const loadDetail = useCallback(async (targetOrderId: string, isCurrent: () => boolean = () => true) => {
+    setDetailLoading(true)
+    setDetailError('')
+    try {
+      const response = await client.get<unknown>(`/api/v1/orders/${encodeURIComponent(targetOrderId)}`)
+      const next = normalizeOrderDetail(response)
+      if (!next) throw new Error('订单详情格式无法识别')
+      if (!isCurrent()) return
+      setDetail(next)
+    } catch (cause) {
+      if (isCurrent()) setDetailError(cause instanceof ApiError ? cause.message : '订单详情暂不可用，请稍后重试')
+    } finally {
+      if (isCurrent()) setDetailLoading(false)
+    }
+  }, [client])
 
   useEffect(() => {
     if (!canRead) {
@@ -75,18 +97,43 @@ export function OrdersPage({ client, canRead, canManage, orderId, onOpen, onBack
       return
     }
     let cancelled = false
-    setDetailLoading(true)
-    setDetailError('')
-    client.get<unknown>(`/api/v1/orders/${encodeURIComponent(orderId)}`).then(response => {
-      if (cancelled) return
-      const next = normalizeOrderDetail(response)
-      if (!next) throw new Error('订单详情格式无法识别')
-      setDetail(next)
-    }).catch(cause => {
-      if (!cancelled) setDetailError(cause instanceof ApiError ? cause.message : '订单详情暂不可用，请稍后重试')
-    }).finally(() => { if (!cancelled) setDetailLoading(false) })
+    void loadDetail(orderId, () => !cancelled)
     return () => { cancelled = true }
-  }, [canRead, client, orderId])
+  }, [canRead, loadDetail, orderId])
+
+  const newRequestKey = () => {
+    try { return crypto.randomUUID() } catch { return `web-${Date.now()}-${Math.random().toString(36).slice(2)}` }
+  }
+
+  const openRefundRequest = (early: boolean) => {
+    if (!detail?.payment) return
+    setOperationAmount(String(detail.payment.amount))
+    setOperationReason('')
+    setAcceptEarly(false)
+    setDialog({ kind: 'request', early })
+  }
+
+  const submitOperation = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!detail || !dialog) return
+    setOperationLoading(true)
+    setDetailError('')
+    try {
+      if (dialog.kind === 'request' && detail.payment) {
+        await client.post(`/api/v1/payments/${encodeURIComponent(detail.payment.id)}/refund-requests`, { amount: Number(operationAmount), reason: operationReason, request_key: newRequestKey(), early_refund: dialog.early === true })
+      } else if (dialog.kind === 'review' && dialog.refundId) {
+        await client.post(`/api/v1/payments/refund-requests/${encodeURIComponent(dialog.refundId)}/review`, { action: reviewAction, note: operationReason, accept_early: acceptEarly })
+      } else if (dialog.kind === 'compensation' && dialog.refundId) {
+        await client.post(`/api/v1/payments/refund-requests/${encodeURIComponent(dialog.refundId)}/compensate`, { request_key: newRequestKey(), reason: operationReason })
+      }
+      setDialog(null)
+      await loadDetail(detail.id)
+    } catch (cause) {
+      setDetailError(cause instanceof ApiError ? cause.message : '操作失败，请稍后重试')
+    } finally {
+      setOperationLoading(false)
+    }
+  }
 
   const updateOrderStatus = async (next: string) => {
     if (!detail) return
@@ -117,8 +164,11 @@ export function OrdersPage({ client, canRead, canManage, orderId, onOpen, onBack
       <div className="detail-grid"><article className="detail-card"><h3>订单信息</h3><dl><div><dt>金额</dt><dd>{orderAmount(detail)}</dd></div><div><dt>收货地址</dt><dd>{detail.shipping_address || '未提供'}</dd></div><div><dt>客户</dt><dd>{detail.user?.username || '未记录'}</dd></div><div><dt>打印门店</dt><dd>{detail.store?.username || '未分配'}</dd></div></dl></article>
         <article className="detail-card"><h3>支付</h3>{detail.payment ? <dl><div><dt>渠道</dt><dd>{detail.payment.provider || '未知'}</dd></div><div><dt>状态</dt><dd>{detail.payment.status}</dd></div><div><dt>金额</dt><dd>{detail.payment.amount} {detail.payment.currency}</dd></div><div><dt>外部流水</dt><dd>{detail.payment.external_id || '未提供'}</dd></div></dl> : <p className="empty-state">暂无支付记录。</p>}</article></div>
       <article className="detail-card"><h3>打印项目</h3>{detail.items.length === 0 ? <p className="empty-state">暂无打印项目。</p> : <ul className="detail-list">{detail.items.map((item, index) => <li key={typeof item === 'object' && item !== null && 'id' in item ? String((item as Record<string, unknown>).id) : index}>{detailItemLabel(item, index)}</li>)}</ul>}</article>
-      <article className="detail-card"><h3>履约状态</h3>{detail.print_fulfillments.length === 0 ? <p className="empty-state">暂无履约记录。</p> : <ul className="detail-list">{detail.print_fulfillments.map(fulfillment => <li key={fulfillment.id}><span>{fulfillment.status}</span><small>{fulfillment.target_device_id || '设备未分配'}{fulfillment.last_error ? ` · ${fulfillment.last_error}` : ''}</small></li>)}</ul>}</article>
+      <article className="detail-card"><h3>履约状态</h3>{detail.print_fulfillments.length === 0 ? <p className="empty-state">暂无履约记录。</p> : <ul className="detail-list">{detail.print_fulfillments.map(fulfillment => <li key={fulfillment.id}><span>{fulfillment.status}</span><small>{fulfillment.target_device_id || '设备未分配'}{typeof fulfillment.requested_copies === 'number' ? ` · 请求 ${fulfillment.requested_copies} 份` : ''}{typeof fulfillment.printed_copies === 'number' ? ` · 已出 ${fulfillment.printed_copies} 份` : ''}{fulfillment.last_error ? ` · ${fulfillment.last_error}` : ''}</small></li>)}</ul>}</article>
+      {detail.refund_safety_reason && <p className="notice" role="status">普通退款暂缓：{detail.refund_safety_reason}。如业务政策允许，可提交异常退款，由另一位授权成员单独确认风险。</p>}
+      <article className="detail-card"><div className="section-heading"><div><h3>退款与补偿</h3><p className="page-description">退款不会自动恢复打印资格；补偿打印必须单独审计。</p></div>{canRequestRefund && detail.payment && !detail.refund_safety_reason && <button type="button" className="secondary-button" onClick={() => openRefundRequest(false)}>申请退款</button>}{canRequestRefund && detail.payment && detail.refund_safety_reason && <button type="button" className="secondary-button" onClick={() => openRefundRequest(true)}>申请异常退款</button>}</div>{detail.refund_requests.length === 0 ? <p className="empty-state">暂无退款申请。</p> : <ul className="detail-list">{detail.refund_requests.map(refund => <li key={refund.id}><span>{refund.amount.toFixed(2)} · {refund.status}{refund.early_refund ? ' · 异常退款' : ''}</span><small>{refund.reason || '未填写原因'} · 申请人 {refund.requested_by || '未知'}{refund.approved_by ? ` · 审批人 ${refund.approved_by}` : ''}</small>{canReviewRefund && refund.status === 'pending' && refund.requested_by !== currentUserId && <button type="button" className="text-button" onClick={() => { setOperationReason(''); setAcceptEarly(false); setReviewAction('approve'); setDialog({ kind: 'review', refundId: refund.id, early: refund.early_refund }) }}>审核退款</button>}{canReviewRefund && refund.status === 'processed' && refund.early_refund && !detail.print_compensations.some(compensation => compensation.refund_request_id === refund.id) && <button type="button" className="text-button" onClick={() => { setOperationReason(''); setDialog({ kind: 'compensation', refundId: refund.id }) }}>申请补偿打印</button>}</li>)}</ul>}{detail.print_compensations.length > 0 && <p className="small-note">补偿记录：{detail.print_compensations.map(compensation => `${compensation.status} · ${compensation.copies}份`).join('；')}</p>}</article>
       {canManage && <div className="detail-actions"><span>推进状态</span>{(nextStatuses[detail.status] ?? []).map(next => <button type="button" className="secondary-button" key={next} disabled={updating} onClick={() => void updateOrderStatus(next)}>{orderStatus({ status: next })}</button>)}</div>}
+      {dialog && <div className="dialog-backdrop" role="presentation"><dialog className="inline-dialog" open aria-labelledby="order-operation-title"><div className="dialog-heading"><h3 id="order-operation-title">{dialog.kind === 'request' ? (dialog.early ? '申请异常退款' : '申请退款') : dialog.kind === 'review' ? '审核退款' : '申请补偿打印'}</h3><button type="button" className="text-button" onClick={() => setDialog(null)} aria-label="关闭订单操作">×</button></div><form className="settings-form compact-form" onSubmit={submitOperation}>{dialog.kind === 'request' && <label>退款金额<input type="number" min="0.01" step="0.01" value={operationAmount} onChange={event => setOperationAmount(event.target.value)} required /></label>}<label>原因<textarea value={operationReason} onChange={event => setOperationReason(event.target.value)} maxLength={500} required /></label>{dialog.kind === 'request' && dialog.early && <p className="notice">原打印证据尚未解决。该例外会先处理退款，后续打印只能通过单独审计的补偿操作。</p>}{dialog.kind === 'review' && <><div className="choice-row"><label><input type="radio" name="refund-action" checked={reviewAction === 'approve'} onChange={() => setReviewAction('approve')} />批准</label><label><input type="radio" name="refund-action" checked={reviewAction === 'reject'} onChange={() => setReviewAction('reject')} />拒绝</label></div>{dialog.early && reviewAction === 'approve' && <label className="checkbox-row"><input type="checkbox" name="accept-early" checked={acceptEarly} onChange={event => setAcceptEarly(event.target.checked)} required /><span>我确认已了解未决打印风险，并批准异常退款。</span></label>}</>}{dialog.kind === 'compensation' && <p className="notice">仅建立一次补偿打印尝试，不会恢复付款，也不会新增客户收费。</p>}<div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setDialog(null)} disabled={operationLoading}>取消</button><button type="submit" className="primary-button" disabled={operationLoading}>{operationLoading ? '提交中…' : '确认'}</button></div></form></dialog></div>}
     </>}
   </section>
 

@@ -54,8 +54,11 @@ func setupPaymentTestRouter() (*gin.Engine, *PaymentHandler, func()) {
 		&models.PaymentConfig{},
 		&models.PaymentPartner{},
 		&models.PaymentRefundRequest{},
+		&models.PrintCompensation{},
 		&models.AuditLog{},
 		&models.Station{},
+		&models.PrintFulfillment{},
+		&models.PrintJob{},
 		&models.SystemConfig{},
 		&models.MQTTPrincipal{},
 		&models.DeviceCommandOutbox{},
@@ -694,7 +697,7 @@ func TestCheckRefundStatusRequiresAuthorizedAccess(t *testing.T) {
 	})
 }
 
-func TestCreateRefundRequestAutomaticallyApprovesAndRefundsPayment(t *testing.T) {
+func TestCreateRefundRequestLeavesRefundPendingForIndependentReview(t *testing.T) {
 	r, handler, cleanup := setupPaymentTestRouter()
 	defer cleanup()
 
@@ -749,29 +752,21 @@ func TestCreateRefundRequestAutomaticallyApprovesAndRefundsPayment(t *testing.T)
 
 	var refundRequest models.PaymentRefundRequest
 	assert.NoError(t, database.DB.First(&refundRequest, "payment_id = ?", "payment-refund-request-1").Error)
-	assert.Equal(t, "processed", refundRequest.Status)
-	assert.Equal(t, "owner-1", refundRequest.ApprovedBy)
-	assert.NotNil(t, refundRequest.ProcessedAt)
+	assert.Equal(t, "pending", refundRequest.Status)
+	assert.Empty(t, refundRequest.ApprovedBy)
+	assert.Nil(t, refundRequest.ProcessedAt)
 	assert.Equal(t, 12.5, refundRequest.Amount)
 	assert.Equal(t, "Customer changed order", refundRequest.Reason)
 
 	var paymentRec models.Payment
 	require.NoError(t, database.DB.First(&paymentRec, "id = ?", "payment-refund-request-1").Error)
-	assert.Equal(t, "refunded", paymentRec.Status)
+	assert.Equal(t, "success", paymentRec.Status)
 
 	var outbox models.DeviceCommandOutbox
-	require.NoError(t, database.DB.First(&outbox, "message_id = ?", "payment:payment-refund-request-1:refunded").Error)
-	assert.Equal(t, "payment_update", outbox.Kind)
-	assert.Equal(t, "order-refund-request-1", outbox.CorrelationID)
-	assert.Equal(t, "booth/groups/great-wall/devices/camera-refund-request/camera/command", outbox.Topic)
-	var envelope map[string]interface{}
-	require.NoError(t, json.Unmarshal(outbox.PayloadJSON, &envelope))
-	payload := envelope["payload"].(map[string]interface{})
-	assert.Equal(t, "refunded", payload["status"])
-	assert.Equal(t, "order-refund-request-1", payload["order_id"])
+	assert.Error(t, database.DB.First(&outbox, "message_id = ?", "payment:payment-refund-request-1:refunded").Error)
 }
 
-func TestCreateRefundRequestKeepsPendingWhenAutomaticRefundFails(t *testing.T) {
+func TestCreateRefundRequestDoesNotCallGatewayBeforeReview(t *testing.T) {
 	r, handler, cleanup := setupPaymentTestRouter()
 	defer cleanup()
 
@@ -803,7 +798,7 @@ func TestCreateRefundRequestKeepsPendingWhenAutomaticRefundFails(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Equal(t, http.StatusCreated, w.Code)
 	var refundRequest models.PaymentRefundRequest
 	require.NoError(t, database.DB.First(&refundRequest, "payment_id = ?", "payment-refund-failure-1").Error)
 	assert.Equal(t, "pending", refundRequest.Status)

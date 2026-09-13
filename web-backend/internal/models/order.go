@@ -8,31 +8,34 @@ import (
 )
 
 type PrintOrder struct {
-	ID                    string             `gorm:"primaryKey" json:"id"`
-	UserID                string             `gorm:"index" json:"user_id,omitempty"`
-	DeviceID              string             `gorm:"index" json:"device_id,omitempty"`
-	Station               *Station           `gorm:"foreignKey:DeviceID;references:ID;-:migration" json:"station,omitempty"`
-	TenantID              string             `gorm:"index;not null" json:"tenant_id"`
-	User                  User               `gorm:"foreignKey:UserID;-:migration" json:"user,omitempty"`
-	AlbumID               string             `gorm:"index" json:"album_id"`
-	Album                 Album              `gorm:"foreignKey:AlbumID;-:migration" json:"album,omitempty"`
-	StoreID               string             `gorm:"index" json:"store_id"`
-	Store                 User               `gorm:"foreignKey:StoreID;-:migration" json:"store,omitempty"`
-	PrinterDeviceID       *string            `gorm:"index" json:"printer_device_id,omitempty"`
-	PrinterDevice         *PrinterDevice     `gorm:"foreignKey:PrinterDeviceID" json:"printer_device,omitempty"`
-	PrintMode             string             `gorm:"type:varchar(16);default:'immediate'" json:"print_mode"`
-	PrintCopies           int                `gorm:"default:0" json:"print_copies"`
-	PrintSettingsRevision int                `gorm:"default:0" json:"print_settings_revision"`
-	PaymentID             string             `gorm:"index" json:"payment_id"`
-	Payment               *Payment           `gorm:"foreignKey:PaymentID;-:migration" json:"payment,omitempty"`
-	Status                string             `gorm:"default:'created'" json:"status"` // created, paid, received, processing, printed, shipped, delivered, cancelled
-	ShippingAddress       string             `gorm:"type:text" json:"shipping_address"`
-	TotalAmount           float64            `gorm:"type:decimal(10,2)" json:"total_amount"`
-	Items                 []PrintOrderItem   `gorm:"foreignKey:PrintOrderID;constraint:OnDelete:CASCADE" json:"items"`
-	PrintFulfillments     []PrintFulfillment `gorm:"foreignKey:OrderID" json:"print_fulfillments,omitempty"`
-	CreatedAt             time.Time          `json:"created_at"`
-	UpdatedAt             time.Time          `json:"updated_at"`
-	DeletedAt             gorm.DeletedAt     `gorm:"index" json:"-"`
+	ID                    string                 `gorm:"primaryKey" json:"id"`
+	UserID                string                 `gorm:"index" json:"user_id,omitempty"`
+	DeviceID              string                 `gorm:"index" json:"device_id,omitempty"`
+	Station               *Station               `gorm:"foreignKey:DeviceID;references:ID;-:migration" json:"station,omitempty"`
+	TenantID              string                 `gorm:"index;not null" json:"tenant_id"`
+	User                  User                   `gorm:"foreignKey:UserID;-:migration" json:"user,omitempty"`
+	AlbumID               string                 `gorm:"index" json:"album_id"`
+	Album                 Album                  `gorm:"foreignKey:AlbumID;-:migration" json:"album,omitempty"`
+	StoreID               string                 `gorm:"index" json:"store_id"`
+	Store                 User                   `gorm:"foreignKey:StoreID;-:migration" json:"store,omitempty"`
+	PrinterDeviceID       *string                `gorm:"index" json:"printer_device_id,omitempty"`
+	PrinterDevice         *PrinterDevice         `gorm:"foreignKey:PrinterDeviceID" json:"printer_device,omitempty"`
+	PrintMode             string                 `gorm:"type:varchar(16);default:'immediate'" json:"print_mode"`
+	PrintCopies           int                    `gorm:"default:0" json:"print_copies"`
+	PrintSettingsRevision int                    `gorm:"default:0" json:"print_settings_revision"`
+	PaymentID             string                 `gorm:"index" json:"payment_id"`
+	Payment               *Payment               `gorm:"foreignKey:PaymentID;-:migration" json:"payment,omitempty"`
+	Status                string                 `gorm:"default:'created'" json:"status"` // created, paid, received, processing, printed, shipped, delivered, cancelled
+	ShippingAddress       string                 `gorm:"type:text" json:"shipping_address"`
+	TotalAmount           float64                `gorm:"type:decimal(10,2)" json:"total_amount"`
+	Items                 []PrintOrderItem       `gorm:"foreignKey:PrintOrderID;constraint:OnDelete:CASCADE" json:"items"`
+	PrintFulfillments     []PrintFulfillment     `gorm:"foreignKey:OrderID" json:"print_fulfillments,omitempty"`
+	RefundRequests        []PaymentRefundRequest `gorm:"-" json:"refund_requests,omitempty"`
+	PrintCompensations    []PrintCompensation    `gorm:"-" json:"print_compensations,omitempty"`
+	RefundSafetyReason    string                 `gorm:"-" json:"refund_safety_reason,omitempty"`
+	CreatedAt             time.Time              `json:"created_at"`
+	UpdatedAt             time.Time              `json:"updated_at"`
+	DeletedAt             gorm.DeletedAt         `gorm:"index" json:"-"`
 }
 
 type Payment struct {
@@ -102,20 +105,23 @@ type PaymentPartner struct {
 }
 
 type PaymentRefundRequest struct {
-	ID            string         `gorm:"primaryKey" json:"id"`
-	PaymentID     string         `gorm:"index;not null" json:"payment_id"`
-	TenantID      string         `gorm:"index;not null" json:"tenant_id"`
-	Provider      string         `gorm:"index;not null" json:"provider"`
-	RequestedBy   string         `gorm:"index;not null" json:"requested_by"`
-	ApprovedBy    string         `gorm:"index" json:"approved_by"`
-	Amount        float64        `gorm:"type:decimal(10,2)" json:"amount"`
-	Reason        string         `gorm:"type:text" json:"reason"`
-	Status        string         `gorm:"index;default:'pending'" json:"status"` // pending, approved, rejected, processed
-	ProcessorNote string         `gorm:"type:text" json:"processor_note"`
-	ProcessedAt   *time.Time     `json:"processed_at"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
-	DeletedAt     gorm.DeletedAt `gorm:"index" json:"-"`
+	ID                string         `gorm:"primaryKey" json:"id"`
+	PaymentID         string         `gorm:"index;not null" json:"payment_id"`
+	TenantID          string         `gorm:"index;not null" json:"tenant_id"`
+	Provider          string         `gorm:"index;not null" json:"provider"`
+	RequestKey        string         `gorm:"index" json:"request_key"`
+	RequestedBy       string         `gorm:"index;not null" json:"requested_by"`
+	ApprovedBy        string         `gorm:"index" json:"approved_by"`
+	Amount            float64        `gorm:"type:decimal(10,2)" json:"amount"`
+	Reason            string         `gorm:"type:text" json:"reason"`
+	EarlyRefund       bool           `gorm:"not null;default:false" json:"early_refund"`
+	EarlyAcknowledged bool           `gorm:"not null;default:false" json:"early_acknowledged"`
+	Status            string         `gorm:"index;default:'pending'" json:"status"` // pending, approved, rejected, processed
+	ProcessorNote     string         `gorm:"type:text" json:"processor_note"`
+	ProcessedAt       *time.Time     `json:"processed_at"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
+	DeletedAt         gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 func (s *PaymentSplit) BeforeCreate(tx *gorm.DB) error {
