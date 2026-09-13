@@ -58,6 +58,12 @@ The deployment, cutover and rollback procedure is in
   `TestVersionedAPIAliasDoesNotContinueAfterLegacyMiddlewareAborts`; the
   running local proxy smoke at `/api/v1/auth/me` returns HTTP 401 with the
   same single body.
+- Independent local artifact smoke passed on 2026-09-13: a Go server started
+  with temporary SQLite/content paths, `/health` returned HTTP 200,
+  `/api/v1/auth/me` returned HTTP 401 with the expected JSON body, and the
+  Vite production preview served the SPA index with HTTP 200. The run used no
+  production data or credentials; Flowie/MQTT remained intentionally
+  unconfigured, so broker acceptance is still an external gate.
 - Versioned operator requests use `operator_id` for explicit scope and
   `username` for account identity. The Go alias maps query/body scope keys to
   internal compatibility fields, while `/api/v1` rejects email-only account
