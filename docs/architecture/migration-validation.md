@@ -48,7 +48,13 @@ The deployment, cutover and rollback procedure is in
   check before inbound handling and broadcast delivery; a downgraded or
   revoked session is closed before it receives the next event. Regression
   coverage is in `TestAuthMiddlewareRechecksCurrentRoleAfterJWTIssuance` and
-  the migration realtime end-to-end test.
+  the migration realtime end-to-end test. When a managed account already has
+  an MQTT principal, both role-management endpoints revoke the old remote
+  identity before changing the role; a failed revocation leaves the role
+  unchanged, and a successful revocation is followed by a fresh principal and
+  policy sync. `TestUpdateUserRoleRevokesAndReissuesExistingMQTTPrincipal` and
+  `TestUpdateUserRoleRefusesWhenExistingMQTTPrincipalCannotBeRevoked` cover
+  that ordering.
 - CI publishes the three deployment outputs independently as `miniapp-packages`,
   `web-frontend-dist`, and `web-backend-linux`; the frontend job also rejects
   server-only secret names in its static artifact.
