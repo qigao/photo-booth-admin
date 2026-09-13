@@ -88,3 +88,33 @@ func TestListSupplyRecordsPaginatesHistoryBeyondLegacyLimit(t *testing.T) {
 	require.Len(t, body.History, 5)
 	require.Equal(t, 205, body.Workspace["history"].Total)
 }
+
+func TestListSupplyRecordsPlatformAdminCanSelectTenantScope(t *testing.T) {
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Station{}, &models.SupplyProfile{}, &models.SupplyInventory{}, &models.SupplyLoad{}, &models.DeviceRecord{}, &models.SupplyHistory{}))
+	require.NoError(t, db.Create(&models.Station{ID: "dealer-a-device", TenantID: "dealer-a", Name: "Dealer A", Type: "booth"}).Error)
+	require.NoError(t, db.Create(&models.Station{ID: "dealer-b-device", TenantID: "dealer-b", Name: "Dealer B", Type: "booth"}).Error)
+
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(recorder)
+	context.Request = httptest.NewRequest("GET", "/api/v1/operator/supplies?tenant_id=dealer-b", nil)
+	context.Set("user_role", "super_admin")
+	context.Set("tenant_id", "dealer-a")
+	ListSupplyRecords(context)
+	require.Equal(t, 200, recorder.Code, recorder.Body.String())
+	var body struct {
+		Devices []struct {
+			DeviceID   string `json:"device_id"`
+			OperatorID string `json:"operator_id"`
+		} `json:"devices"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
+	require.Len(t, body.Devices, 1)
+	require.Equal(t, "dealer-b-device", body.Devices[0].DeviceID)
+	require.Equal(t, "dealer-b", body.Devices[0].OperatorID)
+}

@@ -32,3 +32,8 @@ test('normalizes paginated supply workspace metadata and summary', () => {
   assert.equal(result.view, 'history')
   assert.deepEqual(result.models, ['Mini'])
 })
+
+test('normalizes the operator scope carried by device supply rows', () => {
+  const result = normalizeSuppliesResponse({ devices: [{ tenant_id: 'dealer-2', device_id: 'booth-2', available_copies: null }] })
+  assert.equal(result.devices[0]?.operator_id, 'dealer-2')
+})

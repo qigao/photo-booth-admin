@@ -25,6 +25,7 @@ export type SupplyInventory = {
 }
 
 export type SupplyDevice = {
+  operator_id: string
   device_id: string
   device_name: string
   device_serial: string
@@ -98,7 +99,7 @@ function normalizeInventory(value: unknown): SupplyInventory | null {
 function normalizeDevice(value: unknown): SupplyDevice | null {
   if (!record(value) || !text(value.device_id)) return null
   const availableCopies = nullableWhole(value.available_copies ?? value.availableCopies)
-  return { device_id: text(value.device_id), device_name: text(value.device_name), device_serial: text(value.device_serial), location_id: text(value.location_id), location_name: text(value.location_name), model: text(value.model), source: source(value.source), profile: normalizeProfile(value.profile), load_id: text(value.load_id), load_revision: whole(value.load_revision), paper_remaining: nullableWhole(value.paper_remaining), ribbon_remaining: nullableWhole(value.ribbon_remaining), available_copies: availableCopies, availableCopies, observed_at: text(value.observed_at) || null, provenance: text(value.provenance) || 'unknown', confidence: text(value.confidence) || 'unknown', low: value.low === true }
+  return { operator_id: text(value.operator_id || value.tenant_id), device_id: text(value.device_id), device_name: text(value.device_name), device_serial: text(value.device_serial), location_id: text(value.location_id), location_name: text(value.location_name), model: text(value.model), source: source(value.source), profile: normalizeProfile(value.profile), load_id: text(value.load_id), load_revision: whole(value.load_revision), paper_remaining: nullableWhole(value.paper_remaining), ribbon_remaining: nullableWhole(value.ribbon_remaining), available_copies: availableCopies, availableCopies, observed_at: text(value.observed_at) || null, provenance: text(value.provenance) || 'unknown', confidence: text(value.confidence) || 'unknown', low: value.low === true }
 }
 
 function normalizeHistory(value: unknown): SupplyHistory | null {

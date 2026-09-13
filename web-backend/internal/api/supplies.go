@@ -224,7 +224,7 @@ func supplyDeviceResponse(station models.Station, source string, profile *models
 		low = *availableCopies <= capacity*profile.LowThresholdPercent/100
 	}
 	return gin.H{
-		"device_id": station.ID, "device_name": station.Name, "device_serial": station.Serial, "location_id": strings.TrimSpace(station.Location), "location_name": strings.TrimSpace(station.Location), "model": station.Type, "source": source,
+		"operator_id": station.TenantID, "device_id": station.ID, "device_name": station.Name, "device_serial": station.Serial, "location_id": strings.TrimSpace(station.Location), "location_name": strings.TrimSpace(station.Location), "model": station.Type, "source": source,
 		"profile": profile, "load_id": loadID, "load_revision": loadRevision, "paper_remaining": paper, "ribbon_remaining": ribbon, "available_copies": availableCopies, "observed_at": observedAt, "provenance": provenanceOrUnknown(provenance), "confidence": confidenceOrUnknown(confidence), "low": low,
 	}
 }
