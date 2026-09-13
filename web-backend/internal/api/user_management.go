@@ -16,7 +16,7 @@ import (
 )
 
 type CreateUserRequest struct {
-	Username         string `json:"username"`
+	Username string `json:"username"`
 	// Email is accepted only by the legacy /api compatibility routes.
 	Email            string `json:"email"`
 	Password         string `json:"password"`
@@ -29,7 +29,7 @@ type CreateUserRequest struct {
 }
 
 type UpdateUserRequest struct {
-	Username    *string `json:"username"`
+	Username *string `json:"username"`
 	// Email is accepted only by the legacy /api compatibility routes.
 	Email       *string `json:"email"`
 	Password    *string `json:"password"`
@@ -213,6 +213,8 @@ func UpdateUser(c *gin.Context) {
 	}
 
 	updates := map[string]any{}
+	roleChanged := false
+	principalRevoked := false
 	identifier := req.Username
 	if identifier == nil && isVersionedAPIRequest(c) && req.Email != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "username is required"})
@@ -252,6 +254,7 @@ func UpdateUser(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Tenant admins can only manage printer store accounts"})
 			return
 		}
+		roleChanged = targetUser.Role != role
 		updates["role"] = role
 	}
 	if req.Password != nil {
@@ -277,6 +280,16 @@ func UpdateUser(c *gin.Context) {
 		return
 	}
 
+	if roleChanged {
+		var err error
+		principalRevoked, err = revokeManagedUserPrincipalForRoleChange(c.Request.Context(), targetUser.ID)
+		if err != nil {
+			LogSecurityEvent(c, targetUser.ID, targetUser.Email, targetUser.TenantID, "user_update", "error", "mqtt_principal_revoke: "+err.Error())
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to revoke the user's MQTT principal before changing role"})
+			return
+		}
+	}
+
 	if err := database.DB.Model(&targetUser).Updates(updates).Error; err != nil {
 		LogSecurityEvent(c, targetUser.ID, targetUser.Email, targetUser.TenantID, "user_update", "error", err.Error())
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update user"})
@@ -289,8 +302,21 @@ func UpdateUser(c *gin.Context) {
 		return
 	}
 
+	response := gin.H{"user": updatedUser}
+	if roleChanged && principalRevoked {
+		result, syncErr := syncManagedUserPrincipals(c.Request.Context(), &updatedUser)
+		sanitizeUserMQTT(&updatedUser)
+		response["user"] = updatedUser
+		if syncErr != nil {
+			LogSecurityEvent(c, updatedUser.ID, updatedUser.Email, updatedUser.TenantID, "user_update_principal_sync", "warning", syncErr.Error())
+			response["principal_sync_errors"] = result.Errors
+		} else {
+			response["principal_sync"] = "synced"
+		}
+	}
+
 	LogSecurityEvent(c, updatedUser.ID, updatedUser.Email, updatedUser.TenantID, "user_update", "success", "")
-	c.JSON(http.StatusOK, gin.H{"user": updatedUser})
+	c.JSON(http.StatusOK, response)
 }
 
 func DeleteUser(c *gin.Context) {
@@ -441,6 +467,26 @@ func SyncUserPrincipals(c *gin.Context) {
 
 type managedUserPrincipalSyncResult struct {
 	Errors map[string]string
+}
+
+// revokeManagedUserPrincipalForRoleChange removes the old broker identity
+// before a mutable role is written. Reusing an MQTT principal across a role
+// transition would leave its remote ACL valid until a later manual sync.
+// Returning false for an absent principal preserves the existing lazy-create
+// behavior for accounts that have never been synchronized.
+func revokeManagedUserPrincipalForRoleChange(ctx context.Context, userID string) (bool, error) {
+	var principal models.MQTTPrincipal
+	err := database.DB.Where("owner_type = ? AND owner_id = ?", models.MQTTPrincipalOwnerUser, userID).First(&principal).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := mqttsync.DeletePrincipalForOwner(ctx, database.DB, models.MQTTPrincipalOwnerUser, userID); err != nil {
+		return true, err
+	}
+	return true, nil
 }
 
 func deleteManagedUserPrincipals(ctx context.Context, userID string) (managedUserPrincipalSyncResult, error) {

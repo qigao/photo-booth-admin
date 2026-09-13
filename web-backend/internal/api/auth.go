@@ -475,14 +475,39 @@ func UpdateUserRole(c *gin.Context) {
 		return
 	}
 
+	roleChanged := targetUser.Role != input.Role
+	principalRevoked := false
+	if roleChanged {
+		var err error
+		principalRevoked, err = revokeManagedUserPrincipalForRoleChange(c.Request.Context(), targetUser.ID)
+		if err != nil {
+			LogSecurityEvent(c, targetUser.ID, targetUser.Email, targetUser.TenantID, "role_change", "error", "mqtt_principal_revoke: "+err.Error())
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to revoke the user's MQTT principal before changing role"})
+			return
+		}
+	}
+
 	if err := database.DB.Model(&targetUser).Update("role", input.Role).Error; err != nil {
 		LogSecurityEvent(c, "", "", "", "role_change", "error", "Target: "+targetUserID+" New Role: "+input.Role)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update user role"})
 		return
 	}
 
+	response := gin.H{"message": "User role updated successfully"}
+	if roleChanged && principalRevoked {
+		updatedUser := targetUser
+		updatedUser.Role = input.Role
+		result, syncErr := syncManagedUserPrincipals(c.Request.Context(), &updatedUser)
+		if syncErr != nil {
+			LogSecurityEvent(c, targetUser.ID, targetUser.Email, targetUser.TenantID, "role_change_principal_sync", "warning", syncErr.Error())
+			response["principal_sync_errors"] = result.Errors
+		} else {
+			response["principal_sync"] = "synced"
+		}
+	}
+
 	LogSecurityEvent(c, "", "", "", "role_change", "success", "Target: "+targetUserID+" New Role: "+input.Role)
-	c.JSON(http.StatusOK, gin.H{"message": "User role updated successfully"})
+	c.JSON(http.StatusOK, response)
 }
 
 // UpdateProfile updates the current user's profile

@@ -1147,6 +1147,71 @@ func TestUpdateUserRole(t *testing.T) {
 	})
 }
 
+func TestUpdateUserRoleRevokesAndReissuesExistingMQTTPrincipal(t *testing.T) {
+	r, db := setupAuthTestRouter(t)
+	r.PATCH("/api/auth/users/:id/role", func(c *gin.Context) {
+		c.Set("user_id", c.Query("actor_id"))
+		c.Set("user_role", c.Query("actor_role"))
+		c.Set("tenant_id", c.Query("tenant_id"))
+		UpdateUserRole(c)
+	})
+
+	assert.NoError(t, db.Create(&models.User{ID: "role-root", Email: "role-root@test.com", Role: "super_admin", TenantID: "def-tenant"}).Error)
+	target := models.User{ID: "role-target", Email: "role-target@test.com", Role: "printer_store", TenantID: "def-tenant"}
+	assert.NoError(t, db.Create(&target).Error)
+	_, err := syncManagedUserPrincipals(context.Background(), &target)
+	assert.NoError(t, err)
+
+	var before models.MQTTPrincipal
+	assert.NoError(t, db.Where("owner_type = ? AND owner_id = ?", models.MQTTPrincipalOwnerUser, target.ID).First(&before).Error)
+	assert.Equal(t, models.MQTTPrincipalSyncSynced, before.SyncStatus)
+
+	req := httptest.NewRequest(http.MethodPatch, "/api/auth/users/role-target/role?actor_id=role-root&actor_role=super_admin&tenant_id=def-tenant", strings.NewReader(`{"role":"admin"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var updated models.User
+	assert.NoError(t, db.First(&updated, "id = ?", target.ID).Error)
+	assert.Equal(t, "admin", updated.Role)
+
+	var after models.MQTTPrincipal
+	assert.NoError(t, db.Where("owner_type = ? AND owner_id = ?", models.MQTTPrincipalOwnerUser, target.ID).First(&after).Error)
+	assert.NotEqual(t, before.ID, after.ID, "role changes must not reuse the old remotely-authorized principal")
+	assert.Equal(t, models.MQTTPrincipalSyncSynced, after.SyncStatus)
+}
+
+func TestUpdateUserRoleRefusesWhenExistingMQTTPrincipalCannotBeRevoked(t *testing.T) {
+	r, db := setupAuthTestRouter(t)
+	r.PATCH("/api/auth/users/:id/role", func(c *gin.Context) {
+		c.Set("user_id", c.Query("actor_id"))
+		c.Set("user_role", c.Query("actor_role"))
+		c.Set("tenant_id", c.Query("tenant_id"))
+		UpdateUserRole(c)
+	})
+
+	assert.NoError(t, db.Create(&models.User{ID: "blocked-root", Email: "blocked-root@test.com", Role: "super_admin", TenantID: "def-tenant"}).Error)
+	target := models.User{ID: "blocked-target", Email: "blocked-target@test.com", Role: "printer_store", TenantID: "def-tenant"}
+	assert.NoError(t, db.Create(&target).Error)
+	_, err := syncManagedUserPrincipals(context.Background(), &target)
+	assert.NoError(t, err)
+	t.Setenv("FLOWIE_DEFAULT_DOMAIN_PASSWORD", "wrong-management-password")
+
+	req := httptest.NewRequest(http.MethodPatch, "/api/auth/users/blocked-target/role?actor_id=blocked-root&actor_role=super_admin&tenant_id=def-tenant", strings.NewReader(`{"role":"admin"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadGateway, w.Code)
+	var unchanged models.User
+	assert.NoError(t, db.First(&unchanged, "id = ?", target.ID).Error)
+	assert.Equal(t, "printer_store", unchanged.Role, "role mutation must wait for remote principal revocation")
+	var principal models.MQTTPrincipal
+	assert.NoError(t, db.Where("owner_type = ? AND owner_id = ?", models.MQTTPrincipalOwnerUser, target.ID).First(&principal).Error)
+	assert.Equal(t, models.MQTTPrincipalSyncError, principal.SyncStatus)
+}
+
 func TestCreateUser(t *testing.T) {
 	r, db := setupAuthTestRouter(t)
 	r.POST("/api/auth/users", func(c *gin.Context) {
