@@ -32,6 +32,8 @@ The deployment, cutover and rollback procedure is in
 - Device list and detail management actions (status check, restart, edit and
   delete) now require explicit modal confirmation; the delete dialog explains
   MQTT credential revocation before the irreversible action.
+- MQTT credentials are available only to device managers, default to a masked
+  token in a temporary dialog, and are cleared when that dialog closes.
 - Miniapp: 15 tests, TypeScript check, WeChat production build and Alipay
   production build passed.
 - Web backend: `go test ./...` and `go vet ./...` passed.
