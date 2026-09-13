@@ -47,6 +47,8 @@ button { font: inherit; }
 .alert-bar-icon { align-items: center; background: #d59f5d; border-radius: 50%; color: #fff; display: inline-flex; font-weight: 800; height: 19px; justify-content: center; width: 19px; }
 .alert-bar-count { background: #a94a3a; border-radius: 999px; color: #fff; font-size: .7rem; font-weight: 800; min-width: 21px; padding: 2px 5px; text-align: center; }
 .alert-dialog { max-width: 760px; }
+.alert-scope { color: #5f675f; display: grid; font-size: .84rem; gap: 7px; margin-bottom: 14px; }
+.alert-scope select { background: #fff; border: 1px solid #d6cfc1; border-radius: 9px; color: #26322f; font: inherit; min-height: 40px; padding: 7px 9px; }
 .alert-list { display: grid; gap: 8px; max-height: min(60vh, 520px); overflow: auto; }
 .alert-item { align-items: center; border: 1px solid #e4ddd1; border-radius: 12px; display: flex; gap: 12px; justify-content: space-between; padding: 11px 12px; }
 .alert-item.is-read { opacity: .72; }
