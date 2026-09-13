@@ -27,8 +27,11 @@ The deployment, cutover and rollback procedure is in
 - Root legacy browser smoke suite: the previous 42-test serial baseline remains
   green; the focused installed-Chromium map pair now passes 2/2, including
   Overview read-only behavior and editable Locations gestures.
-- Web frontend: 96 tests passed; TypeScript check and Vite production build
+- Web frontend: 97 tests passed; TypeScript check and Vite production build
   passed.
+- Device list and detail management actions (status check, restart, edit and
+  delete) now require explicit modal confirmation; the delete dialog explains
+  MQTT credential revocation before the irreversible action.
 - Miniapp: 15 tests, TypeScript check, WeChat production build and Alipay
   production build passed.
 - Web backend: `go test ./...` and `go vet ./...` passed.
