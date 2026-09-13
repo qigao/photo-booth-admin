@@ -153,9 +153,23 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	if err := database.DB.Where("tenant_id = ? AND status = ?", tenantID, "processed").Find(&refunds).Error; err != nil {
 		return dealerOverviewResponse{}, err
 	}
-	paymentByID := make(map[string]models.Payment, len(filteredPayments))
-	for _, payment := range filteredPayments {
-		paymentByID[payment.ID] = payment
+	// Refund flow is grouped by its processed timestamp, so the original
+	// payment may have been created before the selected report window. Keep a
+	// separate attribution map for all confirmed payments in this currency,
+	// while the gross payment slice remains bounded to the selected window.
+	paymentByID := make(map[string]models.Payment)
+	if len(refunds) > 0 {
+		var attributionPayments []models.Payment
+		if err := database.DB.Where("tenant_id = ? AND status IN ? AND currency = ?", tenantID, []string{"success", "refunded"}, filter.Currency).Find(&attributionPayments).Error; err != nil {
+			return dealerOverviewResponse{}, err
+		}
+		paymentByID = make(map[string]models.Payment, len(attributionPayments))
+		for _, payment := range attributionPayments {
+			if dealerOverviewPaymentSource(payment) != filter.Source || !dealerOverviewLocationAllowed(payment, orderByID, stationByID, filter.LocationID) {
+				continue
+			}
+			paymentByID[payment.ID] = payment
+		}
 	}
 	filteredRefunds := make([]models.PaymentRefundRequest, 0, len(refunds))
 	for _, refund := range refunds {
@@ -171,6 +185,9 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		}
 		filteredRefunds = append(filteredRefunds, refund)
 	}
+	if len(filteredRefunds) > 0 {
+		hasSourceEvidence = true
+	}
 
 	response := dealerOverviewResponse{
 		UpdatedAt: now,
@@ -183,7 +200,7 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		Devices:   dealerOverviewDeviceTotals(stations, filter.LocationID, now),
 	}
 	response.Finance = dealerOverviewFinancialTotals(filteredPayments, filteredRefunds, paymentByID, orderByID)
-	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence)
+	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence, paymentByID)
 	for _, payment := range filteredPayments {
 		index := dealerOverviewBucketIndex(payment.CreatedAt, filter)
 		if index >= 0 && index < len(response.Trend) {
@@ -349,9 +366,8 @@ func dealerOverviewFinancialTotals(payments []models.Payment, refunds []models.P
 	return result
 }
 
-func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models.PaymentRefundRequest, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station, stations []models.Station, locationFilter string, hasSourceEvidence bool) []dealerOverviewLocation {
+func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models.PaymentRefundRequest, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station, stations []models.Station, locationFilter string, hasSourceEvidence bool, paymentByID map[string]models.Payment) []dealerOverviewLocation {
 	totals := make(map[string]*dealerOverviewLocationTotals)
-	byPaymentID := make(map[string]models.Payment, len(payments))
 	// Once the dealer has evidence in the selected range, seed every configured
 	// location so the comparison can show zero-income locations alongside
 	// revenue-producing ones. Keep a true empty state when there is no evidence
@@ -368,7 +384,6 @@ func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models
 		}
 	}
 	for _, payment := range payments {
-		byPaymentID[payment.ID] = payment
 		order := orderByID[payment.OrderID]
 		station := stationByID[order.DeviceID]
 		locationID := strings.TrimSpace(station.Location)
@@ -381,7 +396,7 @@ func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models
 		totals[locationID].payments = append(totals[locationID].payments, payment)
 	}
 	for _, refund := range refunds {
-		payment, ok := byPaymentID[refund.PaymentID]
+		payment, ok := paymentByID[refund.PaymentID]
 		if !ok {
 			continue
 		}
@@ -398,7 +413,7 @@ func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models
 	}
 	result := make([]dealerOverviewLocation, 0, len(totals))
 	for _, total := range totals {
-		result = append(result, dealerOverviewLocation{LocationID: total.locationID, Name: total.name, dealerOverviewFinancial: dealerOverviewFinancialTotals(total.payments, total.refunds, byPaymentID, orderByID)})
+		result = append(result, dealerOverviewLocation{LocationID: total.locationID, Name: total.name, dealerOverviewFinancial: dealerOverviewFinancialTotals(total.payments, total.refunds, paymentByID, orderByID)})
 	}
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].GrossMinor == result[j].GrossMinor {

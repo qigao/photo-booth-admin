@@ -178,6 +178,68 @@ func TestGetDealerOverviewKeepsLocationComparisonEmptyWithoutEvidence(t *testing
 	require.Empty(t, body.Locations, "the UI should retain its no-evidence empty state")
 }
 
+func TestGetDealerOverviewCountsRefundsByProcessedTimeAcrossPaymentPeriods(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentRefundRequest{}))
+	tenantID := "overview-cross-period"
+	now := time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)
+	paymentAt := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
+	refundAt := time.Date(2026, 9, 13, 1, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.Tenant{ID: tenantID, ActivePaymentEnvironment: "sandbox"}).Error)
+	require.NoError(t, db.Create(&models.Station{ID: "overview-cross-period-device", TenantID: tenantID, Location: "shop-cross", Status: "online"}).Error)
+	require.NoError(t, db.Create(&models.PrintOrder{ID: "overview-cross-period-order", TenantID: tenantID, DeviceID: "overview-cross-period-device", CreatedAt: paymentAt, UpdatedAt: paymentAt}).Error)
+	require.NoError(t, db.Create(&models.Payment{ID: "overview-cross-period-payment", OrderID: "overview-cross-period-order", TenantID: tenantID, Provider: "wechat", PaymentEnvironment: "sandbox", Amount: 10, Currency: "CNY", Status: "refunded", CreatedAt: paymentAt, UpdatedAt: refundAt}).Error)
+	require.NoError(t, db.Create(&models.PaymentRefundRequest{ID: "overview-cross-period-refund", PaymentID: "overview-cross-period-payment", TenantID: tenantID, Provider: "wechat", Amount: 3, Status: "processed", ProcessedAt: &refundAt, CreatedAt: refundAt, UpdatedAt: refundAt}).Error)
+
+	r := gin.New()
+	r.GET("/overview", func(c *gin.Context) {
+		c.Set("tenant_id", tenantID)
+		c.Set("user_role", "admin")
+		getDealerOverview(c, now)
+	})
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/overview?period=day&currency=CNY", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+	var body struct {
+		Finance struct {
+			GrossMinor     int64 `json:"gross_minor"`
+			RefundMinor    int64 `json:"refund_minor"`
+			NetMinor       int64 `json:"net_minor"`
+			PaidOrders     int   `json:"paid_orders"`
+			RefundedOrders int   `json:"refunded_orders"`
+		} `json:"finance"`
+		Locations []struct {
+			LocationID  string `json:"location_id"`
+			RefundMinor int64  `json:"refund_minor"`
+		} `json:"locations"`
+		Trend []struct {
+			GrossMinor  int64 `json:"gross_minor"`
+			RefundMinor int64 `json:"refund_minor"`
+		} `json:"trend"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, int64(0), body.Finance.GrossMinor)
+	require.Equal(t, int64(300), body.Finance.RefundMinor)
+	require.Equal(t, int64(-300), body.Finance.NetMinor)
+	require.Equal(t, 0, body.Finance.PaidOrders)
+	require.Equal(t, 1, body.Finance.RefundedOrders)
+	require.Len(t, body.Locations, 1)
+	require.Equal(t, "shop-cross", body.Locations[0].LocationID)
+	require.Equal(t, int64(300), body.Locations[0].RefundMinor)
+	var trendGross, trendRefund int64
+	for _, point := range body.Trend {
+		trendGross += point.GrossMinor
+		trendRefund += point.RefundMinor
+	}
+	require.Equal(t, int64(0), trendGross)
+	require.Equal(t, int64(300), trendRefund)
+}
+
 func TestGetDealerOverviewSuperAdminCanSelectDealerWithoutCrossTenantData(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, err := database.NewTestConnection()

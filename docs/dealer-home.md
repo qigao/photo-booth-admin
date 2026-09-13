@@ -9,7 +9,7 @@ The default window is the last 30 calendar days. The Filter records modal select
 Confirmed channel receipts come only from confirmed `channel_payments` with `source=channel`; device-reported amounts do not become channel money. Simulation uses its own payment and refund source. Receipts and refunds are grouped by confirmation timestamp, not the device's reported payment time. Overview's daily receipt links carry their update-time cutoff. Business performance displays period metrics; it does not repeat today's receipt card. Applying historical filters on a today-only supporting page switches to the ordinary metric and removes that cutoff.
 
 * Gross receipts: confirmed payments in the selected interval, currency and source.
-* Refund flow: succeeded refunds confirmed in that interval, currency and source.
+* Refund flow: succeeded refunds confirmed in that interval, currency and source, even when the original payment belongs to an earlier period.
 * Net receipts: gross less refund flow, before fees; this is not profit.
 * Paid orders: distinct order IDs represented by those confirmed payments. Multiple payment records for one order count once.
 * Average paid order value: gross divided by paid orders.
