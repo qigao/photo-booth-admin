@@ -326,6 +326,9 @@ func Migrate() error {
 	if err := ensurePaymentLoginSessionSchema(); err != nil {
 		return err
 	}
+	if err := ensurePaymentConfirmationSchema(); err != nil {
+		return err
+	}
 	if err := ensurePaymentAccountSchema(); err != nil {
 		return err
 	}
@@ -504,6 +507,23 @@ func ensurePaymentLoginSessionSchema() error {
 		Where("payment_environment = '' OR payment_environment IS NULL").
 		Update("payment_environment", "sandbox").Error; err != nil {
 		return fmt.Errorf("failed to backfill payments.payment_environment: %w", err)
+	}
+	return nil
+}
+
+func ensurePaymentConfirmationSchema() error {
+	if !DB.Migrator().HasColumn(&models.Payment{}, "confirmed_at") {
+		if err := DB.Migrator().AddColumn(&models.Payment{}, "ConfirmedAt"); err != nil {
+			return fmt.Errorf("failed to add payments.confirmed_at: %w", err)
+		}
+	}
+	// Successful legacy rows have no separate confirmation event. Their last
+	// update is the least-surprising historical approximation; refunded rows
+	// deliberately remain null because their last update is the refund event.
+	if err := DB.Model(&models.Payment{}).
+		Where("status = ? AND confirmed_at IS NULL", "success").
+		UpdateColumn("confirmed_at", gorm.Expr("updated_at")).Error; err != nil {
+		return fmt.Errorf("failed to backfill payments.confirmed_at: %w", err)
 	}
 	return nil
 }

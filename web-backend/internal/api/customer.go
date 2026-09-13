@@ -388,7 +388,7 @@ func (h *CustomerHandler) ProcessPendingPayments(limit int) error {
 			if err := tx.Create(&models.PaymentLog{PaymentID: payment.ID, Provider: payment.Provider, SourceID: request.ID, RawData: `{"simulated":true,"source":"customer"}`, Status: "customer_simulated_success"}).Error; err != nil {
 				return err
 			}
-			if err := tx.Model(&models.Payment{}).Where("id = ? AND tenant_id = ? AND status = ?", payment.ID, payment.TenantID, "pending").Updates(map[string]any{"status": "success", "external_id": externalID, "raw_callback": `{"simulated":true,"source":"customer"}`, "updated_at": now}).Error; err != nil {
+			if err := tx.Model(&models.Payment{}).Where("id = ? AND tenant_id = ? AND status = ?", payment.ID, payment.TenantID, "pending").Updates(map[string]any{"status": "success", "confirmed_at": now, "external_id": externalID, "raw_callback": `{"simulated":true,"source":"customer"}`, "updated_at": now}).Error; err != nil {
 				return err
 			}
 			payment.Status, payment.ExternalID = "success", externalID

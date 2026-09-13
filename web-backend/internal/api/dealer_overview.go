@@ -133,12 +133,16 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	}
 
 	var payments []models.Payment
-	if err := database.DB.Where("tenant_id = ? AND status IN ? AND currency = ? AND created_at >= ? AND created_at < ?", tenantID, []string{"success", "refunded"}, filter.Currency, filter.Start.UTC(), filter.End.UTC()).Find(&payments).Error; err != nil {
+	if err := database.DB.Where("tenant_id = ? AND status IN ? AND currency = ?", tenantID, []string{"success", "refunded"}, filter.Currency).Find(&payments).Error; err != nil {
 		return dealerOverviewResponse{}, err
 	}
 	filteredPayments := make([]models.Payment, 0, len(payments))
 	hasSourceEvidence := false
 	for _, payment := range payments {
+		paymentAt := dealerOverviewPaymentTime(payment)
+		if paymentAt.Before(filter.Start.UTC()) || !paymentAt.Before(filter.End.UTC()) {
+			continue
+		}
 		if dealerOverviewPaymentSource(payment) != filter.Source {
 			continue
 		}
@@ -202,7 +206,7 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	response.Finance = dealerOverviewFinancialTotals(filteredPayments, filteredRefunds, paymentByID, orderByID)
 	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence, paymentByID)
 	for _, payment := range filteredPayments {
-		index := dealerOverviewBucketIndex(payment.CreatedAt, filter)
+		index := dealerOverviewBucketIndex(dealerOverviewPaymentTime(payment), filter)
 		if index >= 0 && index < len(response.Trend) {
 			response.Trend[index].GrossMinor += dealerOverviewMinor(payment.Amount)
 		}
@@ -301,6 +305,16 @@ func dealerOverviewPaymentSource(payment models.Payment) string {
 		return "simulation"
 	}
 	return "channel"
+}
+
+func dealerOverviewPaymentTime(payment models.Payment) time.Time {
+	if payment.ConfirmedAt != nil {
+		return payment.ConfirmedAt.UTC()
+	}
+	// Legacy rows predate confirmed_at. CreatedAt is the only durable timestamp
+	// available for those records, so retain it as an explicit compatibility
+	// fallback instead of silently moving historical gross revenue.
+	return payment.CreatedAt.UTC()
 }
 
 func dealerOverviewLocationAllowed(payment models.Payment, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station, locationID string) bool {

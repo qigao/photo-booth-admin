@@ -240,6 +240,50 @@ func TestGetDealerOverviewCountsRefundsByProcessedTimeAcrossPaymentPeriods(t *te
 	require.Equal(t, int64(300), trendRefund)
 }
 
+func TestGetDealerOverviewUsesConfirmedPaymentTimeForGross(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentRefundRequest{}))
+	require.True(t, db.Migrator().HasColumn(&models.Payment{}, "confirmed_at"))
+	tenantID := "overview-confirmed-time"
+	now := time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)
+	createdAt := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
+	confirmedAt := time.Date(2026, 9, 13, 1, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.Tenant{ID: tenantID, ActivePaymentEnvironment: "sandbox"}).Error)
+	require.NoError(t, db.Create(&models.Station{ID: "overview-confirmed-device", TenantID: tenantID, Location: "shop-confirmed", Status: "online"}).Error)
+	require.NoError(t, db.Create(&models.PrintOrder{ID: "overview-confirmed-order", TenantID: tenantID, DeviceID: "overview-confirmed-device", CreatedAt: createdAt, UpdatedAt: confirmedAt}).Error)
+	require.NoError(t, db.Create(&models.Payment{ID: "overview-confirmed-payment", OrderID: "overview-confirmed-order", TenantID: tenantID, Provider: "wechat", PaymentEnvironment: "sandbox", Amount: 4.25, Currency: "CNY", Status: "success", ConfirmedAt: &confirmedAt, CreatedAt: createdAt, UpdatedAt: confirmedAt}).Error)
+
+	r := gin.New()
+	r.GET("/overview", func(c *gin.Context) {
+		c.Set("tenant_id", tenantID)
+		c.Set("user_role", "admin")
+		getDealerOverview(c, now)
+	})
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/overview?period=day&currency=CNY", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+	var body struct {
+		Finance struct {
+			GrossMinor int64 `json:"gross_minor"`
+		} `json:"finance"`
+		Trend []struct {
+			GrossMinor int64 `json:"gross_minor"`
+		} `json:"trend"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, int64(425), body.Finance.GrossMinor)
+	var trendGross int64
+	for _, point := range body.Trend {
+		trendGross += point.GrossMinor
+	}
+	require.Equal(t, int64(425), trendGross)
+}
+
 func TestGetDealerOverviewSuperAdminCanSelectDealerWithoutCrossTenantData(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, err := database.NewTestConnection()

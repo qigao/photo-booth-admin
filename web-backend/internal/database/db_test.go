@@ -2,6 +2,7 @@ package database
 
 import (
 	"testing"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/stretchr/testify/assert"
@@ -109,6 +110,45 @@ func TestMigrateAddsStorageAssetStatusToExistingTable(t *testing.T) {
 	var asset models.StorageAsset
 	assert.NoError(t, DB.First(&asset, "id = ?", "asset-existing").Error)
 	assert.Equal(t, models.StorageAssetStatusReady, asset.Status)
+}
+
+func TestMigrateAddsPaymentConfirmationTimeWithoutUsingRefundUpdateTime(t *testing.T) {
+	db, err := NewTestConnection()
+	require.NoError(t, err)
+	previousDB := DB
+	DB = db
+	t.Cleanup(func() { DB = previousDB })
+
+	createdAt := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
+	updatedAt := time.Date(2026, 9, 13, 1, 0, 0, 0, time.UTC)
+	refundedUpdatedAt := time.Date(2026, 9, 13, 2, 0, 0, 0, time.UTC)
+	require.NoError(t, db.AutoMigrate(&models.Payment{}))
+	require.NoError(t, db.Create(&models.Payment{
+		ID:        "legacy-success-payment",
+		TenantID:  "legacy-payment-tenant",
+		Status:    "success",
+		CreatedAt: createdAt,
+		UpdatedAt: updatedAt,
+	}).Error)
+	require.NoError(t, db.Create(&models.Payment{
+		ID:        "legacy-refunded-payment",
+		TenantID:  "legacy-payment-tenant",
+		Status:    "refunded",
+		CreatedAt: createdAt,
+		UpdatedAt: refundedUpdatedAt,
+	}).Error)
+	require.NoError(t, db.Migrator().DropColumn(&models.Payment{}, "ConfirmedAt"))
+	require.False(t, db.Migrator().HasColumn(&models.Payment{}, "confirmed_at"))
+
+	require.NoError(t, Migrate())
+	require.True(t, db.Migrator().HasColumn(&models.Payment{}, "confirmed_at"))
+
+	var success, refunded models.Payment
+	require.NoError(t, db.First(&success, "id = ?", "legacy-success-payment").Error)
+	require.NotNil(t, success.ConfirmedAt)
+	require.Equal(t, updatedAt, success.ConfirmedAt.UTC())
+	require.NoError(t, db.First(&refunded, "id = ?", "legacy-refunded-payment").Error)
+	require.Nil(t, refunded.ConfirmedAt)
 }
 
 func TestMigrateAddsStoragePrincipalMigrationFieldsToExistingTable(t *testing.T) {

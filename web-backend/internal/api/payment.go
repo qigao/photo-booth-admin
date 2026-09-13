@@ -939,9 +939,16 @@ func applyPaymentStatusUpdate(
 	database.DB.Create(&paymentLog)
 
 	if paymentRec.Status == status {
+		confirmationTime := time.Now()
 		var realtimePayload map[string]interface{}
 		shouldNotify := true
 		if err := database.DB.Transaction(func(tx *gorm.DB) error {
+			if status == "success" && paymentRec.ConfirmedAt == nil {
+				if err := tx.Model(&models.Payment{}).Where("id = ? AND confirmed_at IS NULL", paymentRec.ID).Update("confirmed_at", confirmationTime).Error; err != nil {
+					return err
+				}
+				paymentRec.ConfirmedAt = &confirmationTime
+			}
 			if orderID != "" {
 				var err error
 				if status == "success" {
@@ -984,6 +991,9 @@ func applyPaymentStatusUpdate(
 	}
 	if bankType != "" {
 		updates["bank_type"] = bankType
+	}
+	if status == "success" && paymentRec.ConfirmedAt == nil {
+		updates["confirmed_at"] = now
 	}
 	effectiveExternalID := externalID
 	if status == "success" && effectiveExternalID == "" && strings.Contains(rawBody, `"simulated":true`) {
@@ -1052,6 +1062,9 @@ func applyPaymentStatusUpdate(
 	}
 
 	paymentRec.Status = status
+	if status == "success" && paymentRec.ConfirmedAt == nil {
+		paymentRec.ConfirmedAt = &now
+	}
 	if effectiveExternalID != "" {
 		paymentRec.ExternalID = effectiveExternalID
 	}
@@ -1828,6 +1841,7 @@ func (h *PaymentHandler) ReconcilePayment(c *gin.Context) {
 
 	if isSuccess && paymentRec.Status != "success" {
 		updates["status"] = "success"
+		updates["confirmed_at"] = time.Now()
 		updates["external_id"] = "RECONCILED_" + time.Now().Format("20060102150405")
 
 		// If it's an order, mark it as paid

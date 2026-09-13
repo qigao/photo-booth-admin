@@ -54,6 +54,7 @@ type Payment struct {
 	BankType               string         `json:"bank_type"`   // e.g., BOC_DEBIT, CREDIT
 	ServiceFee             float64        `json:"service_fee"` // Gateway commission
 	SettlementTime         *time.Time     `json:"settlement_time"`
+	ConfirmedAt            *time.Time     `gorm:"index" json:"confirmed_at"`
 	LoginSessionSecretHash string         `gorm:"type:varchar(128);index" json:"-"`
 	LoginSessionExpiresAt  *time.Time     `gorm:"index" json:"-"`
 	LoginSessionConsumedAt *time.Time     `gorm:"index" json:"-"`
