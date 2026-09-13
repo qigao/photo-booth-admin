@@ -10,6 +10,8 @@ type UsersPageProps = {
   isPlatformAdmin: boolean
 }
 
+type RoleDialog = { user: ManagedUser; role: string }
+
 const managedRoles = [
   { value: 'admin', label: '管理员' },
   { value: 'accountant', label: '财务' },
@@ -26,8 +28,10 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState(false)
+  const [roleDialog, setRoleDialog] = useState<RoleDialog | null>(null)
   const [form, setForm] = useState<UserForm>(emptyForm)
   const [saving, setSaving] = useState(false)
+  const [roleSaving, setRoleSaving] = useState(false)
   const roleOptions = managedRoles.filter(role => isPlatformAdmin || role.value === 'printer_store')
 
   const loadUsers = async () => {
@@ -75,22 +79,28 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
 
   const updateRole = async (user: ManagedUser, role: string) => {
     setError('')
+    setRoleSaving(true)
     try {
-      await client.patch(`/api/v1/auth/users/${encodeURIComponent(user.id)}/role`, { role })
+      const response = await client.patch<unknown>(`/api/v1/auth/users/${encodeURIComponent(user.id)}/role`, { role })
+      const hasSyncWarning = typeof response === 'object' && response !== null && 'principal_sync_errors' in response
+      setRoleDialog(null)
       await loadUsers()
+      if (hasSyncWarning) setError('角色已更新，但 MQTT 权限同步仍待重试；旧权限已撤销。')
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : '角色更新失败，请稍后重试')
+    } finally {
+      setRoleSaving(false)
     }
   }
 
   if (!canRead) return <section className="page-panel" aria-labelledby="users-title"><div className="section-heading"><div><p className="eyebrow">TEAM</p><h2 id="users-title">成员</h2></div></div><p className="empty-state">当前角色没有成员查看权限。</p></section>
 
-  return <section className="page-panel" aria-labelledby="users-title" aria-busy={loading || saving}>
+  return <section className="page-panel" aria-labelledby="users-title" aria-busy={loading || saving || roleSaving}>
     <header className="page-heading"><div><p className="eyebrow">TEAM & ACCESS</p><h2 id="users-title">成员</h2><p className="page-description">使用用户名管理后台账号；邮箱不是登录凭据。账号权限和运营商归属由 Go 后端统一管理。</p></div>{canManage && <button className="primary-button" type="button" onClick={openCreate}>创建成员</button>}</header>
     {error && <p className="inline-error" role="alert">{error}</p>}
     {loading ? <div className="user-list" aria-label="正在加载成员列表">{Array.from({ length: 4 }, (_, index) => <div className="user-card skeleton" key={index} />)}</div>
       : users.length === 0 ? <p className="empty-state">当前没有可显示的成员。</p>
-        : <div className="user-table-wrap"><table className="user-table"><caption>成员账号列表</caption><thead><tr><th scope="col">用户名</th><th scope="col">角色</th>{isPlatformAdmin && <th scope="col">运营商</th>}<th scope="col">联系人</th><th scope="col">创建时间</th></tr></thead><tbody>{users.map(user => <tr key={user.id}><td><strong>{user.username}</strong><small>{user.id}</small></td><td>{canManage && roleOptions.some(role => role.value === user.role) ? <select className="filter-select role-select" aria-label={`修改 ${user.username} 的角色`} value={user.role} onChange={event => void updateRole(user, event.target.value)}>{roleOptions.map(role => <option value={role.value} key={role.value}>{role.label}</option>)}</select> : <span className="role-badge">{userRole(user)}</span>}</td>{isPlatformAdmin && <td>{operators.find(operator => operator.id === user.operator_id)?.name ?? user.operator_id ?? '未分配'}</td>}<td>{[user.contact_name, user.phone].filter(Boolean).join(' · ') || '未提供'}</td><td>{user.created_at ? new Date(user.created_at).toLocaleString() : '时间未知'}</td></tr>)}</tbody></table></div>}
+        : <div className="user-table-wrap"><table className="user-table"><caption>成员账号列表</caption><thead><tr><th scope="col">用户名</th><th scope="col">角色</th>{isPlatformAdmin && <th scope="col">运营商</th>}<th scope="col">联系人</th><th scope="col">创建时间</th></tr></thead><tbody>{users.map(user => <tr key={user.id}><td><strong>{user.username}</strong><small>{user.id}</small></td><td>{canManage && roleOptions.some(role => role.value === user.role) ? <button type="button" className="secondary-button" aria-label={`修改 ${user.username} 的角色`} onClick={() => setRoleDialog({ user, role: user.role })}>{roleOptions.find(role => role.value === user.role)?.label ?? userRole(user)}</button> : <span className="role-badge">{userRole(user)}</span>}</td>{isPlatformAdmin && <td>{operators.find(operator => operator.id === user.operator_id)?.name ?? user.operator_id ?? '未分配'}</td>}<td>{[user.contact_name, user.phone].filter(Boolean).join(' · ') || '未提供'}</td><td>{user.created_at ? new Date(user.created_at).toLocaleString() : '时间未知'}</td></tr>)}</tbody></table></div>}
 
     {dialog && <div className="dialog-backdrop" role="presentation"><dialog className="inline-dialog" open aria-labelledby="user-dialog-title"><div className="dialog-heading"><h3 id="user-dialog-title">创建成员</h3><button className="text-button" type="button" onClick={() => setDialog(false)} aria-label="关闭成员表单">×</button></div><p>只需设置用户名和密码；系统内部会保留兼容字段，但不会要求邮箱。</p><form className="settings-form compact-form" onSubmit={submit}>
       <label>用户名<input required maxLength={80} pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" autoComplete="username" value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))} /></label>
@@ -101,5 +111,6 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
       <label>联系电话<input required={form.role === 'printer_store'} maxLength={40} value={form.phone} onChange={event => setForm(current => ({ ...current, phone: event.target.value }))} /></label>
       <div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDialog(false)}>取消</button><button className="primary-button" type="submit" disabled={saving}>{saving ? '保存中…' : '保存'}</button></div>
     </form></dialog></div>}
+    {roleDialog && <div className="dialog-backdrop" role="presentation"><dialog className="inline-dialog" open aria-labelledby="role-dialog-title"><div className="dialog-heading"><h3 id="role-dialog-title">确认角色修改</h3><button className="text-button" type="button" onClick={() => setRoleDialog(null)} aria-label="关闭角色修改">×</button></div><p>修改 <strong>{roleDialog.user.username}</strong> 的后台角色会立即刷新 HTTP 和实时权限。已有 MQTT 身份会先撤销，再同步新角色。</p><form className="settings-form compact-form" onSubmit={event => { event.preventDefault(); void updateRole(roleDialog.user, roleDialog.role) }}><label>新角色<select value={roleDialog.role} onChange={event => setRoleDialog(current => current ? { ...current, role: event.target.value } : current)} disabled={roleSaving}>{roleOptions.map(role => <option value={role.value} key={role.value}>{role.label}</option>)}</select></label><div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setRoleDialog(null)} disabled={roleSaving}>取消</button><button className="primary-button" type="submit" disabled={roleSaving || roleDialog.role === roleDialog.user.role}>{roleSaving ? '保存中…' : '确认修改'}</button></div></form></dialog></div>}
   </section>
 }
