@@ -128,16 +128,31 @@ func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNot
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	query := operationTenantQuery(c, database.DB.Model(&models.OperationNotification{})).Order("created_at DESC").Limit(limit)
+	baseQuery := operationTenantQuery(c, database.DB.Model(&models.OperationNotification{}))
 	if locationID := strings.TrimSpace(c.Query("location_id")); locationID != "" {
-		query = query.Where("location_id = ?", locationID)
+		baseQuery = baseQuery.Where("location_id = ?", locationID)
 	}
+
+	// The response is intentionally bounded, but the alert-bar badge must not
+	// undercount older unread rows that fall beyond the first page. Count unread
+	// rows independently from the page query and keep the user scope in both
+	// statements.
+	unreadQuery := baseQuery.Session(&gorm.Session{})
+	readQuery := database.DB.Model(&models.OperationNotificationRead{}).
+		Select("1").
+		Where("operation_notification_reads.notification_id = operation_notifications.id").
+		Where("operation_notification_reads.user_id = ?", strings.TrimSpace(c.GetString("user_id")))
+	var unreadCount int64
+	if err := unreadQuery.Where("NOT EXISTS (?)", readQuery).Count(&unreadCount).Error; err != nil {
+		return nil, 0, err
+	}
+
+	query := baseQuery.Order("created_at DESC").Limit(limit)
 	var notifications []models.OperationNotification
 	if err := query.Find(&notifications).Error; err != nil {
 		return nil, 0, err
 	}
 	rows := make([]operationNotificationView, 0, len(notifications))
-	unread := 0
 	for _, notification := range notifications {
 		var alert models.OperationAlert
 		if err := operationTenantQuery(c, database.DB.Model(&models.OperationAlert{})).Where("id = ?", notification.AlertID).First(&alert).Error; err != nil {
@@ -148,9 +163,7 @@ func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNot
 		}
 		var read models.OperationNotificationRead
 		readErr := database.DB.Where("notification_id = ? AND user_id = ?", notification.ID, strings.TrimSpace(c.GetString("user_id"))).First(&read).Error
-		if errors.Is(readErr, gorm.ErrRecordNotFound) {
-			unread++
-		} else if readErr != nil {
+		if readErr != nil && !errors.Is(readErr, gorm.ErrRecordNotFound) {
 			return nil, 0, readErr
 		}
 		row := operationNotificationView{ID: notification.ID, TenantID: notification.TenantID, LocationID: notification.LocationID, AlertID: notification.AlertID, Kind: notification.Kind, CreatedAt: notification.CreatedAt, Alert: alert}
@@ -159,7 +172,7 @@ func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNot
 		}
 		rows = append(rows, row)
 	}
-	return rows, unread, nil
+	return rows, int(unreadCount), nil
 }
 
 func syncOperationAlerts(c *gin.Context) error {

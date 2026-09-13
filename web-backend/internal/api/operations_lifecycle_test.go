@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -61,6 +62,29 @@ func TestOperationLifecycleHonorsDelayRecoveryAndNotificationDedupe(t *testing.T
 	require.NoError(t, syncOperationAlertsAt(c, base.Add(123*time.Second)))
 	require.NoError(t, database.DB.First(&alerts, "id = ?", alerts[0].ID).Error)
 	require.Equal(t, "resolved", alerts[0].Status)
+}
+
+func TestOperationNotificationUnreadCountIncludesRowsBeyondFirstPage(t *testing.T) {
+	c := setupOperationLifecycleTest(t)
+	base := time.Date(2026, 9, 13, 10, 0, 0, 0, time.UTC)
+	for index := 0; index < 101; index++ {
+		alertID := fmt.Sprintf("alert-%03d", index)
+		notificationID := fmt.Sprintf("notification-%03d", index)
+		require.NoError(t, database.DB.Create(&models.OperationAlert{
+			ID: alertID, TenantID: "tenant-a", LocationID: "location-a", DeviceID: fmt.Sprintf("device-%03d", index),
+			Kind: "offline", Source: "device", Status: "open", CreatedAt: base.Add(time.Duration(index) * time.Minute), UpdatedAt: base.Add(time.Duration(index) * time.Minute),
+		}).Error)
+		require.NoError(t, database.DB.Create(&models.OperationNotification{
+			ID: notificationID, TenantID: "tenant-a", LocationID: "location-a", AlertID: alertID, Kind: "opened", DedupeKey: alertID + ":opened", CreatedAt: base.Add(time.Duration(index) * time.Minute),
+		}).Error)
+	}
+	require.NoError(t, database.DB.Create(&models.OperationNotificationRead{NotificationID: "notification-000", UserID: "operator-a", ReadAt: base}).Error)
+	require.NoError(t, database.DB.Create(&models.OperationNotificationRead{NotificationID: "notification-001", UserID: "operator-a", ReadAt: base}).Error)
+
+	rows, unread, err := operationNotificationsForVisible(c, 100)
+	require.NoError(t, err)
+	require.Len(t, rows, 100)
+	require.Equal(t, 99, unread, "unread count must include the older notification outside the first page")
 }
 
 func TestOperationSettingsKeepSameLocationSeparatePerOperator(t *testing.T) {
