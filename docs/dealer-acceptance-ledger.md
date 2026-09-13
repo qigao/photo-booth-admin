@@ -2,7 +2,7 @@
 
 #38 完成状态：未证实。此清单按 GitHub #39–#49 的58条验收要求逐项记录当前证据和缺口，不修改原始范围，也不勾选尚未验收的项目。
 
-当前核对基线：`7b2b2cf`（2026-09-13，PR #135 已合并，地图交互验收随后补充）。该代码在本地通过 Go 后端 `go test ./...`、`go vet ./...`，React 前端 typecheck、96项测试和 production build，并通过根目录 `npm test` 的392项测试；既有浏览器、试点和恢复证据仍按历史记录保留。GitHub CI 本次四个 job 均在执行步骤前失败，未产生日志，记录为仓库 runner/billing 配置门槛，不替代本地验证。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
+当前核对基线：`c8ec5a2`（2026-09-13，PR #135 已合并，地图交互和独立部署冒烟证据随后补充）。该代码在本地通过 Go 后端 `go test ./...`、`go vet ./...`，React 前端 typecheck、96项测试和 production build，并通过根目录 `npm test` 的392项测试；既有浏览器、试点和恢复证据仍按历史记录保留。GitHub CI 本次四个 job 均在执行步骤前失败，未产生日志，记录为仓库 runner/billing 配置门槛，不替代本地验证。这些结果证明本地自动化覆盖，不代表实体硬件、真实支付、公共 HTTPS/WSS 或生产恢复已经验收。历史基线和限制保留在[浏览器验收记录](browser-acceptance.md)。
 
 实现入口用于定位代码与测试，不能单独作为该条要求完成的证明。需要实际部署、浏览器、设备或支付渠道的条目保持开放。
 
@@ -269,3 +269,13 @@ Local evidence: `go test ./...`, `go vet ./...`, `npm run typecheck`, `npm test 
 ### Leaflet map gesture acceptance — #14 / #16 (2026-09-13)
 
 The focused installed-Chromium pair `overview-map.test.ts` and `map-editing-acceptance.test.ts` passed 2/2. The first keeps Overview read-only and verifies marker/list status, scope revocation, keyboard popup handling and narrow layout. The new scenario exercises the editable Locations map with an address-search failure and success response, draggable pin movement, keyboard latitude/longitude edits, denied browser geolocation feedback, modal discard and no unintended writes. This supplies the previously missing browser evidence for the local map interactions; provider availability and physical deployment remain outside the test.
+
+### Independent deployment artifact smoke — 2026-09-13
+
+A Go server started from `web-backend` with temporary SQLite/content paths;
+`GET /health` returned HTTP 200 and unauthenticated
+`GET /api/v1/auth/me` returned HTTP 401 with the stable JSON auth error. The
+Vite production preview served the SPA index with HTTP 200. The temporary
+directory was removed and no production data or credentials were used.
+Flowie/MQTT was intentionally unconfigured, so broker/ACL, provider, native
+package and public HTTPS/WSS acceptance remain external gates.
