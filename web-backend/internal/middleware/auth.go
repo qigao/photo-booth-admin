@@ -2,13 +2,17 @@ package middleware
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 )
 
 type Claims struct {
@@ -20,6 +24,11 @@ type Claims struct {
 }
 
 const AuthCookieName = "picimpact_token"
+
+var (
+	ErrSessionInvalid            = errors.New("session is no longer valid")
+	ErrAuthenticationUnavailable = errors.New("authentication service unavailable")
+)
 
 // AuthMiddleware validates JWT tokens
 func AuthMiddleware() gin.HandlerFunc {
@@ -38,12 +47,71 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		c.Set("user_id", claims.UserID)
-		c.Set("email", claims.Email)
-		c.Set("tenant_id", claims.TenantID)
-		c.Set("user_role", claims.Role)
+		if !refreshCurrentUser(c, claims) {
+			return
+		}
 		c.Next()
 	}
+}
+
+// refreshCurrentUser makes JWTs an authentication proof rather than a stale
+// authorization snapshot. The database check is deliberately performed for
+// every authenticated request so a disabled account, tenant move, or role
+// change takes effect before the next API handler runs.
+func refreshCurrentUser(c *gin.Context, claims *Claims) bool {
+	if err := RefreshClaims(claims); err != nil {
+		if errors.Is(err, ErrSessionInvalid) {
+			expireAuthCookie(c)
+			c.JSON(http.StatusUnauthorized, gin.H{"error": "Session is no longer valid"})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Authentication service unavailable"})
+		}
+		c.Abort()
+		return false
+	}
+	setCurrentUserContext(c, claims.UserID, claims.Email, claims.TenantID, claims.Role)
+	return true
+}
+
+// RefreshClaims replaces mutable identity fields from the current account.
+// JWTs intentionally do not carry the authority to survive an account delete,
+// tenant move, or role change. A nil database is retained for token-only unit
+// consumers; the running server initializes database.DB before serving APIs.
+func RefreshClaims(claims *Claims) error {
+	if claims == nil || strings.TrimSpace(claims.UserID) == "" {
+		return ErrSessionInvalid
+	}
+	if database.DB == nil {
+		return nil
+	}
+
+	var user models.User
+	if err := database.DB.Select("id", "email", "tenant_id", "role").Where("id = ? AND deleted_at IS NULL", claims.UserID).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrSessionInvalid
+		}
+		return fmt.Errorf("%w: %v", ErrAuthenticationUnavailable, err)
+	}
+	if strings.TrimSpace(claims.TenantID) != "" && user.TenantID != claims.TenantID {
+		return ErrSessionInvalid
+	}
+	claims.Email = user.Email
+	claims.TenantID = user.TenantID
+	claims.Role = user.Role
+	return nil
+}
+
+func setCurrentUserContext(c *gin.Context, userID, email, tenantID, role string) {
+	c.Set("user_id", userID)
+	c.Set("email", email)
+	c.Set("tenant_id", tenantID)
+	c.Set("user_role", role)
+}
+
+func expireAuthCookie(c *gin.Context) {
+	secure := c.Request != nil && (c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https"))
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(AuthCookieName, "", -1, "/", "", secure, true)
 }
 
 func ExtractTokenFromRequest(c *gin.Context) (string, error) {

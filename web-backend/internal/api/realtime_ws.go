@@ -185,6 +185,10 @@ func (h *realtimeHub) broadcastToTenant(tenantID string, message any) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for client := range h.clients {
+		if !client.authorizationFresh() {
+			go h.remove(client)
+			continue
+		}
 		if client.canReadTenant(tenantID) {
 			select {
 			case client.send <- data:
@@ -250,6 +254,10 @@ func HandleRealtimeWebSocket(c *gin.Context) {
 	claims, err := realtimeClaimsFromRequest(c)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid token"})
+		return
+	}
+	if err := middleware.RefreshClaims(claims); err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Session is no longer valid"})
 		return
 	}
 
@@ -352,6 +360,9 @@ func (c *realtimeClient) readPump() {
 		if err != nil {
 			return
 		}
+		if !c.authorizationFresh() {
+			return
+		}
 		c.handleMessage(data)
 	}
 }
@@ -366,6 +377,10 @@ func (c *realtimeClient) writePump() {
 	for {
 		select {
 		case message, ok := <-c.send:
+			if !c.authorizationFresh() {
+				_ = c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				return
+			}
 			_ = c.conn.SetWriteDeadline(time.Now().Add(realtimeWriteWait))
 			if !ok {
 				_ = c.conn.WriteMessage(websocket.CloseMessage, []byte{})
@@ -375,12 +390,24 @@ func (c *realtimeClient) writePump() {
 				return
 			}
 		case <-ticker.C:
+			if !c.authorizationFresh() {
+				_ = c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				return
+			}
 			_ = c.conn.SetWriteDeadline(time.Now().Add(realtimeWriteWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return
 			}
 		}
 	}
+}
+
+func (c *realtimeClient) authorizationFresh() bool {
+	claims := &middleware.Claims{UserID: c.userID, TenantID: c.tenantID, Role: c.role}
+	if err := middleware.RefreshClaims(claims); err != nil {
+		return false
+	}
+	return claims.TenantID == c.tenantID && claims.Role == c.role
 }
 
 func (c *realtimeClient) handleMessage(data []byte) {

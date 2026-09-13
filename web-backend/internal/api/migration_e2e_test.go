@@ -146,6 +146,18 @@ func TestMigratedAdminEndToEndFlow(t *testing.T) {
 	require.NoError(t, database.DB.First(&applied, "message_id = ?", command.MessageID).Error)
 	require.Equal(t, models.DeviceCommandOutboxApplied, applied.Status)
 
+	// A live socket must not keep the JWT's old admin authority after the
+	// account is downgraded. The next realtime broadcast rechecks the account
+	// and closes the connection before delivering another event.
+	require.NoError(t, database.DB.Model(&models.User{}).Where("id = ?", "e2e-admin").Update("role", "user").Error)
+	BroadcastDeviceRuntimeToRealtime(
+		"booth/service/station-a/trident/event",
+		[]byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"station.status","status":"online"}`),
+	)
+	require.NoError(t, connection.SetReadDeadline(time.Now().Add(time.Second)))
+	_, _, readErr := connection.ReadMessage()
+	require.Error(t, readErr)
+
 	logoutResponse, err := http.DefaultClient.Do(requestWithToken(http.MethodPost, "/api/v1/auth/logout"))
 	require.NoError(t, err)
 	logoutResponse.Body.Close()

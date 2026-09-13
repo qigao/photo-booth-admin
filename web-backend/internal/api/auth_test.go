@@ -561,6 +561,37 @@ func TestAuthMiddlewareAcceptsCookieToken(t *testing.T) {
 	assert.Equal(t, "cookie-user", resp["username"])
 }
 
+func TestAuthMiddlewareRechecksCurrentRoleAfterJWTIssuance(t *testing.T) {
+	r, db := setupAuthTestRouter(t)
+	r.GET("/api/admin-only", middleware.AuthMiddleware(), middleware.AdminOnly(), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+
+	assert.NoError(t, db.Create(&models.User{
+		ID:       "role-refresh-user",
+		Email:    "role-refresh-user@example.com",
+		TenantID: "def-tenant",
+		Role:     "admin",
+	}).Error)
+	token, err := middleware.GenerateToken("role-refresh-user", "role-refresh-user@example.com", "def-tenant", "admin")
+	assert.NoError(t, err)
+
+	request := func() *httptest.ResponseRecorder {
+		req, reqErr := http.NewRequest(http.MethodGet, "/api/admin-only", nil)
+		assert.NoError(t, reqErr)
+		req.AddCookie(&http.Cookie{Name: middleware.AuthCookieName, Value: token})
+		response := httptest.NewRecorder()
+		r.ServeHTTP(response, req)
+		return response
+	}
+
+	assert.Equal(t, http.StatusOK, request().Code)
+	assert.NoError(t, db.Model(&models.User{}).Where("id = ?", "role-refresh-user").Update("role", "user").Error)
+	response := request()
+	assert.Equal(t, http.StatusForbidden, response.Code)
+	assert.JSONEq(t, `{"error":"Access denied: insufficient permissions"}`, response.Body.String())
+}
+
 func TestGetCurrentUserRejectsStaleCookieSession(t *testing.T) {
 	r, _ := setupAuthTestRouter(t)
 	r.GET("/api/auth/me", middleware.AuthMiddleware(), GetCurrentUser)
