@@ -54,7 +54,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
     let cancelled = false
     const query = new URLSearchParams({ notification_page: String(page) })
     if (isPlatformAdmin) query.set('operator_id', operatorId)
-    client.get<unknown>(`/api/v1/operator/operations?${query.toString()}`).then(response => {
+    client.get<unknown>(`/api/v1/operator/operations/notifications?${query.toString()}`).then(response => {
       if (!cancelled) setData(normalizeOperationsResponse(response))
     }).catch(cause => {
       if (!cancelled) setError(cause instanceof ApiError ? cause.message : '通知暂不可用，请稍后重试')

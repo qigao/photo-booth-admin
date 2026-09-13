@@ -556,6 +556,7 @@ func main() {
 				admin.GET("/settings", api.GetTenantSettings)
 				admin.PUT("/settings", api.UpdateTenantSettings)
 				admin.GET("/operations", api.RoleMiddleware("admin", "super_admin"), api.ListOperations)
+				admin.GET("/operations/notifications", api.RoleMiddleware("admin", "super_admin"), api.ListOperationNotifications)
 				admin.GET("/operations/tickets/:id", api.RoleMiddleware("admin", "super_admin"), api.GetOperationTicket)
 				admin.POST("/operations/tickets", api.RoleMiddleware("admin", "super_admin"), api.CreateOperationTicket)
 				admin.PATCH("/operations/tickets/:id/status", api.RoleMiddleware("admin", "super_admin"), api.UpdateOperationTicketStatus)

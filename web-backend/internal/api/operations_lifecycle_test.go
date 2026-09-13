@@ -100,6 +100,18 @@ func TestOperationNotificationUnreadCountIncludesRowsBeyondFirstPage(t *testing.
 	require.Equal(t, 101, total)
 }
 
+func TestListOperationNotificationsIsReadOnly(t *testing.T) {
+	c := setupOperationLifecycleTest(t)
+	lastSeen := time.Date(2026, 9, 13, 8, 0, 0, 0, time.UTC)
+	require.NoError(t, database.DB.Create(&models.Station{ID: "offline-device", TenantID: "tenant-a", Name: "Offline", Type: "booth", Location: "location-a", Status: "offline", LastSeen: &lastSeen}).Error)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/operator/operations/notifications?notification_page=1", nil)
+	ListOperationNotifications(c)
+	require.Equal(t, http.StatusOK, c.Writer.Status())
+	var alerts []models.OperationAlert
+	require.NoError(t, database.DB.Find(&alerts).Error)
+	require.Empty(t, alerts, "badge reads must not evaluate or create alerts")
+}
+
 func TestOperationSettingsKeepSameLocationSeparatePerOperator(t *testing.T) {
 	c := setupOperationLifecycleTest(t)
 	c.Set("user_role", "super_admin")

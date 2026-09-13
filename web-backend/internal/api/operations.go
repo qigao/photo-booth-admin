@@ -360,6 +360,19 @@ func ListOperations(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "tickets": tickets, "stations": stations, "assignees": assignees, "settings": settings, "notifications": notifications, "unread_notifications": unreadNotifications, "notification_page": operationNotificationPage(c), "notification_page_size": 100, "notification_total": notificationTotal})
 }
 
+// ListOperationNotifications is the read-only feed used by the global alert
+// bar. It deliberately does not run syncOperationAlerts: reading a badge or
+// opening the modal must not mutate alert state. The daemon and the full
+// operations page remain responsible for evaluating fresh device observations.
+func ListOperationNotifications(c *gin.Context) {
+	notifications, unreadNotifications, notificationTotal, err := operationNotificationsForVisible(c, 100)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation notifications"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"notifications": notifications, "unread_notifications": unreadNotifications, "notification_page": operationNotificationPage(c), "notification_page_size": 100, "notification_total": notificationTotal})
+}
+
 func ReadOperationNotification(c *gin.Context) {
 	if !canManageOperations(c.GetString("user_role")) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
