@@ -159,6 +159,10 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .form-actions { display: flex; justify-content: flex-start; }
 .analytics-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .analytics-card { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; min-height: 220px; padding: 18px; }
+.metric-link { color: inherit; display: block; position: relative; text-decoration: none; transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.metric-link:hover { border-color: #b8a98e; box-shadow: 0 8px 20px #26322f12; transform: translateY(-1px); }
+.metric-link:focus-visible { border-color: #2f5d50; outline: 3px solid #d59f5d; outline-offset: 3px; }
+.metric-link-hint { bottom: 16px; color: #2f5d50; font-size: .78rem; font-weight: 700; position: absolute; right: 18px; }
 .analytics-card.skeleton { min-height: 260px; }
 .analytics-card h3 { font-size: 1rem; margin: 0 0 18px; }
 .metric-value { color: #2f5d50; display: block; font-size: clamp(1.3rem, 3vw, 1.85rem); letter-spacing: -.04em; overflow-wrap: anywhere; }
