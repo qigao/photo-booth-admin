@@ -1,6 +1,6 @@
 # Remaining pilot integration inputs
 
-This is an input and evidence map for #38/#49, not a replacement for the 58 requirements in [the acceptance ledger](dealer-acceptance-ledger.md). It is current at main `c602d27` (2026-09-14). Local browser, HTTP, MQTT simulation and recovery checks do not close the external gates below. Draft PRs remain unmerged.
+This is an input and evidence map for #38/#49, not a replacement for the 58 requirements in [the acceptance ledger](dealer-acceptance-ledger.md). It is current at main `b148861` (2026-09-14). Local browser, HTTP, MQTT simulation and recovery checks do not close the external gates below. Historical draft-PR links remain for traceability; the implementation is consolidated on `main`.
 
 | Gate | Information needed to proceed | Current evidence and next work |
 |---|---|---|
