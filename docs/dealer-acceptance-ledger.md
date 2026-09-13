@@ -46,7 +46,9 @@
 
 补充当前主干 Mini App 与 pilot 复核（2026-09-14）：执行 `npm run miniapp:verify` 通过 TypeScript、15 项客户端测试、Taro WeChat/Alipay 双构建及产物秘密扫描（weapp 30 文件、Alipay 27 文件）；执行 `npm run pilot:acceptance` 通过 11/11 项，覆盖双经销商、七角色、MQTT 重放、退款审批、结算访问和备份恢复。两项均使用模拟/隔离环境，不代表微信/支付宝发布审核、真实设备、真实支付、公网部署或生产恢复已验收。
 
-补充设备子页路由边界（当前主干）：`6f386f2` 统一从 `/devices/:id/...` 路径读取设备 ID，修复设备详情与耗材子页误把 `devices` 当作设备 ID 的问题，并覆盖 URL 编码 ID 回归。React 110 项测试、typecheck 和 production build 通过。\n\n补充设备数据页（当前主干）：Go 新增 `GET /api/v1/operator/stations/:id/data`，按当前租户/设备范围分页读取 canonical `DeviceRecord`，支持事件类型、来源、类别和状态过滤；React 设备详情新增“数据历史”入口，原始 MQTT payload 留在设备专用页，不回流到 Overview/Analytics。回归覆盖租户隔离、分页、React 记录规范化和路由；Go `go test ./...`、`go vet ./...`、React 109 项测试、typecheck、production build 及根目录 401 项测试通过。真实设备上报仍需现场验收。
+补充设备子页路由边界（当前主干）：`6f386f2` 统一从 `/devices/:id/...` 路径读取设备 ID，修复设备详情与耗材子页误把 `devices` 当作设备 ID 的问题，并覆盖 URL 编码 ID 回归。React 110 项测试、typecheck 和 production build 通过。
+
+补充设备数据页（当前主干）：Go 新增 `GET /api/v1/operator/stations/:id/data`，按当前租户/设备范围分页读取 canonical `DeviceRecord`，支持事件类型、来源、类别和状态过滤；React 设备详情新增“数据历史”入口，原始 MQTT payload 留在设备专用页，不回流到 Overview/Analytics。回归覆盖租户隔离、分页、React 记录规范化和路由；Go `go test ./...`、`go vet ./...`、React 109 项测试、typecheck、production build 及根目录 401 项测试通过。真实设备上报仍需现场验收。
 
 补充经营指标导航（当前主干）：`5b37fe9` 将独立 React Overview/Analytics 的确认收入、退款/净收和可营业设备卡片改为可访问链接，沿用当前后端快照的周期、币种、来源、门店及平台管理员运营商范围，分别进入订单、结算或运维明细；设备历史仍只从设备页进入。React 109 项测试、typecheck、production build 及根目录 401 项测试通过。浏览器全矩阵和真实生产数据仍需验收。
 
