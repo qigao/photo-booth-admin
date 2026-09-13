@@ -476,6 +476,7 @@ func main() {
 			auth.PATCH("/profile", api.AuthMiddleware(), api.UpdateProfile)
 			auth.PATCH("/password", api.AuthMiddleware(), api.ChangePassword)
 			auth.GET("/analytics", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), api.GetAnalytics)
+			auth.GET("/dealer-overview", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant", "super_admin"), api.GetDealerOverview)
 			auth.GET("/users", api.AuthMiddleware(), api.AdminMiddleware(), api.ListUsers)
 			auth.GET("/users/:id/mqtt-credentials", api.AuthMiddleware(), api.AdminMiddleware(), api.GetUserMQTTToken)
 			auth.POST("/users", api.AuthMiddleware(), api.AdminMiddleware(), api.CreateUser)

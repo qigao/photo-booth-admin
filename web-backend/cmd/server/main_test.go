@@ -131,6 +131,7 @@ func setupRouteMatrixRouter(t *testing.T) *gin.Engine {
 	auth.POST("/login", ok)
 	auth.POST("/payment-access", ok)
 	auth.GET("/analytics", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), ok)
+	auth.GET("/dealer-overview", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant", "super_admin"), ok)
 	auth.GET("/users", api.AuthMiddleware(), api.AdminMiddleware(), ok)
 	auth.POST("/users", api.AuthMiddleware(), api.AdminMiddleware(), ok)
 	auth.PATCH("/users/:id", api.AuthMiddleware(), api.AdminMiddleware(), ok)
@@ -435,6 +436,7 @@ func TestCriticalRoutesRequireAuthentication(t *testing.T) {
 	}{
 		{name: "auth all users", method: http.MethodGet, path: "/api/auth/all-users"},
 		{name: "auth analytics", method: http.MethodGet, path: "/api/auth/analytics"},
+		{name: "auth dealer overview", method: http.MethodGet, path: "/api/auth/dealer-overview"},
 		{name: "auth users list", method: http.MethodGet, path: "/api/auth/users"},
 		{name: "auth users create", method: http.MethodPost, path: "/api/auth/users"},
 		{name: "auth users update", method: http.MethodPatch, path: "/api/auth/users/user-1"},
@@ -642,6 +644,10 @@ func TestCriticalRouteRoleMatrix(t *testing.T) {
 		{name: "analytics allows accountant", method: http.MethodGet, path: "/api/auth/analytics", role: "accountant", want: http.StatusOK},
 		{name: "analytics allows super admin passthrough", method: http.MethodGet, path: "/api/auth/analytics", role: "super_admin", want: http.StatusOK},
 		{name: "analytics rejects printer store", method: http.MethodGet, path: "/api/auth/analytics", role: "printer_store", want: http.StatusForbidden},
+		{name: "dealer overview allows admin", method: http.MethodGet, path: "/api/auth/dealer-overview", role: "admin", want: http.StatusOK},
+		{name: "dealer overview allows accountant", method: http.MethodGet, path: "/api/auth/dealer-overview", role: "accountant", want: http.StatusOK},
+		{name: "dealer overview allows super admin", method: http.MethodGet, path: "/api/auth/dealer-overview", role: "super_admin", want: http.StatusOK},
+		{name: "dealer overview rejects printer store", method: http.MethodGet, path: "/api/auth/dealer-overview", role: "printer_store", want: http.StatusForbidden},
 		{name: "auth users allows admin", method: http.MethodGet, path: "/api/auth/users", role: "admin", want: http.StatusOK},
 		{name: "auth users rejects accountant", method: http.MethodGet, path: "/api/auth/users", role: "accountant", want: http.StatusForbidden},
 		{name: "auth user create allows super admin via admin middleware", method: http.MethodPost, path: "/api/auth/users", role: "super_admin", want: http.StatusOK},

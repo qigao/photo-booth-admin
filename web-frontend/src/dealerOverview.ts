@@ -1,0 +1,103 @@
+export type DealerOverviewPeriod = 'day' | 'week' | 'month'
+export type DealerOverviewSource = 'channel' | 'simulation' | 'unknown'
+
+export type DealerOverviewFinancial = {
+  grossMinor: number
+  refundMinor: number
+  netMinor: number
+  paidOrders: number
+  refundedOrders: number
+  averageOrderMinor: number | null
+  refundRate: number | null
+  earningDevices: number
+  revenuePerEarningDeviceMinor: number | null
+}
+
+export type DealerOverview = {
+  updatedAt: string
+  period: DealerOverviewPeriod
+  currency: 'CNY' | 'USD' | 'EUR'
+  source: DealerOverviewSource
+  from: string
+  to: string
+  finance: DealerOverviewFinancial
+  devices: { online: number; offline: number; blocked: number; unknown: number; total: number }
+  trend: Array<{ label: string; grossMinor: number; refundMinor: number }>
+  locations: Array<DealerOverviewFinancial & { locationId: string; name: string }>
+}
+
+const emptyFinancial = (): DealerOverviewFinancial => ({
+  grossMinor: 0, refundMinor: 0, netMinor: 0, paidOrders: 0, refundedOrders: 0,
+  averageOrderMinor: null, refundRate: null, earningDevices: 0, revenuePerEarningDeviceMinor: null,
+})
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function integer(value: unknown, fallback = 0, minimum = 0): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum ? value : fallback
+}
+
+function optionalInteger(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : null
+}
+
+function ratio(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function financial(value: unknown): DealerOverviewFinancial {
+  if (!isRecord(value)) return emptyFinancial()
+  return {
+    grossMinor: integer(value.gross_minor),
+    refundMinor: integer(value.refund_minor),
+    netMinor: typeof value.net_minor === 'number' && Number.isSafeInteger(value.net_minor) ? value.net_minor : 0,
+    paidOrders: integer(value.paid_orders),
+    refundedOrders: integer(value.refunded_orders),
+    averageOrderMinor: optionalInteger(value.average_order_minor),
+    refundRate: ratio(value.refund_rate),
+    earningDevices: integer(value.earning_devices),
+    revenuePerEarningDeviceMinor: optionalInteger(value.revenue_per_earning_device_minor),
+  }
+}
+
+export function normalizeDealerOverview(payload: unknown): DealerOverview {
+  const fallback: DealerOverview = {
+    updatedAt: '', period: 'day', currency: 'CNY', source: 'unknown', from: '', to: '',
+    finance: emptyFinancial(), devices: { online: 0, offline: 0, blocked: 0, unknown: 0, total: 0 }, trend: [], locations: [],
+  }
+  if (!isRecord(payload)) return fallback
+  const period = payload.period === 'week' || payload.period === 'month' ? payload.period : 'day'
+  const currency = payload.currency === 'USD' || payload.currency === 'EUR' ? payload.currency : 'CNY'
+  const source = payload.source === 'channel' || payload.source === 'simulation' ? payload.source : 'unknown'
+  const rawDevices = isRecord(payload.devices) ? payload.devices : {}
+  const trend = Array.isArray(payload.trend) ? payload.trend.flatMap(value => {
+    if (!isRecord(value) || typeof value.label !== 'string' || !value.label.trim()) return []
+    return [{ label: value.label, grossMinor: integer(value.gross_minor), refundMinor: integer(value.refund_minor) }]
+  }) : []
+  const locations = Array.isArray(payload.locations) ? payload.locations.flatMap(value => {
+    if (!isRecord(value) || typeof value.location_id !== 'string' || !value.location_id.trim()) return []
+    return [{ locationId: value.location_id, name: typeof value.name === 'string' && value.name.trim() ? value.name : value.location_id, ...financial(value) }]
+  }) : []
+  return {
+    updatedAt: typeof payload.updated_at === 'string' ? payload.updated_at : '',
+    period, currency, source,
+    from: typeof payload.from === 'string' ? payload.from : '',
+    to: typeof payload.to === 'string' ? payload.to : '',
+    finance: financial(payload.finance),
+    devices: {
+      online: integer(rawDevices.online), offline: integer(rawDevices.offline), blocked: integer(rawDevices.blocked),
+      unknown: integer(rawDevices.unknown), total: integer(rawDevices.total),
+    },
+    trend, locations,
+  }
+}
+
+export function dealerOverviewPeriodLabel(period: DealerOverviewPeriod): string {
+  return ({ day: '日', week: '周', month: '月' } as const)[period]
+}
+
+export function dealerOverviewSourceLabel(source: DealerOverviewSource): string {
+  return ({ channel: '渠道确认', simulation: '后端模拟', unknown: '来源未知' } as const)[source]
+}

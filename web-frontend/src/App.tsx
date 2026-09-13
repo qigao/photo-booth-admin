@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useState } from 'react'
 import { BrowserLoginForm, BrowserLogoutForm } from './BrowserAuthForms'
 import { AnalyticsPage } from './AnalyticsPage'
-import { dashboardCards, type DashboardResponse, type DashboardOverview } from './dashboard'
+import { DealerOverviewPage } from './DealerOverviewPage'
 import { GalleryPage } from './GalleryPage'
 import { OrdersPage } from './OrdersPage'
 import { OperationsPage } from './OperationsPage'
@@ -48,10 +48,8 @@ type SessionUser = {
 export function App() {
   const [state, dispatch] = useReducer((current: RealtimeState, event: Parameters<typeof reduceRealtime>[1]) => reduceRealtime(current, event), initialRealtimeState)
   const [user, setUser] = useState<SessionUser | null>(null)
-  const [overview, setOverview] = useState<DashboardOverview | null>(null)
   const [stations, setStations] = useState<Station[] | null>(null)
   const [error, setError] = useState('')
-  const [dashboardError, setDashboardError] = useState('')
   const [stationError, setStationError] = useState('')
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
@@ -93,20 +91,12 @@ export function App() {
   const loadSession = async () => {
     try {
       setError('')
-      setDashboardError('')
       setStationError('')
       setLoading(true)
       const result = await loadBrowserSession<SessionUser>(client)
       setUser(result)
       if (!analyticsRoles.has(result.role ?? '')) {
-        setOverview(null)
         return
-      }
-      try {
-        const analytics = await client.get<DashboardResponse>('/api/v1/auth/analytics')
-        setOverview(analytics.overview)
-      } catch {
-        setDashboardError('统计数据暂不可用，但实时消息仍会继续接收')
       }
       if (!stationRoles.has(result.role ?? '')) {
         setStations(null)
@@ -120,7 +110,6 @@ export function App() {
       }
     } catch (cause) {
       setUser(null)
-      setOverview(null)
       setStations(null)
       setError(redirectedLoginError || sessionBootstrapError(cause))
     } finally {
@@ -136,7 +125,6 @@ export function App() {
     await client.post(`/api/v1/operator/stations/${encodeURIComponent(stationId)}/command`, command)
   }
 
-  const cards = overview ? dashboardCards(overview) : []
   const canReadGallery = ['user', 'admin', 'super_admin'].includes(user?.role ?? '')
   const canReadOrders = ['user', 'admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
   const canManageOrders = ['admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
@@ -239,13 +227,7 @@ export function App() {
       {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
 
       {['dashboard', 'dealer'].includes(route) && <>
-      <section className="dashboard-panel" aria-labelledby="dashboard-title" aria-busy={loading}>
-        <div className="section-heading"><div><p className="eyebrow">DASHBOARD</p><h2 id="dashboard-title">运营概览</h2></div><span>{user?.role ?? '未登录'}</span></div>
-        {dashboardError && <p className="inline-error" role="status">{dashboardError}</p>}
-        {loading ? <div className="card-grid" aria-label="正在加载统计数据">{Array.from({ length: 6 }, (_, index) => <div className="stat-card skeleton" key={index} />)}</div>
-          : cards.length > 0 ? <div className="card-grid">{cards.map(card => <article className="stat-card" key={card.key}><span>{card.label}</span><strong>{card.value}</strong></article>)}</div>
-          : <p className="empty-state">{operatorTerminology.analyticsEmpty}</p>}
-      </section>
+      <DealerOverviewPage client={client} canRead={analyticsRoles.has(user?.role ?? '')} />
 
       {stations && <section className="stations-panel overview-map-panel" aria-labelledby="overview-map-title"><div className="section-heading"><div><p className="eyebrow">FLEET MAP</p><h2 id="overview-map-title">位置地图</h2><p>Overview 仅查看设备位置和运行状态；需要编辑请进入 Locations。</p></div><span>只读</span></div>{stations.length === 0 ? <p className="empty-state">还没有带坐标的设备。</p> : <StationMap stations={stations} canManage={false} onAddAt={() => undefined} onSelect={station => navigate(`/devices/${encodeURIComponent(station.id)}`)} />}</section>}
 
