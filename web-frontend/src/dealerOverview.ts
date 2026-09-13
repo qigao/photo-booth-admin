@@ -133,3 +133,12 @@ export function dealerOverviewPeriodLabel(period: DealerOverviewPeriod): string 
 export function dealerOverviewSourceLabel(source: DealerOverviewSource): string {
   return ({ channel: '渠道确认', simulation: '后端模拟', unknown: '来源未知' } as const)[source]
 }
+
+export function dealerOverviewUpdatedAtLabel(value: string): string {
+  const timestamp = Date.parse(value)
+  if (!Number.isFinite(timestamp)) return '更新时间未知'
+  return `${new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    timeZone: 'Asia/Shanghai',
+  }).format(new Date(timestamp))}（上海时间）`
+}

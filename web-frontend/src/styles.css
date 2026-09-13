@@ -172,6 +172,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .dealer-overview-controls label { align-items: center; color: #5f675f; display: flex; font-size: .84rem; gap: 7px; }
 .dealer-overview-controls select { background: #fff; border: 1px solid #d6cfc1; border-radius: 9px; color: #26322f; font: inherit; min-height: 40px; padding: 7px 28px 7px 9px; }
 .overview-source { color: #8a674a; font-size: .78rem; margin-inline-start: auto; }
+.overview-updated { color: #6e746e; font-size: .78rem; }
 .dealer-overview-metrics { margin-bottom: 14px; }
 .dealer-overview-metrics .analytics-card { min-height: 150px; }
 .dealer-trend-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
@@ -393,4 +394,4 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 @media (max-width: 760px) { .device-filters { grid-template-columns: 1fr; } .device-filters .secondary-button { width: 100%; } .page-heading { align-items: stretch; flex-direction: column; } .page-heading .primary-button { width: auto; } .dialog-actions { flex-direction: column-reverse; } .dialog-actions button { width: 100%; } }
 @media (max-width: 760px) { .mqtt-filters { grid-template-columns: 1fr; } }
 @media (max-width: 430px) { .card-grid, .station-grid, .image-grid { grid-template-columns: 1fr; } .order-heading { flex-direction: column; } .order-status { align-self: flex-start; } .pagination { justify-content: space-between; } .pagination .secondary-button { padding-inline: 9px; } }
-@media (max-width: 640px) { .dealer-overview-controls { align-items: stretch; flex-direction: column; } .overview-source { margin-inline-start: 0; } .dealer-overview-controls label { justify-content: space-between; } .dealer-overview-controls select { flex: 1; } .dealer-trend-label { align-items: flex-start; flex-direction: column; gap: 3px; } .dealer-trend-label small { text-align: left; } }
+@media (max-width: 640px) { .dealer-overview-controls { align-items: stretch; flex-direction: column; } .overview-source, .overview-updated { margin-inline-start: 0; } .dealer-overview-controls label { justify-content: space-between; } .dealer-overview-controls select { flex: 1; } .dealer-trend-label { align-items: flex-start; flex-direction: column; gap: 3px; } .dealer-trend-label small { text-align: left; } }
