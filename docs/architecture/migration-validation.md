@@ -27,7 +27,7 @@ The deployment, cutover and rollback procedure is in
 - Root legacy browser smoke suite: the current installed-Chromium serial run
   passed 43/43, including Overview read-only behavior and editable Locations
   gestures.
-- Web frontend: 97 tests passed; TypeScript check and Vite production build
+- Web frontend: 98 tests passed; TypeScript check and Vite production build
   passed.
 - Device list and detail management actions (status check, restart, edit and
   delete) now require explicit modal confirmation; the delete dialog explains
