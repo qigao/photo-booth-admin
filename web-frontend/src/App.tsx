@@ -212,7 +212,7 @@ export function App() {
 
       {route === 'configuration' && <ConfigurationPage client={client} canManage={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 
-      {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} />}
+      {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'devices' && (deviceDetailId ? <DeviceDetailPage client={client} deviceId={deviceDetailId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate('/devices')} onCommand={sendStationCommand} /> : <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} onCommand={sendStationCommand} />)}
 
@@ -227,7 +227,7 @@ export function App() {
       {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
 
       {['dashboard', 'dealer'].includes(route) && <>
-      <DealerOverviewPage client={client} canRead={analyticsRoles.has(user?.role ?? '')} />
+      <DealerOverviewPage client={client} canRead={analyticsRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} />
 
       {stations && <section className="stations-panel overview-map-panel" aria-labelledby="overview-map-title"><div className="section-heading"><div><p className="eyebrow">FLEET MAP</p><h2 id="overview-map-title">位置地图</h2><p>Overview 仅查看设备位置和运行状态；需要编辑请进入 Locations。</p></div><span>只读</span></div>{stations.length === 0 ? <p className="empty-state">还没有带坐标的设备。</p> : <StationMap stations={stations} canManage={false} onAddAt={() => undefined} onSelect={station => navigate(`/devices/${encodeURIComponent(station.id)}`)} />}</section>}
 

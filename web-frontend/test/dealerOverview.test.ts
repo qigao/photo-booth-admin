@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { normalizeDealerOverview } from '../src/dealerOverview'
+import { createDealerOverviewQuery, normalizeDealerOverview } from '../src/dealerOverview'
+
+test('builds a scoped backend overview query without exposing a source selector', () => {
+  assert.equal(createDealerOverviewQuery({ period: 'week', currency: 'USD', operatorId: 'dealer two', locationId: 'shop/2' }), 'period=week&currency=USD&operator_id=dealer+two&location_id=shop%2F2')
+  assert.equal(createDealerOverviewQuery({ period: 'day', currency: 'CNY' }), 'period=day&currency=CNY')
+})
 
 test('normalizes backend-owned period, source, finance and device metrics', () => {
   const result = normalizeDealerOverview({

@@ -26,6 +26,13 @@ export type DealerOverview = {
   locations: Array<DealerOverviewFinancial & { locationId: string; name: string }>
 }
 
+export function createDealerOverviewQuery(input: { period: DealerOverviewPeriod; currency: DealerOverview['currency']; operatorId?: string; locationId?: string }): string {
+  const query = new URLSearchParams({ period: input.period, currency: input.currency })
+  if (input.operatorId?.trim()) query.set('operator_id', input.operatorId.trim())
+  if (input.locationId?.trim()) query.set('location_id', input.locationId.trim())
+  return query.toString()
+}
+
 const emptyFinancial = (): DealerOverviewFinancial => ({
   grossMinor: 0, refundMinor: 0, netMinor: 0, paidOrders: 0, refundedOrders: 0,
   averageOrderMinor: null, refundRate: null, earningDevices: 0, revenuePerEarningDeviceMinor: null,

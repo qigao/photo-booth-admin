@@ -121,3 +121,50 @@ func TestGetDealerOverviewRejectsInvalidPeriod(t *testing.T) {
 	r.ServeHTTP(response, request)
 	require.Equal(t, http.StatusBadRequest, response.Code)
 }
+
+func TestGetDealerOverviewSuperAdminCanSelectDealerWithoutCrossTenantData(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentRefundRequest{}))
+
+	now := time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.Tenant{ID: "overview-tenant-a", Name: "Dealer A", Slug: "dealer-a", ActivePaymentEnvironment: "sandbox"}).Error)
+	require.NoError(t, db.Create(&models.Tenant{ID: "overview-tenant-b", Name: "Dealer B", Slug: "dealer-b", ActivePaymentEnvironment: "production"}).Error)
+	lastSeen := now.Add(-5 * time.Second)
+	require.NoError(t, db.Create(&models.Station{ID: "overview-device-b", TenantID: "overview-tenant-b", Name: "Booth B", Location: "shop-b", Status: "online", LastSeen: &lastSeen}).Error)
+	paymentAt := time.Date(2026, 9, 13, 3, 0, 0, 0, time.UTC)
+	require.NoError(t, db.Create(&models.PrintOrder{ID: "overview-order-b", TenantID: "overview-tenant-b", DeviceID: "overview-device-b", PaymentID: "overview-payment-b", Status: "paid", CreatedAt: paymentAt, UpdatedAt: paymentAt}).Error)
+	require.NoError(t, db.Create(&models.Payment{ID: "overview-payment-b", OrderID: "overview-order-b", TenantID: "overview-tenant-b", Provider: "paypal", PaymentEnvironment: "production", Amount: 9.25, Currency: "USD", Status: "success", CreatedAt: paymentAt, UpdatedAt: paymentAt}).Error)
+
+	r := gin.New()
+	r.GET("/api/v1/auth/dealer-overview", func(c *gin.Context) {
+		c.Set("user_role", "super_admin")
+		c.Set("tenant_id", "overview-tenant-a")
+		getDealerOverview(c, now)
+	})
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/dealer-overview?operator_id=overview-tenant-b&period=day&currency=USD", nil)
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code)
+
+	var body struct {
+		Source   string `json:"source"`
+		Currency string `json:"currency"`
+		Finance  struct {
+			GrossMinor int64 `json:"gross_minor"`
+		} `json:"finance"`
+		Locations []struct {
+			LocationID string `json:"location_id"`
+		} `json:"locations"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, "channel", body.Source)
+	require.Equal(t, "USD", body.Currency)
+	require.Equal(t, int64(925), body.Finance.GrossMinor)
+	require.Len(t, body.Locations, 1)
+	require.Equal(t, "shop-b", body.Locations[0].LocationID)
+}
