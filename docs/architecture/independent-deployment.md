@@ -40,6 +40,12 @@ The copied Go baseline `/api` paths remain as a rollback alias. The SPA and mini
 3. Build `miniapp` independently for each native target; inject only the public HTTPS API origin and configure platform request/image domains separately.
 4. During rollout, point new SPA and miniapp clients at `/api/v1`, monitor `/ready`, `/metrics`, MQTT traces and command outbox depth, and retain the legacy Node service plus `/api` alias until customer API parity and end-to-end rollback evidence are complete.
 
+The EU Compose deployment has a read-only server configuration preflight:
+`node deploy/eu/validate-config.mjs --config-file deploy/eu/.env`. It rejects
+placeholder values, duplicate environment keys, non-canonical domains, weak
+secrets and credential-bearing Flowie URLs without echoing secret values. Run
+it before `docker compose config` or starting the edge.
+
 ## EU development convenience stack
 
 The web units can share one EU host while retaining their deployment boundary:

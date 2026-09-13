@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { promisify } from 'node:util'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { root } from '../legacy-node/src/paths.js'
+
+const run = promisify(execFile)
+const script = join(root, 'deploy/eu/validate-config.mjs')
+
+const validEnv = `
+FRAME_ADMIN_IMAGE_TAG=dev
+ADMIN_DOMAIN=admin.frame.local
+API_DOMAIN=api.frame.local
+PUBLIC_BASE_DOMAIN=frame.local
+WEBAUTHN_RP_NAME=Frame Admin
+ACME_EMAIL=ops@frame.local
+DATABASE_URL=/data/picimpact.db
+CONFIG_DATABASE_URL=/data/picimpact_config.db
+JWT_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef
+FRAME_BOOTSTRAP_ADMIN_USERNAME=admin
+FRAME_BOOTSTRAP_ADMIN_PASSWORD=another-long-bootstrap-password
+MQTT_BROKER=mqtt.frame.local
+MQTT_USER=frame-admin
+MQTT_PASSWORD=long-mqtt-password
+MQTT_CLIENT_ID=frame-admin-backend
+FLOWIE_CONTROL_URL=https://flowie.frame.local
+FLOWIE_MANAGEMENT_RPC_URL=https://flowie.frame.local/rpc
+FLOWIE_MANAGEMENT_PRINCIPAL=frame-admin
+FLOWIE_DEFAULT_DOMAIN_PASSWORD=long-flowie-domain-password
+FLOWIE_AUTH_SERVICE_ID=frame-auth
+FLOWIE_AUTH_SERVICE_DOMAIN=auth.frame.local
+FLOWIE_AUTH_SERVICE_TOKEN=long-flowie-token
+`
+
+async function withEnv(contents: string, args: string[] = []) {
+  const directory = await mkdtemp(join(process.env.TEMP ?? process.env.TMP ?? '.', 'frame-deploy-config-'))
+  const file = join(directory, '.env')
+  await writeFile(file, contents, 'utf8')
+  try {
+    return await run(process.execPath, [script, '--config-file', file, ...args], { encoding: 'utf8' })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+test('EU deployment config accepts a complete server-only environment without echoing secrets', async () => {
+  const result = await withEnv(validEnv)
+  assert.match(result.stdout, /configuration valid/i)
+  assert.doesNotMatch(result.stdout, /0123456789abcdef/)
+  assert.doesNotMatch(result.stdout, /another-long-bootstrap-password/)
+  assert.match(result.stdout, /admin\.frame\.local/)
+})
+
+test('EU deployment config rejects placeholders and unsafe domains without echoing values', async () => {
+  await assert.rejects(
+    withEnv(validEnv.replace('JWT_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef', 'JWT_SECRET=replace-with-a-long-random-jwt-secret')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /JWT_SECRET/i)
+      assert.doesNotMatch(error.stderr, /replace-with-a-long-random-jwt-secret/)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('ADMIN_DOMAIN=admin.frame.local', 'ADMIN_DOMAIN=https://admin.frame.local/path')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /ADMIN_DOMAIN/i)
+      assert.doesNotMatch(error.stderr, /https:\/\/admin\.frame\.local\/path/)
+      return true
+    },
+  )
+})
+
+test('EU deployment config rejects duplicate keys and weak JWT secrets', async () => {
+  await assert.rejects(
+    withEnv(validEnv.replace('PUBLIC_BASE_DOMAIN=frame.local', 'PUBLIC_BASE_DOMAIN=frame.local\nADMIN_DOMAIN=duplicate.frame.local')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /duplicate/i)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('JWT_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef', 'JWT_SECRET=short')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /JWT_SECRET/i)
+      return true
+    },
+  )
+})
+
+test('EU deployment config keeps Flowie management RPC on the configured control origin', async () => {
+  await assert.rejects(
+    withEnv(validEnv.replace('FLOWIE_MANAGEMENT_RPC_URL=https://flowie.frame.local/rpc', 'FLOWIE_MANAGEMENT_RPC_URL=https://other.frame.local/rpc')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /FLOWIE_MANAGEMENT_RPC_URL/i)
+      assert.doesNotMatch(error.stderr, /other\.frame\.local/)
+      return true
+    },
+  )
+})

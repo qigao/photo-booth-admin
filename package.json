@@ -27,6 +27,7 @@
     "device:simulate": "tsx legacy-node/src/simulator.ts",
     "analytics:demo": "tsx legacy-node/src/analytics-demo.ts",
     "orders:simulate": "tsx legacy-node/src/order-demo.ts",
+    "deploy:validate": "node deploy/eu/validate-config.mjs --config-file deploy/eu/.env",
     "miniapp:verify": "npm --prefix miniapp run typecheck && npm --prefix miniapp test && npm --prefix miniapp run build:weapp && npm --prefix miniapp run build:alipay",
     "miniapp:preflight": "tsx legacy-node/src/miniapp-preflight-cli.ts"
   },

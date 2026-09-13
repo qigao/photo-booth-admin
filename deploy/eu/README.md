@@ -34,8 +34,15 @@ addressable public API for miniapp and non-browser integrations.
 cd /root/dev/incoming/photo-booth-admin
 cp deploy/eu/.env.example deploy/eu/.env
 chmod 600 deploy/eu/.env
+node deploy/eu/validate-config.mjs --config-file deploy/eu/.env
 docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml config
 ```
+
+The configuration check is read-only and never prints secret values. It
+rejects placeholder values, duplicate keys, unsafe domains, weak secrets and
+Flowie URLs that contain credentials or fragments. It accepts an omitted
+`FRAME_BOOTSTRAP_ADMIN_PASSWORD` after the first administrator has been
+created; all persistent runtime credentials remain server-side.
 
 ## Obtain the first certificate
 

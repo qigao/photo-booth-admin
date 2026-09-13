@@ -23,7 +23,7 @@ The deployment, cutover and rollback procedure is in
 
 ## Verified local evidence
 
-- Root legacy suite: 392 tests passed.
+- Root legacy suite: 395 tests passed.
 - Root legacy browser smoke suite: the previous 42-test serial baseline remains
   green; the focused installed-Chromium map pair now passes 2/2, including
   Overview read-only behavior and editable Locations gestures.
