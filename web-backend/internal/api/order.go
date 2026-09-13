@@ -291,7 +291,7 @@ func ListPrintOrders(c *gin.Context) {
 	}
 
 	var orders []models.PrintOrder
-	db := database.DB.Model(&models.PrintOrder{}).Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice")
+	db := database.DB.Model(&models.PrintOrder{}).Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice").Preload("Payment")
 
 	isSuperAdmin := userRole == "super_admin"
 	isAdmin := userRole == "admin" || isSuperAdmin
@@ -309,6 +309,10 @@ func ListPrintOrders(c *gin.Context) {
 	} else {
 		db = db.Where("user_id = ?", userID)
 	}
+	targetTenant := tenantID
+	if isSuperAdmin {
+		targetTenant = strings.TrimSpace(c.Query("tenant_id"))
+	}
 
 	// 2. Filters
 	if status := c.Query("status"); status != "" {
@@ -322,6 +326,55 @@ func ListPrintOrders(c *gin.Context) {
 	}
 	if endDate := c.Query("end_date"); endDate != "" {
 		db = db.Where("created_at <= ?", endDate+" 23:59:59")
+	}
+	if raw := strings.TrimSpace(c.Query("start_at")); raw != "" {
+		startAt, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid start_at"})
+			return
+		}
+		db = db.Where("created_at >= ?", startAt.UTC())
+	}
+	if raw := strings.TrimSpace(c.Query("end_at")); raw != "" {
+		endAt, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid end_at"})
+			return
+		}
+		db = db.Where("created_at < ?", endAt.UTC())
+	}
+	if locationID := strings.TrimSpace(c.Query("location_id")); locationID != "" {
+		stations := database.DB.Model(&models.Station{}).Select("id").Where("location = ?", locationID)
+		if targetTenant != "" {
+			stations = stations.Where("tenant_id = ?", targetTenant)
+		}
+		db = db.Where("print_orders.device_id IN (?)", stations)
+	}
+	currency := strings.ToUpper(strings.TrimSpace(c.Query("currency")))
+	source := strings.ToLower(strings.TrimSpace(c.Query("source")))
+	if source != "" && source != "channel" && source != "simulation" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid source"})
+		return
+	}
+	if currency != "" && currency != "CNY" && currency != "USD" && currency != "EUR" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid currency"})
+		return
+	}
+	if currency != "" || source != "" {
+		payments := database.DB.Model(&models.Payment{}).Select("id")
+		if targetTenant != "" {
+			payments = payments.Where("tenant_id = ?", targetTenant)
+		}
+		if currency != "" {
+			payments = payments.Where("currency = ?", currency)
+		}
+		switch source {
+		case "simulation":
+			payments = payments.Where("LOWER(provider) = ? OR LOWER(COALESCE(payment_environment, '')) <> ?", paymentProviderDummy, paymentEnvironmentProduction)
+		case "channel":
+			payments = payments.Where("LOWER(provider) <> ? AND LOWER(COALESCE(payment_environment, '')) = ?", paymentProviderDummy, paymentEnvironmentProduction)
+		}
+		db = db.Where("print_orders.payment_id IN (?)", payments)
 	}
 
 	// Count total records

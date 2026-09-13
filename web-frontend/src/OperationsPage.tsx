@@ -22,11 +22,15 @@ function isSimulation(station: { type?: string }): boolean {
 }
 
 export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, initialTicketId = '' }: OperationsPageProps) {
+  const [initialScope] = useState(() => {
+    const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search)
+    return { operatorId: params.get('operator_id')?.trim() || '', locationId: params.get('location_id')?.trim() || '' }
+  })
   const [data, setData] = useState<OperationsResponse>(emptyData)
   const [operators, setOperators] = useState<Operator[]>([])
-  const [operatorId, setOperatorId] = useState('')
+  const [operatorId, setOperatorId] = useState(initialScope.operatorId)
   const [operatorLoading, setOperatorLoading] = useState(isPlatformAdmin)
-  const [location, setLocation] = useState('')
+  const [location, setLocation] = useState(initialScope.locationId)
   const [notificationPage, setNotificationPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)

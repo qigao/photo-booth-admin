@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func setupOrderTestRouter() (*gin.Engine, func()) {
@@ -685,6 +687,57 @@ func TestListPrintOrdersRejectsAccountant(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusForbidden, w.Code)
+}
+
+func TestListPrintOrdersFiltersOverviewScope(t *testing.T) {
+	r, cleanup := setupOrderTestRouter()
+	defer cleanup()
+	require.NoError(t, database.DB.AutoMigrate(&models.Payment{}))
+
+	dayStart := time.Date(2026, 9, 12, 16, 0, 0, 0, time.UTC)
+	dayEnd := dayStart.Add(24 * time.Hour)
+	stationA := models.Station{ID: "overview-order-device-a", TenantID: "tenant-a", Name: "Shop A booth", Location: "shop-a"}
+	stationB := models.Station{ID: "overview-order-device-b", TenantID: "tenant-a", Name: "Shop B booth", Location: "shop-b"}
+	require.NoError(t, database.DB.Create(&stationA).Error)
+	require.NoError(t, database.DB.Create(&stationB).Error)
+	createOrder := func(id, deviceID, paymentID string, createdAt time.Time) {
+		require.NoError(t, database.DB.Create(&models.PrintOrder{ID: id, TenantID: "tenant-a", DeviceID: deviceID, PaymentID: paymentID, Status: "paid", CreatedAt: createdAt, UpdatedAt: createdAt}).Error)
+	}
+	createPayment := func(id, orderID, currency, environment string, createdAt time.Time) {
+		require.NoError(t, database.DB.Create(&models.Payment{ID: id, OrderID: orderID, TenantID: "tenant-a", Provider: "paypal", Currency: currency, PaymentEnvironment: environment, Amount: 10, Status: "success", CreatedAt: createdAt, UpdatedAt: createdAt}).Error)
+	}
+	inside := dayStart.Add(2 * time.Hour)
+	createOrder("overview-order-include", stationA.ID, "overview-payment-include", inside)
+	createPayment("overview-payment-include", "overview-order-include", "USD", "production", inside)
+	createOrder("overview-order-source", stationA.ID, "overview-payment-source", inside)
+	createPayment("overview-payment-source", "overview-order-source", "USD", "sandbox", inside)
+	createOrder("overview-order-location", stationB.ID, "overview-payment-location", inside)
+	createPayment("overview-payment-location", "overview-order-location", "USD", "production", inside)
+	createOrder("overview-order-currency", stationA.ID, "overview-payment-currency", inside)
+	createPayment("overview-payment-currency", "overview-order-currency", "CNY", "production", inside)
+	outside := dayEnd.Add(time.Hour)
+	createOrder("overview-order-time", stationA.ID, "overview-payment-time", outside)
+	createPayment("overview-payment-time", "overview-order-time", "USD", "production", outside)
+
+	r.GET("/api/orders/admin-scope", func(c *gin.Context) {
+		c.Set("user_id", "admin-a")
+		c.Set("user_role", "admin")
+		c.Set("tenant_id", "tenant-a")
+		ListPrintOrders(c)
+	})
+	request := httptest.NewRequest(http.MethodGet, "/api/orders/admin-scope?page=1&page_size=20&location_id=shop-a&start_at=2026-09-12T16:00:00Z&end_at=2026-09-13T16:00:00Z&currency=USD&source=channel", nil)
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusOK, response.Code)
+	var body struct {
+		Total  int `json:"total"`
+		Orders []models.PrintOrder `json:"orders"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	assert.Equal(t, 1, body.Total)
+	if assert.Len(t, body.Orders, 1) {
+		assert.Equal(t, "overview-order-include", body.Orders[0].ID)
+	}
 }
 
 func TestUpdatePrintOrderStatusEnforcesRoleAndScope(t *testing.T) {

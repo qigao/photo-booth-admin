@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createDealerOverviewQuery, normalizeDealerOverview } from '../src/dealerOverview'
+import { createDealerOverviewDetailQuery, createDealerOverviewQuery, normalizeDealerOverview } from '../src/dealerOverview'
 
 test('builds a scoped backend overview query without exposing a source selector', () => {
   assert.equal(createDealerOverviewQuery({ period: 'week', currency: 'USD', operatorId: 'dealer two', locationId: 'shop/2' }), 'period=week&currency=USD&operator_id=dealer+two&location_id=shop%2F2')
   assert.equal(createDealerOverviewQuery({ period: 'day', currency: 'CNY' }), 'period=day&currency=CNY')
+})
+
+test('builds detail links that preserve the selected overview scope', () => {
+  const overview = normalizeDealerOverview({ period: 'day', currency: 'USD', source: 'channel', from: '2026-09-12T16:00:00Z', to: '2026-09-13T16:00:00Z' })
+  assert.equal(createDealerOverviewDetailQuery(overview, 'orders', { operatorId: 'dealer-b', locationId: 'shop/2' }), 'tenant_id=dealer-b&location_id=shop%2F2&start_at=2026-09-12T16%3A00%3A00Z&end_at=2026-09-13T16%3A00%3A00Z&currency=USD&source=channel')
+  assert.equal(createDealerOverviewDetailQuery(overview, 'settlements', { operatorId: 'dealer-b', locationId: 'shop/2' }), 'operator_id=dealer-b&location_id=shop%2F2&currency=USD&source=channel')
+  assert.equal(createDealerOverviewDetailQuery(overview, 'operations', { operatorId: 'dealer-b', locationId: 'shop/2' }), 'operator_id=dealer-b&location_id=shop%2F2')
 })
 
 test('normalizes backend-owned period, source, finance and device metrics', () => {

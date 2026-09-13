@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createSettlementQuery, normalizeBilling, normalizePayments, normalizeSettlement, paymentProvider, paymentStatus } from '../src/settlements'
+import { createSettlementQuery, normalizeBilling, normalizePayments, normalizeSettlement, paymentProvider, paymentStatus, settlementScopeFromSearch } from '../src/settlements'
 
 test('creates a settlement query with an explicit operator scope', () => {
   assert.equal(createSettlementQuery({ page: 1, pageSize: 20, operatorId: 'operator-a', status: 'success', provider: 'wechat' }), 'page=1&page_size=20&operator_id=operator-a&status=success&provider=wechat')
-  assert.equal(createSettlementQuery({ page: 1, pageSize: 20, source: 'channel', currency: 'CNY' }), 'page=1&page_size=20&source=channel&currency=CNY')
+  assert.equal(createSettlementQuery({ page: 1, pageSize: 20, source: 'channel', currency: 'CNY', locationId: 'shop/2' }), 'page=1&page_size=20&source=channel&currency=CNY&location_id=shop%2F2')
   assert.equal(createSettlementQuery({ page: 1, pageSize: 20 }), 'page=1&page_size=20')
+  assert.deepEqual(settlementScopeFromSearch('?operator_id=dealer-b&location_id=shop%2F2&source=simulation&currency=USD'), { operatorId: 'dealer-b', locationId: 'shop/2', source: 'simulation', currency: 'USD' })
 })
 
 test('normalizes immutable settlement bills and reconciliation cases', () => {

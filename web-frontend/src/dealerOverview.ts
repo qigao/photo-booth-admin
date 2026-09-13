@@ -33,6 +33,29 @@ export function createDealerOverviewQuery(input: { period: DealerOverviewPeriod;
   return query.toString()
 }
 
+export type DealerOverviewDetailTarget = 'orders' | 'settlements' | 'operations'
+
+export function createDealerOverviewDetailQuery(overview: Pick<DealerOverview, 'from' | 'to' | 'currency' | 'source'>, target: DealerOverviewDetailTarget, input: { operatorId?: string; locationId?: string } = {}): string {
+  const query = new URLSearchParams()
+  const set = (key: string, value: string | undefined) => { if (value?.trim()) query.set(key, value.trim()) }
+  if (target === 'orders') {
+    set('tenant_id', input.operatorId)
+    set('location_id', input.locationId)
+    set('start_at', overview.from)
+    set('end_at', overview.to)
+    set('currency', overview.currency)
+    if (overview.source !== 'unknown') set('source', overview.source)
+  } else {
+    set('operator_id', input.operatorId)
+    set('location_id', input.locationId)
+    if (target === 'settlements') {
+      set('currency', overview.currency)
+      if (overview.source !== 'unknown') set('source', overview.source)
+    }
+  }
+  return query.toString()
+}
+
 const emptyFinancial = (): DealerOverviewFinancial => ({
   grossMinor: 0, refundMinor: 0, netMinor: 0, paidOrders: 0, refundedOrders: 0,
   averageOrderMinor: null, refundRate: null, earningDevices: 0, revenuePerEarningDeviceMinor: null,

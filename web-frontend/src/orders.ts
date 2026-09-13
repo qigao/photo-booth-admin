@@ -4,7 +4,39 @@ export type PrintOrder = {
   total_amount: number
   created_at: string
   shipping_address?: string
+  payment?: { currency: string }
   items: unknown[]
+}
+
+export type OrderListScope = {
+  tenantId?: string
+  locationId?: string
+  startAt?: string
+  endAt?: string
+  currency?: string
+  source?: string
+}
+
+function queryValue(params: URLSearchParams, key: string): string | undefined {
+  const value = params.get(key)?.trim()
+  return value ? value : undefined
+}
+
+export function orderListScopeFromSearch(search: string): OrderListScope {
+  const params = new URLSearchParams(search)
+  return {
+    tenantId: queryValue(params, 'tenant_id'), locationId: queryValue(params, 'location_id'),
+    startAt: queryValue(params, 'start_at'), endAt: queryValue(params, 'end_at'),
+    currency: queryValue(params, 'currency'), source: queryValue(params, 'source'),
+  }
+}
+
+export function createOrderListQuery(input: { page: number; pageSize: number } & OrderListScope): string {
+  const query = new URLSearchParams({ page: String(input.page), page_size: String(input.pageSize) })
+  for (const [key, value] of [['tenant_id', input.tenantId], ['location_id', input.locationId], ['start_at', input.startAt], ['end_at', input.endAt], ['currency', input.currency], ['source', input.source]] as const) {
+    if (value?.trim()) query.set(key, value.trim())
+  }
+  return query.toString()
 }
 
 export type PrintOrderDetail = PrintOrder & {
@@ -32,12 +64,14 @@ export function normalizeOrdersResponse(payload: unknown): OrdersResponse {
   if (!isRecord(payload)) return { total: 0, page: 1, pageSize: 20, orders: [] }
   const orders = Array.isArray(payload.orders) ? payload.orders.flatMap(value => {
     if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim() || typeof value.status !== 'string') return []
+    const payment = isRecord(value.payment) && typeof value.payment.currency === 'string' && value.payment.currency.trim() ? { currency: value.payment.currency.trim() } : undefined
     return [{
       id: value.id.trim(),
       status: value.status,
       total_amount: typeof value.total_amount === 'number' ? value.total_amount : 0,
       created_at: typeof value.created_at === 'string' ? value.created_at : '',
       ...(typeof value.shipping_address === 'string' ? { shipping_address: value.shipping_address } : {}),
+      ...(payment ? { payment } : {}),
       items: Array.isArray(value.items) ? value.items : [],
     }]
   }) : []

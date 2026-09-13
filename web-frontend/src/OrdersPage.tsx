@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import type { ApiClient } from './api'
 import { ApiError } from './api'
-import { normalizeOrderDetail, normalizeOrdersResponse, orderStatus, type OrdersResponse, type PrintOrder, type PrintOrderDetail } from './orders'
+import { createOrderListQuery, normalizeOrderDetail, normalizeOrdersResponse, orderListScopeFromSearch, orderStatus, type OrdersResponse, type PrintOrder, type PrintOrderDetail, type OrderListScope } from './orders'
 
 type OrdersPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; canRequestRefund: boolean; canReviewRefund: boolean; currentUserId: string; orderId?: string; onOpen: (orderId: string) => void; onBack: () => void }
 
@@ -16,7 +16,7 @@ const statuses = [
 ]
 
 function orderAmount(order: PrintOrder): string {
-  return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(order.total_amount)
+  return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: order.payment?.currency || 'CNY' }).format(order.total_amount)
 }
 
 const nextStatuses: Record<string, string[]> = {
@@ -40,6 +40,7 @@ function formatDate(value: string): string {
 
 export function OrdersPage({ client, canRead, canManage, canRequestRefund, canReviewRefund, currentUserId, orderId, onOpen, onBack }: OrdersPageProps) {
   const [orders, setOrders] = useState<OrdersResponse>({ total: 0, page: 1, pageSize: 20, orders: [] })
+  const [scope] = useState<OrderListScope>(() => orderListScopeFromSearch(typeof window === 'undefined' ? '' : window.location.search))
   const [status, setStatus] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -78,7 +79,7 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
     let cancelled = false
     setLoading(true)
     setError('')
-    const query = new URLSearchParams({ page: String(orders.page), page_size: String(orders.pageSize) })
+    const query = new URLSearchParams(createOrderListQuery({ page: orders.page, pageSize: orders.pageSize, ...scope }))
     if (status) query.set('status', status)
     client.get<unknown>(`/api/v1/orders?${query}`).then(response => {
       if (!cancelled) setOrders(normalizeOrdersResponse(response))
@@ -88,7 +89,7 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
       if (!cancelled) setLoading(false)
     })
     return () => { cancelled = true }
-  }, [canRead, client, orders.page, orders.pageSize, status])
+  }, [canRead, client, orders.page, orders.pageSize, scope, status])
 
   useEffect(() => {
     if (!canRead || !orderId) {
@@ -173,7 +174,7 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
   </section>
 
   return <section className="page-panel" aria-labelledby="orders-title" aria-busy={loading}>
-    <div className="section-heading"><div><p className="eyebrow">ORDERS</p><h2 id="orders-title">订单</h2></div><span>共 {orders.total} 条</span></div>
+    <div className="section-heading"><div><p className="eyebrow">ORDERS</p><h2 id="orders-title">订单</h2>{(scope.locationId || scope.startAt || scope.endAt || scope.currency || scope.source) && <p className="small-note">当前列表沿用经营分析的门店、周期、币种和来源范围。</p>}</div><span>共 {orders.total} 条</span></div>
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="order-toolbar"><label htmlFor="order-status">状态</label><select id="order-status" value={status} onChange={event => { setStatus(event.target.value); setOrders(current => ({ ...current, page: 1 })) }}>{statuses.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}</select></div>
     {loading ? <div className="order-list" aria-label="正在加载订单">{Array.from({ length: 5 }, (_, index) => <div className="order-card skeleton" key={index} />)}</div>

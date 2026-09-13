@@ -53,6 +53,18 @@ export type SettlementQuery = {
   provider?: string
   source?: string
   currency?: string
+  locationId?: string
+}
+
+export type SettlementScope = Pick<SettlementQuery, 'operatorId' | 'locationId' | 'source' | 'currency'>
+
+export function settlementScopeFromSearch(search: string): SettlementScope {
+  const params = new URLSearchParams(search)
+  const value = (key: string) => {
+    const item = params.get(key)?.trim()
+    return item || undefined
+  }
+  return { operatorId: value('operator_id'), locationId: value('location_id'), source: value('source'), currency: value('currency') }
 }
 
 export function createSettlementQuery(params: SettlementQuery): string {
@@ -62,6 +74,7 @@ export function createSettlementQuery(params: SettlementQuery): string {
   if (params.provider?.trim()) query.set('provider', params.provider.trim())
   if (params.source?.trim()) query.set('source', params.source.trim())
   if (params.currency?.trim()) query.set('currency', params.currency.trim())
+  if (params.locationId?.trim()) query.set('location_id', params.locationId.trim())
   return query.toString()
 }
 

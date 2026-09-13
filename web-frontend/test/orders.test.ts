@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { normalizeOrderDetail, normalizeOrdersResponse, orderStatus, type PrintOrder } from '../src/orders'
+import { createOrderListQuery, normalizeOrderDetail, normalizeOrdersResponse, orderListScopeFromSearch, orderStatus, type PrintOrder } from '../src/orders'
+
+test('builds and reads scoped order detail filters', () => {
+  assert.equal(createOrderListQuery({ page: 1, pageSize: 20, tenantId: 'dealer two', locationId: 'shop/2', startAt: '2026-09-12T16:00:00Z', endAt: '2026-09-13T16:00:00Z', currency: 'USD', source: 'channel' }), 'page=1&page_size=20&tenant_id=dealer+two&location_id=shop%2F2&start_at=2026-09-12T16%3A00%3A00Z&end_at=2026-09-13T16%3A00%3A00Z&currency=USD&source=channel')
+  assert.deepEqual(orderListScopeFromSearch('?tenant_id=dealer+two&location_id=shop%2F2&start_at=2026-09-12T16%3A00%3A00Z&end_at=2026-09-13T16%3A00%3A00Z&currency=USD&source=channel'), {
+    tenantId: 'dealer two', locationId: 'shop/2', startAt: '2026-09-12T16:00:00Z', endAt: '2026-09-13T16:00:00Z', currency: 'USD', source: 'channel',
+  })
+})
 
 test('normalizes paginated Go orders and preserves server pagination', () => {
   assert.deepEqual(normalizeOrdersResponse({ total: 1, page: 2, page_size: 20, orders: [{ id: 'order-1', status: 'processing', total_amount: 12.5, created_at: '2026-09-11T08:00:00Z', items: [] }] }), {
