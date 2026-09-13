@@ -13,7 +13,7 @@ deployment gates.
 
 ## Operations
 
-`/operations` lists scoped device alerts, repair tickets and durable in-app notifications. Report, assignment, notes, attachments, transitions, acknowledgement, silence and threshold configuration use native dialogs. Tickets retain their original location and source when a device moves. Active assignees must hold a matching ticket-update grant. Closing a ticket does not change device telemetry.
+`/operations` lists scoped device alerts and repair tickets. A compact global alert bar in the admin topbar owns durable in-app notifications; it opens a dismissible modal with unread state, scoped alert links and read actions. Report, assignment, notes, attachments, transitions, acknowledgement, silence and threshold configuration use native dialogs. Tickets retain their original location and source when a device moves. Active assignees must hold a matching ticket-update grant. Closing a ticket does not change device telemetry.
 
 Readiness combines explicit fresh printer, camera, paper and upload heartbeat components. Missing components, broker interruption and observations from an earlier runtime window remain unknown. Explicit disconnection prevents reuse of cached component evidence. Default alert delay is 30 seconds, recovery 10 seconds, escalation 15 minutes and reminders 5 minutes. Silence suppresses delivery, preserving underlying evidence. Alerts and notifications deduplicate; failed evaluation rolls back and retries without rejecting committed MQTT events or terminating the runtime. External notification delivery is not configured and sends nothing.
 

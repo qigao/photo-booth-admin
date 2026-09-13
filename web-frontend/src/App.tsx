@@ -28,6 +28,7 @@ import { OperatorsPage } from './OperatorsPage'
 import { LocationsPage, StationMap } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
 import { ConfigurationPage } from './ConfigurationPage'
+import { AlertBar } from './AlertBar'
 import { browserLoginError, createBrowserApiClient, loadBrowserSession, sessionBootstrapError } from './session'
 import './styles.css'
 
@@ -176,7 +177,7 @@ export function App() {
       <div className="content-frame">
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><span className="slash">/</span><strong>{currentNavigation?.label ?? '概览'}</strong></div>
-          <div className="topbar-actions"><span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>{user && <BrowserLogoutForm apiBaseUrl={apiBaseUrl} />}</div>
+          <div className="topbar-actions">{user && <AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} onNavigate={navigate} />}<span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>{user && <BrowserLogoutForm apiBaseUrl={apiBaseUrl} />}</div>
         </header>
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}

@@ -40,6 +40,18 @@ button { font: inherit; }
 .breadcrumb strong { color: #26322f; }
 .slash { color: #c4bcae; }
 .topbar-actions { align-items: center; display: flex; gap: 16px; }
+.alert-bar { position: relative; }
+.alert-bar-trigger { align-items: center; background: #fff8e8; border: 1px solid #e4c98e; border-radius: 999px; color: #71551f; cursor: pointer; display: inline-flex; font: inherit; gap: 7px; min-height: 36px; padding: 6px 11px; }
+.alert-bar-trigger:hover { background: #fff2d3; }
+.alert-bar-trigger:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
+.alert-bar-icon { align-items: center; background: #d59f5d; border-radius: 50%; color: #fff; display: inline-flex; font-weight: 800; height: 19px; justify-content: center; width: 19px; }
+.alert-bar-count { background: #a94a3a; border-radius: 999px; color: #fff; font-size: .7rem; font-weight: 800; min-width: 21px; padding: 2px 5px; text-align: center; }
+.alert-dialog { max-width: 760px; }
+.alert-list { display: grid; gap: 8px; max-height: min(60vh, 520px); overflow: auto; }
+.alert-item { align-items: center; border: 1px solid #e4ddd1; border-radius: 12px; display: flex; gap: 12px; justify-content: space-between; padding: 11px 12px; }
+.alert-item.is-read { opacity: .72; }
+.alert-item > div:first-child { display: grid; gap: 4px; min-width: 0; }
+.alert-item span { color: #6e746e; font-size: .75rem; }
 .text-button { background: transparent; border: 0; color: #2f5d50; cursor: pointer; font: inherit; padding: 8px; text-decoration: none; }
 .text-button:hover { color: #8a674a; }
 .text-button:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }

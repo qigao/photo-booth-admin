@@ -50,6 +50,8 @@
 
 补充经营指标导航（当前主干）：`5b37fe9` 将独立 React Overview/Analytics 的确认收入、退款/净收和可营业设备卡片改为可访问链接，沿用当前后端快照的周期、币种、来源、门店及平台管理员运营商范围，分别进入订单、结算或运维明细；设备历史仍只从设备页进入。React 109 项测试、typecheck、production build 及根目录 401 项测试通过。浏览器全矩阵和真实生产数据仍需验收。
 
+补充全局告警栏（当前工作树）：React 运维页不再平铺通知列表；顶部告警栏从同一租户范围接口读取未读数和最新通知，使用可关闭模态展示告警、标记已读并链接到位置范围内的运维页。平台管理员在选择经销商前不显示未绑定租户的告警，外部通知渠道仍未配置。前端 typecheck/build 及 109 项测试通过，浏览器键盘/焦点和跨角色矩阵仍需补充现场验收。
+
 ## #39 P0: 经销商成员、固定角色与门店数据权限
 
 实现与自动化入口：[src/permissions.ts](../src/permissions.ts), [src/member-routes.ts](../src/member-routes.ts), [src/platform-admin.ts](../src/platform-admin.ts), [test/permissions.test.ts](../test/permissions.test.ts), [test/dealer-access.test.ts](../test/dealer-access.test.ts), [test/memberships.test.ts](../test/memberships.test.ts).
