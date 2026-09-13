@@ -3,8 +3,18 @@ export type Station = {
   name: string
   type?: string
   location?: string
+  latitude?: number | null
+  longitude?: number | null
   status?: string
   last_seen?: string
+}
+
+export type LocationMarker = {
+  id: string
+  name: string
+  location: string
+  latitude: number
+  longitude: number
 }
 
 export const stationCommands = [
@@ -34,9 +44,21 @@ export function normalizeStationsResponse(payload: unknown): Station[] {
       name: value.name.trim(),
       ...(typeof value.type === 'string' ? { type: value.type } : {}),
       ...(typeof value.location === 'string' ? { location: value.location } : {}),
+      ...(typeof value.latitude === 'number' ? { latitude: value.latitude } : {}),
+      ...(typeof value.longitude === 'number' ? { longitude: value.longitude } : {}),
       ...(typeof value.status === 'string' ? { status: value.status } : {}),
       ...(typeof value.last_seen === 'string' ? { last_seen: value.last_seen } : {}),
     }]
+  })
+}
+
+export function locationMarkers(stations: Station[]): LocationMarker[] {
+  return stations.flatMap(station => {
+    const latitude = station.latitude
+    const longitude = station.longitude
+    if (typeof latitude !== 'number' || !Number.isFinite(latitude) || latitude < -90 || latitude > 90) return []
+    if (typeof longitude !== 'number' || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) return []
+    return [{ id: station.id, name: station.name, location: station.location?.trim() || '未设置位置', latitude, longitude }]
   })
 }
 

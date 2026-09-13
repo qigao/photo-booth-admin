@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useReducer, useState } from 'react'
-import { ApiError } from './api'
 import { BrowserLoginForm, BrowserLogoutForm } from './BrowserAuthForms'
 import { AnalyticsPage } from './AnalyticsPage'
 import { dashboardCards, type DashboardResponse, type DashboardOverview } from './dashboard'
@@ -18,14 +17,14 @@ import { PrintSettingsPage } from './PrintSettingsPage'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import { routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
-import { createStationCommand, normalizeStationsResponse, stationCommands, stationStatus, type Station } from './stations'
+import { createStationCommand, normalizeStationsResponse, stationStatus, type Station } from './stations'
 import { legacyNavigation, legacyNavigationGroups } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
 import { UsersPage } from './UsersPage'
 import { usernameFromStoredIdentifier } from './users'
 import { OperatorsPage } from './OperatorsPage'
-import { LocationsPage } from './LocationsPage'
+import { LocationsPage, StationMap } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
 import { ConfigurationPage } from './ConfigurationPage'
 import { browserLoginError, createBrowserApiClient, loadBrowserSession, sessionBootstrapError } from './session'
@@ -54,7 +53,6 @@ export function App() {
   const [error, setError] = useState('')
   const [dashboardError, setDashboardError] = useState('')
   const [stationError, setStationError] = useState('')
-  const [commandState, setCommandState] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
   const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
@@ -135,14 +133,7 @@ export function App() {
   const sendStationCommand = async (stationId: string, commandType: string) => {
     const command = createStationCommand(commandType)
     if (!command) return
-    setCommandState(current => ({ ...current, [stationId]: '正在提交…' }))
-    try {
-      await client.post(`/api/v1/operator/stations/${encodeURIComponent(stationId)}/command`, command)
-      setCommandState(current => ({ ...current, [stationId]: '已提交，等待设备确认' }))
-    } catch (cause) {
-      const message = cause instanceof ApiError ? cause.message : '命令提交失败'
-      setCommandState(current => ({ ...current, [stationId]: message }))
-    }
+    await client.post(`/api/v1/operator/stations/${encodeURIComponent(stationId)}/command`, command)
   }
 
   const cards = overview ? dashboardCards(overview) : []
@@ -227,7 +218,7 @@ export function App() {
 
       {route === 'platform' && <OperatorsPage client={client} canManage={user?.role === 'super_admin'} />}
 
-      {route === 'locations' && <LocationsPage client={client} canRead={stationRoles.has(user?.role ?? '')} />}
+      {route === 'locations' && <LocationsPage client={client} canRead={stationRoles.has(user?.role ?? '')} canManage={stationRoles.has(user?.role ?? '')} />}
 
       {route === 'settings' && <SettingsPage client={client} canRead={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 
@@ -256,13 +247,15 @@ export function App() {
           : <p className="empty-state">{operatorTerminology.analyticsEmpty}</p>}
       </section>
 
+      {stations && <section className="stations-panel overview-map-panel" aria-labelledby="overview-map-title"><div className="section-heading"><div><p className="eyebrow">FLEET MAP</p><h2 id="overview-map-title">位置地图</h2><p>Overview 仅查看设备位置和运行状态；需要编辑请进入 Locations。</p></div><span>只读</span></div>{stations.length === 0 ? <p className="empty-state">还没有带坐标的设备。</p> : <StationMap stations={stations} canManage={false} onAddAt={() => undefined} onSelect={station => navigate(`/devices/${encodeURIComponent(station.id)}`)} />}</section>}
+
       <section className="stations-panel" aria-labelledby="stations-title" aria-busy={loading}>
         <div className="section-heading"><div><p className="eyebrow">STATIONS</p><h2 id="stations-title">设备状态</h2></div><span>{stations ? `${stations.length} 台` : '仅管理员'}</span></div>
         {stationError && <p className="inline-error" role="status">{stationError}</p>}
         {loading ? <div className="station-grid" aria-label="正在加载设备列表">{Array.from({ length: 3 }, (_, index) => <div className="station-card skeleton" key={index} />)}</div>
           : stations === null ? <p className="empty-state">当前角色没有设备管理权限。</p>
             : stations.length === 0 ? <p className="empty-state">还没有注册设备。</p>
-              : <div className="station-grid">{stations.map(station => { const status = stationStatus(station); const commandMessage = commandState[station.id]; const sending = commandMessage === '正在提交…'; return <article className="station-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.id}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>位置</dt><dd>{station.location || '未设置'}</dd></div><div><dt>类型</dt><dd>{station.type || 'booth'}</dd></div><div><dt>最近心跳</dt><dd>{station.last_seen ? new Date(station.last_seen).toLocaleString() : '暂无记录'}</dd></div></dl><div className="station-actions">{stationCommands.map(command => <button type="button" className="secondary-button" key={command.type} disabled={sending} onClick={() => void sendStationCommand(station.id, command.type)}>{sending ? '提交中…' : command.label}</button>)}</div>{commandMessage && <p className="command-status" role="status">{commandMessage}</p>}</article> })}</div>}
+              : <div className="station-grid">{stations.map(station => { const status = stationStatus(station); return <article className="station-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.id}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>位置</dt><dd>{station.location || '未设置'}</dd></div><div><dt>类型</dt><dd>{station.type || 'booth'}</dd></div><div><dt>最近心跳</dt><dd>{station.last_seen ? new Date(station.last_seen).toLocaleString() : '暂无记录'}</dd></div></dl><div className="station-actions"><a className="secondary-button" href={`/devices/${encodeURIComponent(station.id)}`} onClick={event => { event.preventDefault(); navigate(`/devices/${encodeURIComponent(station.id)}`) }}>查看设备</a></div></article> })}</div>}
       </section>
       </>}
 

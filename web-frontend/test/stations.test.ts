@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createStationCommand, normalizeStationsResponse, stationCommands, stationStatus, type Station } from '../src/stations'
+import { createStationCommand, locationMarkers, normalizeStationsResponse, stationCommands, stationStatus, type Station } from '../src/stations'
 
 test('normalizes the Go station response and drops incomplete records', () => {
   assert.deepEqual(normalizeStationsResponse({
@@ -11,6 +11,18 @@ test('normalizes the Go station response and drops incomplete records', () => {
     ],
   }), [{ id: 'station-1', name: 'Lobby', status: 'online' }])
   assert.deepEqual(normalizeStationsResponse({ stations: 'invalid' }), [])
+})
+
+test('keeps only bounded station coordinates for map markers', () => {
+  const stations = normalizeStationsResponse({ stations: [
+    { id: 'station-1', name: 'Lobby', location: 'Mall', latitude: 31.23, longitude: 121.47, status: 'online' },
+    { id: 'station-2', name: 'Missing', latitude: null, longitude: 121.4 },
+    { id: 'station-3', name: 'Invalid', latitude: 95, longitude: 121.4 },
+  ] })
+
+  assert.deepEqual(locationMarkers(stations), [{
+    id: 'station-1', name: 'Lobby', location: 'Mall', latitude: 31.23, longitude: 121.47,
+  }])
 })
 
 test('maps station runtime states to labels without overstating active configuration', () => {

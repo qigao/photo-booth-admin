@@ -28,6 +28,24 @@ test('ApiClient sends bearer credentials and parses JSON responses', async () =>
   assert.equal(request?.credentials, 'include')
 })
 
+test('ApiClient binds the native fetch receiver when no custom fetcher is provided', async () => {
+  const originalFetch = globalThis.fetch
+  let receiver: unknown
+  globalThis.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    receiver = this
+    void input
+    void init
+    return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  }
+  try {
+    const client = new ApiClient({ baseUrl: 'https://api.example.test' })
+    assert.deepEqual(await client.get('/api/v1/health'), { ok: true })
+    assert.equal(receiver, globalThis)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('ApiClient sends JSON PUT requests with bearer credentials', async () => {
   let request: Request | undefined
   const client = new ApiClient({

@@ -46,7 +46,10 @@ export class ApiClient {
   private readonly fetcher: Fetcher
 
   constructor(private readonly options: ApiClientOptions) {
-    this.fetcher = options.fetcher ?? fetch
+    // Browser-native fetch performs an internal receiver check. Bind the
+    // default implementation once because request() invokes it as a field;
+    // injected test/SSR fetchers keep their original call semantics.
+    this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
   }
 
   async get<T>(path: string): Promise<T> {

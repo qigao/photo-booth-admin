@@ -220,6 +220,17 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .detail-actions-panel { display: grid; gap: 14px; }
 .detail-actions-panel .section-heading { margin-bottom: 0; }
+.location-map-panel { background: #fff; border: 1px solid #e4ddd1; border-radius: 16px; margin-bottom: 14px; overflow: hidden; padding: 18px; }
+.location-map-panel .section-heading { margin-bottom: 14px; }
+.location-map { background: #e9eee9; border: 1px solid #e4ddd1; border-radius: 12px; height: 420px; overflow: hidden; width: 100%; }
+.location-map:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
+.location-marker-wrap { background: transparent; border: 0; }
+.location-marker { background: #66517a; border: 3px solid #fffdf9; border-radius: 50% 50% 50% 0; box-shadow: 0 3px 10px #26322f55; display: block; height: 18px; transform: rotate(-45deg); width: 18px; }
+.location-marker.online { background: #397044; }
+.location-marker.offline { background: #716b61; }
+.location-marker.fault { background: #9a4030; }
+.coordinate-fields { display: grid; gap: 12px; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.location-dialog { max-width: 680px; }
 .order-detail-header { align-items: flex-start; background: #f8f5ef; border: 1px solid #e4ddd1; border-radius: 16px; display: flex; gap: 12px; justify-content: space-between; margin-bottom: 14px; padding: 18px; }
 .order-detail-header h3 { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1rem; margin: 0 0 6px; overflow-wrap: anywhere; }
 .order-detail-header time { color: #81867f; font-size: .78rem; }
