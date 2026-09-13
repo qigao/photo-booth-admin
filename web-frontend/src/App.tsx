@@ -146,12 +146,12 @@ export function App() {
   const canReadSettlements = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
   const displayUsername = usernameFromStoredIdentifier(user?.username ?? user?.email ?? '')
-  const printSettingsDeviceId = route === 'customer-print-settings' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
   const devicePathId = nestedDeviceId(window.location.pathname)
+  const printSettingsDeviceId = route === 'customer-print-settings' ? devicePathId : ''
   const deviceDetailId = route === 'devices' ? devicePathId : ''
   const supplyDeviceId = route === 'supplies' ? devicePathId : ''
-  const lifecycleDeviceId = route === 'device-lifecycle' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
-  const deviceDataId = route === 'device-data' ? decodeURIComponent(window.location.pathname.split('/')[2] || '') : ''
+  const lifecycleDeviceId = route === 'device-lifecycle' ? devicePathId : ''
+  const deviceDataId = route === 'device-data' ? devicePathId : ''
   const orderDetailId = route === 'orders' && window.location.pathname.split('/').filter(Boolean).length > 1 ? decodeURIComponent(window.location.pathname.split('/')[1] || '') : ''
   const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
   const renderUnmigratedPage = () => {

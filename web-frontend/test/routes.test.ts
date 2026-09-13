@@ -35,6 +35,7 @@ test('maps browser paths to the supported SPA sections', () => {
 test('extracts the device id from nested device pages', () => {
   assert.equal(nestedDeviceId('/devices/booth-1'), 'booth-1')
   assert.equal(nestedDeviceId('/devices/booth%2F1/supplies'), 'booth/1')
+  assert.equal(nestedDeviceId('/devices/%E0%A4%A/data'), '')
   assert.equal(nestedDeviceId('/devices'), '')
   assert.equal(nestedDeviceId('/supplies'), '')
 })
