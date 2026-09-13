@@ -33,6 +33,7 @@ func setupOrderTestRouter() (*gin.Engine, func()) {
 		&models.PrintOrderItem{},
 		&models.PrintJob{},
 		&models.PrintFulfillment{},
+		&models.PrintCompensation{},
 		&models.AuditLog{},
 	)
 	db.Exec("CREATE TABLE IF NOT EXISTS album_images (album_id text NOT NULL, image_id text NOT NULL, PRIMARY KEY (album_id, image_id))")

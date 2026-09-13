@@ -11,7 +11,10 @@ export type PrintOrderDetail = PrintOrder & {
   user?: { id: string; username: string }
   store?: { id: string; username: string }
   payment?: { id: string; provider: string; amount: number; currency: string; status: string; external_id?: string }
-  print_fulfillments: Array<{ id: string; status: string; target_device_id: string; last_error?: string }>
+  print_fulfillments: Array<{ id: string; status: string; target_device_id: string; requested_copies?: number; printed_copies?: number; wasted_copies?: number; last_error?: string }>
+  refund_requests: Array<{ id: string; payment_id: string; requested_by: string; approved_by?: string; amount: number; reason: string; status: string; early_refund: boolean; early_acknowledged: boolean; request_key?: string }>
+  print_compensations: Array<{ id: string; refund_request_id: string; attempt_id: string; requested_by: string; reason: string; copies: number; status: string }>
+  refund_safety_reason?: string
 }
 
 export type OrdersResponse = {
@@ -69,7 +72,15 @@ export function normalizeOrderDetail(payload: unknown): PrintOrderDetail | null 
     : undefined
   const fulfillments = Array.isArray(payload.print_fulfillments) ? payload.print_fulfillments.flatMap(value => {
     if (!isRecord(value) || typeof value.id !== 'string' || typeof value.status !== 'string') return []
-    return [{ id: value.id, status: value.status, target_device_id: typeof value.target_device_id === 'string' ? value.target_device_id : '', ...(typeof value.last_error === 'string' && value.last_error ? { last_error: value.last_error } : {}) }]
+    return [{ id: value.id, status: value.status, target_device_id: typeof value.target_device_id === 'string' ? value.target_device_id : '', ...(typeof value.requested_copies === 'number' ? { requested_copies: value.requested_copies } : {}), ...(typeof value.printed_copies === 'number' ? { printed_copies: value.printed_copies } : {}), ...(typeof value.wasted_copies === 'number' ? { wasted_copies: value.wasted_copies } : {}), ...(typeof value.last_error === 'string' && value.last_error ? { last_error: value.last_error } : {}) }]
+  }) : []
+  const refunds = Array.isArray(payload.refund_requests) ? payload.refund_requests.flatMap(value => {
+    if (!isRecord(value) || typeof value.id !== 'string' || typeof value.status !== 'string') return []
+    return [{ id: value.id, payment_id: typeof value.payment_id === 'string' ? value.payment_id : '', requested_by: typeof value.requested_by === 'string' ? value.requested_by : '', ...(typeof value.approved_by === 'string' && value.approved_by ? { approved_by: value.approved_by } : {}), amount: typeof value.amount === 'number' ? value.amount : 0, reason: typeof value.reason === 'string' ? value.reason : '', status: value.status, early_refund: value.early_refund === true, early_acknowledged: value.early_acknowledged === true, ...(typeof value.request_key === 'string' && value.request_key ? { request_key: value.request_key } : {}) }]
+  }) : []
+  const compensations = Array.isArray(payload.print_compensations) ? payload.print_compensations.flatMap(value => {
+    if (!isRecord(value) || typeof value.id !== 'string' || typeof value.status !== 'string') return []
+    return [{ id: value.id, refund_request_id: typeof value.refund_request_id === 'string' ? value.refund_request_id : '', attempt_id: typeof value.attempt_id === 'string' ? value.attempt_id : '', requested_by: typeof value.requested_by === 'string' ? value.requested_by : '', reason: typeof value.reason === 'string' ? value.reason : '', copies: typeof value.copies === 'number' ? value.copies : 0, status: value.status }]
   }) : []
   return {
     id: payload.id.trim(),
@@ -82,6 +93,9 @@ export function normalizeOrderDetail(payload: unknown): PrintOrderDetail | null 
     ...(store ? { store } : {}),
     ...(payment ? { payment } : {}),
     print_fulfillments: fulfillments,
+    refund_requests: refunds,
+    print_compensations: compensations,
+    ...(typeof payload.refund_safety_reason === 'string' && payload.refund_safety_reason ? { refund_safety_reason: payload.refund_safety_reason } : {}),
   }
 }
 

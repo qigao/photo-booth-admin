@@ -784,6 +784,7 @@ func main() {
 			payments.POST("/:id/reconcile", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.ReconcilePayment)
 			payments.GET("/refund-requests", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.ListRefundRequests)
 			payments.POST("/refund-requests/:id/review", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.ReviewRefundRequest)
+			payments.POST("/refund-requests/:id/compensate", api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin"), paymentHandler.CreateCompensationPrint)
 			payments.GET("/bills/download-url", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.GetBillDownloadURL)
 			payments.POST("/payouts", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.CreatePayout)
 			payments.GET("/payouts/status", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), paymentHandler.GetPayoutStatus)

@@ -29,6 +29,21 @@ test('normalizes an order detail without exposing actor email fields', () => {
     user: { id: 'user-1', username: 'alice' }, store: { id: 'store-1', username: 'counter' },
     payment: { id: 'payment-1', provider: 'wechat', amount: 12, currency: 'CNY', status: 'success', external_id: 'wx-1' },
     print_fulfillments: [{ id: 'fulfillment-1', status: 'pending', target_device_id: 'printer-1' }],
+    refund_requests: [], print_compensations: [],
   })
   assert.equal(normalizeOrderDetail({ id: '', status: 'paid' }), null)
+})
+
+test('normalizes refund safety, print evidence and compensation records', () => {
+  const detail = normalizeOrderDetail({
+    id: 'order-early', status: 'paid',
+    refund_safety_reason: 'print evidence is unresolved',
+    print_fulfillments: [{ id: 'attempt-1', status: 'failed', requested_copies: 2, printed_copies: 1, wasted_copies: 1 }],
+    refund_requests: [{ id: 'refund-1', payment_id: 'payment-1', requested_by: 'operator-1', amount: 20, reason: 'early', status: 'processed', early_refund: true, early_acknowledged: true, request_key: 'refund-key' }],
+    print_compensations: [{ id: 'comp-1', refund_request_id: 'refund-1', attempt_id: 'attempt-2', requested_by: 'operator-2', reason: 'replace', copies: 1, status: 'queued' }],
+  })
+  assert.equal(detail?.refund_safety_reason, 'print evidence is unresolved')
+  assert.deepEqual(detail?.print_fulfillments[0], { id: 'attempt-1', status: 'failed', target_device_id: '', requested_copies: 2, printed_copies: 1, wasted_copies: 1 })
+  assert.equal(detail?.refund_requests[0].early_acknowledged, true)
+  assert.equal(detail?.print_compensations[0].copies, 1)
 })

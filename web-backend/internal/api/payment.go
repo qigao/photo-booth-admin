@@ -34,6 +34,7 @@ import (
 	"github.com/go-pay/gopay/alipay"
 	"github.com/go-pay/gopay/paypal"
 	"github.com/go-pay/gopay/wechat/v3"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -343,13 +344,16 @@ type StartAuthLoginSessionRequest struct {
 }
 
 type CreateRefundRequestInput struct {
-	Amount float64 `json:"amount" binding:"required,gt=0"`
-	Reason string  `json:"reason" binding:"required"`
+	Amount      float64 `json:"amount" binding:"required,gt=0"`
+	Reason      string  `json:"reason" binding:"required"`
+	RequestKey  string  `json:"request_key"`
+	EarlyRefund bool    `json:"early_refund"`
 }
 
 type ReviewRefundRequestInput struct {
-	Action string `json:"action" binding:"required,oneof=approve reject"`
-	Note   string `json:"note"`
+	Action      string `json:"action" binding:"required,oneof=approve reject"`
+	Note        string `json:"note"`
+	AcceptEarly bool   `json:"accept_early"`
 }
 
 type ListRefundRequestsQuery struct {
@@ -1342,6 +1346,16 @@ func (h *PaymentHandler) RefundPayment(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Refund amount exceeds payment amount"})
 		return
 	}
+	if paymentRec.OrderID != "" {
+		if err := ensureRefundPrintSafe(database.DB, paymentRec.TenantID, paymentRec.OrderID, false); err != nil {
+			if errors.Is(err, errRefundPrintEvidenceUnresolved) || errors.Is(err, errRefundPrintEvidenceUnknown) {
+				c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify print evidence"})
+			return
+		}
+	}
 
 	operatorID := c.GetString("user_id")
 	refundRequest := models.PaymentRefundRequest{
@@ -1484,11 +1498,46 @@ func (h *PaymentHandler) CreateRefundRequest(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Refund amount exceeds payment amount"})
 		return
 	}
+	requestKey := strings.TrimSpace(req.RequestKey)
+	if requestKey == "" {
+		requestKey = uuid.NewString()
+	}
+	if len(requestKey) > 128 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "request_key must be 1–128 characters"})
+		return
+	}
+	var existing models.PaymentRefundRequest
+	if err := database.DB.Where("tenant_id = ? AND payment_id = ? AND request_key = ?", paymentRec.TenantID, paymentRec.ID, requestKey).First(&existing).Error; err == nil {
+		if existing.Amount != req.Amount || existing.Reason != strings.TrimSpace(req.Reason) || existing.RequestedBy != c.GetString("user_id") || existing.EarlyRefund != req.EarlyRefund {
+			c.JSON(http.StatusConflict, gin.H{"error": "Conflicting refund request"})
+			return
+		}
+		c.JSON(http.StatusCreated, gin.H{"refund_request": existing})
+		return
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to inspect refund request"})
+		return
+	}
+	if paymentRec.OrderID != "" {
+		safetyReason, err := printRefundSafetyReason(database.DB, paymentRec.TenantID, paymentRec.OrderID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify print evidence"})
+			return
+		}
+		if req.EarlyRefund && safetyReason == "" {
+			c.JSON(http.StatusConflict, gin.H{"error": "Exceptional early refund is only available while print evidence is unresolved"})
+			return
+		}
+		if !req.EarlyRefund && safetyReason != "" {
+			c.JSON(http.StatusConflict, gin.H{"error": safetyReason})
+			return
+		}
+	}
 
-	var existing int64
+	var pendingCount int64
 	if err := database.DB.Model(&models.PaymentRefundRequest{}).
 		Where("payment_id = ? AND status = ?", paymentRec.ID, "pending").
-		Count(&existing).Error; err == nil && existing > 0 {
+		Count(&pendingCount).Error; err == nil && pendingCount > 0 {
 		c.JSON(http.StatusConflict, gin.H{"error": "A pending refund request already exists for this payment"})
 		return
 	}
@@ -1497,9 +1546,11 @@ func (h *PaymentHandler) CreateRefundRequest(c *gin.Context) {
 		PaymentID:   paymentRec.ID,
 		TenantID:    paymentRec.TenantID,
 		Provider:    paymentRec.Provider,
+		RequestKey:  requestKey,
 		RequestedBy: c.GetString("user_id"),
 		Amount:      req.Amount,
-		Reason:      req.Reason,
+		Reason:      strings.TrimSpace(req.Reason),
+		EarlyRefund: req.EarlyRefund,
 		Status:      "pending",
 	}
 	if err := database.DB.Create(&refundRequest).Error; err != nil {
@@ -1507,23 +1558,11 @@ func (h *PaymentHandler) CreateRefundRequest(c *gin.Context) {
 		return
 	}
 
-	LogSecurityEvent(c, c.GetString("user_id"), "", paymentRec.TenantID, "payment_refund_requested", "success", "Payment ID: "+paymentID)
-	if _, err := h.processRefundRequest(
-		c.Request.Context(),
-		&refundRequest,
-		c.GetString("user_id"),
-		"Automatically approved",
-		"REFUND_REQUEST_AUTO_APPROVED",
-	); err != nil {
-		LogSecurityEvent(c, c.GetString("user_id"), "", paymentRec.TenantID, "payment_refund_auto_approval", "failure", "Refund Request ID: "+refundRequest.ID)
-		if errors.Is(err, errPaymentGatewayConfigMissing) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "Gateway configuration error: " + err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Refund failed: " + err.Error()})
-		return
+	action := "payment_refund_requested"
+	if req.EarlyRefund {
+		action = "payment_refund_early_requested"
 	}
-	LogSecurityEvent(c, c.GetString("user_id"), "", paymentRec.TenantID, "payment_refund_approved", "success", "Refund Request ID: "+refundRequest.ID)
+	LogSecurityEvent(c, c.GetString("user_id"), "", paymentRec.TenantID, action, "success", "Payment ID: "+paymentID)
 	c.JSON(http.StatusCreated, gin.H{"refund_request": refundRequest})
 }
 
@@ -1540,6 +1579,11 @@ func (h *PaymentHandler) processRefundRequest(
 	}
 	if paymentRec.Status != "success" {
 		return nil, fmt.Errorf("payment status %q cannot be refunded", paymentRec.Status)
+	}
+	if paymentRec.OrderID != "" && !refundRequest.EarlyRefund {
+		if err := ensureRefundPrintSafe(database.DB, paymentRec.TenantID, paymentRec.OrderID, false); err != nil {
+			return nil, err
+		}
 	}
 
 	if !isDummyPaymentProvider(paymentRec.Provider) {
@@ -1577,11 +1621,12 @@ func (h *PaymentHandler) processRefundRequest(
 	requestResult := tx.Model(&models.PaymentRefundRequest{}).
 		Where("id = ? AND status = ?", refundRequest.ID, "pending").
 		Updates(map[string]any{
-			"status":         "processed",
-			"approved_by":    approvedBy,
-			"processor_note": processorNote,
-			"processed_at":   &now,
-			"updated_at":     now,
+			"status":             "processed",
+			"approved_by":        approvedBy,
+			"processor_note":     processorNote,
+			"early_acknowledged": refundRequest.EarlyAcknowledged,
+			"processed_at":       &now,
+			"updated_at":         now,
 		})
 	if requestResult.Error != nil {
 		tx.Rollback()
@@ -1682,6 +1727,17 @@ func (h *PaymentHandler) ReviewRefundRequest(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Refund request has already been processed"})
 		return
 	}
+	if req.Action == "approve" && refundRequest.RequestedBy == c.GetString("user_id") {
+		c.JSON(http.StatusConflict, gin.H{"error": "The requester cannot approve their own refund"})
+		return
+	}
+	if req.Action == "approve" && refundRequest.EarlyRefund && !req.AcceptEarly {
+		c.JSON(http.StatusConflict, gin.H{"error": "Explicitly acknowledge the unresolved print risk before approving this exceptional refund"})
+		return
+	}
+	if req.Action == "approve" && refundRequest.EarlyRefund {
+		refundRequest.EarlyAcknowledged = true
+	}
 
 	now := time.Now()
 	updates := map[string]any{
@@ -1690,7 +1746,6 @@ func (h *PaymentHandler) ReviewRefundRequest(c *gin.Context) {
 		"processed_at":   &now,
 		"updated_at":     now,
 	}
-
 	if req.Action == "reject" {
 		updates["status"] = "rejected"
 		if err := database.DB.Model(&refundRequest).Updates(updates).Error; err != nil {
@@ -1709,6 +1764,10 @@ func (h *PaymentHandler) ReviewRefundRequest(c *gin.Context) {
 		req.Note,
 		"REFUND_REQUEST_APPROVED",
 	); err != nil {
+		if errors.Is(err, errRefundPrintEvidenceUnresolved) || errors.Is(err, errRefundPrintEvidenceUnknown) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		if errors.Is(err, errPaymentGatewayConfigMissing) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "Gateway configuration error: " + err.Error()})
 			return

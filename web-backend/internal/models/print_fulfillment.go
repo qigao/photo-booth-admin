@@ -27,6 +27,9 @@ type PrintFulfillment struct {
 	Generation        string         `gorm:"not null;index:idx_print_fulfillment_order_sequence,priority:2" json:"generation"`
 	AggregateSequence uint64         `gorm:"not null;index:idx_print_fulfillment_order_sequence,priority:3,unique" json:"aggregate_sequence"`
 	Status            string         `gorm:"not null;index" json:"status"`
+	RequestedCopies   int            `gorm:"not null;default:0" json:"requested_copies"`
+	PrintedCopies     *int           `json:"printed_copies,omitempty"`
+	WastedCopies      *int           `json:"wasted_copies,omitempty"`
 	Manifest          datatypes.JSON `gorm:"type:json;not null" json:"manifest"`
 	ResultMessageID   string         `gorm:"index" json:"result_message_id,omitempty"`
 	LastError         string         `gorm:"type:text" json:"last_error,omitempty"`

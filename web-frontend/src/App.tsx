@@ -149,6 +149,8 @@ export function App() {
   const canReadGallery = ['user', 'admin', 'super_admin'].includes(user?.role ?? '')
   const canReadOrders = ['user', 'admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
   const canManageOrders = ['admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
+  const canRequestRefund = ['user', 'admin', 'super_admin'].includes(user?.role ?? '')
+  const canReviewRefund = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadOperations = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canManageOperations = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadService = ['admin', 'super_admin'].includes(user?.role ?? '')
@@ -209,7 +211,7 @@ export function App() {
 
       {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
-      {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} orderId={orderDetailId || undefined} onOpen={id => navigate(`/bookings/${encodeURIComponent(id)}`)} onBack={() => navigate('/bookings')} />}
+      {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} canRequestRefund={canRequestRefund} canReviewRefund={canReviewRefund} currentUserId={user?.id ?? ''} orderId={orderDetailId || undefined} onOpen={id => navigate(`/bookings/${encodeURIComponent(id)}`)} onBack={() => navigate('/bookings')} />}
 
       {route === 'operations' && <OperationsPage client={client} canRead={canReadOperations} canManage={canManageOperations} isPlatformAdmin={user?.role === 'super_admin'} initialTicketId={operationTicketId} />}
 

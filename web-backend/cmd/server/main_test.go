@@ -296,6 +296,7 @@ func setupRouteMatrixRouter(t *testing.T) *gin.Engine {
 	payments.POST("/:id/reconcile", api.AuthMiddleware(), api.RoleMiddleware("admin"), ok)
 	payments.GET("/refund-requests", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), ok)
 	payments.POST("/refund-requests/:id/review", api.AuthMiddleware(), api.RoleMiddleware("admin"), ok)
+	payments.POST("/refund-requests/:id/compensate", api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin"), ok)
 	payments.GET("/bills/download-url", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), ok)
 	payments.POST("/payouts", api.AuthMiddleware(), api.RoleMiddleware("admin"), ok)
 	payments.GET("/payouts/status", api.AuthMiddleware(), api.RoleMiddleware("admin", "accountant"), ok)
