@@ -256,7 +256,7 @@ The focused `business-matrix.test.ts` then passed 1/1 in installed Chrome. Two i
 
 The full default serial installed-Chrome suite after this addition passed **41/41** in 213 seconds. The new test is included in that total; prior 40/40 evidence remains a pre-matrix baseline.
 
-The full default serial installed-Chrome suite after the Service Center matrix passed **42/42** in 219 seconds. This is the current local browser baseline; supplier integration and physical delivery remain outside browser evidence.
+The full default serial installed-Chrome suite after the Service Center matrix passed **42/42** in 219 seconds. This was the pre-follow-up baseline; supplier integration and physical delivery remain outside browser evidence.
 
 The focused `service-center-matrix.test.ts` passed 1/1 in installed Chrome. Two workspaces retain separate warranty, replenishment and repair-ticket records; owner/manager/operations can read their own records, while finance/clerk/viewer/refund approver receive 403, and direct foreign device/ticket/location URLs return 404. This strengthens #48 browser evidence; supplier integration and physical delivery remain open.
 
@@ -265,6 +265,10 @@ The focused `service-center-matrix.test.ts` passed 1/1 in installed Chrome. Two 
 PR [#135](https://github.com/qigao/photo-booth-admin/pull/135) brings the controlled refund/compensation path to the preferred `web-backend` + `web-frontend` stack. Normal refunds stay pending for independent approval and are blocked while MQTT print evidence is active or copy totals are unknown. Exceptional refunds require a separate requester/approver and persisted risk acknowledgement. After a processed exceptional refund, one idempotent compensation attempt can be queued through the device outbox; MQTT fulfillment receipts update its terminal status. Go order detail returns the safety reason, fulfillment counts, refund requests and compensation attempts, and the React order detail manages all operations in modal dialogs.
 
 Local evidence: `go test ./...`, `go vet ./...`, `npm run typecheck`, `npm test -- --run` (96/96), and `npm run build`. This closes the implementation parity issue #134. It does not close #38 or #67: provider verification, physical printer behavior, real MQTT deployment, public HTTPS/WSS, external alerting and production recovery remain open.
+
+### Current serial browser revalidation — 2026-09-13
+
+The full `npm run test:browser` command passed **43/43** with installed Chromium in 177 seconds. This includes the current device, location, role/resource, analytics, service-center, settlement, supplies and photo-delivery flows. It is local browser evidence only; physical hardware, provider callbacks, public HTTPS/WSS, external notification delivery and production recovery remain open.
 
 ### Leaflet map gesture acceptance — #14 / #16 (2026-09-13)
 
