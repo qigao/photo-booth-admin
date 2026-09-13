@@ -46,6 +46,12 @@ placeholder values, duplicate environment keys, non-canonical domains, weak
 secrets and credential-bearing Flowie URLs without echoing secret values. Run
 it before `docker compose config` or starting the edge.
 
+After the edge is running, use
+`node deploy/eu/smoke.mjs --backend-url <api-origin> --frontend-url
+<admin-origin>` to check liveness, readiness, metrics and the SPA mount. The
+default accepts a staged `503 not_ready`; `--require-ready` makes readiness a
+hard final-cutover requirement.
+
 ## EU development convenience stack
 
 The web units can share one EU host while retaining their deployment boundary:

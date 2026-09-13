@@ -23,7 +23,7 @@ The deployment, cutover and rollback procedure is in
 
 ## Verified local evidence
 
-- Root legacy suite: 396 tests passed.
+- Root legacy suite: 398 tests passed.
 - Root legacy browser smoke suite: the previous 42-test serial baseline remains
   green; the focused installed-Chromium map pair now passes 2/2, including
   Overview read-only behavior and editable Locations gestures.
@@ -68,6 +68,10 @@ The deployment, cutover and rollback procedure is in
   server-only configuration, placeholder/unsafe-domain rejection, duplicate
   keys and weak secrets, plus Flowie control/RPC origin binding. It reports
   only key names and redacted status; it never echoes secret values.
+- The EU deployment smoke has two root regression tests covering backend
+  liveness/readiness/metrics, SPA mount/assets, staged `503 not_ready`, final
+  `--require-ready`, and secret-like metric rejection. It never prints
+  response bodies.
 - Versioned operator requests use `operator_id` for explicit scope and
   `username` for account identity. The Go alias maps query/body scope keys to
   internal compatibility fields, while `/api/v1` rejects email-only account
