@@ -158,7 +158,15 @@ export function hasTrendActivity(overview: Pick<DealerOverview, 'trend'>): boole
 }
 
 export function dealerOverviewPeriodLabel(period: DealerOverviewPeriod): string {
-  return ({ day: '日', week: '周', month: '月' } as const)[period]
+  return ({ day: '今日', week: '本周', month: '本月' } as const)[period]
+}
+
+export function dealerOverviewTrendDescription(period: DealerOverviewPeriod): string {
+  return ({
+    day: '今天按 4 小时时段比较确认收入与退款，共 6 组。',
+    week: '本周按天比较确认收入与退款，共 7 组。',
+    month: '本月按月内每 7 天区间汇总确认收入与退款，最后一组可能不足 7 天。',
+  } as const)[period]
 }
 
 export function dealerOverviewSourceLabel(source: DealerOverviewSource): string {

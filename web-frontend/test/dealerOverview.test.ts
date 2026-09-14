@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createDealerOverviewDetailQuery, createDealerOverviewQuery, dealerOverviewUpdatedAtLabel, hasTrendActivity, normalizeDealerOverview } from '../src/dealerOverview'
+import { createDealerOverviewDetailQuery, createDealerOverviewQuery, dealerOverviewTrendDescription, dealerOverviewUpdatedAtLabel, hasTrendActivity, normalizeDealerOverview } from '../src/dealerOverview'
 
 test('builds a scoped backend overview query without exposing a source selector', () => {
   assert.equal(createDealerOverviewQuery({ period: 'week', currency: 'USD', operatorId: 'dealer two', locationId: 'shop/2' }), 'period=week&currency=USD&operator_id=dealer+two&location_id=shop%2F2')
@@ -56,4 +56,10 @@ test('distinguishes an empty generated timeline from real trend activity', () =>
   assert.equal(hasTrendActivity(normalizeDealerOverview(null)), false)
   assert.equal(hasTrendActivity(normalizeDealerOverview({ trend: [{ label: '09/14', gross_minor: 0, refund_minor: 0 }] })), false)
   assert.equal(hasTrendActivity(normalizeDealerOverview({ trend: [{ label: '09/14', gross_minor: 1, refund_minor: 0 }] })), true)
+})
+
+test('explains the readable bucket density for each revenue period', () => {
+  assert.equal(dealerOverviewTrendDescription('day'), '今天按 4 小时时段比较确认收入与退款，共 6 组。')
+  assert.equal(dealerOverviewTrendDescription('week'), '本周按天比较确认收入与退款，共 7 组。')
+  assert.equal(dealerOverviewTrendDescription('month'), '本月按月内每 7 天区间汇总确认收入与退款，最后一组可能不足 7 天。')
 })
