@@ -210,7 +210,7 @@ export function App() {
 
       {route === 'platform' && <OperatorsPage client={client} canManage={user?.role === 'super_admin'} />}
 
-      {route === 'locations' && <LocationsPage client={client} canRead={stationRoles.has(user?.role ?? '')} canManage={stationRoles.has(user?.role ?? '')} />}
+      {route === 'locations' && <LocationsPage client={client} canRead={stationRoles.has(user?.role ?? '')} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'settings' && <SettingsPage client={client} canRead={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 
@@ -218,7 +218,7 @@ export function App() {
 
       {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} isPlatformAdmin={user?.role === 'super_admin'} />}
 
-      {route === 'devices' && (deviceDetailId ? <DeviceDetailPage client={client} deviceId={deviceDetailId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate('/devices')} onCommand={sendStationCommand} /> : <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} onCommand={sendStationCommand} />)}
+      {route === 'devices' && (deviceDetailId ? <DeviceDetailPage client={client} deviceId={deviceDetailId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate('/devices')} onCommand={sendStationCommand} /> : <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} onCommand={sendStationCommand} />)}
 
       {route === 'device-data' && <DeviceDataPage client={client} deviceId={deviceDataId} onBack={() => navigate(`/devices/${encodeURIComponent(deviceDataId)}`)} />}
 

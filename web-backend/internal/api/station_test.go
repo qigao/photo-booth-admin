@@ -374,6 +374,24 @@ func TestCreateStationPreservesLegacySerialAndRejectsDuplicates(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, duplicateResponse.Code)
 }
 
+func TestSuperAdminCreateStationUsesSelectedOperator(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	secondTenant := models.Tenant{ID: "t2", Slug: "t2", Name: "Tenant 2", RegionID: "shanghai", GroupID: "bund"}
+	assert.NoError(t, database.DB.Create(&secondTenant).Error)
+	r.POST("/api/tenant/stations", withStationActor(tenantID, "super_admin"), CreateStation)
+
+	body := bytes.NewBufferString(`{"tenant_id":"t2","name":"target-station","serial":"TARGET-001","type":"booth"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/tenant/stations", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var station models.Station
+	assert.NoError(t, database.DB.Where("name = ?", "target-station").First(&station).Error)
+	assert.Equal(t, secondTenant.ID, station.TenantID)
+}
+
 func TestStationPrintSettingsUseLegacyRevisionedContract(t *testing.T) {
 	r, tenantID := setupStationTestRouter(t)
 	r.GET("/api/tenant/stations/:id/print-settings", withStationActor(tenantID, "admin"), GetStationPrintSettings)
@@ -464,6 +482,50 @@ func TestSuperAdminStationReadsDefaultToPlatformScope(t *testing.T) {
 	}
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Len(t, resp.Stations, 2)
+}
+
+func TestSuperAdminStationReadsCanSelectOneOperator(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	secondTenant := models.Tenant{ID: "t2", Slug: "t2", Name: "Tenant 2", RegionID: "shanghai", GroupID: "bund"}
+	assert.NoError(t, database.DB.Create(&secondTenant).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s2", Name: "S2", TenantID: secondTenant.ID}).Error)
+
+	r.GET("/api/tenant/stations", withStationActor(tenantID, "super_admin"), ListStations)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tenant/stations?tenant_id=t2", nil))
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var resp struct {
+		Stations []models.Station `json:"stations"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	if assert.Len(t, resp.Stations, 1) {
+		assert.Equal(t, "s2", resp.Stations[0].ID)
+		assert.Equal(t, secondTenant.ID, resp.Stations[0].TenantID)
+	}
+}
+
+func TestDealerStationReadsIgnoreClientTenantSelector(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	secondTenant := models.Tenant{ID: "t2", Slug: "t2", Name: "Tenant 2", RegionID: "shanghai", GroupID: "bund"}
+	assert.NoError(t, database.DB.Create(&secondTenant).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID}).Error)
+	assert.NoError(t, database.DB.Create(&models.Station{ID: "s2", Name: "S2", TenantID: secondTenant.ID}).Error)
+
+	r.GET("/api/tenant/stations", withStationActor(tenantID, "admin"), ListStations)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tenant/stations?tenant_id=t2", nil))
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	var resp struct {
+		Stations []models.Station `json:"stations"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	if assert.Len(t, resp.Stations, 1) {
+		assert.Equal(t, "s1", resp.Stations[0].ID)
+		assert.Equal(t, tenantID, resp.Stations[0].TenantID)
+	}
 }
 
 func TestSendStationCommand(t *testing.T) {
