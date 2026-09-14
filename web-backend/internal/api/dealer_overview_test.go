@@ -99,7 +99,7 @@ func TestGetDealerOverviewUsesBackendSourceAndScopesPeriod(t *testing.T) {
 	require.Equal(t, 1, body.Devices.Offline)
 	require.Equal(t, 0, body.Devices.Unknown)
 	require.Equal(t, 2, body.Devices.Total)
-	require.Len(t, body.Trend, 24)
+	require.Len(t, body.Trend, 6)
 	var trendGross int64
 	for _, point := range body.Trend {
 		trendGross += point.GrossMinor
@@ -127,6 +127,26 @@ func TestGetDealerOverviewUsesBackendSourceAndScopesPeriod(t *testing.T) {
 	require.Len(t, filteredBody.Locations, 1)
 	require.Equal(t, "shop-b", filteredBody.Locations[0].LocationID)
 	require.Equal(t, int64(0), filteredBody.Locations[0].GrossMinor)
+}
+
+func TestDealerOverviewWindowUsesReadableBuckets(t *testing.T) {
+	now := time.Date(2026, 9, 14, 12, 0, 0, 0, time.UTC)
+
+	dayStart, dayEnd, dayLabels := dealerOverviewWindow("day", now)
+	require.Equal(t, []string{"00:00–04:00", "04:00–08:00", "08:00–12:00", "12:00–16:00", "16:00–20:00", "20:00–24:00"}, dayLabels)
+	require.Equal(t, 24*time.Hour, dayEnd.Sub(dayStart))
+	dayFilter := dealerOverviewFilter{Period: "day", Start: dayStart, End: dayEnd, Labels: dayLabels}
+	require.Equal(t, 0, dealerOverviewBucketIndex(dayStart.Add(3*time.Hour+59*time.Minute), dayFilter))
+	require.Equal(t, 1, dealerOverviewBucketIndex(dayStart.Add(4*time.Hour), dayFilter))
+	require.Equal(t, 5, dealerOverviewBucketIndex(dayStart.Add(23*time.Hour), dayFilter))
+
+	monthStart, monthEnd, monthLabels := dealerOverviewWindow("month", now)
+	require.Equal(t, []string{"09/01–09/07", "09/08–09/14", "09/15–09/21", "09/22–09/28", "09/29–09/30"}, monthLabels)
+	require.Equal(t, time.Date(2026, 10, 1, 0, 0, 0, 0, dealerOverviewTZ), monthEnd)
+	monthFilter := dealerOverviewFilter{Period: "month", Start: monthStart, End: monthEnd, Labels: monthLabels}
+	require.Equal(t, 0, dealerOverviewBucketIndex(monthStart, monthFilter))
+	require.Equal(t, 1, dealerOverviewBucketIndex(monthStart.AddDate(0, 0, 7), monthFilter))
+	require.Equal(t, 4, dealerOverviewBucketIndex(monthStart.AddDate(0, 0, 29), monthFilter))
 }
 
 func TestGetDealerOverviewRejectsInvalidPeriod(t *testing.T) {

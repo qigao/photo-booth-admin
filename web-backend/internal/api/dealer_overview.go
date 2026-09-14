@@ -417,13 +417,22 @@ func dealerOverviewWindow(period string, now time.Time) (time.Time, time.Time, [
 		end = start.AddDate(0, 1, 0)
 	}
 	labels := make([]string, 0)
-	for cursor := start; cursor.Before(end); {
-		if period == "day" {
-			labels = append(labels, cursor.Format("15:04"))
-			cursor = cursor.Add(time.Hour)
-		} else {
+	switch period {
+	case "day":
+		for hour := 0; hour < 24; hour += 4 {
+			labels = append(labels, fmt.Sprintf("%02d:00–%02d:00", hour, hour+4))
+		}
+	case "week":
+		for cursor := start; cursor.Before(end); cursor = cursor.AddDate(0, 0, 1) {
 			labels = append(labels, cursor.Format("01/02"))
-			cursor = cursor.AddDate(0, 0, 1)
+		}
+	case "month":
+		for cursor := start; cursor.Before(end); cursor = cursor.AddDate(0, 0, 7) {
+			bucketEnd := cursor.AddDate(0, 0, 6)
+			if !bucketEnd.Before(end) {
+				bucketEnd = end.AddDate(0, 0, -1)
+			}
+			labels = append(labels, fmt.Sprintf("%s–%s", cursor.Format("01/02"), bucketEnd.Format("01/02")))
 		}
 	}
 	return start, end, labels
@@ -440,10 +449,14 @@ func dealerOverviewEmptyTrend(filter dealerOverviewFilter) []dealerOverviewTrend
 func dealerOverviewBucketIndex(at time.Time, filter dealerOverviewFilter) int {
 	localAt := at.In(dealerOverviewTZ)
 	localStart := filter.Start.In(dealerOverviewTZ)
-	if filter.Period == "day" {
-		return int(localAt.Sub(localStart) / time.Hour)
+	switch filter.Period {
+	case "day":
+		return int(localAt.Sub(localStart) / (4 * time.Hour))
+	case "month":
+		return int(localAt.Sub(localStart)/(24*time.Hour)) / 7
+	default:
+		return int(localAt.Sub(localStart) / (24 * time.Hour))
 	}
-	return int(localAt.Sub(localStart) / (24 * time.Hour))
 }
 
 func dealerOverviewPaymentSource(payment models.Payment) string {
