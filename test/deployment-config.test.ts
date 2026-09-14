@@ -25,6 +25,15 @@ MQTT_BROKER=mqtt.frame.local
 MQTT_USER=frame-admin
 MQTT_PASSWORD=long-mqtt-password
 MQTT_CLIENT_ID=frame-admin-backend
+POSTGRES_DB=flowie_control
+POSTGRES_USER=flowie_control
+POSTGRES_PASSWORD=a-long-unique-postgres-password
+POSTGRES_PORT=5432
+FLOWIE_SERVER_IMAGE=flowie-server:84e31d3-eu-live-20260904
+FLOWIE_DATA_DIR=/srv/frame-admin/flowie
+FLOWIE_CONTROL_HOSTNAME=flowie.frame.local
+FLOWIE_CONTROL_PORT=8443
+FLOWIE_MQTT_PORT=18883
 FLOWIE_CONTROL_URL=https://flowie.frame.local
 FLOWIE_MANAGEMENT_RPC_URL=https://flowie.frame.local/rpc
 FLOWIE_MANAGEMENT_PRINCIPAL=frame-admin
@@ -100,6 +109,47 @@ test('EU deployment config keeps Flowie management RPC on the configured control
       assert.equal(error.code, 1)
       assert.match(error.stderr, /FLOWIE_MANAGEMENT_RPC_URL/i)
       assert.doesNotMatch(error.stderr, /other\.frame\.local/)
+      return true
+    },
+  )
+})
+
+test('EU deployment config requires an immutable Flowie image without leaking it', async () => {
+  await assert.rejects(
+    withEnv(validEnv.replace('FLOWIE_SERVER_IMAGE=flowie-server:84e31d3-eu-live-20260904', 'FLOWIE_SERVER_IMAGE=registry.internal/flowie:latest')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /FLOWIE_SERVER_IMAGE/i)
+      assert.doesNotMatch(error.stderr, /registry\.internal/)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('FLOWIE_DATA_DIR=/srv/frame-admin/flowie', 'FLOWIE_DATA_DIR=relative/flowie')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /FLOWIE_DATA_DIR/i)
+      assert.doesNotMatch(error.stderr, /relative\/flowie/)
+      return true
+    },
+  )
+})
+
+test('EU deployment config rejects invalid private service ports and weak PostgreSQL secrets', async () => {
+  await assert.rejects(
+    withEnv(validEnv.replace('FLOWIE_MQTT_PORT=18883', 'FLOWIE_MQTT_PORT=0')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /FLOWIE_MQTT_PORT/i)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('POSTGRES_PASSWORD=a-long-unique-postgres-password', 'POSTGRES_PASSWORD=weak')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /POSTGRES_PASSWORD/i)
+      assert.doesNotMatch(error.stderr, /weak/)
       return true
     },
   )

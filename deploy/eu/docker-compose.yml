@@ -1,6 +1,95 @@
 name: frame-admin-eu
 
 services:
+  flowie-data-init:
+    image: busybox:1.37.0
+    restart: "no"
+    user: "0:0"
+    command: ["sh", "-c", "mkdir -p /state && chown -R 10001:10001 /state"]
+    volumes:
+      - ${FLOWIE_DATA_DIR:?set FLOWIE_DATA_DIR in deploy/eu/.env}/flowie/state:/state
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/postgres-tls/server.crt
+      - -c
+      - ssl_key_file=/run/postgres-tls/server.key
+      - -c
+      - ssl_ca_file=/run/postgres-tls/ca.crt
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in deploy/eu/.env}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deploy/eu/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/eu/.env}
+    volumes:
+      - ${FLOWIE_DATA_DIR:?set FLOWIE_DATA_DIR in deploy/eu/.env}/postgres:/var/lib/postgresql/data
+      - ${FLOWIE_DATA_DIR:?set FLOWIE_DATA_DIR in deploy/eu/.env}/postgres-tls:/run/postgres-tls:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?set POSTGRES_USER in deploy/eu/.env} -d ${POSTGRES_DB:?set POSTGRES_DB in deploy/eu/.env}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  flowie:
+    image: ${FLOWIE_SERVER_IMAGE:?set an immutable FLOWIE_SERVER_IMAGE in deploy/eu/.env}
+    entrypoint: /usr/local/bin/flowie-combined-entrypoint
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      FLOWIE_PROFILE: ${FLOWIE_PROFILE:-flowie}
+      FLOWIE_HEALTH_HOST: 127.0.0.1
+      FLOWIE_HEALTH_PORT: ${FLOWIE_MQTT_PORT:-18883}
+      FLOWIE_PROTOCOL_STORE_DRIVER: postgresql
+      FLOWIE_PROTOCOL_STORE_OPTIONS: '{"conninfo":"host=localhost port=5432 dbname=${POSTGRES_DB} user=${POSTGRES_USER} sslmode=verify-full sslrootcert=/etc/flowie/certs/postgres-ca.crt options=-csearch_path=${POSTGRES_DB}"}'
+      FLOWIE_STORAGE_BACKEND_PLUGINS: ${FLOWIE_STORAGE_BACKEND_PLUGINS:-}
+      FLOWIE_AUTH_SERVICE_ID: ${FLOWIE_AUTH_SERVICE_ID:?set FLOWIE_AUTH_SERVICE_ID in deploy/eu/.env}
+      FLOWIE_AUTH_SERVICE_DOMAIN: ${FLOWIE_AUTH_SERVICE_DOMAIN:?set FLOWIE_AUTH_SERVICE_DOMAIN in deploy/eu/.env}
+      FLOWIE_AUTH_SERVICE_TOKEN: ${FLOWIE_AUTH_SERVICE_TOKEN:?set FLOWIE_AUTH_SERVICE_TOKEN in deploy/eu/.env}
+      FLOWIE_CONTROL_KEY_PASSWORD: ${FLOWIE_CONTROL_KEY_PASSWORD:-}
+      FLOWIE_CONTROL_DB_CONNINFO: "host=localhost port=5432 dbname=${POSTGRES_DB} user=${POSTGRES_USER} sslmode=verify-full sslrootcert=/etc/flowie/certs/postgres-ca.crt options=-csearch_path=${POSTGRES_DB}"
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/eu/.env}
+      FLOWIE_AUTH_TLS_KEY_PASSWORD: ${FLOWIE_AUTH_TLS_KEY_PASSWORD:-}
+    volumes:
+      - ${FLOWIE_DATA_DIR}/flowie/config/flowie.yml:/etc/flowie/flowie.yml:ro
+      - ${FLOWIE_DATA_DIR}/flowie/config/flowie.flow:/etc/flowie/flowie.flow:ro
+      - ${FLOWIE_DATA_DIR}/flowie/config/control.yml:/etc/flowie/control.yml:ro
+      - ${FLOWIE_DATA_DIR}/flowie/certs:/etc/flowie/certs:ro
+      - ${FLOWIE_DATA_DIR}/flowie/plugins:/opt/flowie/plugins:ro
+      - ${FLOWIE_DATA_DIR}/flowie/state:/var/lib/flowie
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /run:size=16m,mode=0755
+    depends_on:
+      flowie-data-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/flowie-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
   backend-data-init:
     image: busybox:1.37.0
     restart: "no"
@@ -15,10 +104,11 @@ services:
       dockerfile: Dockerfile
     image: frame-admin-backend:${FRAME_ADMIN_IMAGE_TAG:-latest}
     restart: unless-stopped
+    network_mode: host
     env_file:
       - .env
     environment:
-      BACKEND_LISTEN_HOST: 0.0.0.0
+      BACKEND_LISTEN_HOST: 127.0.0.1
       CONTENT_PATH: /data/content
       CONTENT_URL: https://${ADMIN_DOMAIN}/gateway/v1/media
       PUBLIC_BASE_DOMAIN: ${PUBLIC_BASE_DOMAIN}
@@ -26,13 +116,21 @@ services:
       WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Frame Admin}
       WEBAUTHN_ORIGIN: https://${ADMIN_DOMAIN}
       CORS_ALLOW_ORIGINS: https://${ADMIN_DOMAIN}
+      FLOWIE_CONTROL_HOSTNAME: ${FLOWIE_CONTROL_HOSTNAME}
+      MQTT_BROKER: tcp://${FLOWIE_CONTROL_HOSTNAME}:${FLOWIE_MQTT_PORT:-18883}
+      FLOWIE_CONTROL_URL: https://${FLOWIE_CONTROL_HOSTNAME}:${FLOWIE_CONTROL_PORT:-8443}
+      FLOWIE_MANAGEMENT_RPC_URL: https://${FLOWIE_CONTROL_HOSTNAME}:${FLOWIE_CONTROL_PORT:-8443}/v2/control/rpc
+      FLOWIE_CA_FILE: /run/secrets/flowie-control-ca.pem
+    extra_hosts:
+      - "${FLOWIE_CONTROL_HOSTNAME}:127.0.0.1"
     depends_on:
       backend-data-init:
         condition: service_completed_successfully
+      flowie:
+        condition: service_healthy
     volumes:
       - backend-data:/data
-    expose:
-      - "8081"
+      - ${FLOWIE_DATA_DIR}/flowie/certs/control-server/ca.crt:/run/secrets/flowie-control-ca.pem:ro
 
   frontend:
     build:
@@ -43,8 +141,19 @@ services:
         VITE_WS_BASE_URL: wss://${ADMIN_DOMAIN}/gateway
     image: frame-admin-frontend:${FRAME_ADMIN_IMAGE_TAG:-latest}
     restart: unless-stopped
-    expose:
-      - "80"
+    ports:
+      - "127.0.0.1:4173:80"
+
+  mini:
+    build:
+      context: ../../miniapp
+      dockerfile: Dockerfile
+      args:
+        FRAME_MINIAPP_API_ORIGIN: https://${API_DOMAIN}
+    image: frame-admin-mini:${FRAME_ADMIN_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4174:80"
 
   edge-bootstrap:
     image: nginx:1.29-alpine
@@ -60,12 +169,10 @@ services:
     image: nginx:1.29-alpine
     profiles: ["edge"]
     restart: unless-stopped
+    network_mode: host
     depends_on:
       - backend
       - frontend
-    ports:
-      - "80:80"
-      - "443:443"
     environment:
       ADMIN_DOMAIN: ${ADMIN_DOMAIN}
       API_DOMAIN: ${API_DOMAIN}

@@ -4,7 +4,7 @@
 
 **Goal:** Make the EU Compose project own Flowie, PostgreSQL, the Go backend, the web frontend, and a private miniapp artifact service.
 
-**Architecture:** Reuse the live Flowie image and bind-mounted state while moving Compose ownership from `flowie-booth-dev` to `frame-admin-eu`. Flowie retains host networking; the backend resolves the Flowie TLS hostname to the Docker host gateway. A multi-stage miniapp image builds both native targets and privately serves the verified artifacts.
+**Architecture:** Reuse the live Flowie image, TLS configuration and plugins while moving Compose ownership from `flowie-booth-dev` to `frame-admin-eu`. Flowie, backend and edge use host networking with private loopback listeners; frontend and mini publish loopback-only ports. A multi-stage miniapp image builds both native targets and privately serves the verified artifacts.
 
 **Tech Stack:** Docker Compose v5, PostgreSQL 17, Flowie combined server, Go/distroless backend, React/Vite/Nginx frontend, Taro 4.2.1 miniapp, Nginx artifact server.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Preserve `/root/data/picimpact-dev` PostgreSQL, Flowie configuration, certificates, plugins and state.
+- Preserve Flowie configuration, certificates and plugins. The user selected a clean cutover, so delete only `/root/data/picimpact-dev/postgres` and `/root/data/picimpact-dev/flowie/state` at the live cutover boundary.
 - Do not expose PostgreSQL, Flowie private keys, mini artifacts or server secrets through the public HTTP edge.
 - Build both `weapp` and `alipay`; a container is a build/artifact boundary, not a native platform runtime.
 - Keep the existing admin/API HTTPS origins and persistent backend volume unchanged.
@@ -33,7 +33,7 @@
 
 - [ ] **Step 1: Write the failing Compose and config tests**
 
-Run `docker compose --env-file deploy/eu/.env.example -f deploy/eu/docker-compose.yml config --format json`, parse JSON, and assert literal service names `postgres`, `flowie`, `backend`, `frontend`, and `mini`; assert backend dependency and host-gateway wiring. Extend `validEnv` with `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `FLOWIE_SERVER_IMAGE`, `FLOWIE_DATA_DIR`, `FLOWIE_CONTROL_HOSTNAME`, and port values, then assert missing/`latest` image inputs fail validation without leaking values.
+Run `docker compose --env-file deploy/eu/.env.example -f deploy/eu/docker-compose.yml config --format json`, parse JSON, and assert literal service names `postgres`, `flowie`, `backend`, `frontend`, and `mini`; assert backend dependency and loopback Flowie hostname wiring. Extend `validEnv` with `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `FLOWIE_SERVER_IMAGE`, `FLOWIE_DATA_DIR`, `FLOWIE_CONTROL_HOSTNAME`, and port values, then assert missing/`latest` image inputs fail validation without leaking values.
 
 - [ ] **Step 2: Run tests and confirm the missing services/keys fail**
 
@@ -105,7 +105,7 @@ Use the immutable image, combined entrypoint, host network, read-only filesystem
 
 - [ ] **Step 4: Wire backend readiness to Flowie**
 
-Add the TLS hostname as a host-gateway alias, override MQTT/control/RPC URLs to the Compose-owned service endpoints, mount only `control-server/ca.crt`, and depend on Flowie health.
+Use host networking for the backend, map the TLS hostname to loopback, override MQTT/control/RPC URLs to the Compose-owned service endpoints, mount only `control-server/ca.crt`, and depend on Flowie health.
 
 - [ ] **Step 5: Validate the resolved Compose model**
 
@@ -139,23 +139,23 @@ Commit the Compose, image, validation, tests and documentation together as `feat
 
 **Files:**
 - Modify on server only: `/root/dev/incoming/photo-booth-admin/deploy/eu/.env`
-- Preserve: `/root/data/picimpact-dev/**`
+- Preserve: `/root/data/picimpact-dev/flowie/config`, `/root/data/picimpact-dev/flowie/certs`, `/root/data/picimpact-dev/flowie/plugins`, backend data, and unrelated project data
 
 **Interfaces:**
 - Consumes: values from the live `flowie-booth-dev` containers without printing secrets.
-- Produces: `frame-admin-eu` ownership of all required services with the same Flowie/PostgreSQL data.
+- Produces: `frame-admin-eu` ownership of all required services with a freshly initialized Flowie/PostgreSQL runtime.
 
 - [ ] **Step 1: Populate and validate new server variables**
 
 Copy only the required values from the running containers and existing root-only environment into the EU `.env`; set `FLOWIE_DATA_DIR=/root/data/picimpact-dev` and the exact running Flowie image tag. Run the redacting config validator and resolved Compose config.
 
-- [ ] **Step 2: Stop old Flowie ownership at the cutover boundary**
+- [ ] **Step 2: Stop old Flowie ownership and reset only selected runtime data**
 
-Stop only `flowie-booth-dev-flowie-server-1` and `flowie-booth-dev-postgres-1`. Do not remove either container or any bind-mounted data until acceptance succeeds.
+Stop only `flowie-booth-dev-flowie-server-1` and `flowie-booth-dev-postgres-1`. Resolve and verify the two exact paths, then remove only `/root/data/picimpact-dev/postgres` and `/root/data/picimpact-dev/flowie/state`. Preserve Flowie config, certificates and plugins.
 
-- [ ] **Step 3: Start the unified stack with rollback protection**
+- [ ] **Step 3: Start the unified stack**
 
-Run the unified Compose build/start. If PostgreSQL, Flowie or backend fail health, stop the new services and restart the two retained old containers.
+Run the unified Compose build/start. The old containers cannot provide a data rollback after the selected reset; keep them stopped until the new stack has been diagnosed or accepted.
 
 - [ ] **Step 4: Verify runtime acceptance**
 
@@ -163,5 +163,5 @@ Require healthy PostgreSQL, Flowie and edge; running backend/frontend/mini/certb
 
 - [ ] **Step 5: Retire the old project containers after acceptance**
 
-Remove only the two stopped old containers after all acceptance checks pass. Keep every bind-mounted data directory unchanged.
+Remove only the two stopped old containers after all acceptance checks pass. Keep preserved Flowie assets, backend data and unrelated project data unchanged.
 

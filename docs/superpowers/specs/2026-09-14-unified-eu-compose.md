@@ -15,18 +15,18 @@ The existing HTTPS edge, certificate renewal and backend data initialization ser
 ## Runtime boundaries
 
 - Miniapp output remains native WeChat and Alipay code. The `mini` container may serve immutable `dist/weapp` and `dist/alipay` artifacts for operator retrieval, but must not claim to run either platform runtime.
-- Flowie continues to use its existing immutable EU image, PostgreSQL database, TLS configuration, plugins and state. The migration must reuse `/root/data/picimpact-dev` through a configurable absolute `FLOWIE_DATA_DIR`; it must not initialize a blank broker database over the live deployment.
+- Flowie continues to use its existing immutable EU image, TLS configuration and plugins through a configurable absolute `FLOWIE_DATA_DIR`. For this cutover, the operator selected a clean Flowie reset: delete only the existing PostgreSQL data and Flowie runtime state after the replacement stack has passed build/config validation; preserve configuration, certificates and plugins.
 - Flowie keeps host networking because its validated configuration and TLS material bind loopback ports and refer to PostgreSQL at `localhost:5432`.
-- The bridge-networked backend reaches Flowie through a host-gateway alias matching the Flowie TLS certificate hostname. It mounts only the Flowie control CA, never Flowie private keys.
+- The backend also uses host networking and binds its HTTP server to loopback. Its hosts entry resolves the Flowie certificate hostname to `127.0.0.1`, and it mounts only the Flowie control CA, never Flowie private keys. This is required because the validated Flowie listeners do not accept traffic through Docker's bridge gateway.
 - PostgreSQL is not public. Its host port remains bound to `127.0.0.1` for the host-networked Flowie process.
-- The mini artifact server is private to the Compose network and is not routed by the public edge.
+- The web frontend and mini artifact server publish loopback-only host ports. The host-networked edge proxies the frontend and backend through loopback; mini is not routed by the public edge.
 
 ## Configuration and safety
 
 - Server secrets remain in the root-only `deploy/eu/.env`; examples contain placeholders only.
 - `FLOWIE_SERVER_IMAGE` must be an immutable non-`latest` tag or digest.
 - Compose configuration validation must fail when required PostgreSQL/Flowie ownership settings are missing or unsafe.
-- The migration must stop the old `flowie-booth-dev` containers only immediately before starting their replacements, preserve the bind-mounted data, and retain a rollback path that restarts the old containers if the unified stack fails.
+- The migration must stop the old `flowie-booth-dev` containers only at the cutover boundary. The destructive reset is limited to `${FLOWIE_DATA_DIR}/postgres` and `${FLOWIE_DATA_DIR}/flowie/state`; backend data, Flowie configuration/TLS/plugins, and unrelated Docker projects remain untouched.
 
 ## Acceptance
 
