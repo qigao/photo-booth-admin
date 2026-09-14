@@ -9,6 +9,7 @@ import { root } from '../legacy-node/src/paths.js'
 const run = promisify(execFile)
 const composeFile = join(root, 'deploy/eu/docker-compose.yml')
 const exampleEnv = join(root, 'deploy/eu/.env.example')
+const postgresInitFile = join(root, 'deploy/eu/postgres-init.sql')
 
 async function composeSource() {
   return readFile(composeFile, 'utf8')
@@ -33,6 +34,14 @@ test('EU Compose source keeps Flowie on loopback host networking and gates the b
   assert.match(source, /flowie-data-init:\s*\r?\n\s+condition:\s*service_completed_successfully/)
   assert.match(source, /chown -R 10001:10001 \/state/)
   assert.match(source, /FRAME_MINIAPP_API_ORIGIN:\s*https:\/\/\$\{API_DOMAIN}/)
+})
+
+test('fresh EU PostgreSQL initializes the Flowie control schema before health succeeds', async () => {
+  const source = await composeSource()
+  const initSql = await readFile(postgresInitFile, 'utf8')
+
+  assert.match(source, /\.\/postgres-init\.sql:\/docker-entrypoint-initdb\.d\/10-flowie-control\.sql:ro/)
+  assert.match(initSql, /CREATE SCHEMA IF NOT EXISTS flowie_control AUTHORIZATION flowie_control;/)
 })
 
 test('Docker Compose resolves the executable EU service model', async (t) => {

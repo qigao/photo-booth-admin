@@ -20,6 +20,7 @@ const REQUIRED_KEYS = [
   'POSTGRES_USER',
   'POSTGRES_PASSWORD',
   'POSTGRES_PORT',
+  'PICIMPACT_DOMAIN',
   'FLOWIE_SERVER_IMAGE',
   'FLOWIE_DATA_DIR',
   'FLOWIE_CONTROL_HOSTNAME',
@@ -137,6 +138,9 @@ export function validateConfig(values) {
   }
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(values.POSTGRES_DB)) throw new ConfigError('POSTGRES_DB must be a PostgreSQL identifier')
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(values.POSTGRES_USER)) throw new ConfigError('POSTGRES_USER must be a PostgreSQL identifier')
+  if (values.POSTGRES_DB !== 'flowie_control') throw new ConfigError('POSTGRES_DB must be flowie_control for the Flowie schema bootstrap')
+  if (values.POSTGRES_USER !== 'flowie_control') throw new ConfigError('POSTGRES_USER must be flowie_control for the Flowie schema bootstrap')
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._:@~-]{0,254}$/.test(values.PICIMPACT_DOMAIN)) throw new ConfigError('PICIMPACT_DOMAIN must be a valid Flowie identifier')
   if (!posix.isAbsolute(values.FLOWIE_DATA_DIR) || values.FLOWIE_DATA_DIR === '/' || posix.normalize(values.FLOWIE_DATA_DIR) !== values.FLOWIE_DATA_DIR) {
     throw new ConfigError('FLOWIE_DATA_DIR must be a normalized absolute Unix directory below root')
   }

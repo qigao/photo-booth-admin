@@ -29,6 +29,7 @@ services:
     volumes:
       - ${FLOWIE_DATA_DIR:?set FLOWIE_DATA_DIR in deploy/eu/.env}/postgres:/var/lib/postgresql/data
       - ${FLOWIE_DATA_DIR:?set FLOWIE_DATA_DIR in deploy/eu/.env}/postgres-tls:/run/postgres-tls:ro
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/10-flowie-control.sql:ro
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
