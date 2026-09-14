@@ -44,11 +44,21 @@ func SeedDemoData(db *gorm.DB) (DemoSeedSummary, error) {
 	}
 	lastSeen := now.Add(-2 * time.Minute)
 	offlineSeen := now.Add(-3 * time.Hour)
+	eastLobbyLatitude, eastLobbyLongitude := 31.2304, 121.4737
+	eastGardenLatitude, eastGardenLongitude := 31.2352, 121.4810
+	southMallLatitude, southMallLongitude := 23.1291, 113.2644
+	southEventLatitude, southEventLongitude := 23.1375, 113.2735
 	devices := []models.Station{
-		{ID: "demo-device-east-lobby", TenantID: operators[0].ID, Name: "华东大堂拍照机", Serial: "DEMO-E-001", Type: "booth", Location: "一楼大堂", Status: "active", Group: "east-public", LastSeen: &lastSeen, CreatedAt: yesterday, UpdatedAt: now},
-		{ID: "demo-device-east-garden", TenantID: operators[0].ID, Name: "华东花园拍照机", Serial: "DEMO-E-002", Type: "booth", Location: "空中花园", Status: "active", Group: "east-public", LastSeen: &offlineSeen, CreatedAt: yesterday, UpdatedAt: now},
-		{ID: "demo-device-south-mall", TenantID: operators[1].ID, Name: "华南商场拍照机", Serial: "DEMO-S-001", Type: "booth", Location: "中庭", Status: "active", Group: "south-mall", LastSeen: &lastSeen, CreatedAt: yesterday, UpdatedAt: now},
-		{ID: "demo-device-south-event", TenantID: operators[1].ID, Name: "华南活动拍照机", Serial: "DEMO-S-002", Type: "portable", Location: "活动区", Status: "maintenance", Group: "south-event", LastSeen: &offlineSeen, CreatedAt: yesterday, UpdatedAt: now},
+		{ID: "demo-device-east-lobby", TenantID: operators[0].ID, Name: "华东大堂拍照机", Serial: "DEMO-E-001", Type: "booth", Location: "一楼大堂", Latitude: &eastLobbyLatitude, Longitude: &eastLobbyLongitude, Status: "active", Group: "east-public", LastSeen: &lastSeen, CreatedAt: yesterday, UpdatedAt: now},
+		{ID: "demo-device-east-garden", TenantID: operators[0].ID, Name: "华东花园拍照机", Serial: "DEMO-E-002", Type: "booth", Location: "空中花园", Latitude: &eastGardenLatitude, Longitude: &eastGardenLongitude, Status: "active", Group: "east-public", LastSeen: &offlineSeen, CreatedAt: yesterday, UpdatedAt: now},
+		{ID: "demo-device-south-mall", TenantID: operators[1].ID, Name: "华南商场拍照机", Serial: "DEMO-S-001", Type: "booth", Location: "中庭", Latitude: &southMallLatitude, Longitude: &southMallLongitude, Status: "active", Group: "south-mall", LastSeen: &lastSeen, CreatedAt: yesterday, UpdatedAt: now},
+		{ID: "demo-device-south-event", TenantID: operators[1].ID, Name: "华南活动拍照机", Serial: "DEMO-S-002", Type: "portable", Location: "活动区", Latitude: &southEventLatitude, Longitude: &southEventLongitude, Status: "maintenance", Group: "south-event", LastSeen: &offlineSeen, CreatedAt: yesterday, UpdatedAt: now},
+	}
+	deviceRecords := []models.DeviceRecord{
+		{ID: "demo-device-record-east-lobby", TenantID: operators[0].ID, DeviceID: devices[0].ID, Topic: "devices/demo-device-east-lobby/runtime", EventID: "demo-event-east-lobby-ready", Schema: "device.runtime.v1", Kind: "status", Source: "device", Category: "runtime", EventType: "device.ready", Status: models.DeviceRecordStatusAccepted, Payload: datatypes.JSON(`{"status":"ready","message":"设备在线，等待拍摄"}`), CreatedAt: lastSeen, UpdatedAt: lastSeen},
+		{ID: "demo-device-record-east-garden", TenantID: operators[0].ID, DeviceID: devices[1].ID, Topic: "devices/demo-device-east-garden/runtime", EventID: "demo-event-east-garden-offline", Schema: "device.runtime.v1", Kind: "status", Source: "device", Category: "network", EventType: "device.offline", Status: models.DeviceRecordStatusAccepted, Payload: datatypes.JSON(`{"status":"offline","message":"设备离线，等待网络恢复"}`), CreatedAt: offlineSeen, UpdatedAt: offlineSeen},
+		{ID: "demo-device-record-south-mall", TenantID: operators[1].ID, DeviceID: devices[2].ID, Topic: "devices/demo-device-south-mall/runtime", EventID: "demo-event-south-mall-ready", Schema: "device.runtime.v1", Kind: "status", Source: "device", Category: "runtime", EventType: "device.ready", Status: models.DeviceRecordStatusAccepted, Payload: datatypes.JSON(`{"status":"ready","message":"设备在线，打印服务正常"}`), CreatedAt: lastSeen, UpdatedAt: lastSeen},
+		{ID: "demo-device-record-south-event", TenantID: operators[1].ID, DeviceID: devices[3].ID, Topic: "devices/demo-device-south-event/runtime", EventID: "demo-event-south-event-error", Schema: "device.runtime.v1", Kind: "status", Source: "device", Category: "printer", EventType: "printer.error", Status: models.DeviceRecordStatusAccepted, Payload: datatypes.JSON(`{"status":"error","message":"打印机故障，需要现场处理"}`), CreatedAt: offlineSeen, UpdatedAt: offlineSeen},
 	}
 	payments := make([]models.Payment, 0, 8)
 	orders := make([]models.PrintOrder, 0, 8)
@@ -112,7 +122,7 @@ func SeedDemoData(db *gorm.DB) (DemoSeedSummary, error) {
 	}
 
 	err := db.Transaction(func(tx *gorm.DB) error {
-		for _, records := range []any{&operators, &users, &devices, &payments, &orders, &alerts, &tickets, &serviceRequests, &profiles, &inventories, &loads, &auditLogs, &drafts, &policies} {
+		for _, records := range []any{&operators, &users, &devices, &deviceRecords, &payments, &orders, &alerts, &tickets, &serviceRequests, &profiles, &inventories, &loads, &auditLogs, &drafts, &policies} {
 			if err := tx.Omit(clause.Associations).Clauses(clause.OnConflict{UpdateAll: true}).Create(records).Error; err != nil {
 				return err
 			}

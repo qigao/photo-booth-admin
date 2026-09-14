@@ -22,6 +22,20 @@ export type Station = {
   }>
 }
 
+export type StationStatus = { label: string; tone: 'online' | 'offline' | 'fault' | 'unknown' }
+
+export type StationActivityRecord = {
+  id: string
+  deviceId: string
+  stationName: string
+  location: string
+  message: string
+  observedAt: number | null
+  status: StationStatus
+}
+
+type RuntimeMessage = { id?: string; type?: string; deviceId?: string; message: string; at?: number }
+
 /**
  * Builds the explicit dealer scope used by platform-admin station screens.
  * Ordinary dealer sessions remain bound to their session tenant and therefore
@@ -98,7 +112,19 @@ export function locationMarkers(stations: Station[]): LocationMarker[] {
   })
 }
 
-export function stationStatus(station: Station): { label: string; tone: 'online' | 'offline' | 'fault' | 'unknown' } {
+export function stationStatus(station: Station, liveMessage?: Pick<RuntimeMessage, 'type' | 'message'>): StationStatus {
+  const runtimeState = [
+    liveMessage?.type,
+    liveMessage?.message,
+    station.mqttStatus?.category,
+    station.mqttStatus?.eventType,
+    station.mqttStatus?.status,
+    station.mqttStatus?.message,
+  ].filter(Boolean).join(' ').toLowerCase()
+  if (/(?:offline|disconnected|disconnect|离线|断开|失联|超时)/i.test(runtimeState)) return { label: '离线', tone: 'offline' }
+  if (/(?:error|fault|failed|failure|alarm|maintenance|故障|错误|失败|异常|告警|维护)/i.test(runtimeState)) return { label: '故障', tone: 'fault' }
+  if (/(?:online|ready|heartbeat|connected|healthy|在线|就绪|心跳|正常)/i.test(runtimeState)) return { label: '在线', tone: 'online' }
+
   switch (station.status?.trim().toLowerCase()) {
     case 'online':
     case 'ready':
@@ -111,4 +137,35 @@ export function stationStatus(station: Station): { label: string; tone: 'online'
     default:
       return { label: station.last_seen ? '运行中' : '未连接', tone: 'unknown' }
   }
+}
+
+export function stationActivityRecords(stations: Station[], events: RuntimeMessage[]): StationActivityRecord[] {
+  return stations.map(station => {
+    const liveMessage = events
+      .filter(event => event.deviceId === station.id)
+      .reduce<RuntimeMessage | undefined>((latest, event) => !latest || (event.at ?? 0) >= (latest.at ?? 0) ? event : latest, undefined)
+    const persisted = station.mqttStatus
+    const persistedObservedAt = persisted ? Date.parse(persisted.observedAt) : Number.NaN
+    const useLiveMessage = liveMessage && (Number.isNaN(persistedObservedAt) || (liveMessage.at ?? 0) >= persistedObservedAt)
+    if (useLiveMessage) {
+      return {
+        id: liveMessage.id || `live:${station.id}:${liveMessage.at ?? 0}`,
+        deviceId: station.id,
+        stationName: station.name,
+        location: station.location?.trim() || '未设置位置',
+        message: liveMessage.message,
+        observedAt: typeof liveMessage.at === 'number' ? liveMessage.at : null,
+        status: stationStatus(station, liveMessage),
+      }
+    }
+    return {
+      id: persisted ? `mqtt:${station.id}:${persisted.observedAt}` : `mqtt:${station.id}:none`,
+      deviceId: station.id,
+      stationName: station.name,
+      location: station.location?.trim() || '未设置位置',
+      message: persisted?.message || '暂无 MQTT 状态消息',
+      observedAt: Number.isNaN(persistedObservedAt) ? null : persistedObservedAt,
+      status: stationStatus(station),
+    }
+  }).sort((left, right) => (right.observedAt ?? -1) - (left.observedAt ?? -1))
 }

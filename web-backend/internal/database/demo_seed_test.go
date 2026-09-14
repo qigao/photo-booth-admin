@@ -15,7 +15,7 @@ func TestSeedDemoDataIsIdempotentAndCoversAdminLists(t *testing.T) {
 		&models.PrintOrder{}, &models.OperationAlert{}, &models.OperationTicket{},
 		&models.ServiceRequest{}, &models.SupplyProfile{}, &models.SupplyInventory{},
 		&models.SupplyLoad{}, &models.AuditLog{}, &models.ConfigurationDraft{},
-		&models.PhotoRetentionPolicy{},
+		&models.PhotoRetentionPolicy{}, &models.DeviceRecord{},
 	))
 
 	first, err := SeedDemoData(db)
@@ -34,4 +34,18 @@ func TestSeedDemoDataIsIdempotentAndCoversAdminLists(t *testing.T) {
 	require.EqualValues(t, 4, stations)
 	require.EqualValues(t, 8, orders)
 	require.EqualValues(t, 6, auditLogs)
+
+	var seededStations []models.Station
+	require.NoError(t, db.Where("id LIKE ?", "demo-device-%").Order("id").Find(&seededStations).Error)
+	require.Len(t, seededStations, 4)
+	for _, station := range seededStations {
+		require.NotNil(t, station.Latitude, "seeded station %s must appear on the map", station.ID)
+		require.NotNil(t, station.Longitude, "seeded station %s must appear on the map", station.ID)
+		require.InDelta(t, 0, *station.Latitude, 90)
+		require.InDelta(t, 0, *station.Longitude, 180)
+	}
+
+	var deviceRecords int64
+	require.NoError(t, db.Model(&models.DeviceRecord{}).Where("id LIKE ?", "demo-device-record-%").Count(&deviceRecords).Error)
+	require.EqualValues(t, 4, deviceRecords)
 }

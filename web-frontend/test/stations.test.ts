@@ -51,6 +51,47 @@ test('maps station runtime states to labels without overstating active configura
   assert.deepEqual(stationStatus(base), { label: '未连接', tone: 'unknown' })
 })
 
+test('uses the latest MQTT message to distinguish ready, offline, and fault map markers', () => {
+  const base: Station = { id: 'station-1', name: 'Lobby', status: 'active', last_seen: '2026-09-14T03:00:00Z' }
+  assert.deepEqual(stationStatus({ ...base, mqttStatus: { category: 'runtime', eventType: 'device.ready', status: 'ready', message: '设备就绪', observedAt: '2026-09-14T03:00:00Z' } }), { label: '在线', tone: 'online' })
+  assert.deepEqual(stationStatus({ ...base, mqttStatus: { category: 'runtime', eventType: 'device.offline', status: 'offline', message: '设备已离线', observedAt: '2026-09-14T03:00:00Z' } }), { label: '离线', tone: 'offline' })
+  assert.deepEqual(stationStatus({ ...base, mqttStatus: { category: 'printer', eventType: 'printer.error', status: 'error', message: '打印机故障', observedAt: '2026-09-14T03:00:00Z' } }), { label: '故障', tone: 'fault' })
+  assert.deepEqual(stationStatus(base, { type: 'device.runtime', message: '网络断开，设备离线' }), { label: '离线', tone: 'offline' })
+})
+
+test('builds latest device message records in reverse chronological order', async () => {
+  const stationModule = await import('../src/stations')
+  const stationActivityRecords = (stationModule as Record<string, unknown>).stationActivityRecords
+  if (typeof stationActivityRecords !== 'function') assert.fail('stationActivityRecords is not implemented')
+
+  const records = stationActivityRecords([
+    { id: 'station-a', name: 'A', location: 'Lobby', mqttStatus: { category: 'runtime', eventType: 'device.ready', status: 'ready', message: 'A ready', observedAt: '2026-09-14T03:00:00Z' } },
+    { id: 'station-b', name: 'B', location: 'Garden', mqttStatus: { category: 'runtime', eventType: 'device.offline', status: 'offline', message: 'B offline', observedAt: '2026-09-14T04:00:00Z' } },
+  ], [
+    { id: 'live-a', type: 'device.runtime', deviceId: 'station-a', message: 'A camera error', at: Date.parse('2026-09-14T05:00:00Z') },
+    { id: 'other', type: 'device.runtime', deviceId: 'not-on-map', message: 'ignore', at: Date.parse('2026-09-14T06:00:00Z') },
+  ])
+
+  assert.deepEqual(records, [
+    { id: 'live-a', deviceId: 'station-a', stationName: 'A', location: 'Lobby', message: 'A camera error', observedAt: Date.parse('2026-09-14T05:00:00Z'), status: { label: '故障', tone: 'fault' } },
+    { id: 'mqtt:station-b:2026-09-14T04:00:00Z', deviceId: 'station-b', stationName: 'B', location: 'Garden', message: 'B offline', observedAt: Date.parse('2026-09-14T04:00:00Z'), status: { label: '离线', tone: 'offline' } },
+  ])
+})
+
+test('does not replace a newer persisted MQTT record with an older socket message', async () => {
+  const stationModule = await import('../src/stations')
+  const stationActivityRecords = stationModule.stationActivityRecords
+  const records = stationActivityRecords([{
+    id: 'station-a', name: 'A',
+    mqttStatus: { category: 'runtime', eventType: 'device.ready', status: 'ready', message: 'new persisted state', observedAt: '2026-09-14T05:00:00Z' },
+  }], [{
+    id: 'old-live', type: 'device.runtime', deviceId: 'station-a', message: 'old socket state', at: Date.parse('2026-09-14T04:00:00Z'),
+  }])
+
+  assert.equal(records[0].message, 'new persisted state')
+  assert.equal(records[0].id, 'mqtt:station-a:2026-09-14T05:00:00Z')
+})
+
 test('exposes only Go-supported station commands with an explicit payload envelope', () => {
   assert.deepEqual(stationCommands.map(command => command.type), ['status_app', 'restart_app'])
   assert.deepEqual(createStationCommand('restart_app'), { type: 'restart_app', payload: {} })
