@@ -200,7 +200,7 @@ export function App() {
 
       {route === 'service' && <ServicePage client={client} canRead={canReadService} canManage={canManageService} onOpenTicket={ticketId => navigate(`/operations?ticket=${encodeURIComponent(ticketId)}`)} />}
 
-      {route === 'photo-delivery' && <PhotoDeliveryPage client={client} canRead={canReadPhotoDelivery} canManage={canManagePhotoDelivery} />}
+      {route === 'photo-delivery' && <PhotoDeliveryPage client={client} canRead={canReadPhotoDelivery} canManage={canManagePhotoDelivery} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'supplies' && <SuppliesPage client={client} canRead={canReadSupplies} canManage={canManageSupplies} isPlatformAdmin={user?.role === 'super_admin'} deviceId={supplyDeviceId || undefined} />}
 
