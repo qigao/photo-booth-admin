@@ -73,7 +73,7 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
     client.get<unknown>('/api/v1/operator/distributors').then(response => {
       const values = normalizeOperatorsResponse(response)
       setOperators(values)
-      setOperatorId(current => current && values.some(item => item.id === current) ? current : values[0]?.id ?? '')
+      setOperatorId(current => current && values.some(item => item.id === current) ? current : '')
     }).catch(cause => {
       setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用，请稍后重试')
     }).finally(() => setOperatorLoading(false))
@@ -199,7 +199,7 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
 
   return <section className="page-panel" aria-labelledby="orders-title" aria-busy={loading || operatorLoading}>
     <div className="section-heading"><div><p className="eyebrow">ORDERS</p><h2 id="orders-title">订单</h2>{(effectiveScope.locationId || effectiveScope.startAt || effectiveScope.endAt || effectiveScope.currency || effectiveScope.source) && <p className="small-note">当前列表沿用经营分析的门店、周期、币种和来源范围。</p>}</div><span>共 {orders.total} 条</span></div>
-    {isPlatformAdmin && <label className="configuration-scope" htmlFor="orders-operator">运营商<select id="orders-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setOrders(current => ({ ...current, page: 1, orders: [] })); setDetail(null) }} disabled={operatorLoading} required><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
+    {isPlatformAdmin && <label className="configuration-scope" htmlFor="orders-operator">查看运营商数据<select id="orders-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setOrders(current => ({ ...current, page: 1, orders: [] })); setDetail(null) }} disabled={operatorLoading} required><option value="">请选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
     {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看订单和退款记录。</p> : <>
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="order-toolbar"><label htmlFor="order-status">状态</label><select id="order-status" value={status} onChange={event => { setStatus(event.target.value); setOrders(current => ({ ...current, page: 1 })) }}>{statuses.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}</select></div>

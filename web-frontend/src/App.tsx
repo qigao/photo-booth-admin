@@ -25,7 +25,7 @@ import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedF
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
 import { UsersPage } from './UsersPage'
-import { usernameFromStoredIdentifier } from './users'
+import { userRole, usernameFromStoredIdentifier } from './users'
 import { OperatorsPage } from './OperatorsPage'
 import { LocationsPage, StationMap } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
@@ -178,6 +178,9 @@ export function App() {
   const canReadSettlements = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
   const displayUsername = usernameFromStoredIdentifier(user?.username ?? user?.email ?? '')
+  const isPlatformAdmin = user?.role === 'super_admin'
+  const workspaceName = isPlatformAdmin ? '平台管理中心' : (displayUsername || 'Frame Admin')
+  const workspaceKind = isPlatformAdmin ? 'Platform workspace' : 'Operator workspace'
   const devicePathId = nestedDeviceId(window.location.pathname)
   const printSettingsDeviceId = route === 'customer-print-settings' ? devicePathId : ''
   const deviceDetailId = route === 'devices' ? devicePathId : ''
@@ -210,12 +213,12 @@ export function App() {
     <div className="admin-frame">
       <aside className={`sidebar${navigationOpen ? ' nav-open' : ''}`} aria-label="管理后台导航">
         <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></a>
-        <button className="workspace-switcher" type="button" onClick={() => navigate('/')}><span className="workspace-icon">F</span><span><strong>{displayUsername || 'Frame Admin'}</strong><small>Workspace</small></span><span className="workspace-tag">切换</span></button>
+        <button className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></button>
         <span className="nav-label">WORKSPACE</span>
         <nav id="admin-navigation" className="side-nav" aria-label="主导航">
           {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
         </nav>
-        <div className="sidebar-bottom"><div className="studio-note"><span className="note-star" aria-hidden="true">✳</span><h2>Good times, captured.</h2><p>你的下一场精彩活动<br />从这里开始。</p></div><div className="profile"><span className="studio-avatar">{(displayUsername.slice(0, 2) || 'FS').toUpperCase()}</span><div><strong>{displayUsername || '未登录'}</strong><small>{user?.role ?? 'Visitor'}</small></div></div></div>
+        <div className="sidebar-bottom"><div className="studio-note"><span className="note-star" aria-hidden="true">✳</span><h2>{isPlatformAdmin ? '平台治理工作区' : '运营商工作区'}</h2><p>{isPlatformAdmin ? '跨运营商查看与治理；选择运营商只改变数据范围。' : '设备、订单与服务任务集中处理。'}</p></div><div className="profile"><span className="studio-avatar">{(displayUsername.slice(0, 2) || 'FS').toUpperCase()}</span><div><strong>{displayUsername || '未登录'}</strong><small>{user?.role ? userRole({ role: user.role }) : '访客'}</small></div></div></div>
       </aside>
       <div className="content-frame">
         <header className="topbar">
@@ -224,7 +227,7 @@ export function App() {
         </header>
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
-      <AdminPageHeader title={pageTitle} description={`你好，${displayUsername || '管理员'}。查看并处理当前工作区的${pageTitle}任务。`} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} onRefresh={() => void loadSession()} refreshing={loading} />
+      <AdminPageHeader title={pageTitle} description={isPlatformAdmin ? `你好，${displayUsername || '平台管理员'}。你正在平台管理中心查看跨运营商的${pageTitle}；运营商选择仅作为数据范围。` : `你好，${displayUsername || '管理员'}。查看并处理当前运营商工作区的${pageTitle}任务。`} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} onRefresh={() => void loadSession()} refreshing={loading} />
 
       {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 

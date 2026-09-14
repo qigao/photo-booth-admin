@@ -49,6 +49,16 @@ const suppliesReview = {
   workspace: { devices: { total: 1, page: 1, page_size: 25, pages: 1 }, stock: { total: 0, page: 1, page_size: 25, pages: 0 }, history: { total: 0, page: 1, page_size: 25, pages: 0 }, models: { total: 0, page: 1, page_size: 25, pages: 0 } },
 }
 
+const photoDeliveryReview = {
+  collections: [{ order_id: 'order-demo-1', device_id: 'station-1', station_name: '大堂拍照机', location: '一楼大堂', source: 'device', order_status: 'paid', collection_state: 'available', photo_count: 4, available_photos: 4, retention_status: 'retained', retention_due_at: '2026-10-14T04:00:00Z', retention_held: false }],
+  total: 1, page: 1, page_size: 50, contract_note: '演示照片集合',
+}
+
+const auditReview = {
+  logs: [{ id: 'audit-1', user_id: 'platform-1', user_email: 'platform_review', action: 'operator.inspect', resource: 'operator-1', status: 'success', created_at: '2026-09-14T04:00:00Z' }],
+  total: 1, page: 1, page_size: 20,
+}
+
 function responseFor(pathname, role) {
   if (pathname.endsWith('/auth/me')) return { id: `${role}-1`, username: `${role}_review`, role, operator_id: role === 'super_admin' ? '' : 'operator-1' }
   if (pathname.endsWith('/operator/distributors')) return { operators: [{ id: 'operator-1', name: '演示运营商', slug: 'demo', region_id: 'cn-east', group_id: 'default', subscription_status: 'active', billing_plan: 'starter', user_count: 2, station_count: 0 }] }
@@ -60,6 +70,10 @@ function responseFor(pathname, role) {
   if (pathname.endsWith('/operator/settlements')) return settlementReview
   if (pathname.endsWith('/operator/service')) return serviceReview
   if (pathname.endsWith('/operator/supplies')) return suppliesReview
+  if (pathname.endsWith('/operator/photo-delivery/policy')) return { operator_id: 'operator-1', revision: 3, claim_ttl_seconds: 86400, signed_ttl_seconds: 60, retention_days: 30, updated_by: 'admin-1' }
+  if (pathname.endsWith('/operator/photo-delivery')) return photoDeliveryReview
+  if (pathname.endsWith('/operator/settings')) return { id: 'operator-1', name: '演示运营商', description: '界面评审数据', site_title: '演示影像站', brand_color: '#2f5d50', logo_url: '', favicon_url: '', support_email: 'support@example.test', website_url: 'https://example.test' }
+  if (pathname.endsWith('/security/audit')) return auditReview
   if (pathname.endsWith('/auth/all-users')) return { users: [{ id: 'admin-1', username: 'admin_review', role: 'admin', operator_id: 'operator-1', created_at: '2026-09-14T04:00:00Z' }] }
   if (pathname.endsWith('/auth/dealer-overview')) return overview
   if (pathname.endsWith('/operator/operations/notifications')) return { notifications: [], total: 0, page: 1, page_size: 20, unread: 0 }
@@ -144,6 +158,11 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/platform', { width: 1440, height: 1000 })
+    assert.equal(await page.locator('.workspace-switcher strong').textContent(), '平台管理中心')
+    assert.match(await page.locator('.page-intro').textContent(), /运营商选择仅作为数据范围/)
+    const navColors = await page.locator('.side-nav a').evaluateAll(links => ({ normal: getComputedStyle(links[0]).color, activeBackground: getComputedStyle(links.find(link => link.matches('[aria-current="page"]'))).backgroundColor, sidebar: getComputedStyle(document.querySelector('.sidebar')).backgroundColor }))
+    assert.notEqual(navColors.normal, navColors.sidebar, 'navigation text must remain distinct from the sidebar background')
+    assert.notEqual(navColors.activeBackground, navColors.sidebar, 'active navigation must have a distinct surface')
     const trigger = page.getByRole('button', { name: '创建运营商' })
     await trigger.click()
     const dialog = page.getByRole('dialog', { name: '创建运营商' })
@@ -187,6 +206,7 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/operations', { width: 1440, height: 900 })
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
     const operationTabs = page.getByRole('tablist', { name: '运维工作区' })
     await operationTabs.waitFor()
     const ticketTab = operationTabs.getByRole('tab', { name: '工单', exact: true })
@@ -230,6 +250,7 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/operations', { width: 320, height: 800 })
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
     const trigger = page.getByRole('button', { name: '创建工单', exact: true })
     await trigger.click()
     await assertMobileModal(page, '创建工单')
@@ -241,6 +262,12 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/configuration', { width: 1440, height: 900 })
+    const configurationTabs = page.getByRole('tablist', { name: '配置工作区' })
+    await configurationTabs.waitFor()
+    assert.deepEqual(await configurationTabs.getByRole('tab').allTextContents(), ['配置草稿', '设备下发', '版本记录', '支付与定价'])
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByText('初始配置').waitFor()
+    await page.screenshot({ path: join(outputDir, 'configuration-tabs.png'), fullPage: true })
     const trigger = page.getByRole('button', { name: '新建草稿', exact: true })
     await page.route('**/api/v1/operator/configuration/drafts', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '模拟草稿保存失败' }) }))
     await trigger.click()
@@ -265,11 +292,15 @@ try {
     await previewDialog.getByRole('button', { name: '确认发布' }).click()
     await previewDialog.waitFor({ state: 'detached' })
     assert.equal(await previewTrigger.evaluate(element => element === document.activeElement), true)
+    await configurationTabs.getByRole('tab', { name: /设备下发/ }).click()
+    assert.equal(await page.getByRole('tabpanel', { name: '设备下发' }).isVisible(), true)
+    assert.equal(await page.getByRole('tabpanel', { name: '配置草稿' }).count(), 0)
     await context.close()
   }
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/configuration', { width: 320, height: 800 })
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
     const draftTrigger = page.getByRole('button', { name: '新建草稿', exact: true })
     await draftTrigger.click()
     await assertMobileModal(page, '新建配置草稿')
@@ -282,7 +313,58 @@ try {
   }
 
   {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/photo-delivery', { width: 1024, height: 768 })
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    const policyTrigger = page.getByRole('button', { name: '编辑保留策略', exact: true })
+    assert.equal(await page.locator('form.photo-retention-policy').count(), 0)
+    await policyTrigger.click()
+    const policyDialog = await assertWorkspaceModal(page, '照片保留策略')
+    assert.equal(await policyDialog.getByLabel('保留天数（留空表示永久保留）').inputValue(), '30')
+    await page.screenshot({ path: join(outputDir, 'photo-policy-modal.png'), fullPage: false })
+    await page.keyboard.press('Escape')
+    assert.equal(await policyTrigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/audit', { width: 1440, height: 900 })
+    const filters = page.locator('details.audit-filter-disclosure')
+    assert.equal(await filters.getAttribute('open'), null)
+    assert.ok((await page.locator('.compact-page-heading').boundingBox()).height < 80, 'audit heading must remain compact')
+    await filters.locator('summary').click()
+    assert.equal(await filters.getAttribute('open'), '')
+    const detailTrigger = page.getByRole('button', { name: '查看详情' })
+    await detailTrigger.click()
+    await assertWorkspaceModal(page, '审计记录详情')
+    await page.screenshot({ path: join(outputDir, 'audit-detail-modal.png'), fullPage: false })
+    await page.keyboard.press('Escape')
+    assert.equal(await detailTrigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/settings', { width: 320, height: 800 })
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByText('演示影像站').waitFor()
+    const settingsTrigger = page.getByRole('button', { name: '编辑设置', exact: true })
+    await settingsTrigger.click()
+    await assertMobileModal(page, '编辑运营商设置')
+    assert.equal(await page.getByLabel('运营商名称').inputValue(), '演示运营商')
+    await page.keyboard.press('Escape')
+    assert.equal(await settingsTrigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  for (const width of [320, 768, 1024, 1440]) {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/audit', { width, height: 800 })
+    const widths = await page.evaluate(() => { const scroll = document.querySelector('.table-scroll'); const panel = document.querySelector('.page-panel'); return { scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, scrollContainer: scroll ? { width: Math.round(scroll.getBoundingClientRect().width), overflow: getComputedStyle(scroll).overflowX, maxWidth: getComputedStyle(scroll).maxWidth } : null, panel: panel ? { width: Math.round(panel.getBoundingClientRect().width), overflow: getComputedStyle(panel).overflow } : null, overflow: [...document.querySelectorAll('body *')].map(element => { const rect = element.getBoundingClientRect(); return { tag: element.tagName, className: element.className, left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) } }).filter(item => item.left < 0 || item.right > document.documentElement.clientWidth).slice(0, 10) } })
+    assert.ok(widths.scroll <= widths.client, `${width}px audit overflow: ${JSON.stringify(widths)}`)
+    await context.close()
+  }
+
+  {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/settlements', { width: 1440, height: 900 })
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
     const trigger = page.getByRole('button', { name: '创建账单', exact: true })
     assert.equal(await trigger.count(), 1, 'settlements must expose a create-bill task launcher')
     await page.route('**/api/v1/operator/settlements/bills*', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '模拟账单创建失败' }) }))
@@ -315,6 +397,7 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/settlements', { width: 320, height: 800 })
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
     for (const [triggerName, dialogName] of [['创建账单', '创建结算账单'], ['结算规则', '结算规则'], ['新建差异案件', '新建差异案件']]) {
       const trigger = page.getByRole('button', { name: triggerName, exact: true })
       await trigger.click()
@@ -327,6 +410,7 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/service', { width: 1440, height: 900 })
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
     const serviceTabs = page.getByRole('tablist', { name: '服务工作区' })
     await serviceTabs.waitFor()
     const requestTab = serviceTabs.getByRole('tab', { name: '补给申请', exact: true })
@@ -344,6 +428,7 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/supplies', { width: 1440, height: 900 })
+    await page.getByLabel('查看运营商数据').selectOption('operator-1')
     const suppliesTabs = page.getByRole('tablist', { name: '耗材工作区' })
     await suppliesTabs.waitFor()
     const deviceTab = suppliesTabs.getByRole('tab', { name: '设备', exact: true })

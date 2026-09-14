@@ -56,7 +56,7 @@ export function ServicePage({ client, canRead, canManage, isPlatformAdmin, onOpe
       if (cancelled) return
       const values = normalizeOperatorsResponse(response)
       setOperators(values)
-      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : values[0]?.id ?? '')
+      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : '')
     }).catch(cause => { if (!cancelled) setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用，请稍后重试') }).finally(() => { if (!cancelled) setOperatorLoading(false) })
     return () => { cancelled = true }
   }, [canRead, client, helpPath, isPlatformAdmin])
@@ -151,7 +151,7 @@ export function ServicePage({ client, canRead, canManage, isPlatformAdmin, onOpe
   return <section className="page-panel service-page" aria-labelledby="service-title" aria-busy={loading || operatorLoading || saving}>
     <header className="page-heading"><div><p className="eyebrow">SERVICE CENTER</p><h2 id="service-title">服务中心</h2><p className="page-description">记录设备保修、服务联系人和耗材补给申请。</p></div><div className="page-intro-actions"><a className="secondary-button" href={`/service/help?source=${source}${operatorLinkSuffix}`}>服务说明</a><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</button>{canManage && <button ref={requestModal.triggerRef} type="button" className="primary-button" onClick={() => setRequestOpen(true)}>新建补给申请</button>}</div></header>
     {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}
-    {isPlatformAdmin && <label className="configuration-scope" htmlFor="service-operator">运营商<select id="service-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setLocation(''); setData(emptyData); setWarrantyDevice(null); setDetailDevice(null); setDetailData(null); setRequestLinkTarget(null) }} disabled={operatorLoading} required><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
+    {isPlatformAdmin && <label className="configuration-scope" htmlFor="service-operator">查看运营商数据<select id="service-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setLocation(''); setData(emptyData); setWarrantyDevice(null); setDetailDevice(null); setDetailData(null); setRequestLinkTarget(null) }} disabled={operatorLoading} required><option value="">请选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
     {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看服务记录。</p> : <>
     <div className="service-toolbar"><label htmlFor="service-source">记录来源<select id="service-source" value={source} onChange={event => { setSource(event.target.value as 'device' | 'simulation'); setLocation('') }}><option value="device">实体设备</option><option value="simulation">模拟设备</option></select></label><label htmlFor="service-location">位置<select id="service-location" value={location} onChange={event => setLocation(event.target.value)}><option value="">全部可见位置</option>{locations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label></div>
     {loading ? <div className="order-card skeleton" aria-label="正在加载服务记录" /> : <>

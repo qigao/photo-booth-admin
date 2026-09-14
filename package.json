@@ -27,6 +27,7 @@
     "device:simulate": "tsx legacy-node/src/simulator.ts",
     "analytics:demo": "tsx legacy-node/src/analytics-demo.ts",
     "orders:simulate": "tsx legacy-node/src/order-demo.ts",
+    "demo:seed": "go run -C web-backend ./cmd/seed-demo --confirm-demo-data",
     "deploy:validate": "node deploy/eu/validate-config.mjs --config-file deploy/eu/.env",
     "deploy:smoke": "node deploy/eu/smoke.mjs --backend-url http://127.0.0.1:8081 --frontend-url http://127.0.0.1:4173",
     "miniapp:verify": "npm --prefix miniapp run typecheck && npm --prefix miniapp test && npm --prefix miniapp run build:weapp && npm --prefix miniapp run build:alipay && node miniapp/check-artifacts.mjs --root miniapp/dist",

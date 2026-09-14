@@ -72,7 +72,7 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, in
     client.get<unknown>('/api/v1/operator/distributors').then(response => {
       const values = normalizeOperatorsResponse(response)
       setOperators(values)
-      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : values[0]?.id ?? '')
+      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : '')
     }).catch(cause => setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用')).finally(() => setOperatorLoading(false))
   }, [canRead, client, isPlatformAdmin])
 
@@ -171,7 +171,7 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, in
   return <section className="page-panel operations-page" aria-labelledby="operations-title" aria-busy={loading || saving}>
     <header className="page-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="operations-title">告警与工单</h2><p className="page-description">调查设备故障，并跟踪负责处理的成员。关闭工单不会改变设备硬件状态。</p></div><div className="page-intro-actions"><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</button>{canManage && <button ref={createModal.triggerRef} type="button" className="primary-button" onClick={() => setCreateOpen(true)}>创建工单</button>}</div></header>
     {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}
-    <div className="operation-toolbar">{isPlatformAdmin && <label htmlFor="operation-operator">运营商<select id="operation-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setLocation(''); setSettingsLocation(''); setTicketDetail(null) }} required><option value="">选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}<label htmlFor="operation-location">位置<select id="operation-location" value={location} onChange={event => { setLocation(event.target.value) }}><option value="">全部可见位置</option>{locations.map(value => <option value={value} key={value}>{value}</option>)}</select></label></div>
+    <div className="operation-toolbar">{isPlatformAdmin && <label htmlFor="operation-operator">查看运营商数据<select id="operation-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setLocation(''); setSettingsLocation(''); setTicketDetail(null) }} required><option value="">选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}<label htmlFor="operation-location">位置<select id="operation-location" value={location} onChange={event => { setLocation(event.target.value) }}><option value="">全部可见位置</option>{locations.map(value => <option value={value} key={value}>{value}</option>)}</select></label></div>
     {operatorLoading || loading ? <div className="order-card skeleton" aria-label="正在加载运维数据" /> : isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看告警、工单和时序策略。</p> : <>
       <WorkspaceTabs id="operations" label="运维工作区" active={view} onChange={setView} tabs={[
         { id: 'tickets', label: '工单', count: data.tickets.length },

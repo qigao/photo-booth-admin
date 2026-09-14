@@ -35,7 +35,7 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, onCommand }: D
       if (cancelled) return
       const values = normalizeOperatorsResponse(response)
       setOperators(values)
-      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : values[0]?.id ?? '')
+      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : '')
     }).catch(cause => { if (!cancelled) setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用，请稍后重试') }).finally(() => { if (!cancelled) setOperatorLoading(false) })
     return () => { cancelled = true }
   }, [client, isPlatformAdmin])
@@ -91,7 +91,7 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, onCommand }: D
   const deviceLink = (deviceId: string, suffix = '') => `/devices/${encodeURIComponent(deviceId)}${suffix}${isPlatformAdmin && operatorId ? `?operator_id=${encodeURIComponent(operatorId)}` : ''}`
   return <section className="page-panel devices-page" aria-labelledby="devices-title" aria-busy={loading || operatorLoading}>
     <header className="page-heading"><div><p className="eyebrow">设备运行</p><h2 id="devices-title">设备</h2><p className="page-description">按门店查看实体拍照设备、在线状态和诊断信息。</p></div>{canManage && <button ref={registrationModal.triggerRef} className="primary-button" type="button" onClick={() => { setRegisterError(''); setRegisterOpen(true) }}>注册设备</button>}</header>
-    {isPlatformAdmin && <label className="configuration-scope" htmlFor="devices-operator">运营商<select id="devices-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setDevices([]); setRegisterOpen(false) }} disabled={operatorLoading} required><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
+    {isPlatformAdmin && <label className="configuration-scope" htmlFor="devices-operator">查看运营商数据<select id="devices-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setDevices([]); setRegisterOpen(false) }} disabled={operatorLoading} required><option value="">请选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
     <p className="inline-info">打开设备可查看实时状态与诊断信息；设备列表每 10 秒自动刷新。</p>
     <div className="device-filters" role="search">
       <label className="sr-only" htmlFor="device-search">搜索设备</label><input id="device-search" className="filter-input" type="search" placeholder="搜索名称、序列号或型号…" value={filters.q} onChange={event => setFilters(current => ({ ...current, q: event.target.value }))} />

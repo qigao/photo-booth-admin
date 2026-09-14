@@ -6,6 +6,27 @@ This directory is the independently deployable Go backend for the admin web fron
 
 Use disposable database/storage locations and provide secrets through the shell or a local secret manager. Do not copy the reference `.env`, database files, uploads, caches, or binaries into this package. First platform-admin bootstrap is disabled unless `FRAME_BOOTSTRAP_ADMIN_USERNAME` and `FRAME_BOOTSTRAP_ADMIN_PASSWORD` are explicitly set; optional development operator seeding separately requires `FRAME_DEV_SEED_USERNAME` and `FRAME_DEV_SEED_PASSWORD`. The repository contains no default account credentials.
 
+To populate list, detail, configuration, operations, service, supplies, finance,
+and audit views with deterministic review data, point `DATABASE_URL` at an
+already migrated non-production database and run:
+
+```powershell
+npm run demo:seed
+```
+
+The command requires its source-controlled explicit confirmation flag, creates
+no login password, and upserts stable `demo-*` records so it is safe to repeat.
+For the Compose deployment, rebuild the backend and run the same binary inside
+the backend container:
+
+```sh
+docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml build backend
+docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml run --rm --entrypoint /seed-demo backend --confirm-demo-data
+```
+
+Use this only in an environment where demonstration business records are
+acceptable; it intentionally refuses to run without `--confirm-demo-data`.
+
 ```powershell
 go test ./...
 go vet ./...

@@ -38,7 +38,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
       if (cancelled) return
       const values = normalizeOperatorsResponse(response)
       setOperators(values)
-      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : values[0]?.id ?? '')
+      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : '')
     }).catch(cause => {
       if (!cancelled) setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用，请稍后重试')
     })
@@ -96,7 +96,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
     {open && <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false) }}>
       <dialog ref={alertModal.dialogRef} className="inline-dialog alert-dialog" aria-modal="true" aria-labelledby="alert-dialog-title">
         <div className="dialog-heading"><div><p className="eyebrow">ALERTS</p><h2 id="alert-dialog-title">告警通知</h2></div><button type="button" className="text-button" autoFocus onClick={() => setOpen(false)} aria-label="关闭告警通知">×</button></div>
-        {isPlatformAdmin && <label className="alert-scope" htmlFor="alert-operator">运营商<select id="alert-operator" value={operatorId} onChange={event => { setData(emptyData); setError(''); setOperatorId(event.target.value); setPage(1) }} disabled={loading || operators.length === 0}><option value="">选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
+        {isPlatformAdmin && <label className="alert-scope" htmlFor="alert-operator">查看运营商数据<select id="alert-operator" value={operatorId} onChange={event => { setData(emptyData); setError(''); setOperatorId(event.target.value); setPage(1) }} disabled={loading || operators.length === 0}><option value="">选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
         {error && <p className="inline-error" role="alert">{error}</p>}
         {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看告警。</p> : null}
         {(!isPlatformAdmin || operatorId) && (loading && data.notifications.length === 0 ? <p className="empty-state">正在加载通知…</p> : data.notifications.length === 0 ? <p className="empty-state">暂无通知。</p> : <div className="alert-list">{data.notifications.map(notification => { const scope = isPlatformAdmin && operatorId ? `&operator_id=${encodeURIComponent(operatorId)}` : ''; const path = `/operations?location_id=${encodeURIComponent(notification.alert.location_id)}${scope}`; return <article className={`alert-item${notification.read_at ? ' is-read' : ''}`} key={notification.id}><div><strong>{notification.alert.device_name || notification.alert.device_id}</strong><span>{notification.alert.location_name || '未设置位置'} · {operationKindLabel(notification.alert.kind)} · {notification.kind === 'opened' ? '告警打开' : notification.kind === 'escalated' ? '告警升级' : '重复提醒'} · {date(notification.created_at)}</span></div><div className="detail-actions"><a className="text-button" href={path} onClick={event => { event.preventDefault(); setOpen(false); onNavigate(path) }}>查看运维</a>{notification.read_at ? <span className="order-status">已读</span> : <button type="button" className="secondary-button" disabled={loading} onClick={() => void markRead(notification)}>标记已读</button>}</div></article> })}</div>)}

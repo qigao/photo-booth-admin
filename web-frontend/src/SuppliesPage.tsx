@@ -57,7 +57,7 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
       setOperators(values)
       setOperatorId(current => {
         if (current && values.some(item => item.id === current)) return current
-        return deviceId ? '' : values[0]?.id ?? ''
+        return ''
       })
     }).catch(cause => {
       if (!cancelled) setError(message(cause, '运营商列表暂不可用，请稍后重试'))
@@ -133,7 +133,7 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
   return <section className="page-panel supplies-page" aria-labelledby="supplies-title" aria-busy={loading || operatorLoading}>
     <header className="page-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="supplies-title">耗材</h2><p className="page-description">监控设备耗材、管理位置库存并查看记录。缺失或不完整的设备观测保持为未知。</p></div><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</button></header>
     {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}
-    {isPlatformAdmin && <label className="configuration-scope" htmlFor="supplies-operator">运营商<select id="supplies-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setPage(1); setSelected(null); setStockTarget(null); setProfile(null) }} disabled={operatorLoading} required><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
+    {isPlatformAdmin && <label className="configuration-scope" htmlFor="supplies-operator">查看运营商数据<select id="supplies-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setPage(1); setSelected(null); setStockTarget(null); setProfile(null) }} disabled={operatorLoading} required><option value="">请选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
     {isPlatformAdmin && !operatorId && !deviceId ? <p className="empty-state">请选择运营商后查看耗材。</p> : <>
     <div className="migration-note">{data.contractNote || '设备观测来自 Go 后端的 canonical device records；系统不会根据缺失字段推测剩余数量。'}</div>
     <WorkspaceTabs id="supplies" label="耗材工作区" active={view} onChange={changeView} tabs={[{ id: 'devices', label: '设备', count: data.workspace.devices.total }, { id: 'stock', label: '库存', count: data.workspace.stock.total }, { id: 'history', label: '历史', count: data.workspace.history.total }, { id: 'models', label: '机型', count: data.workspace.models.total }]} />

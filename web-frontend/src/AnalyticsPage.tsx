@@ -45,7 +45,7 @@ export function AnalyticsPage({ client, canRead, isPlatformAdmin }: AnalyticsPag
       if (cancelled) return
       const values = normalizeOperatorsResponse(response)
       setOperators(values)
-      setOperatorId(current => current && values.some(item => item.id === current) ? current : values[0]?.id ?? '')
+      setOperatorId(current => current && values.some(item => item.id === current) ? current : '')
     }).catch(() => {
       if (!cancelled) setError('运营商列表暂不可用，请稍后重试')
     }).finally(() => {
@@ -80,7 +80,7 @@ export function AnalyticsPage({ client, canRead, isPlatformAdmin }: AnalyticsPag
   return <section className="page-panel dealer-overview-page" aria-labelledby="analytics-title" aria-busy={loading || operatorLoading}>
     <header className="page-heading"><div><p className="eyebrow">ANALYTICS</p><h2 id="analytics-title">经营分析</h2><p className="page-description">按周期比较确认收入、退款和门店表现；订单、照片和设备历史仍在专用页面查看。</p></div><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新分析</button></header>
     {error && <p className="inline-error" role="alert">{error}</p>}
-    {isPlatformAdmin && <label className="configuration-scope" htmlFor="analytics-operator">运营商<select id="analytics-operator" value={operatorId} onChange={event => setOperatorId(event.target.value)} disabled={operatorLoading} required><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
+    {isPlatformAdmin && <label className="configuration-scope" htmlFor="analytics-operator">查看运营商数据<select id="analytics-operator" value={operatorId} onChange={event => setOperatorId(event.target.value)} disabled={operatorLoading} required><option value="">请选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
     {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看经营分析。</p> : <>
     <div className="dealer-overview-controls" role="group" aria-label="经营分析周期"><div className="period-tabs">{(['day', 'week', 'month'] as DealerOverviewPeriod[]).map(value => <button type="button" className={`period-tab${period === value ? ' selected' : ''}`} aria-pressed={period === value} onClick={() => setPeriod(value)} disabled={loading} key={value}>{dealerOverviewPeriodLabel(value)}</button>)}</div><label>币种<select value={currency} onChange={event => setCurrency(event.target.value as DealerOverview['currency'])} disabled={loading}><option value="CNY">CNY</option><option value="USD">USD</option><option value="EUR">EUR</option></select></label><span className="overview-source">数据源：{dealerOverviewSourceLabel(overview.source)}</span><span className="overview-updated">更新时间：<time dateTime={overview.updatedAt || undefined}>{dealerOverviewUpdatedAtLabel(overview.updatedAt)}</time></span></div>
     {loading ? <div className="analytics-grid" aria-label="正在加载经营分析">{Array.from({ length: 4 }, (_, index) => <div className="analytics-card skeleton" key={index} />)}</div> : <>
