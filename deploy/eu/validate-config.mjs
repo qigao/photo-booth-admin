@@ -1,8 +1,10 @@
 import { readFile } from 'node:fs/promises'
+import { posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const DOMAIN_KEYS = ['ADMIN_DOMAIN', 'API_DOMAIN', 'PUBLIC_BASE_DOMAIN']
+const DOMAIN_KEYS = ['ADMIN_DOMAIN', 'API_DOMAIN', 'PUBLIC_BASE_DOMAIN', 'FLOWIE_CONTROL_HOSTNAME']
 const URL_KEYS = ['FLOWIE_CONTROL_URL', 'FLOWIE_MANAGEMENT_RPC_URL']
+const PORT_KEYS = ['POSTGRES_PORT', 'FLOWIE_CONTROL_PORT', 'FLOWIE_MQTT_PORT']
 const REQUIRED_KEYS = [
   'ADMIN_DOMAIN',
   'API_DOMAIN',
@@ -14,6 +16,15 @@ const REQUIRED_KEYS = [
   'MQTT_BROKER',
   'MQTT_USER',
   'MQTT_PASSWORD',
+  'POSTGRES_DB',
+  'POSTGRES_USER',
+  'POSTGRES_PASSWORD',
+  'POSTGRES_PORT',
+  'FLOWIE_SERVER_IMAGE',
+  'FLOWIE_DATA_DIR',
+  'FLOWIE_CONTROL_HOSTNAME',
+  'FLOWIE_CONTROL_PORT',
+  'FLOWIE_MQTT_PORT',
   'FLOWIE_CONTROL_URL',
   'FLOWIE_MANAGEMENT_RPC_URL',
   'FLOWIE_MANAGEMENT_PRINCIPAL',
@@ -25,6 +36,7 @@ const REQUIRED_KEYS = [
 const SECRET_KEYS = [
   'JWT_SECRET',
   'MQTT_PASSWORD',
+  'POSTGRES_PASSWORD',
   'FLOWIE_DEFAULT_DOMAIN_PASSWORD',
   'FLOWIE_AUTH_SERVICE_TOKEN',
   'FRAME_BOOTSTRAP_ADMIN_PASSWORD',
@@ -96,6 +108,17 @@ function ensureUrl(values, key) {
   }
 }
 
+function ensureImmutableImage(values, key) {
+  const value = values[key]
+  if (/\s/.test(value) || value.startsWith('-')) throw new ConfigError(`${key} must be a valid immutable image reference`)
+  const digest = /@sha256:[a-f0-9]{64}$/i.test(value)
+  const finalComponent = value.slice(value.lastIndexOf('/') + 1)
+  const tag = finalComponent.includes(':') ? finalComponent.slice(finalComponent.lastIndexOf(':') + 1) : ''
+  if (!digest && (!tag || tag.toLowerCase() === 'latest')) {
+    throw new ConfigError(`${key} must use a non-latest tag or sha256 digest`)
+  }
+}
+
 export function validateConfig(values) {
   for (const key of REQUIRED_KEYS) {
     if (!values[key]) throw new ConfigError(`${key} is required`)
@@ -107,6 +130,17 @@ export function validateConfig(values) {
   for (const key of DOMAIN_KEYS) ensureDomain(values, key)
   if (values.ADMIN_DOMAIN === values.API_DOMAIN) throw new ConfigError('ADMIN_DOMAIN and API_DOMAIN must differ')
   for (const key of URL_KEYS) ensureUrl(values, key)
+  for (const key of PORT_KEYS) {
+    if (!/^\d+$/.test(values[key]) || Number(values[key]) < 1 || Number(values[key]) > 65535) {
+      throw new ConfigError(`${key} must be an integer from 1 through 65535`)
+    }
+  }
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(values.POSTGRES_DB)) throw new ConfigError('POSTGRES_DB must be a PostgreSQL identifier')
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(values.POSTGRES_USER)) throw new ConfigError('POSTGRES_USER must be a PostgreSQL identifier')
+  if (!posix.isAbsolute(values.FLOWIE_DATA_DIR) || values.FLOWIE_DATA_DIR === '/' || posix.normalize(values.FLOWIE_DATA_DIR) !== values.FLOWIE_DATA_DIR) {
+    throw new ConfigError('FLOWIE_DATA_DIR must be a normalized absolute Unix directory below root')
+  }
+  ensureImmutableImage(values, 'FLOWIE_SERVER_IMAGE')
   const controlOrigin = new URL(values.FLOWIE_CONTROL_URL).origin
   if (new URL(values.FLOWIE_MANAGEMENT_RPC_URL).origin !== controlOrigin) {
     throw new ConfigError('FLOWIE_MANAGEMENT_RPC_URL must use the FLOWIE_CONTROL_URL origin')
@@ -114,6 +148,7 @@ export function validateConfig(values) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.ACME_EMAIL)) throw new ConfigError('ACME_EMAIL must be an email address')
   if (values.JWT_SECRET.length < 32) throw new ConfigError('JWT_SECRET must contain at least 32 characters')
   if (values.MQTT_PASSWORD.length < 12) throw new ConfigError('MQTT_PASSWORD must contain at least 12 characters')
+  if (values.POSTGRES_PASSWORD.length < 16) throw new ConfigError('POSTGRES_PASSWORD must contain at least 16 characters')
   if (values.FLOWIE_DEFAULT_DOMAIN_PASSWORD.length < 12) throw new ConfigError('FLOWIE_DEFAULT_DOMAIN_PASSWORD must contain at least 12 characters')
   if (values.FLOWIE_AUTH_SERVICE_TOKEN.length < 16) throw new ConfigError('FLOWIE_AUTH_SERVICE_TOKEN must contain at least 16 characters')
   if (values.FRAME_BOOTSTRAP_ADMIN_PASSWORD && values.FRAME_BOOTSTRAP_ADMIN_PASSWORD.length < 12) {
