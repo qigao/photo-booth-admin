@@ -58,6 +58,9 @@ test('login page renders as a focused standalone landmark', async () => {
   assert.match(html, /<h1[^>]*>登录管理后台<\/h1>/)
   assert.match(html, /role="alert"/)
   assert.match(html, /name="return_to"[^>]*value="\/bookings\/order-1"/)
+  assert.match(html, /普通运营商账号必须填写运营商标识/)
+  assert.match(html, /id="login-operator-help"/)
+  assert.match(html, /aria-describedby="login-operator-help"/)
   assert.doesNotMatch(html, /<(?:aside|nav)\b/)
 })
 

@@ -5,6 +5,11 @@ import { sessionBootstrapError } from '../src/session'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AdminPageHeader } from '../src/AdminPageHeader'
+import { useModalDialog } from '../src/useModalDialog'
+
+test('accessible modal hook is available to own native dialog focus', () => {
+  assert.equal(typeof useModalDialog, 'function')
+})
 
 test('admin task shell exposes one page heading and a labelled mobile menu', () => {
   const markup = renderToStaticMarkup(createElement(AdminPageHeader, {

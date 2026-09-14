@@ -80,6 +80,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .login-form label { color: #5f675f; font-size: .88rem; margin-top: 8px; }
 .login-form input { background: #fff; border: 1px solid #d6cfc1; border-radius: 10px; color: #26322f; font: inherit; min-height: 44px; padding: 10px 12px; }
 .login-form input:focus-visible { border-color: #2f5d50; outline: 3px solid #d59f5d; outline-offset: 2px; }
+.field-help { color: #7b817b; font-size: .76rem; line-height: 1.45; }
 .login-form .primary-button { margin-top: 12px; }
 .login-page { display: grid; grid-template-columns: minmax(280px, .9fr) minmax(360px, 1.1fr); min-height: 100vh; }
 .login-intro { background: #2f5d50; color: #fffdf9; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: clamp(32px, 7vw, 88px); }
@@ -380,7 +381,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .operator-table-skeleton { border-radius: 14px; min-height: 220px; }
 .sr-only { height: 1px; margin: -1px; overflow: hidden; position: absolute; width: 1px; clip: rect(0, 0, 0, 0); }
 .dialog-backdrop { align-items: center; background: #26322f66; display: flex; inset: 0; justify-content: center; padding: 20px; position: fixed; z-index: 3; }
-.inline-dialog { background: #fffdf9; border: 1px solid #e4ddd1; border-radius: 18px; box-shadow: 0 24px 70px #26322f33; margin: 0; max-width: 620px; padding: 24px; width: 100%; }
+.inline-dialog { background: #fffdf9; border: 1px solid #e4ddd1; border-radius: 18px; box-shadow: 0 24px 70px #26322f33; margin: auto; max-width: 620px; padding: 24px; width: calc(100% - 40px); }
 .inline-dialog::backdrop { background: transparent; }
 .inline-dialog > p { color: #6e746e; margin: 0 0 18px; }
 .compact-form { gap: 12px; }
