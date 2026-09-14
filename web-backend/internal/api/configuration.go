@@ -238,23 +238,23 @@ func ListConfiguration(c *gin.Context) {
 	var versions []models.ConfigurationVersion
 	var bindings []models.ConfigurationBinding
 	var deployments []models.ConfigurationDeployment
-	if err := query.Where("source = ?", source).Order("updated_at DESC").Find(&drafts).Error; err != nil {
+	if err := query.Session(&gorm.Session{}).Where("source = ?", source).Order("updated_at DESC").Find(&drafts).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration drafts"})
 		return
 	}
-	if err := query.Where("source = ?", source).Order("created_at DESC").Find(&versions).Error; err != nil {
+	if err := query.Session(&gorm.Session{}).Where("source = ?", source).Order("created_at DESC").Find(&versions).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration versions"})
 		return
 	}
-	if err := query.Where("source = ?", source).Order("updated_at DESC").Find(&bindings).Error; err != nil {
+	if err := query.Session(&gorm.Session{}).Where("source = ?", source).Order("updated_at DESC").Find(&bindings).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration bindings"})
 		return
 	}
-	if err := query.Where("source = ?", source).Order("created_at DESC").Find(&deployments).Error; err != nil {
+	if err := query.Session(&gorm.Session{}).Where("source = ?", source).Order("created_at DESC").Find(&deployments).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration deployments"})
 		return
 	}
-	stationQuery := query.Model(&models.Station{}).Where("deleted_at IS NULL")
+	stationQuery := query.Session(&gorm.Session{}).Model(&models.Station{}).Where("deleted_at IS NULL")
 	var stations []models.Station
 	if err := stationQuery.Order("name ASC").Find(&stations).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration devices"})

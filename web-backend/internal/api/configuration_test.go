@@ -37,6 +37,26 @@ func configurationContext(c *gin.Context) {
 	c.Set("tenant_id", "operator-a")
 }
 
+func TestListConfigurationKeepsModelQueriesIsolated(t *testing.T) {
+	r, station := setupConfigurationTestDB(t)
+	r.GET("/api/v1/operator/configuration", func(c *gin.Context) {
+		configurationContext(c)
+		ListConfiguration(c)
+	})
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/operator/configuration?source=device", nil)
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var body struct {
+		Devices []models.Station `json:"devices"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Len(t, body.Devices, 1)
+	require.Equal(t, station.ID, body.Devices[0].ID)
+}
+
 func TestSaveConfigurationDraftRequiresRevisionForExistingDraft(t *testing.T) {
 	r, _ := setupConfigurationTestDB(t)
 	r.POST("/api/v1/operator/configuration/drafts", func(c *gin.Context) { configurationContext(c); SaveConfigurationDraft(c) })
