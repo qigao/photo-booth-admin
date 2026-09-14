@@ -3,7 +3,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { ApiError, type ApiClient } from './api'
 import { summarizeLocations, type LocationSummary } from './locations'
-import { locationMarkers, stationActivityRecords, stationScopeQuery, normalizeStationsResponse, type Station } from './stations'
+import { locationMarkerSignature, locationMarkers, stationActivityRecords, stationScopeQuery, normalizeStationsResponse, type Station } from './stations'
 import { Pagination } from './PaginationControl'
 import { collectAllPages, paginatedPath } from './pagination'
 import { useOperatorScope } from './OperatorScopeContext'
@@ -40,6 +40,7 @@ export function StationMap({ stations, events = [], canManage, onAddAt, onSelect
   const mapNode = useRef<HTMLDivElement | null>(null)
   const map = useRef<L.Map | null>(null)
   const markers = useRef<L.LayerGroup | null>(null)
+  const fittedCoordinates = useRef('')
   const addAt = useRef(onAddAt)
   const select = useRef(onSelect)
   addAt.current = onAddAt
@@ -56,6 +57,7 @@ export function StationMap({ stations, events = [], canManage, onAddAt, onSelect
       instance.remove()
       map.current = null
       markers.current = null
+      fittedCoordinates.current = ''
     }
   }, [canManage])
 
@@ -81,8 +83,12 @@ export function StationMap({ stations, events = [], canManage, onAddAt, onSelect
       marker.on('click', () => select.current(station))
       marker.addTo(layer)
     }
-    if (points.length > 1) instance.fitBounds(L.latLngBounds(points.map(point => L.latLng(point.latitude, point.longitude))), { padding: [30, 30] })
-    else if (points.length === 1) instance.setView([points[0].latitude, points[0].longitude], 13)
+    const coordinateSignature = locationMarkerSignature(points)
+    if (coordinateSignature !== fittedCoordinates.current) {
+      if (points.length > 1) instance.fitBounds(L.latLngBounds(points.map(point => L.latLng(point.latitude, point.longitude))), { padding: [30, 30] })
+      else if (points.length === 1) instance.setView([points[0].latitude, points[0].longitude], 13)
+      fittedCoordinates.current = coordinateSignature
+    }
   }, [events, stations])
 
   return <div className="location-map" ref={mapNode} role="application" aria-label={canManage ? '位置地图。点击地图添加设备，点击标记编辑设备位置。' : '位置地图。点击标记查看设备。'} />

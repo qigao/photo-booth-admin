@@ -39,6 +39,9 @@ test('settlement bills and difference cases are separated into workspace tabs', 
   assert.match(markup, />结算账单</)
   assert.match(markup, />差异案件</)
   assert.equal((markup.match(/role="tabpanel"/g) ?? []).length, 1)
+
+  const source = readFileSync(new URL('../src/SettlementsPage.tsx', import.meta.url), 'utf8')
+  assert.ok(source.indexOf('settlement-filters') < source.indexOf('<WorkspaceTabs'), 'shared settlement filters must remain visible above the tabs')
 })
 
 test('configuration separates drafts, deployments, versions and payments with workspace tabs', () => {

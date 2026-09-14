@@ -23,7 +23,7 @@ test('realtime reducer drops events for another operator', () => {
   assert.deepEqual(state, initialRealtimeState)
 })
 
-test('normalizes the Go websocket envelope and derives a stable device event id', () => {
+test('normalizes the Go websocket envelope and preserves nested device state', () => {
   const event = normalizeRealtimeEvent({
     type: 'device.runtime',
     payload: {
@@ -31,7 +31,7 @@ test('normalizes the Go websocket envelope and derives a stable device event id'
       device_id: 'device-1',
       kind: 'camera',
       seen_at: '2026-09-11T08:00:00.000Z',
-      payload: { status: 'online' },
+      payload: { event_type: 'station.status', status: 'online', message: '设备已上线' },
     },
   })
 
@@ -40,12 +40,29 @@ test('normalizes the Go websocket envelope and derives a stable device event id'
     type: 'device.runtime',
     operatorId: 'operator-a',
     deviceId: 'device-1',
-    message: 'device-1 camera 状态更新',
+    eventType: 'station.status',
+    status: 'online',
+    message: '设备已上线',
     at: Date.parse('2026-09-11T08:00:00.000Z'),
   })
   const state = reduceRealtime(initialRealtimeState, event!, 'operator-a')
   assert.equal(state.messages.length, 1)
   assert.equal(state.messages[0]?.deviceId, 'device-1')
+  assert.equal(state.messages[0]?.status, 'online')
+})
+
+test('reads device state from nested data when the canonical envelope uses data', () => {
+  const event = normalizeRealtimeEvent({
+    type: 'device.runtime',
+    payload: {
+      operator_id: 'operator-a', device_id: 'device-1', kind: 'printer/event', seen_at: '2026-09-11T08:01:00.000Z',
+      payload: { event_type: 'printer.error', data: { status: 'error', message: '打印机卡纸' } },
+    },
+  })
+
+  assert.equal(event?.eventType, 'printer.error')
+  assert.equal(event?.status, 'error')
+  assert.equal(event?.message, '打印机卡纸')
 })
 
 test('normalizes Go command acknowledgements and rejects malformed wire payloads', () => {

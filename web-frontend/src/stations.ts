@@ -34,7 +34,7 @@ export type StationActivityRecord = {
   status: StationStatus
 }
 
-type RuntimeMessage = { id?: string; type?: string; deviceId?: string; message: string; at?: number }
+type RuntimeMessage = { id?: string; type?: string; deviceId?: string; category?: string; eventType?: string; status?: string; message: string; at?: number }
 
 /**
  * Builds the explicit dealer scope used by platform-admin station screens.
@@ -112,18 +112,27 @@ export function locationMarkers(stations: Station[]): LocationMarker[] {
   })
 }
 
-export function stationStatus(station: Station, liveMessage?: Pick<RuntimeMessage, 'type' | 'message'>): StationStatus {
-  const runtimeState = [
-    liveMessage?.type,
-    liveMessage?.message,
+export function locationMarkerSignature(markers: LocationMarker[]): string {
+  return JSON.stringify(markers.map(marker => [marker.id, marker.latitude, marker.longitude]).sort((left, right) => String(left[0]).localeCompare(String(right[0]))))
+}
+
+export function stationStatus(station: Station, liveMessage?: Pick<RuntimeMessage, 'type' | 'category' | 'eventType' | 'status' | 'message'>): StationStatus {
+  const runtimeState = (liveMessage ? [
+    liveMessage.type,
+    liveMessage.category,
+    liveMessage.eventType,
+    liveMessage.status,
+    liveMessage.message,
+  ] : [
     station.mqttStatus?.category,
     station.mqttStatus?.eventType,
     station.mqttStatus?.status,
     station.mqttStatus?.message,
-  ].filter(Boolean).join(' ').toLowerCase()
+  ]).filter(Boolean).join(' ').toLowerCase()
   if (/(?:offline|disconnected|disconnect|离线|断开|失联|超时)/i.test(runtimeState)) return { label: '离线', tone: 'offline' }
   if (/(?:error|fault|failed|failure|alarm|maintenance|故障|错误|失败|异常|告警|维护)/i.test(runtimeState)) return { label: '故障', tone: 'fault' }
   if (/(?:online|ready|heartbeat|connected|healthy|在线|就绪|心跳|正常)/i.test(runtimeState)) return { label: '在线', tone: 'online' }
+  if (liveMessage) return { label: '状态未知', tone: 'unknown' }
 
   switch (station.status?.trim().toLowerCase()) {
     case 'online':

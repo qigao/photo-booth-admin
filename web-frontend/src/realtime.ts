@@ -5,6 +5,9 @@ export type RealtimeEvent = {
   type: string
   operatorId?: string
   deviceId?: string
+  category?: string
+  eventType?: string
+  status?: string
   message?: string
   at?: number
   payload?: unknown
@@ -13,6 +16,9 @@ export type RealtimeEvent = {
 export type RealtimeMessage = Required<Pick<RealtimeEvent, 'id' | 'type'>> & {
   operatorId?: string
   deviceId?: string
+  category?: string
+  eventType?: string
+  status?: string
   message: string
   at: number
 }
@@ -44,6 +50,14 @@ function stringField(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
+function firstString(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    const result = stringField(value)
+    if (result) return result
+  }
+  return undefined
+}
+
 export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
   if (!isRecord(input)) return null
   const type = stringField(input.type)
@@ -53,11 +67,17 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
   if (directId) {
     const operatorId = stringField(input.operatorId) ?? stringField(input.tenantId)
     const deviceId = stringField(input.deviceId) ?? stringField(input.device_id)
+    const category = stringField(input.category)
+    const eventType = stringField(input.eventType) ?? stringField(input.event_type)
+    const status = stringField(input.status)
     return {
       id: directId,
       type,
       ...(operatorId ? { operatorId } : {}),
       ...(deviceId ? { deviceId } : {}),
+      ...(category ? { category } : {}),
+      ...(eventType ? { eventType } : {}),
+      ...(status ? { status } : {}),
       message: stringField(input.message),
       at: typeof input.at === 'number' ? input.at : undefined,
     }
@@ -83,13 +103,23 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
   const kind = stringField(input.payload.kind)
   const seenAt = stringField(input.payload.seen_at)
   if (!operatorId || !deviceId || !kind || !seenAt) return null
+  const runtimePayload = isRecord(input.payload.payload) ? input.payload.payload : {}
+  const runtimeData = isRecord(runtimePayload.data) ? runtimePayload.data : {}
+  const nestedPayload = isRecord(runtimePayload.payload) ? runtimePayload.payload : {}
+  const category = firstString(runtimePayload.category, runtimeData.category, nestedPayload.category)
+  const eventType = firstString(runtimePayload.event_type, runtimePayload.eventType, runtimeData.event_type, runtimeData.eventType, nestedPayload.event_type, nestedPayload.eventType)
+  const status = firstString(runtimePayload.status, runtimeData.status, nestedPayload.status)
+  const message = firstString(input.payload.message, runtimePayload.message, runtimeData.message, nestedPayload.message)
   const parsedAt = Date.parse(seenAt)
   return {
     id: `device.runtime:${deviceId}:${kind}:${seenAt}`,
     type,
     operatorId,
     deviceId,
-    message: stringField(input.payload.message) ?? `${deviceId} ${kind} 状态更新`,
+    ...(category ? { category } : {}),
+    ...(eventType ? { eventType } : {}),
+    ...(status ? { status } : {}),
+    message: message ?? `${deviceId} ${eventType ?? kind}${status ? `：${status}` : ''} 状态更新`,
     at: Number.isNaN(parsedAt) ? 0 : parsedAt,
   }
 }
@@ -104,6 +134,9 @@ export function reduceRealtime(state: RealtimeState, event: RealtimeEvent, opera
     type: event.type,
     operatorId: event.operatorId,
     deviceId: event.deviceId,
+    category: event.category,
+    eventType: event.eventType,
+    status: event.status,
     message: event.message ?? (event.type === 'ack' ? 'Command acknowledgement received' : 'Device status updated'),
     at: event.at ?? Date.now(),
   }
