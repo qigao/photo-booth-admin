@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createDealerOverviewDetailQuery, createDealerOverviewQuery, dealerOverviewUpdatedAtLabel, normalizeDealerOverview } from '../src/dealerOverview'
+import { createDealerOverviewDetailQuery, createDealerOverviewQuery, dealerOverviewUpdatedAtLabel, hasTrendActivity, normalizeDealerOverview } from '../src/dealerOverview'
 
 test('builds a scoped backend overview query without exposing a source selector', () => {
   assert.equal(createDealerOverviewQuery({ period: 'week', currency: 'USD', operatorId: 'dealer two', locationId: 'shop/2' }), 'period=week&currency=USD&operator_id=dealer+two&location_id=shop%2F2')
@@ -43,4 +43,10 @@ test('uses safe empty defaults for malformed overview data', () => {
 test('formats the backend snapshot time in the declared Shanghai timezone', () => {
   assert.match(dealerOverviewUpdatedAtLabel('2026-09-14T00:30:00Z'), /2026\/09\/14.*08:30.*上海时间/)
   assert.equal(dealerOverviewUpdatedAtLabel('not-a-time'), '更新时间未知')
+})
+
+test('distinguishes an empty generated timeline from real trend activity', () => {
+  assert.equal(hasTrendActivity(normalizeDealerOverview(null)), false)
+  assert.equal(hasTrendActivity(normalizeDealerOverview({ trend: [{ label: '09/14', gross_minor: 0, refund_minor: 0 }] })), false)
+  assert.equal(hasTrendActivity(normalizeDealerOverview({ trend: [{ label: '09/14', gross_minor: 1, refund_minor: 0 }] })), true)
 })

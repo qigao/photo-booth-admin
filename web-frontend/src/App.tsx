@@ -31,6 +31,7 @@ import { LocationsPage, StationMap } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
 import { ConfigurationPage } from './ConfigurationPage'
 import { AlertBar } from './AlertBar'
+import { AdminPageHeader } from './AdminPageHeader'
 import { browserLoginError, createBrowserApiClient, loginPathFor, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
@@ -57,6 +58,7 @@ export function App() {
   const [stationError, setStationError] = useState('')
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
+  const [navigationOpen, setNavigationOpen] = useState(false)
   const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
   const client = useMemo(() => createBrowserApiClient(apiBaseUrl), [])
 
@@ -75,6 +77,7 @@ export function App() {
     const destination = user?.role && !pathAllowedForRole(path, user.role) ? homePathForRole(user.role) : path
     window.history.pushState({}, '', destination)
     setRoute(routeForPath(destination))
+    setNavigationOpen(false)
   }
 
   useEffect(() => {
@@ -180,6 +183,7 @@ export function App() {
   const deviceDataId = route === 'device-data' ? devicePathId : ''
   const orderDetailId = route === 'orders' ? nestedOrderId(window.location.pathname) : ''
   const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
+  const pageTitle = currentNavigation?.label ?? legacyCapability(route)?.label ?? '管理后台'
   if (!user && (loading || route === 'login')) {
     return <LoginPage
       apiBaseUrl={apiBaseUrl}
@@ -201,11 +205,11 @@ export function App() {
   return <>
     <a className="skip-link" href="#main-content">跳到主要内容</a>
     <div className="admin-frame">
-      <aside className="sidebar" aria-label="管理后台导航">
+      <aside className={`sidebar${navigationOpen ? ' nav-open' : ''}`} aria-label="管理后台导航">
         <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></a>
         <button className="workspace-switcher" type="button" onClick={() => navigate('/')}><span className="workspace-icon">F</span><span><strong>{displayUsername || 'Frame Admin'}</strong><small>Workspace</small></span><span className="workspace-tag">切换</span></button>
         <span className="nav-label">WORKSPACE</span>
-        <nav className="side-nav" aria-label="主导航">
+        <nav id="admin-navigation" className="side-nav" aria-label="主导航">
           {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
         </nav>
         <div className="sidebar-bottom"><div className="studio-note"><span className="note-star" aria-hidden="true">✳</span><h2>Good times, captured.</h2><p>你的下一场精彩活动<br />从这里开始。</p></div><div className="profile"><span className="studio-avatar">{(displayUsername.slice(0, 2) || 'FS').toUpperCase()}</span><div><strong>{displayUsername || '未登录'}</strong><small>{user?.role ?? 'Visitor'}</small></div></div></div>
@@ -217,10 +221,7 @@ export function App() {
         </header>
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
-      <section className="hero-card">
-        <div><p className="eyebrow">GO BACKEND MIGRATION</p><h2>{user ? `你好，${displayUsername || '管理员'}` : '独立部署控制台'}</h2><p>Web 前端只负责界面与 API/WS 调用，MQTT、数据和密钥由独立 Go 后端托管。</p></div>
-        <button type="button" className="primary-button" onClick={() => void loadSession()} disabled={loading}>{loading ? '加载中…' : user ? '刷新会话' : '重新检查'}</button>
-      </section>
+      <AdminPageHeader title={pageTitle} description={`你好，${displayUsername || '管理员'}。查看并处理当前工作区的${pageTitle}任务。`} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} onRefresh={() => void loadSession()} refreshing={loading} />
 
       {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
