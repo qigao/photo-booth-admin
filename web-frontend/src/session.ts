@@ -21,6 +21,25 @@ export function browserLoginError(search: string): string {
   return ''
 }
 
+export function loginPathFor(requestedPath: string): string {
+  if (/^\/login(?:[/?#]|$)/.test(requestedPath)) return requestedPath
+  return `/login?return_to=${encodeURIComponent(safeReturnTo(requestedPath))}`
+}
+
+export function returnToFromLoginSearch(search: string): string {
+  return safeReturnTo(new URLSearchParams(search).get('return_to') ?? '')
+}
+
+function safeReturnTo(candidate: string): string {
+  if (!candidate.startsWith('/') || candidate.startsWith('//') || candidate.includes('\\')) return '/'
+  try {
+    const parsed = new URL(candidate, 'https://admin.invalid')
+    return parsed.origin === 'https://admin.invalid' ? `${parsed.pathname}${parsed.search}${parsed.hash}` : '/'
+  } catch {
+    return '/'
+  }
+}
+
 export function sessionBootstrapError(cause: unknown): string {
   const status = cause instanceof ApiError
     ? cause.status

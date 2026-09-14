@@ -3,10 +3,12 @@ import { resolveApiUrl } from './api'
 type BrowserLoginFormProps = {
   apiBaseUrl: string
   operatorLabel: string
+  returnTo?: string
 }
 
-export function BrowserLoginForm({ apiBaseUrl, operatorLabel }: BrowserLoginFormProps) {
+export function BrowserLoginForm({ apiBaseUrl, operatorLabel, returnTo }: BrowserLoginFormProps) {
   return <form className="login-form" action={resolveApiUrl(apiBaseUrl, '/api/v1/auth/login')} method="post">
+    {returnTo && <input type="hidden" name="return_to" value={returnTo} />}
     <label htmlFor="login-username">用户名</label>
     <input id="login-username" name="username" autoComplete="username" required />
     <label htmlFor="login-password">密码</label>

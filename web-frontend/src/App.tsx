@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useState } from 'react'
-import { BrowserLoginForm, BrowserLogoutForm } from './BrowserAuthForms'
+import { BrowserLogoutForm } from './BrowserAuthForms'
+import { LoginPage } from './LoginPage'
 import { AnalyticsPage } from './AnalyticsPage'
 import { DealerOverviewPage } from './DealerOverviewPage'
 import { GalleryPage } from './GalleryPage'
@@ -30,7 +31,7 @@ import { LocationsPage, StationMap } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
 import { ConfigurationPage } from './ConfigurationPage'
 import { AlertBar } from './AlertBar'
-import { browserLoginError, createBrowserApiClient, loadBrowserSession, sessionBootstrapError } from './session'
+import { browserLoginError, createBrowserApiClient, loginPathFor, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
@@ -98,6 +99,11 @@ export function App() {
       setLoading(true)
       const result = await loadBrowserSession<SessionUser>(client)
       setUser(result)
+      if (route === 'login') {
+        const returnTo = returnToFromLoginSearch(window.location.search)
+        window.history.replaceState({}, '', returnTo)
+        setRoute(routeForPath(new URL(returnTo, window.location.origin).pathname))
+      }
       if (!analyticsRoles.has(result.role ?? '')) {
         return
       }
@@ -115,6 +121,11 @@ export function App() {
       setUser(null)
       setStations(null)
       setError(redirectedLoginError || sessionBootstrapError(cause))
+      if (route !== 'login') {
+        const loginPath = loginPathFor(`${window.location.pathname}${window.location.search}${window.location.hash}`)
+        window.history.replaceState({}, '', loginPath)
+        setRoute('login')
+      }
     } finally {
       setLoading(false)
     }
@@ -155,6 +166,15 @@ export function App() {
   const deviceDataId = route === 'device-data' ? devicePathId : ''
   const orderDetailId = route === 'orders' ? nestedOrderId(window.location.pathname) : ''
   const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
+  if (!user && (loading || route === 'login')) {
+    return <LoginPage
+      apiBaseUrl={apiBaseUrl}
+      operatorLabel={operatorTerminology.identifierLabel}
+      returnTo={returnToFromLoginSearch(window.location.search)}
+      error={error}
+      checking={loading}
+    />
+  }
   const renderUnmigratedPage = () => {
     const capability = legacyCapability(currentNavigation?.capability ?? route)
     return <section className="page-panel legacy-page" aria-labelledby="legacy-page-title">
@@ -187,11 +207,6 @@ export function App() {
         <div><p className="eyebrow">GO BACKEND MIGRATION</p><h2>{user ? `你好，${displayUsername || '管理员'}` : '独立部署控制台'}</h2><p>Web 前端只负责界面与 API/WS 调用，MQTT、数据和密钥由独立 Go 后端托管。</p></div>
         <button type="button" className="primary-button" onClick={() => void loadSession()} disabled={loading}>{loading ? '加载中…' : user ? '刷新会话' : '重新检查'}</button>
       </section>
-
-      {!user && !loading && <section className="login-card" aria-labelledby="login-title">
-        <div className="section-heading"><div><p className="eyebrow">SIGN IN</p><h2 id="login-title">登录管理后台</h2></div></div>
-        <BrowserLoginForm apiBaseUrl={apiBaseUrl} operatorLabel={operatorTerminology.identifierLabel} />
-      </section>}
 
       {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
@@ -248,7 +263,7 @@ export function App() {
       </section>
       </>}
 
-      {!['dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
       <section className="message-panel" aria-labelledby="message-title">
         <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span role="status">{state.messages.length} 条</span></div>

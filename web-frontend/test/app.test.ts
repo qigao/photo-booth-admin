@@ -3,6 +3,27 @@ import test from 'node:test'
 import { ApiError } from '../src/api'
 import { sessionBootstrapError } from '../src/session'
 
+test('unauthorized navigation moves to login while preserving the requested page', async () => {
+  const sessionModule = await import('../src/session')
+  const loginPathFor = (sessionModule as Record<string, unknown>).loginPathFor
+  if (typeof loginPathFor !== 'function') assert.fail('loginPathFor is not implemented')
+  assert.equal(
+    loginPathFor('/bookings/order-1?scope=mine#receipt'),
+    '/login?return_to=%2Fbookings%2Forder-1%3Fscope%3Dmine%23receipt',
+  )
+  assert.equal(loginPathFor('/login?login_error=invalid_credentials'), '/login?login_error=invalid_credentials')
+})
+
+test('login returns only to a same-origin application path', async () => {
+  const sessionModule = await import('../src/session')
+  const returnToFromLoginSearch = (sessionModule as Record<string, unknown>).returnToFromLoginSearch
+  if (typeof returnToFromLoginSearch !== 'function') assert.fail('returnToFromLoginSearch is not implemented')
+  assert.equal(returnToFromLoginSearch('?return_to=%2Fbookings%2Forder-1%3Fscope%3Dmine'), '/bookings/order-1?scope=mine')
+  assert.equal(returnToFromLoginSearch('?return_to=https%3A%2F%2Fevil.example'), '/')
+  assert.equal(returnToFromLoginSearch('?return_to=%2F%2Fevil.example'), '/')
+  assert.equal(returnToFromLoginSearch(''), '/')
+})
+
 test('treats an unauthorized session bootstrap as a login state', () => {
   assert.equal(sessionBootstrapError(new ApiError('Authentication required', 401)), '请先登录后访问管理后台')
   assert.equal(sessionBootstrapError({ name: 'ApiError', message: 'Authentication required', status: '401' }), '请先登录后访问管理后台')

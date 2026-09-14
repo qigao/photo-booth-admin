@@ -125,6 +125,7 @@ func TestLogin(t *testing.T) {
 			"username":      {"login"},
 			"password":      {pw},
 			"operator_slug": {"default"},
+			"return_to":     {"/bookings/order-1?scope=mine"},
 		}
 		req, _ := http.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -134,7 +135,7 @@ func TestLogin(t *testing.T) {
 		r.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusSeeOther, w.Code)
-		assert.Equal(t, "/", w.Header().Get("Location"))
+		assert.Equal(t, "/bookings/order-1?scope=mine", w.Header().Get("Location"))
 		cookies := w.Result().Cookies()
 		if assert.NotEmpty(t, cookies) {
 			assert.Equal(t, middleware.AuthCookieName, cookies[0].Name)
@@ -155,6 +156,7 @@ func TestLogin(t *testing.T) {
 			"username":      {"login"},
 			"password":      {"wrong-password"},
 			"operator_slug": {"default"},
+			"return_to":     {"/bookings/order-1?scope=mine"},
 		}
 		req, _ := http.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -163,8 +165,24 @@ func TestLogin(t *testing.T) {
 		r.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusSeeOther, w.Code)
-		assert.Equal(t, "/login?login_error=invalid_credentials", w.Header().Get("Location"))
+		assert.Equal(t, "/login?login_error=invalid_credentials&return_to=%2Fbookings%2Forder-1%3Fscope%3Dmine", w.Header().Get("Location"))
 		assert.Empty(t, w.Result().Cookies())
+	})
+
+	t.Run("Browser form login rejects an external return destination", func(t *testing.T) {
+		form := url.Values{
+			"username":      {"login"},
+			"password":      {pw},
+			"operator_slug": {"default"},
+			"return_to":     {"https://evil.example/collect"},
+		}
+		req, _ := http.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusSeeOther, w.Code)
+		assert.Equal(t, "/", w.Header().Get("Location"))
 	})
 
 	t.Run("Operator slug is accepted as the public scope name", func(t *testing.T) {

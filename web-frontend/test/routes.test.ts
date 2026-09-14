@@ -4,6 +4,7 @@ import { nestedDeviceId, nestedOrderId, routeForPath } from '../src/routes'
 
 test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/'), 'dashboard')
+  assert.equal(routeForPath('/login'), 'login')
   assert.equal(routeForPath('/images'), 'images')
   assert.equal(routeForPath('/orders'), 'orders')
   assert.equal(routeForPath('/users'), 'users')

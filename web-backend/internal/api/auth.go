@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
@@ -22,6 +23,7 @@ type LoginRequest struct {
 	OperatorSlug string `json:"operator_slug" form:"operator_slug"`
 	TenantSlug   string `json:"tenant_slug" form:"tenant_slug"`
 	Password     string `json:"password" form:"password" binding:"required"`
+	ReturnTo     string `json:"return_to" form:"return_to"`
 }
 
 type PaymentAccessRequest struct {
@@ -119,7 +121,7 @@ func Login(c *gin.Context) {
 	}
 	setAuthCookie(c, token)
 	if browserForm {
-		c.Redirect(http.StatusSeeOther, "/")
+		c.Redirect(http.StatusSeeOther, safeBrowserReturnTo(req.ReturnTo))
 		return
 	}
 
@@ -140,10 +142,27 @@ func respondLoginError(c *gin.Context, browserForm bool, status int, message str
 		if status >= http.StatusInternalServerError {
 			code = "unavailable"
 		}
-		c.Redirect(http.StatusSeeOther, "/login?login_error="+code)
+		query := url.Values{"login_error": {code}}
+		rawReturnTo := strings.TrimSpace(c.PostForm("return_to"))
+		if returnTo := safeBrowserReturnTo(rawReturnTo); rawReturnTo != "" && (returnTo != "/" || rawReturnTo == "/") {
+			query.Set("return_to", returnTo)
+		}
+		c.Redirect(http.StatusSeeOther, "/login?"+query.Encode())
 		return
 	}
 	c.JSON(status, gin.H{"error": message})
+}
+
+func safeBrowserReturnTo(candidate string) string {
+	candidate = strings.TrimSpace(candidate)
+	if !strings.HasPrefix(candidate, "/") || strings.HasPrefix(candidate, "//") || strings.Contains(candidate, "\\") {
+		return "/"
+	}
+	parsed, err := url.Parse(candidate)
+	if err != nil || parsed.IsAbs() || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/") {
+		return "/"
+	}
+	return parsed.String()
 }
 
 func PaymentAccessLogin(c *gin.Context) {

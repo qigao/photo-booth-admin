@@ -79,6 +79,21 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .login-form input { background: #fff; border: 1px solid #d6cfc1; border-radius: 10px; color: #26322f; font: inherit; min-height: 44px; padding: 10px 12px; }
 .login-form input:focus-visible { border-color: #2f5d50; outline: 3px solid #d59f5d; outline-offset: 2px; }
 .login-form .primary-button { margin-top: 12px; }
+.login-page { display: grid; grid-template-columns: minmax(280px, .9fr) minmax(360px, 1.1fr); min-height: 100vh; }
+.login-intro { background: #2f5d50; color: #fffdf9; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; padding: clamp(32px, 7vw, 88px); }
+.login-brand { align-items: center; display: flex; font-size: 1.45rem; font-weight: 800; gap: 8px; letter-spacing: -.05em; }
+.login-brand .brand-icon { background: #fffdf9; color: #2f5d50; }
+.login-intro .eyebrow { color: #efd2a8; }
+.login-intro h1 { max-width: 540px; }
+.login-lede { color: #e1ebe5; font-size: clamp(1rem, 2vw, 1.18rem); line-height: 1.7; margin-top: 18px; max-width: 520px; }
+.login-footnote { color: #c8d8cf; font-size: .82rem; letter-spacing: .08em; }
+.login-panel { align-self: center; background: #fffdf9; border: 1px solid #e4ddd1; border-radius: 28px; box-shadow: 0 24px 70px #26322f1f; margin: clamp(24px, 7vw, 88px); max-width: 560px; padding: clamp(24px, 5vw, 48px); width: calc(100% - clamp(48px, 14vw, 176px)); }
+.login-panel-heading { display: grid; gap: 8px; margin-bottom: 28px; }
+.login-panel-heading .eyebrow { margin-bottom: 0; }
+.login-panel-heading p:not(.eyebrow) { color: #6e746e; line-height: 1.6; }
+.login-error { background: #fff5df; border: 1px solid #ecd6a6; border-radius: 12px; color: #79592a; line-height: 1.5; margin-bottom: 18px; padding: 12px 14px; }
+.login-checking { color: #6e746e; min-height: 180px; padding-top: 8px; }
+.login-panel .primary-button:active { transform: scale(.96); }
 .dashboard-panel { background: #fffdf9; border: 1px solid #e4ddd1; border-radius: 24px; box-shadow: 0 16px 48px #75654b12; margin-bottom: 24px; padding: 24px; }
 .dashboard-panel > .section-heading { margin-bottom: 20px; }
 .page-panel { background: #fffdf9; border: 1px solid #e4ddd1; border-radius: 24px; box-shadow: 0 16px 48px #75654b12; margin-bottom: 24px; padding: 24px; }
@@ -411,6 +426,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (max-width: 900px) { .card-grid, .station-grid, .device-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .image-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .admin-frame { display: block; } .sidebar { border-bottom: 1px solid #e4ddd1; border-right: 0; min-height: auto; } .sidebar-bottom { display: none; } .side-nav { display: flex; flex-wrap: wrap; gap: 4px; max-height: none; } .nav-group { display: contents; } .nav-group-label, .nav-label { display: none; } .side-nav a { flex: 0 0 auto; } .topbar { padding-inline: 24px; } .app-shell { padding-inline: 24px; } }
+@media (max-width: 760px) { .login-page { grid-template-columns: 1fr; } .login-intro { gap: 48px; min-height: 42vh; padding: 32px 24px; } .login-footnote { display: none; } .login-panel { margin: 24px auto 48px; width: calc(100% - 32px); } }
 @media (max-width: 640px) { .app-shell { padding-top: 20px; } .topbar { align-items: flex-start; flex-direction: column; gap: 10px; justify-content: center; min-height: 96px; padding-inline: 12px; } .topbar-actions { justify-content: space-between; width: 100%; } .hero-card { align-items: flex-start; flex-direction: column; } .primary-button { width: 100%; } .dashboard-panel, .message-panel, .page-panel { padding: 18px; } .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .order-card dl { grid-template-columns: 1fr; } .settings-form { grid-template-columns: 1fr; } .settings-form label:nth-child(n), .settings-form .primary-button { grid-column: 1; } .analytics-grid, .device-detail-grid { grid-template-columns: 1fr; } .legacy-contract { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .stations-panel { padding: 18px; } .station-card dl { grid-template-columns: 1fr; margin-top: 18px; } }
 @media (max-width: 760px) { .device-filters { grid-template-columns: 1fr; } .device-filters .secondary-button { width: 100%; } .page-heading { align-items: stretch; flex-direction: column; } .page-heading .primary-button { width: auto; } .dialog-actions { flex-direction: column-reverse; } .dialog-actions button { width: 100%; } }
