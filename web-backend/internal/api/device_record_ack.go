@@ -98,6 +98,7 @@ func processDeviceRecordMessage(topic string, payload []byte) (*models.DeviceRec
 	if err != nil {
 		return nil, false, err
 	}
+	ackRequired = ackRequired || deviceEventRequiresACK(deviceRecordString(body, "event_type"))
 	ackTopic := ""
 	if ackRequired {
 		ackTopic = deviceRecordAckTopic(parsedTopic, body)
@@ -152,6 +153,30 @@ func processDeviceRecordMessage(topic string, payload []byte) (*models.DeviceRec
 		return nil, false, fmt.Errorf("device record conflict for event_id %q", eventID)
 	}
 	return &existing, ackRequired || existing.AckRequired, nil
+}
+
+func deviceEventRequiresACK(eventType string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(eventType))
+	for _, prefix := range []string{
+		"order.", "order_",
+		"payment.", "payment_",
+		"refund.", "refund_",
+		"print.", "print_",
+		"device.command.", "device_command_",
+	} {
+		if strings.HasPrefix(normalized, prefix) {
+			return true
+		}
+	}
+	for _, part := range strings.FieldsFunc(normalized, func(r rune) bool {
+		return r == '.' || r == '_' || r == '-' || r == '/'
+	}) {
+		switch part {
+		case "fault", "error", "failed", "offline", "rejected", "uncertain":
+			return true
+		}
+	}
+	return false
 }
 
 func decodeDeviceRecordPayload(payload []byte) (deviceRecordPayload, error) {
