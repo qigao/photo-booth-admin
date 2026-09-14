@@ -198,7 +198,7 @@ export function App() {
 
       {route === 'operations' && <OperationsPage client={client} canRead={canReadOperations} canManage={canManageOperations} isPlatformAdmin={user?.role === 'super_admin'} initialTicketId={operationTicketId} />}
 
-      {route === 'service' && <ServicePage client={client} canRead={canReadService} canManage={canManageService} onOpenTicket={ticketId => navigate(`/operations?ticket=${encodeURIComponent(ticketId)}`)} />}
+      {route === 'service' && <ServicePage client={client} canRead={canReadService} canManage={canManageService} isPlatformAdmin={user?.role === 'super_admin'} onOpenTicket={(ticketId, operatorId) => navigate(`/operations?ticket=${encodeURIComponent(ticketId)}${operatorId ? `&operator_id=${encodeURIComponent(operatorId)}` : ''}`)} />}
 
       {route === 'photo-delivery' && <PhotoDeliveryPage client={client} canRead={canReadPhotoDelivery} canManage={canManagePhotoDelivery} isPlatformAdmin={user?.role === 'super_admin'} />}
 
