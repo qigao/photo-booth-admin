@@ -689,6 +689,30 @@ func TestListPrintOrdersRejectsAccountant(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 }
 
+func TestGetPrintOrderSuperAdminHonorsSelectedTenant(t *testing.T) {
+	r, cleanup := setupOrderTestRouter()
+	defer cleanup()
+
+	r.GET("/api/orders/:id", func(c *gin.Context) {
+		c.Set("user_id", "super-1")
+		c.Set("user_role", "super_admin")
+		c.Set("tenant_id", "")
+		GetPrintOrder(c)
+	})
+	assert.NoError(t, database.DB.Create(&models.PrintOrder{ID: "order-detail-a", TenantID: "tenant-a", Status: "paid"}).Error)
+	assert.NoError(t, database.DB.Create(&models.PrintOrder{ID: "order-detail-b", TenantID: "tenant-b", Status: "paid"}).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/orders/order-detail-b?tenant_id=tenant-a", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+
+	req = httptest.NewRequest(http.MethodGet, "/api/orders/order-detail-b?tenant_id=tenant-b", nil)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+}
+
 func TestListPrintOrdersFiltersOverviewScope(t *testing.T) {
 	r, cleanup := setupOrderTestRouter()
 	defer cleanup()
@@ -730,7 +754,7 @@ func TestListPrintOrdersFiltersOverviewScope(t *testing.T) {
 	r.ServeHTTP(response, request)
 	assert.Equal(t, http.StatusOK, response.Code)
 	var body struct {
-		Total  int `json:"total"`
+		Total  int                 `json:"total"`
 		Orders []models.PrintOrder `json:"orders"`
 	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
@@ -845,4 +869,30 @@ func TestUpdatePrintOrderStatusAllowsPaidToReceivedTransition(t *testing.T) {
 	var order models.PrintOrder
 	assert.NoError(t, database.DB.First(&order, "id = ?", "order-paid-transition").Error)
 	assert.Equal(t, "received", order.Status)
+}
+
+func TestUpdatePrintOrderStatusSuperAdminHonorsSelectedTenant(t *testing.T) {
+	r, cleanup := setupOrderTestRouter()
+	defer cleanup()
+
+	r.PUT("/api/orders/super/:id/status", func(c *gin.Context) {
+		c.Set("user_id", "super-1")
+		c.Set("user_role", "super_admin")
+		c.Set("tenant_id", "")
+		UpdatePrintOrderStatus(c)
+	})
+	assert.NoError(t, database.DB.Create(&models.PrintOrder{ID: "order-status-scoped", TenantID: "tenant-b", Status: "created"}).Error)
+	body := bytes.NewReader([]byte(`{"status":"received"}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/orders/super/order-status-scoped/status?tenant_id=tenant-a", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+
+	body = bytes.NewReader([]byte(`{"status":"received"}`))
+	req = httptest.NewRequest(http.MethodPut, "/api/orders/super/order-status-scoped/status?tenant_id=tenant-b", body)
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
 }

@@ -25,10 +25,16 @@ function queryValue(params: URLSearchParams, key: string): string | undefined {
 export function orderListScopeFromSearch(search: string): OrderListScope {
   const params = new URLSearchParams(search)
   return {
-    tenantId: queryValue(params, 'tenant_id'), locationId: queryValue(params, 'location_id'),
+    tenantId: queryValue(params, 'tenant_id') ?? queryValue(params, 'operator_id'), locationId: queryValue(params, 'location_id'),
     startAt: queryValue(params, 'start_at'), endAt: queryValue(params, 'end_at'),
     currency: queryValue(params, 'currency'), source: queryValue(params, 'source'),
   }
+}
+
+export function createOrderScopeQuery(scope: Pick<OrderListScope, 'tenantId'>): string {
+  const query = new URLSearchParams()
+  if (scope.tenantId?.trim()) query.set('tenant_id', scope.tenantId.trim())
+  return query.toString()
 }
 
 export function createOrderListQuery(input: { page: number; pageSize: number } & OrderListScope): string {
