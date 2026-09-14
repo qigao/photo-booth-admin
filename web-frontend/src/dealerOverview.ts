@@ -165,7 +165,7 @@ export function dealerOverviewTrendDescription(period: DealerOverviewPeriod): st
   return ({
     day: '今天按 4 小时时段比较确认收入与退款，共 6 组。',
     week: '本周按天比较确认收入与退款，共 7 组。',
-    month: '本月按自然周比较确认收入与退款，最多 5 组。',
+    month: '本月按月内每 7 天区间汇总确认收入与退款，最后一组可能不足 7 天。',
   } as const)[period]
 }
 

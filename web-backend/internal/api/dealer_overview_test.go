@@ -140,13 +140,32 @@ func TestDealerOverviewWindowUsesReadableBuckets(t *testing.T) {
 	require.Equal(t, 1, dealerOverviewBucketIndex(dayStart.Add(4*time.Hour), dayFilter))
 	require.Equal(t, 5, dealerOverviewBucketIndex(dayStart.Add(23*time.Hour), dayFilter))
 
-	monthStart, monthEnd, monthLabels := dealerOverviewWindow("month", now)
-	require.Equal(t, []string{"09/01–09/07", "09/08–09/14", "09/15–09/21", "09/22–09/28", "09/29–09/30"}, monthLabels)
-	require.Equal(t, time.Date(2026, 10, 1, 0, 0, 0, 0, dealerOverviewTZ), monthEnd)
-	monthFilter := dealerOverviewFilter{Period: "month", Start: monthStart, End: monthEnd, Labels: monthLabels}
-	require.Equal(t, 0, dealerOverviewBucketIndex(monthStart, monthFilter))
-	require.Equal(t, 1, dealerOverviewBucketIndex(monthStart.AddDate(0, 0, 7), monthFilter))
-	require.Equal(t, 4, dealerOverviewBucketIndex(monthStart.AddDate(0, 0, 29), monthFilter))
+	weekStart, weekEnd, weekLabels := dealerOverviewWindow("week", now)
+	require.Equal(t, []string{"09/14", "09/15", "09/16", "09/17", "09/18", "09/19", "09/20"}, weekLabels)
+	require.Equal(t, 7, int(weekEnd.Sub(weekStart)/(24*time.Hour)))
+
+	monthCases := []struct {
+		name       string
+		now        time.Time
+		wantLabels []string
+	}{
+		{name: "28 day February", now: time.Date(2025, 2, 15, 12, 0, 0, 0, time.UTC), wantLabels: []string{"02/01–02/07", "02/08–02/14", "02/15–02/21", "02/22–02/28"}},
+		{name: "leap year February", now: time.Date(2024, 2, 15, 12, 0, 0, 0, time.UTC), wantLabels: []string{"02/01–02/07", "02/08–02/14", "02/15–02/21", "02/22–02/28", "02/29–02/29"}},
+		{name: "30 day month", now: now, wantLabels: []string{"09/01–09/07", "09/08–09/14", "09/15–09/21", "09/22–09/28", "09/29–09/30"}},
+		{name: "31 day month", now: time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC), wantLabels: []string{"01/01–01/07", "01/08–01/14", "01/15–01/21", "01/22–01/28", "01/29–01/31"}},
+	}
+	for _, testCase := range monthCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			monthStart, monthEnd, monthLabels := dealerOverviewWindow("month", testCase.now)
+			require.Equal(t, testCase.wantLabels, monthLabels)
+			require.LessOrEqual(t, len(monthLabels), 5)
+			require.Equal(t, 0, monthStart.Hour())
+			require.Equal(t, dealerOverviewTZ, monthStart.Location())
+			monthFilter := dealerOverviewFilter{Period: "month", Start: monthStart, End: monthEnd, Labels: monthLabels}
+			require.Equal(t, 0, dealerOverviewBucketIndex(monthStart, monthFilter))
+			require.Equal(t, len(monthLabels)-1, dealerOverviewBucketIndex(monthEnd.Add(-time.Nanosecond), monthFilter))
+		})
+	}
 }
 
 func TestGetDealerOverviewRejectsInvalidPeriod(t *testing.T) {
