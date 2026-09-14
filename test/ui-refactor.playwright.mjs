@@ -16,10 +16,51 @@ const overview = {
   locations: [],
 }
 
+const operationReview = {
+  alerts: [],
+  tickets: [{ id: 'ticket-1', location_id: 'lobby', location_name: '一楼大堂', device_id: 'station-1', device_name: '大堂拍照机', source: 'device', title: '打印机卡纸', description: '请检查打印机进纸路径。', status: 'open', created_at: '2026-09-14T04:00:00Z', updated_at: '2026-09-14T04:00:00Z' }],
+  stations: [{ id: 'station-1', name: '大堂拍照机', serial: 'PB-001', operator_id: 'operator-1', type: 'booth', location: '一楼大堂', status: 'online' }],
+  assignees: [{ id: 'admin-1', username: 'admin_review', role: 'admin' }],
+  settings: [{ operator_id: 'operator-1', location_id: '一楼大堂', delay_seconds: 30, recovery_seconds: 10, escalation_seconds: 900, reminder_seconds: 300 }],
+  notifications: [], unread_notifications: 0, notification_page: 1, notification_page_size: 100, notification_total: 0,
+}
+
+const configurationReview = {
+  source: 'device',
+  drafts: [{ id: 'draft-1', operator_id: 'operator-1', location_id: null, scope_key: 'default', source: 'device', config: { currency: 'CNY', packages: [] }, revision: 1, reason: '初始配置', inherit: false }],
+  versions: [], bindings: [], deployments: [],
+  devices: [{ id: 'station-1', name: '大堂拍照机', location: '一楼大堂', serial: 'PB-001', status: 'online' }],
+}
+
+const settlementReview = {
+  bills: [], total: 0, page: 1, page_size: 20,
+  cases: [{ id: 'case-1', location_id: '一楼大堂', order_id: '', source: 'channel', currency: 'CNY', type: 'amount_difference', description: '金额需要核对', status: 'open', opened_by: 'admin-1', created_at: '2026-09-14T04:00:00Z' }],
+}
+
+const serviceReview = {
+  source: 'device', locations: [{ id: 'lobby', name: '一楼大堂' }], device_total: 1, total: 0, requests: [], warranty_history: [],
+  devices: [{ device_id: 'station-1', device_name: '大堂拍照机', device_serial: 'PB-001', location_id: 'lobby', location_name: '一楼大堂', model: 'booth', source: 'device', current: true, custody_id: 'custody-1', warranty: null, warranty_status: 'unknown', ticket_links: [], ticket_candidates: [] }],
+}
+
+const suppliesReview = {
+  source: 'device', view: 'devices', page: 1, page_size: 25, contract_note: '', locations: [{ id: 'lobby', name: '一楼大堂' }], models: ['booth'], inventory: [], profiles: [], history: [],
+  devices: [{ operator_id: 'operator-1', device_id: 'station-1', device_name: '大堂拍照机', device_serial: 'PB-001', location_id: 'lobby', location_name: '一楼大堂', model: 'booth', source: 'device', profile: null, load_id: 'load-1', load_revision: 1, paper_remaining: 80, ribbon_remaining: 70, available_copies: 70, observed_at: '2026-09-14T04:00:00Z', provenance: 'manual', confidence: 'manual', low: false }],
+  summary: { total: 1, low: 0, uncertain: 0, unknown: 0 },
+  workspace: { devices: { total: 1, page: 1, page_size: 25, pages: 1 }, stock: { total: 0, page: 1, page_size: 25, pages: 0 }, history: { total: 0, page: 1, page_size: 25, pages: 0 }, models: { total: 0, page: 1, page_size: 25, pages: 0 } },
+}
+
 function responseFor(pathname, role) {
   if (pathname.endsWith('/auth/me')) return { id: `${role}-1`, username: `${role}_review`, role, operator_id: role === 'super_admin' ? '' : 'operator-1' }
   if (pathname.endsWith('/operator/distributors')) return { operators: [{ id: 'operator-1', name: '演示运营商', slug: 'demo', region_id: 'cn-east', group_id: 'default', subscription_status: 'active', billing_plan: 'starter', user_count: 2, station_count: 0 }] }
   if (pathname.endsWith('/operator/stations')) return { stations: [] }
+  if (pathname.endsWith('/operator/operations')) return operationReview
+  if (pathname.endsWith('/operator/configuration')) return configurationReview
+  if (pathname.endsWith('/operator/configuration/drafts')) return configurationReview.drafts[0]
+  if (pathname.endsWith('/operator/configuration/drafts/draft-1/preview')) return { draft: configurationReview.drafts[0], before: null, after: configurationReview.drafts[0].config, expected_version_id: null, devices: configurationReview.devices }
+  if (pathname.endsWith('/operator/settlements')) return settlementReview
+  if (pathname.endsWith('/operator/service')) return serviceReview
+  if (pathname.endsWith('/operator/supplies')) return suppliesReview
+  if (pathname.endsWith('/auth/all-users')) return { users: [{ id: 'admin-1', username: 'admin_review', role: 'admin', operator_id: 'operator-1', created_at: '2026-09-14T04:00:00Z' }] }
   if (pathname.endsWith('/auth/dealer-overview')) return overview
   if (pathname.endsWith('/operator/operations/notifications')) return { notifications: [], total: 0, page: 1, page_size: 20, unread: 0 }
   if (pathname.endsWith('/orders')) return { orders: [], total: 0, page: 1, page_size: 20 }
@@ -37,6 +78,36 @@ async function reviewedPage(browser, role, path, viewport) {
   await page.goto(`${baseUrl}${path}`)
   await page.locator('.page-intro h1').waitFor()
   return { context, page }
+}
+
+async function assertWorkspaceModal(page, name) {
+  const dialog = page.getByRole('dialog', { name })
+  await dialog.waitFor()
+  assert.equal(await page.evaluate(element => element.matches(':modal'), await dialog.elementHandle()), true)
+  const alignment = await dialog.evaluate(element => {
+    const dialogRect = element.getBoundingClientRect()
+    const workspaceRect = document.querySelector('.content-frame')?.getBoundingClientRect()
+    if (!workspaceRect) return null
+    return { dialogCenter: dialogRect.left + dialogRect.width / 2, workspaceCenter: workspaceRect.left + workspaceRect.width / 2 }
+  })
+  assert.ok(alignment)
+  assert.ok(Math.abs(alignment.dialogCenter - alignment.workspaceCenter) <= 1, `${name} is not centered in the workspace: ${JSON.stringify(alignment)}`)
+  return dialog
+}
+
+async function assertMobileModal(page, name) {
+  const dialog = await assertWorkspaceModal(page, name)
+  const geometry = await dialog.evaluate(element => {
+    const bounds = element.getBoundingClientRect()
+    const overflow = [...element.querySelectorAll('*')].map(child => {
+      const rect = child.getBoundingClientRect()
+      return { tag: child.tagName, className: child.className, left: Math.round(rect.left - bounds.left), right: Math.round(rect.right - bounds.right), width: Math.round(rect.width) }
+    }).filter(item => item.left < 0 || item.right > 0).slice(0, 8)
+    return { dialog: bounds.width, viewport: document.documentElement.clientWidth, scroll: element.scrollWidth, client: element.clientWidth, overflow }
+  })
+  assert.ok(geometry.dialog <= geometry.viewport, `mobile modal exceeds viewport: ${JSON.stringify({ name, ...geometry })}`)
+  assert.ok(geometry.scroll <= geometry.client, `mobile modal has horizontal overflow: ${JSON.stringify({ name, ...geometry })}`)
+  return dialog
 }
 
 const browser = await chromium.launch({ headless: true, executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' })
@@ -79,7 +150,19 @@ try {
     await dialog.waitFor()
     assert.equal(await dialog.getAttribute('aria-modal'), 'true')
     assert.equal(await page.evaluate(() => document.querySelector('dialog')?.matches(':modal')), true)
+    const dialogAlignment = await page.evaluate(() => {
+      const dialogRect = document.querySelector('dialog')?.getBoundingClientRect()
+      const workspaceRect = document.querySelector('.content-frame')?.getBoundingClientRect()
+      if (!dialogRect || !workspaceRect) return null
+      return {
+        dialogCenter: dialogRect.left + dialogRect.width / 2,
+        workspaceCenter: workspaceRect.left + workspaceRect.width / 2,
+      }
+    })
+    assert.ok(dialogAlignment)
+    assert.ok(Math.abs(dialogAlignment.dialogCenter - dialogAlignment.workspaceCenter) <= 1, `dialog is not centered in the workspace: ${JSON.stringify(dialogAlignment)}`)
     assert.equal(await page.evaluate(() => document.activeElement?.closest('dialog') !== null), true)
+    await page.screenshot({ path: join(outputDir, 'platform-modal-open.png'), fullPage: false })
     await page.locator('.brand').focus()
     assert.equal(await page.evaluate(() => document.activeElement?.closest('dialog') !== null), true)
     await page.keyboard.press('Escape')
@@ -99,6 +182,200 @@ try {
     assert.ok(actionHeights.every(height => height <= 42), `mobile topbar controls wrapped: ${actionHeights.join(', ')}`)
     assert.equal(await page.locator('h1').count(), 1)
     await page.screenshot({ path: join(outputDir, 'devices-320.png'), fullPage: true })
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/operations', { width: 1440, height: 900 })
+    const trigger = page.getByRole('button', { name: '创建工单', exact: true })
+    assert.equal(await trigger.count(), 1, 'operations must expose a create-work-order task launcher')
+    await trigger.click()
+    const dialog = await assertWorkspaceModal(page, '创建工单')
+    let releaseFailure
+    let requestHeld
+    const requestHeldPromise = new Promise(resolve => { requestHeld = resolve })
+    await page.route('**/api/v1/operator/operations/tickets', async route => {
+      requestHeld()
+      await new Promise(resolve => { releaseFailure = resolve })
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '模拟创建失败' }) })
+    })
+    await dialog.locator('#operation-device').selectOption('station-1')
+    await dialog.getByLabel('标题').fill('浏览器回归工单')
+    await dialog.getByLabel('描述').fill('验证请求失败时保留弹窗和上下文。')
+    await dialog.getByRole('button', { name: '创建工单', exact: true }).click()
+    await dialog.getByRole('button', { name: '创建中…' }).waitFor()
+    await requestHeldPromise
+    await page.keyboard.press('Escape')
+    assert.equal(await dialog.evaluate(element => element.matches(':modal')), true, 'busy task must ignore Escape')
+    releaseFailure()
+    await dialog.getByRole('alert').waitFor()
+    assert.match(await dialog.getByRole('alert').textContent(), /模拟创建失败/)
+    await page.unroute('**/api/v1/operator/operations/tickets')
+    await dialog.getByRole('button', { name: '创建工单', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+    assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/operations', { width: 320, height: 800 })
+    const trigger = page.getByRole('button', { name: '创建工单', exact: true })
+    await trigger.click()
+    await assertMobileModal(page, '创建工单')
+    await page.screenshot({ path: join(outputDir, 'operations-modal-320.png'), fullPage: false })
+    await page.keyboard.press('Escape')
+    assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/configuration', { width: 1440, height: 900 })
+    const trigger = page.getByRole('button', { name: '新建草稿', exact: true })
+    await page.route('**/api/v1/operator/configuration/drafts', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '模拟草稿保存失败' }) }))
+    await trigger.click()
+    const createDialog = await assertWorkspaceModal(page, '新建配置草稿')
+    await createDialog.getByLabel('发布说明').fill('回归测试配置')
+    await createDialog.getByRole('button', { name: '保存草稿' }).click()
+    await createDialog.getByRole('alert').waitFor()
+    assert.match(await createDialog.getByRole('alert').textContent(), /模拟草稿保存失败/)
+    assert.equal(await createDialog.evaluate(element => element.matches(':modal')), true)
+    await page.unroute('**/api/v1/operator/configuration/drafts')
+    await createDialog.getByRole('button', { name: '保存草稿' }).click()
+    await createDialog.waitFor({ state: 'detached' })
+    assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+    const editTrigger = page.getByRole('button', { name: '编辑', exact: true })
+    await editTrigger.click()
+    await assertWorkspaceModal(page, '编辑配置草稿')
+    await page.keyboard.press('Escape')
+    assert.equal(await editTrigger.evaluate(element => element === document.activeElement), true)
+    const previewTrigger = page.getByRole('button', { name: '预览影响', exact: true })
+    await previewTrigger.click()
+    const previewDialog = await assertWorkspaceModal(page, '发布预览')
+    await previewDialog.getByRole('button', { name: '确认发布' }).click()
+    await previewDialog.waitFor({ state: 'detached' })
+    assert.equal(await previewTrigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/configuration', { width: 320, height: 800 })
+    const draftTrigger = page.getByRole('button', { name: '新建草稿', exact: true })
+    await draftTrigger.click()
+    await assertMobileModal(page, '新建配置草稿')
+    await page.keyboard.press('Escape')
+    const previewTrigger = page.getByRole('button', { name: '预览影响', exact: true })
+    await previewTrigger.click()
+    await assertMobileModal(page, '发布预览')
+    await page.keyboard.press('Escape')
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/settlements', { width: 1440, height: 900 })
+    const trigger = page.getByRole('button', { name: '创建账单', exact: true })
+    assert.equal(await trigger.count(), 1, 'settlements must expose a create-bill task launcher')
+    await page.route('**/api/v1/operator/settlements/bills*', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '模拟账单创建失败' }) }))
+    await trigger.click()
+    const billDialog = await assertWorkspaceModal(page, '创建结算账单')
+    await billDialog.getByLabel('位置 ID').fill('lobby')
+    await billDialog.getByRole('button', { name: '创建草稿账单' }).click()
+    await billDialog.getByRole('alert').waitFor()
+    assert.match(await billDialog.getByRole('alert').textContent(), /模拟账单创建失败/)
+    assert.equal(await billDialog.evaluate(element => element.matches(':modal')), true)
+    await page.unroute('**/api/v1/operator/settlements/bills*')
+    await billDialog.getByRole('button', { name: '创建草稿账单' }).click()
+    await billDialog.waitFor({ state: 'detached' })
+    assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+    const ruleTrigger = page.getByRole('button', { name: '结算规则', exact: true })
+    await ruleTrigger.click()
+    const ruleDialog = await assertWorkspaceModal(page, '结算规则')
+    await ruleDialog.getByRole('button', { name: '新增规则版本' }).click()
+    await ruleDialog.waitFor({ state: 'detached' })
+    assert.equal(await ruleTrigger.evaluate(element => element === document.activeElement), true)
+    const caseTrigger = page.getByRole('button', { name: '新建差异案件', exact: true })
+    await caseTrigger.click()
+    const caseDialog = await assertWorkspaceModal(page, '新建差异案件')
+    await caseDialog.getByLabel('说明').fill('浏览器回归差异案件')
+    await caseDialog.getByRole('button', { name: '创建案件' }).click()
+    await caseDialog.waitFor({ state: 'detached' })
+    assert.equal(await caseTrigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/settlements', { width: 320, height: 800 })
+    for (const [triggerName, dialogName] of [['创建账单', '创建结算账单'], ['结算规则', '结算规则'], ['新建差异案件', '新建差异案件']]) {
+      const trigger = page.getByRole('button', { name: triggerName, exact: true })
+      await trigger.click()
+      await assertMobileModal(page, dialogName)
+      await page.keyboard.press('Escape')
+      assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+    }
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/service', { width: 1440, height: 900 })
+    const trigger = page.getByRole('button', { name: '新建补给申请', exact: true })
+    assert.equal(await trigger.count(), 1, 'service must expose a replenishment task launcher')
+    await trigger.click()
+    await assertWorkspaceModal(page, '新建补给申请')
+    await page.keyboard.press('Escape')
+    assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/supplies', { width: 1440, height: 900 })
+    const trigger = page.getByRole('button', { name: '查看 / 记录耗材', exact: true })
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: '大堂拍照机 · 记录耗材' })
+    await dialog.waitFor()
+    assert.equal(await page.evaluate(element => element.matches(':modal'), await dialog.elementHandle()), true, 'supply task must use a native modal dialog')
+    await page.keyboard.press('Escape')
+    assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/members', { width: 1440, height: 900 })
+    const trigger = page.getByRole('button', { name: '创建成员', exact: true })
+    await trigger.click()
+    await assertWorkspaceModal(page, '创建成员')
+    await page.keyboard.press('Escape')
+    assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+
+    const roleTrigger = page.getByRole('button', { name: '修改 admin_review 的角色' })
+    await roleTrigger.click()
+    await assertWorkspaceModal(page, '确认角色修改')
+    await page.keyboard.press('Escape')
+    assert.equal(await roleTrigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/platform', { width: 1440, height: 900 })
+    const trigger = page.getByRole('button', { name: '告警提醒', exact: true })
+    await trigger.click()
+    await assertWorkspaceModal(page, '告警提醒')
+    await page.keyboard.press('Escape')
+    assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+    await context.close()
+  }
+
+  {
+    const viewport = { width: 1440, height: 560 }
+    const { context, page } = await reviewedPage(browser, 'super_admin', '/platform', viewport)
+    const bar = page.locator('.message-panel')
+    const collapsedBox = await bar.boundingBox()
+    assert.ok(collapsedBox)
+    assert.ok(collapsedBox.y >= 0 && collapsedBox.y + collapsedBox.height <= viewport.height, `message status bar left the viewport: ${JSON.stringify(collapsedBox)}`)
+    const disclosure = bar.locator('summary')
+    await disclosure.click()
+    assert.equal(await bar.getAttribute('open'), '')
+    await page.screenshot({ path: join(outputDir, 'message-bar-expanded.png'), fullPage: false })
+    await page.keyboard.press('Enter')
+    assert.equal(await bar.getAttribute('open'), null)
     await context.close()
   }
 

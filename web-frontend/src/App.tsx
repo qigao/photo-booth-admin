@@ -280,10 +280,10 @@ export function App() {
 
       {!['login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
-      <section className="message-panel" aria-labelledby="message-title">
-        <div className="section-heading"><div><p className="eyebrow">MESSAGE BAR</p><h2 id="message-title">实时消息</h2></div><span role="status">{state.messages.length} 条</span></div>
-        {state.messages.length === 0 ? <p className="empty-state">等待设备事件或命令确认。</p> : <ul className="message-list">{state.messages.slice().reverse().map(message => <li key={message.id}><span className="message-dot" aria-hidden="true" /><div><strong>{message.message}</strong><time dateTime={new Date(message.at).toISOString()}>{new Date(message.at).toLocaleString()}</time></div><small>{message.type}</small></li>)}</ul>}
-      </section>
+      <details className="message-panel">
+        <summary><span className={`message-connection${connected ? ' online' : ''}`}><span className="status-dot" aria-hidden="true" />{connected ? '实时已连接' : '实时连接中'}</span><strong>实时消息</strong><span className="message-count" role="status">{state.messages.length} 条</span><span className="message-toggle" aria-hidden="true"><span className="message-toggle-closed">展开</span><span className="message-toggle-open">收起</span></span></summary>
+        <div className="message-panel-body">{state.messages.length === 0 ? <p className="empty-state">等待设备事件或命令确认。</p> : <ul className="message-list">{state.messages.slice().reverse().map(message => <li key={message.id}><span className="message-dot" aria-hidden="true" /><div><strong>{message.message}</strong><time dateTime={new Date(message.at).toISOString()}>{new Date(message.at).toLocaleString()}</time></div><small>{message.type}</small></li>)}</ul>}</div>
+      </details>
         </main>
       </div>
     </div>

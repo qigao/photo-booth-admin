@@ -3,6 +3,7 @@ import { ApiError, type ApiClient } from './api'
 import { normalizeOperatorsResponse, type Operator } from './operators'
 import { PricingPlansSection } from './PricingPlansSection'
 import { createPaymentConfigPayload, emptyPaymentConfigForm, normalizePaymentConfigs, paymentConfigForm, paymentGatewayLabel, type PaymentConfig, type PaymentConfigForm } from './paymentConfigs'
+import { useModalDialog } from './useModalDialog'
 
 type PaymentConfigsPageProps = { client: ApiClient; canManage: boolean; isPlatformAdmin: boolean }
 
@@ -21,6 +22,7 @@ export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: Payme
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const paymentModal = useModalDialog(dialog, () => { if (!saving) setDialog(false) })
 
   const loadConfigs = async () => {
     if (!canManage) { setLoading(false); return }
@@ -64,12 +66,12 @@ export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: Payme
 
   return <>
   <section className="page-panel" aria-labelledby="payment-config-title" aria-busy={loading || saving}>
-    <header className="page-heading"><div><p className="eyebrow">PAYMENT CONFIGURATION</p><h2 id="payment-config-title">支付配置</h2><p className="page-description">按 Go 支付服务的实践配置支付渠道。密钥只提交给后端加密保存，不会从接口回显。</p></div><button className="primary-button" type="button" onClick={openCreate}>新增支付渠道</button></header>
+    <header className="page-heading"><div><p className="eyebrow">PAYMENT CONFIGURATION</p><h2 id="payment-config-title">支付配置</h2><p className="page-description">按 Go 支付服务的实践配置支付渠道。密钥只提交给后端加密保存，不会从接口回显。</p></div><button ref={paymentModal.triggerRef} className="primary-button" type="button" onClick={openCreate}>新增支付渠道</button></header>
     <p className="inline-info">支付回调、二维码和支付状态由 Go 后端处理；前端不直接连接支付网关。留空密钥字段表示保留已保存的密钥。</p>
     {error && <p className="inline-error" role="alert">{error}</p>}
-    {loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载支付配置" /> : configs.length === 0 ? <p className="empty-state">尚未配置支付渠道。</p> : <div className="table-scroll"><table className="legacy-table payment-config-table"><caption className="sr-only">支付渠道配置</caption><thead><tr><th scope="col">渠道</th>{isPlatformAdmin && <th scope="col">运营商</th>}<th scope="col">模式</th><th scope="col">凭据</th><th scope="col">更新时间</th><th scope="col">操作</th></tr></thead><tbody>{configs.map(config => <tr key={config.id}><th scope="row"><strong>{paymentGatewayLabel(config.gateway_type)}</strong><small>{config.account_name || config.id}</small></th>{isPlatformAdmin && <td>{operators.find(operator => operator.id === config.operator_id)?.name ?? config.operator_id}</td>}<td><span className={`status-badge ${config.is_enabled ? 'online' : 'offline'}`}>{config.is_enabled ? '已启用' : '已停用'}</span><small>{config.default_pay_mode === 'native' ? '原生支付' : '网页支付'}</small></td><td>{[config.has_private_key && '私钥', config.has_public_key && '公钥', config.has_platform_key && '平台密钥', config.has_config_data && '附加配置'].filter(Boolean).join(' · ') || '未配置凭据'}</td><td>{config.updated_at ? new Date(config.updated_at).toLocaleString('zh-CN') : '时间未知'}</td><td><button className="text-button" type="button" onClick={() => openEdit(config)}>编辑</button></td></tr>)}</tbody></table></div>}
+    {loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载支付配置" /> : configs.length === 0 ? <p className="empty-state">尚未配置支付渠道。</p> : <div className="table-scroll"><table className="legacy-table payment-config-table"><caption className="sr-only">支付渠道配置</caption><thead><tr><th scope="col">渠道</th>{isPlatformAdmin && <th scope="col">运营商</th>}<th scope="col">模式</th><th scope="col">凭据</th><th scope="col">更新时间</th><th scope="col">操作</th></tr></thead><tbody>{configs.map(config => <tr key={config.id}><th scope="row"><strong>{paymentGatewayLabel(config.gateway_type)}</strong><small>{config.account_name || config.id}</small></th>{isPlatformAdmin && <td>{operators.find(operator => operator.id === config.operator_id)?.name ?? config.operator_id}</td>}<td><span className={`status-badge ${config.is_enabled ? 'online' : 'offline'}`}>{config.is_enabled ? '已启用' : '已停用'}</span><small>{config.default_pay_mode === 'native' ? '原生支付' : '网页支付'}</small></td><td>{[config.has_private_key && '私钥', config.has_public_key && '公钥', config.has_platform_key && '平台密钥', config.has_config_data && '附加配置'].filter(Boolean).join(' · ') || '未配置凭据'}</td><td>{config.updated_at ? new Date(config.updated_at).toLocaleString('zh-CN') : '时间未知'}</td><td><button className="text-button" type="button" onClick={event => { paymentModal.rememberTrigger(event.currentTarget); openEdit(config) }}>编辑</button></td></tr>)}</tbody></table></div>}
 
-    {dialog && <div className="dialog-backdrop" role="presentation"><dialog className="inline-dialog" open aria-labelledby="payment-config-dialog-title"><div className="dialog-heading"><h3 id="payment-config-dialog-title">{form.id ? '编辑支付渠道' : '新增支付渠道'}</h3><button className="text-button" type="button" onClick={() => setDialog(false)} aria-label="关闭支付配置表单">×</button></div><p>敏感字段不会预填；不修改时保持为空即可。</p><form className="settings-form compact-form" onSubmit={submit}>
+    {dialog && <div className="dialog-backdrop" role="presentation"><dialog ref={paymentModal.dialogRef} className="inline-dialog dialog-wide" aria-modal="true" aria-labelledby="payment-config-dialog-title" aria-busy={saving}><div className="dialog-heading"><h3 id="payment-config-dialog-title">{form.id ? '编辑支付渠道' : '新增支付渠道'}</h3><button className="text-button" type="button" onClick={() => setDialog(false)} disabled={saving} aria-label="关闭支付配置表单">×</button></div><p>敏感字段不会预填；不修改时保持为空即可。</p>{error && <p className="inline-error" role="alert">{error}</p>}<form className="settings-form compact-form" onSubmit={submit}>
       {isPlatformAdmin && <label>运营商<select required disabled={Boolean(form.id)} value={form.operatorId} onChange={event => setForm(current => ({ ...current, operatorId: event.target.value }))}><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
       <label>支付渠道<select disabled={Boolean(form.id)} value={form.gatewayType} onChange={event => setForm(current => ({ ...current, gatewayType: event.target.value }))}>{gatewayTypes.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
       <label>账号名称<input required maxLength={120} value={form.accountName} onChange={event => setForm(current => ({ ...current, accountName: event.target.value }))} /></label>
@@ -81,7 +83,7 @@ export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: Payme
       <label>公钥<input type="password" autoComplete="new-password" value={form.publicKey} onChange={event => setForm(current => ({ ...current, publicKey: event.target.value }))} placeholder="留空保持现有密钥" /></label>
       <label>平台密钥<input type="password" autoComplete="new-password" value={form.platformKey} onChange={event => setForm(current => ({ ...current, platformKey: event.target.value }))} placeholder="留空保持现有密钥" /></label>
       <label>附加配置 JSON<textarea rows={4} value={form.configDataText} onChange={event => setForm(current => ({ ...current, configDataText: event.target.value }))} placeholder='例如 {"mch_id":"...","serial_no":"..."}' /></label>
-      <div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDialog(false)}>取消</button><button className="primary-button" type="submit" disabled={saving}>{saving ? '保存中…' : '保存配置'}</button></div>
+      <div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDialog(false)} disabled={saving}>取消</button><button className="primary-button" type="submit" disabled={saving}>{saving ? '保存中…' : '保存配置'}</button></div>
     </form></dialog></div>}
   </section>
   <PricingPlansSection client={client} canManage={canManage} isPlatformAdmin={isPlatformAdmin} />
