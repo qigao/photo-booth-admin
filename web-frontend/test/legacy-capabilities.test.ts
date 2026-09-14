@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { legacyCapabilities } from '../src/legacyCapabilities'
-import { legacyNavigation, legacyNavigationForRole } from '../src/legacyRoutes'
+import { homePathForRole, legacyNavigation, legacyNavigationForRole, pathAllowedForRole } from '../src/legacyRoutes'
 
 test('legacy admin capability inventory covers the new design surface', () => {
   const keys = new Set(legacyCapabilities.map(capability => capability.key))
@@ -50,9 +50,26 @@ test('legacy navigation keeps the product order and canonical paths', () => {
 
 test('legacy navigation applies the Go role visibility boundary', () => {
   assert.deepEqual(legacyNavigationForRole('accountant').map(item => item.path), ['/', '/analytics', '/settlements'])
-  assert.deepEqual(legacyNavigationForRole('printer_store').map(item => item.path), ['/', '/bookings'])
-  assert.deepEqual(legacyNavigationForRole('user').map(item => item.path), ['/', '/bookings', '/photos'])
+  assert.deepEqual(legacyNavigationForRole('printer_store').map(item => item.path), ['/bookings'])
+  assert.deepEqual(legacyNavigationForRole('user').map(item => item.path), ['/bookings', '/photos'])
   assert.equal(legacyNavigationForRole('admin').some(item => item.path === '/platform'), false)
   assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/platform'), true)
   assert.deepEqual(legacyNavigationForRole('').map(item => item.path), [])
+})
+
+test('role home paths lead every account to useful work', () => {
+  assert.equal(homePathForRole('user'), '/bookings')
+  assert.equal(homePathForRole('printer_store'), '/bookings')
+  assert.equal(homePathForRole('admin'), '/')
+  assert.equal(homePathForRole('accountant'), '/')
+  assert.equal(homePathForRole('super_admin'), '/')
+})
+
+test('direct routes use the same role boundary as navigation', () => {
+  assert.equal(pathAllowedForRole('/configuration', 'accountant'), false)
+  assert.equal(pathAllowedForRole('/settlements', 'accountant'), true)
+  assert.equal(pathAllowedForRole('/bookings/order-1', 'user'), true)
+  assert.equal(pathAllowedForRole('/', 'user'), false)
+  assert.equal(pathAllowedForRole('/devices/device-1/data', 'admin'), true)
+  assert.equal(pathAllowedForRole('/devices/device-1/data', 'user'), false)
 })

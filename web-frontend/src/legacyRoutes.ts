@@ -10,7 +10,7 @@ export type LegacyNavigationItem = {
 }
 
 const navigationRoles: Readonly<Record<string, readonly string[]>> = {
-  dashboard: ['admin', 'super_admin', 'accountant', 'printer_store', 'user'],
+  dashboard: ['admin', 'super_admin', 'accountant'],
   analytics: ['admin', 'super_admin', 'accountant'],
   settlements: ['admin', 'super_admin', 'accountant'],
   orders: ['admin', 'super_admin', 'printer_store', 'user'],
@@ -57,6 +57,32 @@ export function legacyNavigationForRole(role: string | undefined): LegacyNavigat
   const normalizedRole = role?.trim() ?? ''
   if (!normalizedRole) return []
   return legacyNavigation.filter(item => navigationRoles[item.key]?.includes(normalizedRole) === true)
+}
+
+export function homePathForRole(role: string | undefined): '/' | '/bookings' {
+  return role === 'user' || role === 'printer_store' ? '/bookings' : '/'
+}
+
+export function pathAllowedForRole(path: string, role: string | undefined): boolean {
+  const pathname = path.split(/[?#]/, 1)[0] || '/'
+  if (pathname === '/login' || pathname.startsWith('/login/')) return true
+
+  const navigationKey = navigationKeyForPath(pathname)
+  return navigationRoles[navigationKey]?.includes(role?.trim() ?? '') === true
+}
+
+function navigationKeyForPath(pathname: string): string {
+  if (pathname === '/dealer' || pathname.startsWith('/dealer/')) return 'dashboard'
+  if (pathname === '/orders' || pathname.startsWith('/orders/') || pathname === '/bookings' || pathname.startsWith('/bookings/')) return 'orders'
+  if (pathname === '/images' || pathname.startsWith('/images/')) return 'photos'
+  if (pathname === '/users' || pathname.startsWith('/users/')) return 'members'
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) return 'configuration'
+  if (pathname === '/events' || pathname.startsWith('/events/')) return 'operations'
+  if (pathname === '/mqtt/activity' || pathname.startsWith('/mqtt/activity/')) return 'devices'
+  if (pathname === '/devices' || pathname.startsWith('/devices/')) return 'devices'
+
+  const canonicalItem = legacyNavigation.find(item => pathname === item.path || (item.path !== '/' && pathname.startsWith(`${item.path}/`)))
+  return canonicalItem?.key ?? 'dashboard'
 }
 
 export function legacyNavigationGroups(role: string | undefined): Array<{ group: LegacyCapabilityGroup; items: LegacyNavigationItem[] }> {

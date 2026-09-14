@@ -21,7 +21,7 @@ import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduc
 import { nestedDeviceId, nestedOrderId, routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
 import { createStationCommand, normalizeStationsResponse, stationStatus, type Station } from './stations'
-import { legacyNavigation, legacyNavigationGroups } from './legacyRoutes'
+import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedForRole } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
 import { UsersPage } from './UsersPage'
@@ -61,17 +61,27 @@ export function App() {
   const client = useMemo(() => createBrowserApiClient(apiBaseUrl), [])
 
   useEffect(() => {
-    const handlePopState = () => setRoute(routeForPath(window.location.pathname))
+    const handlePopState = () => {
+      const requestedPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+      const destination = user?.role && !pathAllowedForRole(requestedPath, user.role) ? homePathForRole(user.role) : requestedPath
+      if (destination !== requestedPath) window.history.replaceState({}, '', destination)
+      setRoute(routeForPath(destination))
+    }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
+  }, [user?.role])
 
   const navigate = (path: string) => {
-    window.history.pushState({}, '', path)
-    setRoute(routeForPath(path))
+    const destination = user?.role && !pathAllowedForRole(path, user.role) ? homePathForRole(user.role) : path
+    window.history.pushState({}, '', destination)
+    setRoute(routeForPath(destination))
   }
 
   useEffect(() => {
+    if (!user?.id) {
+      setConnected(false)
+      return
+    }
     let socket: WebSocket | undefined
     let stopped = false
     const connect = () => {
@@ -99,11 +109,15 @@ export function App() {
       setLoading(true)
       const result = await loadBrowserSession<SessionUser>(client)
       setUser(result)
-      if (route === 'login') {
-        const returnTo = returnToFromLoginSearch(window.location.search)
-        window.history.replaceState({}, '', returnTo)
-        setRoute(routeForPath(new URL(returnTo, window.location.origin).pathname))
-      }
+      const requestedPath = route === 'login'
+        ? returnToFromLoginSearch(window.location.search)
+        : `${window.location.pathname}${window.location.search}${window.location.hash}`
+      const requestedUrl = new URL(requestedPath, window.location.origin)
+      const destination = pathAllowedForRole(requestedUrl.pathname, result.role)
+        ? `${requestedUrl.pathname}${requestedUrl.search}${requestedUrl.hash}`
+        : homePathForRole(result.role)
+      window.history.replaceState({}, '', destination)
+      setRoute(routeForPath(new URL(destination, window.location.origin).pathname))
       if (!analyticsRoles.has(result.role ?? '')) {
         return
       }
