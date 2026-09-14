@@ -9,6 +9,16 @@ export type Station = {
   last_seen?: string
 }
 
+/**
+ * Builds the explicit dealer scope used by platform-admin station screens.
+ * Ordinary dealer sessions remain bound to their session tenant and therefore
+ * must not send a client-selected tenant id.
+ */
+export function stationScopeQuery(isPlatformAdmin: boolean, operatorId: string): string {
+  const id = operatorId.trim()
+  return isPlatformAdmin && id ? `?tenant_id=${encodeURIComponent(id)}` : ''
+}
+
 export type LocationMarker = {
   id: string
   name: string

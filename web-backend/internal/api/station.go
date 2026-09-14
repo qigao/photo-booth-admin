@@ -162,6 +162,14 @@ func stationCommandActorFromContext(c *gin.Context) stationCommandActor {
 }
 
 func stationScopeDB(c *gin.Context, scope string) *gorm.DB {
+	// Platform administrators may narrow a fleet read to one explicit
+	// operator. The tenant id is ignored for dealer sessions so a client cannot
+	// widen its own scope by adding a query parameter.
+	if c.GetString("user_role") == "super_admin" {
+		if tenantID := strings.TrimSpace(c.Query("tenant_id")); tenantID != "" {
+			return database.DB.Where("tenant_id = ?", tenantID)
+		}
+	}
 	return stationScopeDBForActor(stationCommandActorFromContext(c), scope)
 }
 

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createStationCommand, locationMarkers, normalizeStationsResponse, stationCommands, stationStatus, type Station } from '../src/stations'
+import { createStationCommand, locationMarkers, normalizeStationsResponse, stationCommands, stationScopeQuery, stationStatus, type Station } from '../src/stations'
+
+test('builds an explicit operator scope only for platform-admin station views', () => {
+  assert.equal(stationScopeQuery(true, 'operator a'), '?tenant_id=operator%20a')
+  assert.equal(stationScopeQuery(true, '  '), '')
+  assert.equal(stationScopeQuery(false, 'operator-a'), '')
+})
 
 test('normalizes the Go station response and drops incomplete records', () => {
   assert.deepEqual(normalizeStationsResponse({
