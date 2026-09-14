@@ -71,7 +71,7 @@ Expected: FAIL with missing `mini`.
 
 - [ ] **Step 2: Add the multi-stage mini image**
 
-Use Node 22 Alpine to run `npm ci`, typecheck, tests, both production builds and `artifact-check`; copy `dist` into Nginx 1.29 Alpine with autoindex enabled only inside the private container and a `/health` endpoint.
+Use Node 22 Debian/glibc to run `npm ci`, typecheck, tests, both production builds and `artifact-check` (Taro 4.2.1 does not publish the musl binding it attempts to load on Alpine); copy `dist` into Nginx 1.29 Alpine with autoindex enabled only inside the private container and a `/health` endpoint.
 
 - [ ] **Step 3: Add `mini` to Compose and build it**
 
