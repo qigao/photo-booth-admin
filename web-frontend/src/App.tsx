@@ -79,6 +79,7 @@ export function App() {
   const [stationError, setStationError] = useState('')
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
+  const [notificationRefreshVersion, setNotificationRefreshVersion] = useState(0)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [overviewTab, setOverviewTab] = useState<'live' | 'business'>('live')
   const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
@@ -113,12 +114,20 @@ export function App() {
     const connect = () => {
       if (stopped) return
       socket = new WebSocket(browserRealtimeUrl(wsBaseUrl))
-      socket.onopen = () => setConnected(true)
+      socket.onopen = () => {
+        setConnected(true)
+        setNotificationRefreshVersion(value => value + 1)
+      }
       socket.onmessage = event => {
         try {
           const normalized = normalizeRealtimeEvent(JSON.parse(event.data) as unknown)
           const operatorId = user?.role === 'super_admin' ? selectedOperatorId : user?.operator_id ?? user?.tenant_id
-          if (normalized && (!operatorId || !normalized.operatorId || normalized.operatorId === operatorId)) dispatch(normalized)
+          if (normalized && (!operatorId || !normalized.operatorId || normalized.operatorId === operatorId)) {
+            dispatch(normalized)
+            if (normalized.type === 'operation.notification') {
+              setNotificationRefreshVersion(value => value + 1)
+            }
+          }
         } catch {
           dispatch({ id: `client.error:${event.timeStamp}`, type: 'client.error', message: '实时消息格式无法识别', at: Date.now() })
         }
@@ -356,7 +365,7 @@ export function App() {
       {!['login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
         </main>
-        {user && <StatusDock connected={connected} messages={state.messages}><AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} onNavigate={navigate} /></StatusDock>}
+        {user && <StatusDock connected={connected} messages={state.messages}><AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} refreshVersion={notificationRefreshVersion} onNavigate={navigate} /></StatusDock>}
       </div>
     </div>
   </OperatorScopeProvider>

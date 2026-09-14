@@ -64,6 +64,46 @@ func TestOperationLifecycleHonorsDelayRecoveryAndNotificationDedupe(t *testing.T
 	require.Equal(t, "resolved", alerts[0].Status)
 }
 
+func TestOperationNotificationBroadcastsOnlyAfterNewDurableInsert(t *testing.T) {
+	c := setupOperationLifecycleTest(t)
+	require.NoError(t, database.DB.AutoMigrate(&models.User{}))
+	require.NoError(t, database.DB.Create(&models.User{
+		ID: "operator-a", Email: "operator-a@example.com", TenantID: "tenant-a", Role: "admin",
+	}).Error)
+	hub := &realtimeHub{clients: make(map[*realtimeClient]struct{})}
+	client := &realtimeClient{
+		hub: hub, send: make(chan []byte, 2), userID: "operator-a", role: "admin", tenantID: "tenant-a",
+	}
+	hub.add(client)
+	previousHub := defaultRealtimeHub
+	defaultRealtimeHub = hub
+	t.Cleanup(func() { defaultRealtimeHub = previousHub })
+
+	now := time.Date(2026, 9, 15, 9, 30, 0, 0, time.UTC)
+	alert := models.OperationAlert{
+		ID: "alert-live", TenantID: "tenant-a", LocationID: "location-a", LocationName: "南区",
+		DeviceID: "device-a", DeviceName: "设备 A", Kind: "offline", Status: "open", Reason: "MQTT 心跳超时",
+	}
+	require.NoError(t, operationNotification(c, alert, "opened", "opened", now))
+	require.Len(t, client.send, 1)
+	var event map[string]interface{}
+	require.NoError(t, json.Unmarshal(<-client.send, &event))
+	require.Equal(t, "operation.notification", event["type"])
+	require.Equal(t, "tenant-a", event["operatorId"])
+	require.Equal(t, "device-a", event["deviceId"])
+	require.Equal(t, "offline", event["eventType"])
+	require.Equal(t, "open", event["status"])
+	require.Equal(t, float64(now.UnixMilli()), event["at"])
+	require.NotEmpty(t, event["id"])
+	require.NotEmpty(t, event["message"])
+
+	require.NoError(t, operationNotification(c, alert, "opened", "opened", now.Add(time.Minute)))
+	require.Empty(t, client.send, "deduplicated notification must not be broadcast again")
+	var notificationCount int64
+	require.NoError(t, database.DB.Model(&models.OperationNotification{}).Count(&notificationCount).Error)
+	require.Equal(t, int64(1), notificationCount)
+}
+
 func TestOperationNotificationUnreadCountIncludesRowsBeyondFirstPage(t *testing.T) {
 	c := setupOperationLifecycleTest(t)
 	base := time.Date(2026, 9, 13, 10, 0, 0, 0, time.UTC)

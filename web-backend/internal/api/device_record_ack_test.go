@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
@@ -105,6 +106,44 @@ func TestHandleDeviceRecordMessageStoresCameraRecordAndPublishesPaymentACK(t *te
 	require.Equal(t, "camera-a:checkout_start:1780000000:7f2c", published[0].payload.EventID)
 	require.Equal(t, "accepted", published[0].payload.Status)
 	require.Equal(t, record.ID, published[0].payload.ServerRecordID)
+}
+
+func TestHandleDeviceRecordMessageEnforcesACKForCriticalEvents(t *testing.T) {
+	tests := []struct {
+		eventType string
+		wantACK   bool
+	}{
+		{eventType: "order.completed", wantACK: true},
+		{eventType: "payment.applied", wantACK: true},
+		{eventType: "refund.completed", wantACK: true},
+		{eventType: "print.completed", wantACK: true},
+		{eventType: "device.command.rejected", wantACK: true},
+		{eventType: "camera.fault", wantACK: true},
+		{eventType: "station.status", wantACK: false},
+	}
+	for index, test := range tests {
+		t.Run(test.eventType, func(t *testing.T) {
+			setupDeviceRecordAckTestDB(t)
+			var published []publishedDeviceRecordACK
+			stubDeviceRecordACKPublisher(t, &published, 0)
+			eventID := fmt.Sprintf("event-critical-%d", index)
+			payload := []byte(fmt.Sprintf(
+				`{"schema":"picimpact.device.v2","kind":"event","event_type":%q,"event_id":%q}`,
+				test.eventType, eventID,
+			))
+
+			require.NoError(t, handleDeviceRecordMessage("booth/service/camera-a/camera/event", payload))
+			var record models.DeviceRecord
+			require.NoError(t, database.DB.First(&record, "event_id = ?", eventID).Error)
+			require.Equal(t, test.wantACK, record.AckRequired)
+			if test.wantACK {
+				require.Len(t, published, 1)
+				require.Equal(t, eventID, published[0].payload.EventID)
+			} else {
+				require.Empty(t, published)
+			}
+		})
+	}
 }
 
 func TestHandleDeviceRecordMessageAcceptsClientIDWhenOwnerIDDiffers(t *testing.T) {
