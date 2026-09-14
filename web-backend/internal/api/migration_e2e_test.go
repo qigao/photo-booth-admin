@@ -137,7 +137,11 @@ func TestMigratedAdminEndToEndFlow(t *testing.T) {
 	}
 	resultBytes, err := json.Marshal(resultEvent)
 	require.NoError(t, err)
+	var publishedRecordACKs []publishedDeviceRecordACK
+	stubDeviceRecordACKPublisher(t, &publishedRecordACKs, 0)
 	require.NoError(t, processAndAckStationEvent("booth/service/station-a/trident/event", resultBytes))
+	require.Len(t, publishedRecordACKs, 1)
+	require.Equal(t, "result-event-1", publishedRecordACKs[0].payload.EventID)
 	BroadcastDeviceRuntimeToRealtime("booth/service/station-a/trident/event", resultBytes)
 	resultMessage := readMigrationWebsocketMessage(t, connection)
 	require.Equal(t, "device.runtime", resultMessage["type"])
