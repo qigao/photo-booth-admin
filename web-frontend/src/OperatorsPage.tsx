@@ -21,6 +21,7 @@ export function OperatorsPage({ client, canManage }: OperatorsPageProps) {
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState<'create' | 'edit' | null>(null)
   const [editing, setEditing] = useState<Operator | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Operator | null>(null)
   const [form, setForm] = useState<OperatorForm>(createEmptyOperatorForm)
   const [saving, setSaving] = useState(false)
 
@@ -70,14 +71,18 @@ export function OperatorsPage({ client, canManage }: OperatorsPageProps) {
     }
   }
 
-  const remove = async (operator: Operator) => {
-    if (!window.confirm(`确定删除运营商“${operator.name}”吗？仅无业务数据的运营商可以删除。`)) return
+  const remove = async () => {
+    if (!deleteTarget) return
     setError('')
+    setSaving(true)
     try {
-      await client.delete(`/api/v1/operator/distributors/${encodeURIComponent(operator.id)}`)
+      await client.delete(`/api/v1/operator/distributors/${encodeURIComponent(deleteTarget.id)}`)
+      setDeleteTarget(null)
       await loadOperators()
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : '运营商删除失败，请先处理关联数据')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -87,7 +92,7 @@ export function OperatorsPage({ client, canManage }: OperatorsPageProps) {
     <header className="page-heading"><div><p className="eyebrow">OPERATOR ADMINISTRATION</p><h2 id="operators-title">运营商管理</h2><p className="page-description">创建独立运营商空间，并管理其范围、套餐和状态。运营商管理员使用用户名登录。</p></div><button className="primary-button" type="button" onClick={openCreate}>创建运营商</button></header>
     <p className="inline-info">运营商数据和权限由 Go 后端统一管理；内部仍兼容 legacy 的 tenant 数据结构。</p>
     {error && <p className="inline-error" role="alert">{error}</p>}
-    {loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载运营商列表" /> : operators.length === 0 ? <p className="empty-state">还没有运营商，先创建一个运营商空间。</p> : <div className="table-scroll"><table className="legacy-table operator-table"><caption className="sr-only">运营商工作空间列表</caption><thead><tr><th scope="col">运营商</th><th scope="col">范围</th><th scope="col">状态</th><th scope="col">账号</th><th scope="col">设备</th><th scope="col">操作</th></tr></thead><tbody>{operators.map(operator => <tr key={operator.id}><th scope="row"><strong>{operator.name}</strong><small>{operator.slug}</small></th><td>{[operator.region_id, operator.group_id].filter(Boolean).join(' · ') || '未配置'}</td><td><span className="status-badge online">{statusLabel[operator.subscription_status] ?? (operator.subscription_status || '未知')}</span><small>{operator.billing_plan || '未设置套餐'}</small></td><td>{operator.user_count}</td><td>{operator.station_count}</td><td><div className="table-actions"><button className="text-button" type="button" onClick={() => openEdit(operator)}>编辑</button><button className="text-button danger-text" type="button" onClick={() => void remove(operator)}>删除</button></div></td></tr>)}</tbody></table></div>}
+    {loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载运营商列表" /> : operators.length === 0 ? <p className="empty-state">还没有运营商，先创建一个运营商空间。</p> : <div className="table-scroll"><table className="legacy-table operator-table"><caption className="sr-only">运营商工作空间列表</caption><thead><tr><th scope="col">运营商</th><th scope="col">范围</th><th scope="col">状态</th><th scope="col">账号</th><th scope="col">设备</th><th scope="col">操作</th></tr></thead><tbody>{operators.map(operator => <tr key={operator.id}><th scope="row"><strong>{operator.name}</strong><small>{operator.slug}</small></th><td>{[operator.region_id, operator.group_id].filter(Boolean).join(' · ') || '未配置'}</td><td><span className="status-badge online">{statusLabel[operator.subscription_status] ?? (operator.subscription_status || '未知')}</span><small>{operator.billing_plan || '未设置套餐'}</small></td><td>{operator.user_count}</td><td>{operator.station_count}</td><td><div className="table-actions"><button className="text-button" type="button" onClick={() => openEdit(operator)}>编辑</button><button className="text-button danger-text" type="button" onClick={() => setDeleteTarget(operator)} disabled={saving}>删除</button></div></td></tr>)}</tbody></table></div>}
 
     {dialog && <div className="dialog-backdrop" role="presentation"><dialog className="inline-dialog" open aria-labelledby="operator-dialog-title"><div className="dialog-heading"><h3 id="operator-dialog-title">{dialog === 'create' ? '创建运营商' : '编辑运营商'}</h3><button className="text-button" type="button" onClick={() => setDialog(null)} aria-label="关闭运营商表单">×</button></div><p>{dialog === 'create' ? '为运营商创建独立工作空间和首个管理员账号。' : '范围字段创建后不可修改，其他设置可更新。'}</p><form className="settings-form compact-form" onSubmit={submit}>
       <label>运营商名称<input required maxLength={120} value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} /></label>
@@ -100,5 +105,6 @@ export function OperatorsPage({ client, canManage }: OperatorsPageProps) {
       {dialog === 'create' && <><label>管理员用户名<input required maxLength={80} pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" autoComplete="username" value={form.ownerUsername} onChange={event => setForm(current => ({ ...current, ownerUsername: event.target.value }))} /></label><label>管理员密码<input required minLength={8} type="password" autoComplete="new-password" value={form.ownerPassword} onChange={event => setForm(current => ({ ...current, ownerPassword: event.target.value }))} /></label></>}
       <div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDialog(null)}>取消</button><button className="primary-button" type="submit" disabled={saving}>{saving ? '保存中…' : '保存'}</button></div>
     </form></dialog></div>}
+    {deleteTarget && <div className="dialog-backdrop" role="presentation"><dialog className="inline-dialog" open aria-modal="true" aria-labelledby="operator-delete-title"><div className="dialog-heading"><h3 id="operator-delete-title">删除运营商</h3><button className="text-button" type="button" onClick={() => setDeleteTarget(null)} disabled={saving} aria-label="关闭删除确认窗口">×</button></div><p>确定删除运营商“{deleteTarget.name}”吗？仅无业务数据的运营商可以删除。</p><div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDeleteTarget(null)} disabled={saving}>取消</button><button className="danger-button" type="button" onClick={() => void remove()} disabled={saving}>{saving ? '删除中…' : '确认删除'}</button></div></dialog></div>}
   </section>
 }
