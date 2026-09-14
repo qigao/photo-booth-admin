@@ -21,7 +21,7 @@ test('admin task shell exposes one page heading and a labelled mobile menu', () 
     refreshing: false,
   }))
   assert.match(markup, /<h1[^>]*>经营概览<\/h1>/)
-  assert.match(markup, /aria-controls="admin-navigation"/)
+  assert.match(markup, /aria-controls="admin-navigation admin-account-panel"/)
   assert.match(markup, /aria-expanded="false"/)
   assert.match(markup, />打开导航</)
 })

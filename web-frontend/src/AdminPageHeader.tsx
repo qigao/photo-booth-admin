@@ -18,7 +18,7 @@ export function AdminPageHeader({ title, description, menuOpen, onToggleMenu, on
       <button
         type="button"
         className="secondary-button mobile-nav-toggle"
-        aria-controls="admin-navigation"
+        aria-controls="admin-navigation admin-account-panel"
         aria-expanded={menuOpen}
         onClick={onToggleMenu}
       >{menuOpen ? '关闭导航' : '打开导航'}</button>

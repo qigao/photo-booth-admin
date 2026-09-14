@@ -22,7 +22,7 @@ export function SidebarAccountPanel({
   operatorLoading,
   onOperatorChange,
 }: SidebarAccountPanelProps) {
-  return <div className="sidebar-bottom">
+  return <div id="admin-account-panel" className="sidebar-bottom">
     {isPlatformAdmin && <label className="sidebar-scope-switcher">
       <span className="sidebar-scope-heading">
         <span className="workspace-icon" aria-hidden="true">F</span>
