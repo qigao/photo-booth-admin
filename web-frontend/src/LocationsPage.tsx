@@ -4,8 +4,9 @@ import 'leaflet/dist/leaflet.css'
 import { ApiError, type ApiClient } from './api'
 import { summarizeLocations, type LocationSummary } from './locations'
 import { locationMarkers, stationScopeQuery, stationStatus, normalizeStationsResponse, type Station } from './stations'
-import { normalizeOperatorsResponse, type Operator } from './operators'
+import { useOperatorScope } from './OperatorScopeContext'
 import { useModalDialog } from './useModalDialog'
+import type { RealtimeMessage } from './realtime'
 
 type LocationsPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; isPlatformAdmin: boolean }
 type LocationDialog = { mode: 'add' | 'edit' | 'delete'; station?: Station }
@@ -31,9 +32,9 @@ function stationPayload(form: LocationForm): Record<string, unknown> | null {
   return { name: form.name.trim(), serial: form.serial.trim(), type: form.model.trim() || 'booth', location: form.location.trim(), latitude, longitude }
 }
 
-type StationMapProps = { stations: Station[]; canManage: boolean; onAddAt: (latitude: number, longitude: number) => void; onSelect: (station: Station) => void }
+type StationMapProps = { stations: Station[]; events?: RealtimeMessage[]; canManage: boolean; onAddAt: (latitude: number, longitude: number) => void; onSelect: (station: Station) => void }
 
-export function StationMap({ stations, canManage, onAddAt, onSelect }: StationMapProps) {
+export function StationMap({ stations, events = [], canManage, onAddAt, onSelect }: StationMapProps) {
   const mapNode = useRef<HTMLDivElement | null>(null)
   const map = useRef<L.Map | null>(null)
   const markers = useRef<L.LayerGroup | null>(null)
@@ -71,24 +72,23 @@ export function StationMap({ stations, canManage, onAddAt, onSelect }: StationMa
         title: point.name,
       })
       const tooltip = document.createElement('span')
-      tooltip.textContent = `${point.name} · ${state.label}`
+      const latestEvent = events.filter(event => event.deviceId === station.id).at(-1)
+      const mqttMessage = latestEvent?.message || station.mqttStatus?.message
+      tooltip.textContent = `${point.name} · ${state.label}${mqttMessage ? ` · MQTT：${mqttMessage}` : ''}`
       marker.bindTooltip(tooltip)
       marker.on('click', () => select.current(station))
       marker.addTo(layer)
     }
     if (points.length > 1) instance.fitBounds(L.latLngBounds(points.map(point => L.latLng(point.latitude, point.longitude))), { padding: [30, 30] })
     else if (points.length === 1) instance.setView([points[0].latitude, points[0].longitude], 13)
-  }, [stations])
+  }, [events, stations])
 
   return <div className="location-map" ref={mapNode} role="application" aria-label={canManage ? '位置地图。点击地图添加设备，点击标记编辑设备位置。' : '位置地图。点击标记查看设备。'} />
 }
 
 export function LocationsPage({ client, canRead, canManage, isPlatformAdmin }: LocationsPageProps) {
   const [stations, setStations] = useState<Station[]>([])
-  const initialOperatorId = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('operator_id')?.trim() ?? ''
-  const [operators, setOperators] = useState<Operator[]>([])
-  const [operatorId, setOperatorId] = useState(initialOperatorId)
-  const [operatorLoading, setOperatorLoading] = useState(isPlatformAdmin && canRead)
+  const { operatorId } = useOperatorScope()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState<LocationDialog | null>(null)
@@ -97,21 +97,8 @@ export function LocationsPage({ client, canRead, canManage, isPlatformAdmin }: L
   const [working, setWorking] = useState(false)
   const locationModal = useModalDialog(dialog !== null, () => { if (!working) closeDialog() })
 
-  useEffect(() => {
-    if (!canRead || !isPlatformAdmin) { setOperatorLoading(false); return }
-    let cancelled = false
-    setOperatorLoading(true)
-    client.get<unknown>('/api/v1/operator/distributors').then(response => {
-      if (cancelled) return
-      const values = normalizeOperatorsResponse(response)
-      setOperators(values)
-      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : '')
-    }).catch(cause => { if (!cancelled) setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用，请稍后重试') }).finally(() => { if (!cancelled) setOperatorLoading(false) })
-    return () => { cancelled = true }
-  }, [canRead, client, isPlatformAdmin])
-
   const load = useCallback(async () => {
-    if (!canRead || isPlatformAdmin && !operatorId) { setLoading(false); return }
+    if (!canRead) { setLoading(false); return }
     setLoading(true)
     setError('')
     try {
@@ -185,12 +172,11 @@ export function LocationsPage({ client, canRead, canManage, isPlatformAdmin }: L
   if (!canRead) return <section className="page-panel" aria-labelledby="locations-title"><div className="section-heading"><div><p className="eyebrow">A PLACE FOR EVERY BOOTH</p><h2 id="locations-title">位置</h2></div></div><p className="empty-state">当前角色没有位置查看权限。</p></section>
 
   const devicePath = isPlatformAdmin && operatorId ? `/devices?operator_id=${encodeURIComponent(operatorId)}` : '/devices'
-  return <section className="page-panel locations-page" aria-labelledby="locations-title" aria-busy={loading || operatorLoading}>
+  return <section className="page-panel locations-page" aria-labelledby="locations-title" aria-busy={loading}>
     <header className="page-heading"><div><p className="eyebrow">A PLACE FOR EVERY BOOTH</p><h2 id="locations-title">位置</h2><p className="page-description">地图显示已登记坐标；管理角色可点击地图登记设备，点击标记编辑位置或删除设备。</p></div><a className="secondary-button" href={devicePath}>查看全部设备</a></header>
-    {isPlatformAdmin && <label className="configuration-scope" htmlFor="locations-operator">查看运营商数据<select id="locations-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setStations([]); setDialog(null) }} disabled={operatorLoading} required><option value="">请选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
     <p className="inline-info">地图使用 OpenStreetMap 底图。没有坐标的设备仍会保留在下方表格中，地图不会猜测位置。</p>
     {error && <p className="inline-error" role="alert">{error}</p>}
-    {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看和管理位置。</p> : loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载位置列表" /> : <><section className="location-map-panel" aria-labelledby="location-map-title"><div className="section-heading"><div><h3 id="location-map-title">位置地图</h3><p>点击空白地图打开登记窗口，点击标记打开编辑窗口。</p></div><span>{locationMarkers(stations).length} 个坐标</span></div><StationMap stations={stations} canManage={canManage} onAddAt={openAdd} onSelect={openEdit} /></section>{locations.length === 0 ? <p className="empty-state">还没有设备位置。点击地图登记第一台设备。</p> : <div className="table-scroll"><table className="legacy-table"><caption>位置和设备状态</caption><thead><tr><th scope="col">位置</th><th scope="col">设备总数</th><th scope="col">在线</th><th scope="col">离线</th><th scope="col">告警</th><th scope="col">设备</th>{canManage && <th scope="col">管理</th>}</tr></thead><tbody>{locations.map(location => <tr key={location.name}><th scope="row">{location.name}</th><td>{location.total}</td><td><span className="status-badge online">{location.online}</span></td><td>{location.offline}</td><td>{location.attention}</td><td><a className="text-button" href={devicePath}>查看设备</a></td>{canManage && <td><button className="text-button" type="button" onClick={event => { const station = stations.find(value => (value.location?.trim() || '未设置位置') === location.name); if (station) openEdit(station, event.currentTarget) }}>编辑设备</button></td>}</tr>)}</tbody></table></div>}</>}
+    {loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载位置列表" /> : <><section className="location-map-panel" aria-labelledby="location-map-title"><div className="section-heading"><div><h3 id="location-map-title">位置地图</h3><p>点击空白地图打开登记窗口，点击标记打开编辑窗口。</p></div><span>{locationMarkers(stations).length} 个坐标</span></div><StationMap stations={stations} canManage={canManage && (!isPlatformAdmin || Boolean(operatorId))} onAddAt={openAdd} onSelect={openEdit} /></section>{locations.length === 0 ? <p className="empty-state">还没有设备位置。点击地图登记第一台设备。</p> : <div className="table-scroll"><table className="legacy-table"><caption>位置和设备状态</caption><thead><tr><th scope="col">位置</th><th scope="col">设备总数</th><th scope="col">在线</th><th scope="col">离线</th><th scope="col">告警</th><th scope="col">设备</th>{canManage && <th scope="col">管理</th>}</tr></thead><tbody>{locations.map(location => <tr key={location.name}><th scope="row">{location.name}</th><td>{location.total}</td><td><span className="status-badge online">{location.online}</span></td><td>{location.offline}</td><td>{location.attention}</td><td><a className="text-button" href={devicePath}>查看设备</a></td>{canManage && <td><button className="text-button" type="button" onClick={event => { const station = stations.find(value => (value.location?.trim() || '未设置位置') === location.name); if (station) openEdit(station, event.currentTarget) }}>编辑设备</button></td>}</tr>)}</tbody></table></div>}</>}
     {dialog && <div className="dialog-backdrop" role="presentation"><dialog ref={locationModal.dialogRef} className="inline-dialog location-dialog" aria-modal="true" aria-labelledby="location-dialog-title"><div className="dialog-heading"><h3 id="location-dialog-title">{dialog.mode === 'add' ? '在地图登记设备' : dialog.mode === 'edit' ? '编辑设备位置' : '删除设备'}</h3><button className="text-button" type="button" onClick={closeDialog} disabled={working} aria-label="关闭位置操作">×</button></div>{dialog.mode === 'delete' ? <><p>确认删除「{dialog.station?.name}」？删除会撤销 MQTT 凭据，保留历史审计；如果这是该位置最后一台设备，位置也会从地图消失。</p>{dialogError && <p className="inline-error" role="alert">{dialogError}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDialog({ mode: 'edit', station: dialog.station })} disabled={working}>返回编辑</button><button className="primary-button danger-button" type="button" onClick={() => void remove()} disabled={working}>{working ? '删除中…' : '确认删除设备'}</button></div></> : <form className="settings-form compact-form" onSubmit={submit}><p>{dialog.mode === 'add' ? '地图点击位置已填入坐标，请补充设备信息后保存。' : '更新地址或坐标不会改变设备 MQTT 凭据和历史记录。'}</p><label>设备名称<input required maxLength={100} value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} autoFocus /></label><label>序列号<input required maxLength={64} value={form.serial} onChange={event => setForm(current => ({ ...current, serial: event.target.value }))} /></label><label>型号<input maxLength={80} value={form.model} onChange={event => setForm(current => ({ ...current, model: event.target.value }))} /></label><label>地址 / 位置名称<input maxLength={200} value={form.location} onChange={event => setForm(current => ({ ...current, location: event.target.value }))} placeholder="例如：上海市静安区南京西路" /></label><div className="coordinate-fields"><label>纬度<input required inputMode="decimal" value={form.latitude} onChange={event => setForm(current => ({ ...current, latitude: event.target.value }))} /></label><label>经度<input required inputMode="decimal" value={form.longitude} onChange={event => setForm(current => ({ ...current, longitude: event.target.value }))} /></label></div>{dialogError && <p className="inline-error" role="alert">{dialogError}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={closeDialog} disabled={working}>取消</button>{dialog.mode === 'edit' && <button className="secondary-button danger-text" type="button" onClick={openDelete} disabled={working}>删除设备</button>}<button className="primary-button" type="submit" disabled={working}>{working ? '保存中…' : dialog.mode === 'add' ? '登记设备' : '保存位置'}</button></div></form>}</dialog></div>}
   </section>
 }

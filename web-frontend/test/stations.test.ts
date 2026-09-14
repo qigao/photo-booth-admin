@@ -19,6 +19,18 @@ test('normalizes the Go station response and drops incomplete records', () => {
   assert.deepEqual(normalizeStationsResponse({ stations: 'invalid' }), [])
 })
 
+test('normalizes persisted MQTT status and recent-sale totals for overview devices', () => {
+  assert.deepEqual(normalizeStationsResponse({ stations: [{
+    id: 'station-1', name: 'Lobby',
+    mqtt_status: { category: 'runtime', event_type: 'device.ready', message: '设备就绪', observed_at: '2026-09-14T03:00:00Z' },
+    recent_sales: [{ currency: 'CNY', amount: 28.5, order_count: 2, print_copies: 5 }],
+  }] }), [{
+    id: 'station-1', name: 'Lobby',
+    mqttStatus: { category: 'runtime', eventType: 'device.ready', status: '', message: '设备就绪', observedAt: '2026-09-14T03:00:00Z' },
+    recentSales: [{ currency: 'CNY', amount: 28.5, orderCount: 2, printCopies: 5 }],
+  }])
+})
+
 test('keeps only bounded station coordinates for map markers', () => {
   const stations = normalizeStationsResponse({ stations: [
     { id: 'station-1', name: 'Lobby', location: 'Mall', latitude: 31.23, longitude: 121.47, status: 'online' },

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { normalizeSuppliesResponse, suppliesConfidenceLabel, suppliesStatusLabel, type SuppliesResponse, type SupplyDevice, type SupplyHistory, type SupplyProfile } from './supplies'
-import { normalizeOperatorsResponse, type Operator } from './operators'
+import { useOperatorScope } from './OperatorScopeContext'
 import { useModalDialog } from './useModalDialog'
 import { WorkspaceTabs } from './WorkspaceTabs'
 
@@ -13,10 +13,7 @@ function message(cause: unknown, fallback: string): string { return cause instan
 
 export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, deviceId }: SuppliesPageProps) {
   const [data, setData] = useState(empty)
-  const initialOperatorId = typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('operator_id')?.trim() ?? ''
-  const [operators, setOperators] = useState<Operator[]>([])
-  const [operatorId, setOperatorId] = useState(initialOperatorId)
-  const [operatorLoading, setOperatorLoading] = useState(isPlatformAdmin && canRead)
+  const { operatorId } = useOperatorScope()
   const source: 'device' = 'device'
   const [view, setView] = useState<'devices' | 'stock' | 'history' | 'models'>('devices')
   const [location, setLocation] = useState('')
@@ -44,31 +41,8 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
   const stockModal = useModalDialog(Boolean(stockTarget), () => { if (!saving) setStockTarget(null) })
   const profileModal = useModalDialog(Boolean(profile), () => { if (!saving) setProfile(null) })
 
-  useEffect(() => {
-    if (!canRead || !isPlatformAdmin) {
-      setOperatorLoading(false)
-      return
-    }
-    let cancelled = false
-    setOperatorLoading(true)
-    client.get<unknown>('/api/v1/operator/distributors').then(response => {
-      if (cancelled) return
-      const values = normalizeOperatorsResponse(response)
-      setOperators(values)
-      setOperatorId(current => {
-        if (current && values.some(item => item.id === current)) return current
-        return ''
-      })
-    }).catch(cause => {
-      if (!cancelled) setError(message(cause, '运营商列表暂不可用，请稍后重试'))
-    }).finally(() => {
-      if (!cancelled) setOperatorLoading(false)
-    })
-    return () => { cancelled = true }
-  }, [canRead, client, deviceId, isPlatformAdmin])
-
   const load = () => {
-    if (!canRead || isPlatformAdmin && !operatorId && !deviceId) { setLoading(false); return }
+    if (!canRead) { setLoading(false); return }
     setLoading(true); setError('')
     const params = new URLSearchParams({ source, view, page: String(page), page_size: String(pageSize) })
     if (isPlatformAdmin && operatorId) params.set('tenant_id', operatorId)
@@ -81,10 +55,6 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
     client.get<unknown>(`/api/v1/operator/supplies?${params}`).then(value => {
       const next = normalizeSuppliesResponse(value)
       setData(next)
-      if (isPlatformAdmin && deviceId && !operatorId) {
-        const deviceOperatorId = next.devices.find(item => item.device_id === deviceId)?.operator_id
-        if (deviceOperatorId) setOperatorId(deviceOperatorId)
-      }
     }).catch(cause => setError(message(cause, '耗材数据暂不可用，请稍后重试'))).finally(() => setLoading(false))
   }
 
@@ -130,12 +100,10 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
   }
 
   if (!canRead) return <section className="page-panel" aria-labelledby="supplies-title"><div className="section-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="supplies-title">耗材</h2></div></div><p className="empty-state">当前角色没有耗材查看权限。</p></section>
-  return <section className="page-panel supplies-page" aria-labelledby="supplies-title" aria-busy={loading || operatorLoading}>
+  return <section className="page-panel supplies-page" aria-labelledby="supplies-title" aria-busy={loading}>
     <header className="page-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="supplies-title">耗材</h2><p className="page-description">监控设备耗材、管理位置库存并查看记录。缺失或不完整的设备观测保持为未知。</p></div><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</button></header>
     {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}
-    {isPlatformAdmin && <label className="configuration-scope" htmlFor="supplies-operator">查看运营商数据<select id="supplies-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setPage(1); setSelected(null); setStockTarget(null); setProfile(null) }} disabled={operatorLoading} required><option value="">请选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
-    {isPlatformAdmin && !operatorId && !deviceId ? <p className="empty-state">请选择运营商后查看耗材。</p> : <>
-    <div className="migration-note">{data.contractNote || '设备观测来自 Go 后端的 canonical device records；系统不会根据缺失字段推测剩余数量。'}</div>
+    <p className="inline-info">缺少或不完整的设备观测会显示为“未知”，系统不会推测耗材余量。</p>
     <WorkspaceTabs id="supplies" label="耗材工作区" active={view} onChange={changeView} tabs={[{ id: 'devices', label: '设备', count: data.workspace.devices.total }, { id: 'stock', label: '库存', count: data.workspace.stock.total }, { id: 'history', label: '历史', count: data.workspace.history.total }, { id: 'models', label: '机型', count: data.workspace.models.total }]} />
     <section id={`supplies-panel-${view}`} className="workspace-tab-panel" role="tabpanel" aria-labelledby={`supplies-tab-${view}`} aria-label={{ devices: '设备', stock: '库存', history: '历史', models: '机型' }[view]}>
     <div className="device-filters supplies-filters"><label htmlFor="supplies-search">搜索设备、位置或机型<input id="supplies-search" className="filter-select" value={query} onChange={event => changeFilter(setQuery, event.target.value)} placeholder="输入关键词" /></label><label htmlFor="supplies-location">位置<select id="supplies-location" className="filter-select" value={location} onChange={event => changeFilter(setLocation, event.target.value)}><option value="">全部位置</option>{data.locations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label htmlFor="supplies-model">机型<select id="supplies-model" className="filter-select" value={model} onChange={event => changeFilter(setModel, event.target.value)}><option value="">全部机型</option>{models.map(item => <option value={item} key={item}>{item}</option>)}</select></label>{view === 'devices' && <label htmlFor="supplies-status">状态<select id="supplies-status" className="filter-select" value={status} onChange={event => changeFilter(setStatus, event.target.value)}><option value="all">全部状态</option><option value="low">库存偏低</option><option value="uncertain">需要复核</option><option value="unknown">未知</option><option value="healthy">阈值内</option></select></label>}{view === 'history' && <label htmlFor="supplies-history-action">动作<select id="supplies-history-action" className="filter-select" value={historyAction} onChange={event => changeFilter(setHistoryAction, event.target.value)}><option value="">全部动作</option><option value="configure">配置</option><option value="stock">库存</option><option value="inspect">盘点</option><option value="replace">更换</option></select></label>}<label htmlFor="supplies-page-size">每页<select id="supplies-page-size" className="filter-select" value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPage(1) }}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label></div>
@@ -147,6 +115,5 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
     {selected && <div className="dialog-backdrop" role="presentation"><dialog ref={loadModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="supply-load-title" aria-busy={saving}><div className="dialog-heading"><h3 id="supply-load-title">{selected.device_name || selected.device_id} · 记录耗材</h3><button type="button" className="text-button" onClick={() => setSelected(null)} disabled={saving} aria-label="关闭耗材记录窗口">×</button></div><p>检查会记录当前数量；更换会从对应位置库存扣减相同数量，并执行版本校验。</p>{error && <p className="inline-error" role="alert">{error}</p>}<form className="operation-form" onSubmit={event => void submitLoad(event)}><label>纸张张数<input type="number" min="0" value={paper} onChange={event => setPaper(event.target.value)} required /></label><label>色带打印次数<input type="number" min="0" value={ribbon} onChange={event => setRibbon(event.target.value)} required /></label><label>原因<textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={1000} required /></label><div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setSelected(null)} disabled={saving}>取消</button><button type="submit" data-action="inspect" className="secondary-button" disabled={saving}>记录盘点</button><button type="submit" data-action="replace" className="primary-button" disabled={saving}>更换并扣减库存</button></div></form></dialog></div>}
     {stockTarget && <div className="dialog-backdrop" role="presentation"><dialog ref={stockModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="stock-title" aria-busy={saving}><div className="dialog-heading"><h3 id="stock-title">调整位置库存</h3><button type="button" className="text-button" onClick={() => setStockTarget(null)} disabled={saving} aria-label="关闭库存调整窗口">×</button></div><p>{stockTarget.locationId} · {stockTarget.model}。版本 {stockTarget.revision}。</p>{error && <p className="inline-error" role="alert">{error}</p>}<form className="operation-form" onSubmit={adjustStock}><label>纸张变化<input type="number" step="1" value={paperDelta} onChange={event => setPaperDelta(event.target.value)} required /></label><label>色带变化<input type="number" step="1" value={ribbonDelta} onChange={event => setRibbonDelta(event.target.value)} required /></label><label>原因<textarea value={reason} onChange={event => setReason(event.target.value)} maxLength={1000} required /></label><div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setStockTarget(null)} disabled={saving}>取消</button><button type="submit" className="primary-button" disabled={saving}>保存库存调整</button></div></form>{selectedInventory && <p className="inline-info">当前库存：纸张 {selectedInventory.paper}，色带 {selectedInventory.ribbon}</p>}</dialog></div>}
     {profile && <div className="dialog-backdrop" role="presentation"><dialog ref={profileModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="profile-title" aria-busy={saving}><div className="dialog-heading"><h3 id="profile-title">配置机型容量</h3><button type="button" className="text-button" onClick={() => setProfile(null)} disabled={saving} aria-label="关闭机型容量窗口">×</button></div>{error && <p className="inline-error" role="alert">{error}</p>}<form className="operation-form" onSubmit={saveProfile}><label>机型<input value={profile.model} onChange={event => setProfile({ ...profile, model: event.target.value })} maxLength={100} required /></label><label>纸张容量<input name="paper_capacity" type="number" min="1" defaultValue={profile.paper_capacity} required /></label><label>色带容量<input name="ribbon_capacity" type="number" min="1" defaultValue={profile.ribbon_capacity} required /></label><label>每份纸张<input name="paper_per_copy" type="number" min="1" defaultValue={profile.paper_per_copy} required /></label><label>每份色带<input name="ribbon_per_copy" type="number" min="1" defaultValue={profile.ribbon_per_copy} required /></label><label>低库存阈值 %<input name="low_threshold_percent" type="number" min="0" max="100" defaultValue={profile.low_threshold_percent} required /></label><label>原因<textarea name="reason" maxLength={1000} required /></label><div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => setProfile(null)} disabled={saving}>取消</button><button type="submit" className="primary-button" disabled={saving}>保存容量配置</button></div></form></dialog></div>}
-    </>}
   </section>
 }

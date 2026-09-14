@@ -20,7 +20,7 @@ import { PrintSettingsPage } from './PrintSettingsPage'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import { nestedDeviceId, nestedOrderId, routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
-import { createStationCommand, normalizeStationsResponse, stationStatus, type Station } from './stations'
+import { createStationCommand, normalizeStationsResponse, stationScopeQuery, stationStatus, type Station } from './stations'
 import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedForRole, showsDeviceOverviewForRole } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
@@ -33,6 +33,9 @@ import { ConfigurationPage } from './ConfigurationPage'
 import { AlertBar } from './AlertBar'
 import { AdminPageHeader } from './AdminPageHeader'
 import { StatusDock } from './StatusDock'
+import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
+import { normalizeOperatorsResponse, type Operator } from './operators'
+import { OperatorScopeProvider } from './OperatorScopeContext'
 import { browserLoginError, createBrowserApiClient, loginPathFor, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
@@ -41,6 +44,12 @@ const wsBaseUrl = import.meta.env.VITE_WS_BASE_URL || apiBaseUrl.replace(/^http/
 const redirectedLoginError = browserLoginError(window.location.search)
 const analyticsRoles = new Set(['admin', 'accountant', 'super_admin'])
 const stationRoles = new Set(['admin', 'super_admin'])
+
+function recentSaleAmount(station: Station): string {
+  const totals = station.recentSales ?? []
+  if (totals.length === 0) return '—'
+  return totals.map(total => new Intl.NumberFormat('zh-CN', { style: 'currency', currency: total.currency }).format(total.amount)).join(' + ')
+}
 
 type SessionUser = {
   id?: string
@@ -54,12 +63,17 @@ type SessionUser = {
 export function App() {
   const [state, dispatch] = useReducer((current: RealtimeState, event: Parameters<typeof reduceRealtime>[1]) => reduceRealtime(current, event), initialRealtimeState)
   const [user, setUser] = useState<SessionUser | null>(null)
-  const [stations, setStations] = useState<Station[] | null>(null)
+  const [operators, setOperators] = useState<Operator[]>([])
+  const [selectedOperatorId, setSelectedOperatorId] = useState(() => { const query = new URLSearchParams(window.location.search); return query.get('operator_id')?.trim() || query.get('tenant_id')?.trim() || '' })
+  const [operatorLoading, setOperatorLoading] = useState(false)
+  const [mapStations, setMapStations] = useState<Station[] | null>(null)
+  const [recentSalesStations, setRecentSalesStations] = useState<Station[] | null>(null)
   const [error, setError] = useState('')
   const [stationError, setStationError] = useState('')
   const [loading, setLoading] = useState(true)
   const [connected, setConnected] = useState(false)
   const [navigationOpen, setNavigationOpen] = useState(false)
+  const [overviewTab, setOverviewTab] = useState<'live' | 'business'>('live')
   const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
   const client = useMemo(() => createBrowserApiClient(apiBaseUrl), [])
 
@@ -95,7 +109,7 @@ export function App() {
       socket.onmessage = event => {
         try {
           const normalized = normalizeRealtimeEvent(JSON.parse(event.data) as unknown)
-          const operatorId = user?.operator_id ?? user?.tenant_id
+          const operatorId = user?.role === 'super_admin' ? selectedOperatorId : user?.operator_id ?? user?.tenant_id
           if (normalized && (!operatorId || !normalized.operatorId || normalized.operatorId === operatorId)) dispatch(normalized)
         } catch {
           dispatch({ id: `client.error:${event.timeStamp}`, type: 'client.error', message: '实时消息格式无法识别', at: Date.now() })
@@ -106,7 +120,7 @@ export function App() {
     }
     connect()
     return () => { stopped = true; socket?.close() }
-  }, [user?.id, user?.operator_id, user?.tenant_id])
+  }, [selectedOperatorId, user?.id, user?.operator_id, user?.role, user?.tenant_id])
 
   const loadSession = async () => {
     try {
@@ -124,22 +138,11 @@ export function App() {
         : homePathForRole(result.role)
       window.history.replaceState({}, '', destination)
       setRoute(routeForPath(new URL(destination, window.location.origin).pathname))
-      if (!analyticsRoles.has(result.role ?? '')) {
-        return
-      }
-      if (!stationRoles.has(result.role ?? '')) {
-        setStations(null)
-        return
-      }
-      try {
-        const stationResponse = await client.get<unknown>('/api/v1/operator/stations')
-        setStations(normalizeStationsResponse(stationResponse))
-      } catch {
-        setStationError('设备列表暂不可用')
-      }
+      if (!stationRoles.has(result.role ?? '')) setOverviewTab('business')
     } catch (cause) {
       setUser(null)
-      setStations(null)
+      setMapStations(null)
+      setRecentSalesStations(null)
       setError(redirectedLoginError || sessionBootstrapError(cause))
       if (route !== 'login') {
         const loginPath = loginPathFor(`${window.location.pathname}${window.location.search}${window.location.hash}`)
@@ -152,6 +155,50 @@ export function App() {
   }
 
   useEffect(() => { void loadSession() }, [])
+
+  useEffect(() => {
+    if (user?.role !== 'super_admin') {
+      setOperators([])
+      setSelectedOperatorId('')
+      return
+    }
+    let cancelled = false
+    setOperatorLoading(true)
+    client.get<unknown>('/api/v1/operator/distributors').then(response => {
+      if (cancelled) return
+      const values = normalizeOperatorsResponse(response)
+      setOperators(values)
+      setSelectedOperatorId(current => current && values.some(operator => operator.id === current) ? current : '')
+    }).catch(() => {
+      if (!cancelled) setError('运营商列表暂不可用，请稍后重试')
+    }).finally(() => {
+      if (!cancelled) setOperatorLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [client, user?.role])
+
+  useEffect(() => {
+    if (!user?.role || !stationRoles.has(user.role)) {
+      setMapStations(null)
+      setRecentSalesStations(null)
+      return
+    }
+    let cancelled = false
+    setStationError('')
+    const scope = stationScopeQuery(user.role === 'super_admin', selectedOperatorId)
+    const recentScope = scope ? `${scope}&recent_sales_minutes=30` : '?recent_sales_minutes=30'
+    Promise.all([
+      client.get<unknown>(`/api/v1/operator/stations${scope}`),
+      client.get<unknown>(`/api/v1/operator/stations${recentScope}`),
+    ]).then(([mapResponse, recentSalesResponse]) => {
+      if (cancelled) return
+      setMapStations(normalizeStationsResponse(mapResponse))
+      setRecentSalesStations(normalizeStationsResponse(recentSalesResponse))
+    }).catch(() => {
+      if (!cancelled) setStationError('设备列表暂不可用')
+    })
+    return () => { cancelled = true }
+  }, [client, selectedOperatorId, user?.role])
 
   const sendStationCommand = async (stationId: string, commandType: string) => {
     const command = createStationCommand(commandType)
@@ -179,8 +226,17 @@ export function App() {
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
   const displayUsername = usernameFromStoredIdentifier(user?.username ?? user?.email ?? '')
   const isPlatformAdmin = user?.role === 'super_admin'
-  const workspaceName = isPlatformAdmin ? '平台管理中心' : (displayUsername || 'Frame Admin')
-  const workspaceKind = isPlatformAdmin ? 'Platform workspace' : 'Operator workspace'
+  const selectedOperatorName = operators.find(operator => operator.id === selectedOperatorId)?.name ?? '全部运营商'
+  const workspaceName = displayUsername || 'Frame Admin'
+  const workspaceKind = 'Operator workspace'
+  const changeOperatorScope = (operatorId: string) => {
+    setSelectedOperatorId(operatorId)
+    const nextURL = new URL(window.location.href)
+    if (operatorId) nextURL.searchParams.set('operator_id', operatorId)
+    else nextURL.searchParams.delete('operator_id')
+    nextURL.searchParams.delete('tenant_id')
+    window.history.replaceState({}, '', `${nextURL.pathname}${nextURL.search}${nextURL.hash}`)
+  }
   const devicePathId = nestedDeviceId(window.location.pathname)
   const printSettingsDeviceId = route === 'customer-print-settings' ? devicePathId : ''
   const deviceDetailId = route === 'devices' ? devicePathId : ''
@@ -201,19 +257,18 @@ export function App() {
   }
   const renderUnmigratedPage = () => {
     const capability = legacyCapability(currentNavigation?.capability ?? route)
-    return <section className="page-panel legacy-page" aria-labelledby="legacy-page-title">
-      <div className="section-heading"><div><p className="eyebrow">LEGACY ADMIN SURFACE</p><h2 id="legacy-page-title">{currentNavigation?.label ?? capability?.label ?? '管理模块'}</h2></div><span>迁移中</span></div>
-      <p className="page-description">此模块按 legacy admin 的页面和业务语义迁移，数据由 Go 后端提供。当前页面入口已保留，完整操作面板会在对应 API 兼容层完成后启用。</p>
-      {capability && <dl className="legacy-contract"><div><dt>标准页面</dt><dd>{capability.sourceRoute}</dd></div><div><dt>数据归属</dt><dd>{capability.apiOwner}</dd></div></dl>}
+    return <section className="page-panel" aria-labelledby="unavailable-page-title">
+      <div className="section-heading"><div><p className="eyebrow">WORKSPACE</p><h2 id="unavailable-page-title">{currentNavigation?.label ?? capability?.label ?? '管理模块'}</h2></div></div>
+      <p className="empty-state">此页面当前不可用，请从左侧导航选择其他功能。</p>
     </section>
   }
 
-  return <>
+  return <OperatorScopeProvider operatorId={selectedOperatorId}>
     <a className="skip-link" href="#main-content">跳到主要内容</a>
     <div className="admin-frame">
       <aside className={`sidebar${navigationOpen ? ' nav-open' : ''}`} aria-label="管理后台导航">
         <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></a>
-        <button className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></button>
+        {isPlatformAdmin ? <label className="workspace-switcher workspace-scope-switcher"><span className="workspace-icon" aria-hidden="true">F</span><span><small>当前运营商：</small><select aria-label="切换当前运营商" value={selectedOperatorId} onChange={event => changeOperatorScope(event.target.value)} disabled={operatorLoading}><option value="">全部运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></span><span className="workspace-tag">切换</span></label> : <button className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></button>}
         <span className="nav-label">WORKSPACE</span>
         <nav id="admin-navigation" className="side-nav" aria-label="主导航">
           {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
@@ -227,7 +282,7 @@ export function App() {
         </header>
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
-      <AdminPageHeader title={pageTitle} description={isPlatformAdmin ? `你好，${displayUsername || '平台管理员'}。你正在平台管理中心查看跨运营商的${pageTitle}；运营商选择仅作为数据范围。` : `你好，${displayUsername || '管理员'}。查看并处理当前运营商工作区的${pageTitle}任务。`} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} onRefresh={() => void loadSession()} refreshing={loading} />
+      <AdminPageHeader title={pageTitle} description={isPlatformAdmin ? `你好，${displayUsername || '超级管理员'}。当前范围：${selectedOperatorName}；未选择单个运营商时默认汇总全部运营商数据。` : `你好，${displayUsername || '管理员'}。查看并处理当前运营商工作区的${pageTitle}任务。`} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} onRefresh={() => void loadSession()} refreshing={loading} />
 
       {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
@@ -270,18 +325,22 @@ export function App() {
       {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
 
       {['dashboard', 'dealer'].includes(route) && <>
-      <DealerOverviewPage client={client} canRead={analyticsRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} />
-
-      {stations && <section className="stations-panel overview-map-panel" aria-labelledby="overview-map-title"><div className="section-heading"><div><p className="eyebrow">FLEET MAP</p><h2 id="overview-map-title">位置地图</h2><p>Overview 仅查看设备位置和运行状态；需要编辑请进入 Locations。</p></div><span>只读</span></div>{stations.length === 0 ? <p className="empty-state">还没有带坐标的设备。</p> : <StationMap stations={stations} canManage={false} onAddAt={() => undefined} onSelect={station => navigate(`/devices/${encodeURIComponent(station.id)}`)} />}</section>}
+      <WorkspaceTabs id="overview-workspace" label="概览工作区" tabs={[{ id: 'live', label: '实时地图' }, { id: 'business', label: '经营分析' }]} active={overviewTab} onChange={setOverviewTab} />
+      <WorkspaceTabPanel id="overview-workspace" tab="live" label="实时地图" active={overviewTab === 'live'}>
+      {mapStations && <section className="stations-panel overview-map-panel" aria-labelledby="overview-map-title"><div className="section-heading"><div><p className="eyebrow">LIVE FLEET MAP</p><h2 id="overview-map-title">位置地图</h2><p>地图展示全部设备，并读取每台设备由 MQTT 上报的最新状态消息。</p></div><span>{mapStations.length} 台</span></div>{mapStations.length === 0 ? <p className="empty-state">当前范围还没有设备。</p> : <><StationMap stations={mapStations} events={state.messages} canManage={false} onAddAt={() => undefined} onSelect={station => navigate(`/devices/${encodeURIComponent(station.id)}`)} /><ul className="map-device-status-list" aria-label="设备 MQTT 最新状态">{mapStations.map(station => { const liveEvent = state.messages.filter(message => message.deviceId === station.id).at(-1); const status = stationStatus(station); const observedAt = liveEvent?.at ? new Date(liveEvent.at).toLocaleString() : station.mqttStatus?.observedAt ? new Date(station.mqttStatus.observedAt).toLocaleString() : '暂无上报'; return <li key={station.id}><span className={`status-badge ${status.tone}`}>{status.label}</span><span><strong>{station.name}</strong><small>{station.location || '未设置位置'} · {observedAt}</small></span><span className="mqtt-status-message">{liveEvent?.message || station.mqttStatus?.message || '暂无 MQTT 状态消息'}</span></li> })}</ul></>}</section>}
 
       {showsDeviceOverviewForRole(user?.role) && <section className="stations-panel" aria-labelledby="stations-title" aria-busy={loading}>
-        <div className="section-heading"><div><p className="eyebrow">STATIONS</p><h2 id="stations-title">设备状态</h2></div><span>{stations ? `${stations.length} 台` : '仅管理员'}</span></div>
+        <div className="section-heading"><div><p className="eyebrow">RECENT SALES</p><h2 id="stations-title">最近交易的机器</h2><p>仅显示最近 30 分钟内产生成功交易的机器及其成交金额、打印张数。</p></div><span>{recentSalesStations ? `${recentSalesStations.length} 台` : '仅管理员'}</span></div>
         {stationError && <p className="inline-error" role="status">{stationError}</p>}
         {loading ? <div className="station-grid" aria-label="正在加载设备列表">{Array.from({ length: 3 }, (_, index) => <div className="station-card skeleton" key={index} />)}</div>
-          : stations === null ? <p className="empty-state">当前角色没有设备管理权限。</p>
-            : stations.length === 0 ? <p className="empty-state">还没有注册设备。</p>
-              : <div className="station-grid">{stations.map(station => { const status = stationStatus(station); return <article className="station-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.id}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>位置</dt><dd>{station.location || '未设置'}</dd></div><div><dt>类型</dt><dd>{station.type || 'booth'}</dd></div><div><dt>最近心跳</dt><dd>{station.last_seen ? new Date(station.last_seen).toLocaleString() : '暂无记录'}</dd></div></dl><div className="station-actions"><a className="secondary-button" href={`/devices/${encodeURIComponent(station.id)}`} onClick={event => { event.preventDefault(); navigate(`/devices/${encodeURIComponent(station.id)}`) }}>查看设备</a></div></article> })}</div>}
+          : recentSalesStations === null ? <p className="empty-state">当前角色没有设备查看权限。</p>
+            : recentSalesStations.length === 0 ? <p className="empty-state">最近 30 分钟没有成功销售的设备。</p>
+              : <div className="station-grid">{recentSalesStations.map(station => { const status = stationStatus(station); const sales = station.recentSales ?? []; const printCopies = sales.reduce((total, item) => total + item.printCopies, 0); const orderCount = sales.reduce((total, item) => total + item.orderCount, 0); return <article className="station-card recent-sale-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.location || '未设置位置'}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>成交金额</dt><dd className="recent-sale-value">{recentSaleAmount(station)}</dd></div><div><dt>打印张数</dt><dd>{printCopies} 张</dd></div><div><dt>成功交易</dt><dd>{orderCount} 笔</dd></div></dl><div className="station-actions"><a className="secondary-button" href={`/devices/${encodeURIComponent(station.id)}`} onClick={event => { event.preventDefault(); navigate(`/devices/${encodeURIComponent(station.id)}`) }}>查看设备</a></div></article> })}</div>}
       </section>}
+      </WorkspaceTabPanel>
+      <WorkspaceTabPanel id="overview-workspace" tab="business" label="经营分析" active={overviewTab === 'business'}>
+        <DealerOverviewPage client={client} canRead={analyticsRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} />
+      </WorkspaceTabPanel>
       </>}
 
       {!['login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
@@ -290,5 +349,5 @@ export function App() {
         {user && <StatusDock connected={connected} messages={state.messages}><AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} onNavigate={navigate} /></StatusDock>}
       </div>
     </div>
-  </>
+  </OperatorScopeProvider>
 }

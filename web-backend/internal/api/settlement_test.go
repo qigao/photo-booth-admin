@@ -98,6 +98,51 @@ func TestListSettlementsFiltersOverviewTimeWindow(t *testing.T) {
 	}
 }
 
+func TestListSettlementsSuperAdminDefaultsToAllOperators(t *testing.T) {
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.SettlementBill{}, &models.SettlementBillEntry{}, &models.SettlementReconciliationCase{}))
+
+	for _, tenant := range []models.Tenant{
+		{ID: "settlement-south", Name: "华南", Slug: "south"},
+		{ID: "settlement-north", Name: "华北", Slug: "north"},
+	} {
+		require.NoError(t, db.Create(&tenant).Error)
+	}
+	now := time.Now().UTC()
+	for _, bill := range []models.SettlementBill{
+		{ID: "bill-south", TenantID: "settlement-south", LocationID: "shop-south", Currency: "CNY", Source: "channel", FromAt: now.Add(-2 * time.Hour), ToAt: now.Add(-time.Hour), RequestKey: "bill-south", Status: "draft", CreatorID: "south-accountant"},
+		{ID: "bill-north", TenantID: "settlement-north", LocationID: "shop-north", Currency: "CNY", Source: "channel", FromAt: now.Add(-2 * time.Hour), ToAt: now.Add(-time.Hour), RequestKey: "bill-north", Status: "draft", CreatorID: "north-accountant"},
+	} {
+		require.NoError(t, db.Create(&bill).Error)
+	}
+	for _, item := range []models.SettlementReconciliationCase{
+		{ID: "case-south", TenantID: "settlement-south", LocationID: "shop-south", Source: "channel", Currency: "CNY", Type: "amount_difference", Description: "south", Status: "open", OpenedBy: "south-accountant", CreatedAt: now},
+		{ID: "case-north", TenantID: "settlement-north", LocationID: "shop-north", Source: "channel", Currency: "CNY", Type: "amount_difference", Description: "north", Status: "open", OpenedBy: "north-accountant", CreatedAt: now},
+	} {
+		require.NoError(t, db.Create(&item).Error)
+	}
+
+	r := gin.New()
+	r.GET("/settlements", withSettlementContext("", "platform-admin", "super_admin", ListSettlements))
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/settlements", nil))
+
+	require.Equal(t, http.StatusOK, response.Code)
+	var body struct {
+		Total int                                   `json:"total"`
+		Bills []models.SettlementBill               `json:"bills"`
+		Cases []models.SettlementReconciliationCase `json:"cases"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	assert.Equal(t, 2, body.Total)
+	assert.Len(t, body.Bills, 2)
+	assert.Len(t, body.Cases, 2)
+}
+
 func TestCreateSettlementCaseValidatesLocationAndDimensions(t *testing.T) {
 	db, err := database.NewTestConnection()
 	require.NoError(t, err)

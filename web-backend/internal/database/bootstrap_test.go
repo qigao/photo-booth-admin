@@ -42,10 +42,32 @@ func TestEnsureDefaultSuperAdminUsesExplicitUsernameAndPassword(t *testing.T) {
 	require.True(t, user.PasswordChangeRequired)
 	require.NotNil(t, user.PasswordHash)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte("local-bootstrap-password")))
+	require.Empty(t, user.TenantID)
 
-	var tenant models.Tenant
-	require.NoError(t, db.First(&tenant, "id = ?", user.TenantID).Error)
-	require.Equal(t, defaultSuperAdminTenant, tenant.Slug)
+	var tenants int64
+	require.NoError(t, db.Model(&models.Tenant{}).Count(&tenants).Error)
+	require.Zero(t, tenants)
+}
+
+func TestEnsureDefaultSuperAdminDetachesExistingRootsAndRemovesSyntheticPlatformTenant(t *testing.T) {
+	db, err := NewTestConnection()
+	require.NoError(t, err)
+	DB = db
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}))
+	t.Setenv("FRAME_BOOTSTRAP_ADMIN_USERNAME", "")
+	t.Setenv("FRAME_BOOTSTRAP_ADMIN_PASSWORD", "")
+
+	require.NoError(t, db.Create(&models.Tenant{ID: "platform-tenant", Slug: syntheticPlatformSlug, Name: syntheticPlatformName, Description: syntheticPlatformNote}).Error)
+	require.NoError(t, db.Create(&models.User{ID: "root-user", Email: "root", Role: "super_admin", TenantID: "platform-tenant"}).Error)
+
+	require.NoError(t, EnsureDefaultSuperAdmin())
+
+	var user models.User
+	require.NoError(t, db.First(&user, "id = ?", "root-user").Error)
+	require.Empty(t, user.TenantID)
+	var platformTenants int64
+	require.NoError(t, db.Model(&models.Tenant{}).Where("slug = ?", "platform").Count(&platformTenants).Error)
+	require.Zero(t, platformTenants)
 }
 
 func TestEnsureDefaultSuperAdminDoesNotOverwriteExistingRoot(t *testing.T) {
@@ -75,5 +97,6 @@ func TestEnsureDefaultSuperAdminDoesNotOverwriteExistingRoot(t *testing.T) {
 	var user models.User
 	require.NoError(t, db.First(&user, "id = ?", "root-user").Error)
 	require.False(t, user.PasswordChangeRequired)
+	require.Empty(t, user.TenantID)
 	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(*user.PasswordHash), []byte("existing-secret")))
 }

@@ -16,6 +16,11 @@ const overview = {
   locations: [],
 }
 
+const overviewStations = [
+  { id: 'station-recent', name: '近半小时销售设备', serial: 'PB-RECENT', operator_id: 'operator-1', type: 'booth', location: '一楼大堂', latitude: 31.2304, longitude: 121.4737, status: 'active', last_seen: '2026-09-14T04:00:00Z', mqtt_status: { category: 'runtime', event_type: 'device.ready', status: 'ready', message: '设备就绪', observed_at: '2026-09-14T04:00:00Z' }, recent_sales: [{ currency: 'CNY', amount: 28.5, order_count: 2, print_copies: 5 }] },
+  { id: 'station-quiet', name: '无近期销售设备', serial: 'PB-QUIET', operator_id: 'operator-1', type: 'booth', location: '二楼展厅', latitude: 31.235, longitude: 121.48, status: 'maintenance', last_seen: '2026-09-14T03:30:00Z', mqtt_status: { category: 'runtime', event_type: 'printer.warning', status: 'warning', message: '打印纸余量偏低', observed_at: '2026-09-14T03:30:00Z' } },
+]
+
 const operationReview = {
   alerts: [],
   tickets: [{ id: 'ticket-1', location_id: 'lobby', location_name: '一楼大堂', device_id: 'station-1', device_name: '大堂拍照机', source: 'device', title: '打印机卡纸', description: '请检查打印机进纸路径。', status: 'open', created_at: '2026-09-14T04:00:00Z', updated_at: '2026-09-14T04:00:00Z' }],
@@ -59,10 +64,10 @@ const auditReview = {
   total: 1, page: 1, page_size: 20,
 }
 
-function responseFor(pathname, role) {
+function responseFor(pathname, role, searchParams = new URLSearchParams()) {
   if (pathname.endsWith('/auth/me')) return { id: `${role}-1`, username: `${role}_review`, role, operator_id: role === 'super_admin' ? '' : 'operator-1' }
   if (pathname.endsWith('/operator/distributors')) return { operators: [{ id: 'operator-1', name: '演示运营商', slug: 'demo', region_id: 'cn-east', group_id: 'default', subscription_status: 'active', billing_plan: 'starter', user_count: 2, station_count: 0 }] }
-  if (pathname.endsWith('/operator/stations')) return { stations: [] }
+  if (pathname.endsWith('/operator/stations')) return { stations: searchParams.has('recent_sales_minutes') ? overviewStations.slice(0, 1) : overviewStations }
   if (pathname.endsWith('/operator/operations')) return operationReview
   if (pathname.endsWith('/operator/configuration')) return configurationReview
   if (pathname.endsWith('/operator/configuration/drafts')) return configurationReview.drafts[0]
@@ -86,7 +91,7 @@ async function reviewedPage(browser, role, path, viewport) {
   const page = await context.newPage()
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url())
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(responseFor(url.pathname, role)) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(responseFor(url.pathname, role, url.searchParams)) })
   })
   if (typeof page.routeWebSocket === 'function') await page.routeWebSocket('**/api/v1/operator/ws', () => undefined)
   await page.goto(`${baseUrl}${path}`)
@@ -158,8 +163,8 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/platform', { width: 1440, height: 1000 })
-    assert.equal(await page.locator('.workspace-switcher strong').textContent(), '平台管理中心')
-    assert.match(await page.locator('.page-intro').textContent(), /运营商选择仅作为数据范围/)
+    assert.equal(await page.getByLabel('切换当前运营商').inputValue(), '')
+    assert.match(await page.locator('.page-intro').textContent(), /默认汇总全部运营商数据/)
     const navColors = await page.locator('.side-nav a').evaluateAll(links => ({ normal: getComputedStyle(links[0]).color, activeBackground: getComputedStyle(links.find(link => link.matches('[aria-current="page"]'))).backgroundColor, sidebar: getComputedStyle(document.querySelector('.sidebar')).backgroundColor }))
     assert.notEqual(navColors.normal, navColors.sidebar, 'navigation text must remain distinct from the sidebar background')
     assert.notEqual(navColors.activeBackground, navColors.sidebar, 'active navigation must have a distinct surface')
@@ -205,8 +210,28 @@ try {
   }
 
   {
+    const { context, page } = await reviewedPage(browser, 'admin', '/', { width: 1440, height: 1000 })
+    assert.equal(await page.getByRole('tab', { name: '实时地图' }).getAttribute('aria-selected'), 'true')
+    await page.locator('.location-marker').first().waitFor()
+    assert.equal(await page.locator('.location-marker').count(), 2, 'map must include every device')
+    assert.equal(await page.locator('.map-device-status-list li').count(), 2, 'map status list must include every device')
+    assert.match(await page.locator('.map-device-status-list').textContent(), /设备就绪/)
+    assert.match(await page.locator('.map-device-status-list').textContent(), /打印纸余量偏低/)
+    assert.equal(await page.locator('.station-card').count(), 1, 'device status cards must only include recent-sale devices')
+    assert.match(await page.locator('.station-card').textContent(), /近半小时销售设备/)
+    assert.match(await page.locator('.station-card').textContent(), /¥28\.50/)
+    assert.match(await page.locator('.station-card').textContent(), /5 张/)
+    assert.doesNotMatch(await page.locator('.station-card').textContent(), /无近期销售设备/)
+    await page.screenshot({ path: join(outputDir, 'overview-live-map.png'), fullPage: true })
+    await page.getByRole('tab', { name: '经营分析' }).click()
+    await page.getByText('当前周期还没有交易').waitFor()
+    assert.equal(await page.locator('.overview-map-panel').count(), 0, 'business analysis must not be flattened into the map workspace')
+    await context.close()
+  }
+
+  {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/operations', { width: 1440, height: 900 })
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
     const operationTabs = page.getByRole('tablist', { name: '运维工作区' })
     await operationTabs.waitFor()
     const ticketTab = operationTabs.getByRole('tab', { name: '工单', exact: true })
@@ -250,7 +275,9 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/operations', { width: 320, height: 800 })
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByRole('button', { name: '打开导航' }).click()
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
+    await page.getByRole('button', { name: '关闭导航' }).click()
     const trigger = page.getByRole('button', { name: '创建工单', exact: true })
     await trigger.click()
     await assertMobileModal(page, '创建工单')
@@ -265,7 +292,7 @@ try {
     const configurationTabs = page.getByRole('tablist', { name: '配置工作区' })
     await configurationTabs.waitFor()
     assert.deepEqual(await configurationTabs.getByRole('tab').allTextContents(), ['配置草稿', '设备下发', '版本记录', '支付与定价'])
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
     await page.getByText('初始配置').waitFor()
     await page.screenshot({ path: join(outputDir, 'configuration-tabs.png'), fullPage: true })
     const trigger = page.getByRole('button', { name: '新建草稿', exact: true })
@@ -300,7 +327,9 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/configuration', { width: 320, height: 800 })
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByRole('button', { name: '打开导航' }).click()
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
+    await page.getByRole('button', { name: '关闭导航' }).click()
     const draftTrigger = page.getByRole('button', { name: '新建草稿', exact: true })
     await draftTrigger.click()
     await assertMobileModal(page, '新建配置草稿')
@@ -314,7 +343,7 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/photo-delivery', { width: 1024, height: 768 })
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
     const policyTrigger = page.getByRole('button', { name: '编辑保留策略', exact: true })
     assert.equal(await page.locator('form.photo-retention-policy').count(), 0)
     await policyTrigger.click()
@@ -344,7 +373,9 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/settings', { width: 320, height: 800 })
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByRole('button', { name: '打开导航' }).click()
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
+    await page.getByRole('button', { name: '关闭导航' }).click()
     await page.getByText('演示影像站').waitFor()
     const settingsTrigger = page.getByRole('button', { name: '编辑设置', exact: true })
     await settingsTrigger.click()
@@ -364,7 +395,7 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/settlements', { width: 1440, height: 900 })
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
     const trigger = page.getByRole('button', { name: '创建账单', exact: true })
     assert.equal(await trigger.count(), 1, 'settlements must expose a create-bill task launcher')
     await page.route('**/api/v1/operator/settlements/bills*', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: '模拟账单创建失败' }) }))
@@ -397,7 +428,9 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/settlements', { width: 320, height: 800 })
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByRole('button', { name: '打开导航' }).click()
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
+    await page.getByRole('button', { name: '关闭导航' }).click()
     for (const [triggerName, dialogName] of [['创建账单', '创建结算账单'], ['结算规则', '结算规则'], ['新建差异案件', '新建差异案件']]) {
       const trigger = page.getByRole('button', { name: triggerName, exact: true })
       await trigger.click()
@@ -410,7 +443,7 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/service', { width: 1440, height: 900 })
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
     const serviceTabs = page.getByRole('tablist', { name: '服务工作区' })
     await serviceTabs.waitFor()
     const requestTab = serviceTabs.getByRole('tab', { name: '补给申请', exact: true })
@@ -428,7 +461,7 @@ try {
 
   {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/supplies', { width: 1440, height: 900 })
-    await page.getByLabel('查看运营商数据').selectOption('operator-1')
+    await page.getByLabel('切换当前运营商').selectOption('operator-1')
     const suppliesTabs = page.getByRole('tablist', { name: '耗材工作区' })
     await suppliesTabs.waitFor()
     const deviceTab = suppliesTabs.getByRole('tab', { name: '设备', exact: true })

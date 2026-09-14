@@ -39,10 +39,13 @@ test('normalizes the Go websocket envelope and derives a stable device event id'
     id: 'device.runtime:device-1:camera:2026-09-11T08:00:00.000Z',
     type: 'device.runtime',
     operatorId: 'operator-a',
+    deviceId: 'device-1',
     message: 'device-1 camera 状态更新',
     at: Date.parse('2026-09-11T08:00:00.000Z'),
   })
-  assert.equal(reduceRealtime(initialRealtimeState, event!, 'operator-a').messages.length, 1)
+  const state = reduceRealtime(initialRealtimeState, event!, 'operator-a')
+  assert.equal(state.messages.length, 1)
+  assert.equal(state.messages[0]?.deviceId, 'device-1')
 })
 
 test('normalizes Go command acknowledgements and rejects malformed wire payloads', () => {

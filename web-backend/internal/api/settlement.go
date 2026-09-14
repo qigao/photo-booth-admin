@@ -445,9 +445,15 @@ func ListSettlements(c *gin.Context) {
 	if !requireSettlementAccess(c, false) {
 		return
 	}
-	tenantID, ok := settlementTenant(c, c.Query("tenant_id"))
-	if !ok {
-		return
+	requestedTenantID := strings.TrimSpace(c.Query("tenant_id"))
+	allOperators := c.GetString("user_role") == "super_admin" && requestedTenantID == ""
+	tenantID := ""
+	if !allOperators {
+		var ok bool
+		tenantID, ok = settlementTenant(c, requestedTenantID)
+		if !ok {
+			return
+		}
 	}
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	size, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
@@ -457,7 +463,10 @@ func ListSettlements(c *gin.Context) {
 	if size < 1 || size > 100 {
 		size = 20
 	}
-	query := database.DB.Where("tenant_id = ?", tenantID)
+	query := database.DB
+	if !allOperators {
+		query = query.Where("tenant_id = ?", tenantID)
+	}
 	for column, value := range map[string]string{"location_id": c.Query("location_id"), "currency": strings.ToUpper(c.Query("currency")), "source": c.Query("source"), "status": c.Query("status")} {
 		if strings.TrimSpace(value) != "" {
 			query = query.Where(column+" = ?", value)
@@ -506,7 +515,10 @@ func ListSettlements(c *gin.Context) {
 		rows = append(rows, body)
 	}
 	var cases []models.SettlementReconciliationCase
-	caseQuery := database.DB.Where("tenant_id = ?", tenantID)
+	caseQuery := database.DB
+	if !allOperators {
+		caseQuery = caseQuery.Where("tenant_id = ?", tenantID)
+	}
 	for column, value := range map[string]string{"location_id": c.Query("location_id"), "currency": strings.ToUpper(c.Query("currency")), "source": c.Query("source")} {
 		if strings.TrimSpace(value) != "" {
 			caseQuery = caseQuery.Where(column+" = ?", value)

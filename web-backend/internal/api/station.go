@@ -7,7 +7,9 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -329,6 +331,116 @@ func GetStationCommandResult(c *gin.Context) {
 	})
 }
 
+type stationMQTTStatus struct {
+	Category   string    `json:"category,omitempty"`
+	EventType  string    `json:"event_type,omitempty"`
+	Status     string    `json:"status,omitempty"`
+	Message    string    `json:"message"`
+	ObservedAt time.Time `json:"observed_at"`
+}
+
+type stationRecentSale struct {
+	Currency    string  `json:"currency"`
+	Amount      float64 `json:"amount"`
+	OrderCount  int64   `json:"order_count"`
+	PrintCopies int64   `json:"print_copies"`
+}
+
+type stationListItem struct {
+	models.Station
+	MQTTStatus  *stationMQTTStatus  `json:"mqtt_status,omitempty"`
+	RecentSales []stationRecentSale `json:"recent_sales,omitempty"`
+}
+
+type stationRecentSaleRow struct {
+	DeviceID    string
+	Currency    string
+	Amount      float64
+	OrderCount  int64
+	PrintCopies int64
+}
+
+func stationRecordMessage(record models.DeviceRecord) (string, string) {
+	var payload map[string]interface{}
+	if err := json.Unmarshal(record.Payload, &payload); err != nil {
+		return record.EventType, ""
+	}
+	lookup := func(values map[string]interface{}, key string) string {
+		value, _ := values[key].(string)
+		return strings.TrimSpace(value)
+	}
+	message := lookup(payload, "message")
+	status := lookup(payload, "status")
+	for _, key := range []string{"payload", "data"} {
+		if nested, ok := payload[key].(map[string]interface{}); ok {
+			if message == "" {
+				message = lookup(nested, "message")
+			}
+			if status == "" {
+				status = lookup(nested, "status")
+			}
+		}
+	}
+	if message == "" {
+		message = record.EventType
+	}
+	return message, status
+}
+
+func latestStationMQTTStatuses(stationIDs []string) (map[string]stationMQTTStatus, error) {
+	statuses := make(map[string]stationMQTTStatus, len(stationIDs))
+	if len(stationIDs) == 0 {
+		return statuses, nil
+	}
+	var records []models.DeviceRecord
+	err := database.DB.Raw(`
+		SELECT * FROM (
+			SELECT device_records.*, ROW_NUMBER() OVER (
+				PARTITION BY device_id ORDER BY created_at DESC, id DESC
+			) AS device_row_number
+			FROM device_records
+			WHERE status = ? AND device_id IN ?
+		) latest_device_records
+		WHERE device_row_number = 1`, models.DeviceRecordStatusAccepted, stationIDs).Scan(&records).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		message, status := stationRecordMessage(record)
+		statuses[record.DeviceID] = stationMQTTStatus{
+			Category: record.Category, EventType: record.EventType, Status: status,
+			Message: message, ObservedAt: record.CreatedAt,
+		}
+	}
+	return statuses, nil
+}
+
+func recentStationSales(stationIDs []string, cutoff time.Time) (map[string][]stationRecentSale, error) {
+	totals := make(map[string][]stationRecentSale, len(stationIDs))
+	if len(stationIDs) == 0 {
+		return totals, nil
+	}
+	var rows []stationRecentSaleRow
+	err := database.DB.Table("print_orders").
+		Select("print_orders.device_id, COALESCE(NULLIF(payments.currency, ''), 'CNY') AS currency, SUM(payments.amount) AS amount, COUNT(DISTINCT print_orders.id) AS order_count, COALESCE(SUM(print_orders.print_copies), 0) AS print_copies").
+		Joins("JOIN payments ON payments.order_id = print_orders.id").
+		Where("print_orders.deleted_at IS NULL AND payments.deleted_at IS NULL").
+		Where("payments.status = ? AND payments.confirmed_at IS NOT NULL AND payments.confirmed_at >= ?", "success", cutoff).
+		Where("print_orders.device_id IN ?", stationIDs).
+		Group("print_orders.device_id, COALESCE(NULLIF(payments.currency, ''), 'CNY')").
+		Order("print_orders.device_id, currency").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		totals[row.DeviceID] = append(totals[row.DeviceID], stationRecentSale{
+			Currency: row.Currency, Amount: row.Amount, OrderCount: row.OrderCount, PrintCopies: row.PrintCopies,
+		})
+	}
+	return totals, nil
+}
+
 // ListStations returns all stations belonging to the current tenant
 func ListStations(c *gin.Context) {
 	if !requireStationManager(c) {
@@ -337,6 +449,23 @@ func ListStations(c *gin.Context) {
 
 	scope := stationScopeFromRequest(c)
 	db := stationScopeDB(c, scope)
+	var recentSalesCutoff *time.Time
+	if rawMinutes := strings.TrimSpace(c.Query("recent_sales_minutes")); rawMinutes != "" {
+		minutes, err := strconv.Atoi(rawMinutes)
+		if err != nil || minutes < 1 || minutes > 1440 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "recent_sales_minutes must be between 1 and 1440"})
+			return
+		}
+		cutoff := time.Now().UTC().Add(-time.Duration(minutes) * time.Minute)
+		recentSalesCutoff = &cutoff
+		recentDeviceIDs := database.DB.Model(&models.PrintOrder{}).
+			Distinct("print_orders.device_id").
+			Joins("JOIN payments ON payments.order_id = print_orders.id").
+			Where("print_orders.deleted_at IS NULL").
+			Where("payments.deleted_at IS NULL AND payments.status = ?", "success").
+			Where("payments.confirmed_at IS NOT NULL AND payments.confirmed_at >= ?", cutoff)
+		db = db.Where("stations.id IN (?)", recentDeviceIDs)
+	}
 	var stations []models.Station
 	if err := db.Order("created_at desc").Find(&stations).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch stations"})
@@ -347,7 +476,32 @@ func ListStations(c *gin.Context) {
 		return
 	}
 	sanitizeStationsMQTT(stations)
-	c.JSON(http.StatusOK, gin.H{"stations": stations})
+	stationIDs := make([]string, 0, len(stations))
+	for _, station := range stations {
+		stationIDs = append(stationIDs, station.ID)
+	}
+	mqttStatuses, err := latestStationMQTTStatuses(stationIDs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load station MQTT status"})
+		return
+	}
+	recentSales := map[string][]stationRecentSale{}
+	if recentSalesCutoff != nil {
+		recentSales, err = recentStationSales(stationIDs, *recentSalesCutoff)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load recent station sales"})
+			return
+		}
+	}
+	items := make([]stationListItem, 0, len(stations))
+	for _, station := range stations {
+		item := stationListItem{Station: station, RecentSales: recentSales[station.ID]}
+		if status, ok := mqttStatuses[station.ID]; ok {
+			item.MQTTStatus = &status
+		}
+		items = append(items, item)
+	}
+	c.JSON(http.StatusOK, gin.H{"stations": items})
 }
 
 // GetStation returns one station belonging to the current scope.

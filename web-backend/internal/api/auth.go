@@ -113,8 +113,9 @@ func Login(c *gin.Context) {
 		return
 	}
 
-	// Generate token with TenantID and Role
-	token, err := middleware.GenerateToken(user.ID, user.Email, user.TenantID, user.Role)
+	// Platform administrators authenticate globally and never carry an
+	// operator scope in either their token or response payload.
+	token, err := middleware.GenerateToken(user.ID, user.Email, operatorScopeID(user), user.Role)
 	if err != nil {
 		respondLoginError(c, browserForm, http.StatusInternalServerError, "Failed to generate token")
 		return
@@ -215,12 +216,13 @@ func GetCurrentUser(c *gin.Context) {
 }
 
 func authUserResponse(user models.User) gin.H {
+	operatorID := operatorScopeID(user)
 	resp := gin.H{
 		"id":                       user.ID,
 		"username":                 usernameFromStoredIdentifier(user.Email),
 		"email":                    user.Email,
-		"tenant_id":                user.TenantID,
-		"operator_id":              user.TenantID,
+		"tenant_id":                operatorID,
+		"operator_id":              operatorID,
 		"role":                     user.Role,
 		"contact_name":             user.ContactName,
 		"phone":                    user.Phone,
@@ -231,6 +233,13 @@ func authUserResponse(user models.User) gin.H {
 		resp["mqtt"] = sanitizeMQTTPrincipal(user.MQTT)
 	}
 	return resp
+}
+
+func operatorScopeID(user models.User) string {
+	if user.Role == "super_admin" {
+		return ""
+	}
+	return user.TenantID
 }
 
 // usernameFromStoredIdentifier exposes the new account vocabulary while the

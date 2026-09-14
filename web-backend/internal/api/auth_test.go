@@ -944,6 +944,13 @@ func TestListUsers(t *testing.T) {
 	})
 }
 
+func TestAuthUserResponseClearsOperatorScopeForPlatformAdministrator(t *testing.T) {
+	response := authUserResponse(models.User{ID: "root", Email: "root", Role: "super_admin", TenantID: "stale-platform-tenant"})
+
+	assert.Empty(t, response["tenant_id"])
+	assert.Empty(t, response["operator_id"])
+}
+
 func TestListUsersForTargetTenantExcludesSuperAdminAndDeletedUsers(t *testing.T) {
 	r, db := setupAuthTestRouter(t)
 	r.GET("/api/auth/users", func(c *gin.Context) {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { normalizeOperationsResponse, operationKindLabel, operationSettingsFormKey, operationStatusLabel, type OperationAlert, type OperationAttachment, type OperationTicketEvent, type OperationsResponse } from './operations'
-import { normalizeOperatorsResponse, type Operator } from './operators'
+import { useOperatorScope } from './OperatorScopeContext'
 import { useModalDialog } from './useModalDialog'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
 
@@ -26,12 +26,10 @@ function isSimulation(station: { type?: string }): boolean {
 export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, initialTicketId = '' }: OperationsPageProps) {
   const [initialScope] = useState(() => {
     const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search)
-    return { operatorId: params.get('operator_id')?.trim() || '', locationId: params.get('location_id')?.trim() || '' }
+    return { locationId: params.get('location_id')?.trim() || '' }
   })
   const [data, setData] = useState<OperationsResponse>(emptyData)
-  const [operators, setOperators] = useState<Operator[]>([])
-  const [operatorId, setOperatorId] = useState(initialScope.operatorId)
-  const [operatorLoading, setOperatorLoading] = useState(isPlatformAdmin)
+  const { operatorId } = useOperatorScope()
   const [location, setLocation] = useState(initialScope.locationId)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -56,25 +54,14 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, in
 
   const load = () => {
     if (!canRead) { setLoading(false); return }
-    if (isPlatformAdmin && !operatorId) { setData(emptyData); setLoading(false); return }
     setLoading(true)
     setError('')
     const params = new URLSearchParams()
-    if (isPlatformAdmin) params.set('operator_id', operatorId)
+    if (isPlatformAdmin && operatorId) params.set('tenant_id', operatorId)
     if (location) params.set('location_id', location)
     const query = params.toString() ? `?${params.toString()}` : ''
     client.get<unknown>(`/api/v1/operator/operations${query}`).then(response => setData(normalizeOperationsResponse(response))).catch(cause => setError(cause instanceof ApiError ? cause.message : '运维数据暂不可用，请稍后重试')).finally(() => setLoading(false))
   }
-
-  useEffect(() => {
-    if (!canRead || !isPlatformAdmin) { setOperatorLoading(false); return }
-    setOperatorLoading(true)
-    client.get<unknown>('/api/v1/operator/distributors').then(response => {
-      const values = normalizeOperatorsResponse(response)
-      setOperators(values)
-      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : '')
-    }).catch(cause => setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用')).finally(() => setOperatorLoading(false))
-  }, [canRead, client, isPlatformAdmin])
 
   useEffect(() => { load() }, [canRead, client, isPlatformAdmin, location, operatorId])
 
@@ -162,23 +149,23 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, in
   const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
     const form = new FormData(event.currentTarget)
-    try { await client.put('/api/v1/operator/operations/settings', { ...(isPlatformAdmin ? { operator_id: operatorId } : {}), location_id: settingsLocation, delay_seconds: Number(form.get('delay_seconds')), recovery_seconds: Number(form.get('recovery_seconds')), escalation_seconds: Number(form.get('escalation_seconds')), reminder_seconds: Number(form.get('reminder_seconds')) }); setNotice('告警时序策略已保存。'); setSettingsLocation(''); load() }
+    try { await client.put('/api/v1/operator/operations/settings', { ...(isPlatformAdmin ? { tenant_id: operatorId } : {}), location_id: settingsLocation, delay_seconds: Number(form.get('delay_seconds')), recovery_seconds: Number(form.get('recovery_seconds')), escalation_seconds: Number(form.get('escalation_seconds')), reminder_seconds: Number(form.get('reminder_seconds')) }); setNotice('告警时序策略已保存。'); setSettingsLocation(''); load() }
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '告警时序策略保存失败，请稍后重试') } finally { setSaving(false) }
   }
 
   if (!canRead) return <section className="page-panel" aria-labelledby="operations-title"><div className="section-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="operations-title">告警与工单</h2></div></div><p className="empty-state">当前角色没有运维查看权限。</p></section>
 
   return <section className="page-panel operations-page" aria-labelledby="operations-title" aria-busy={loading || saving}>
-    <header className="page-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="operations-title">告警与工单</h2><p className="page-description">调查设备故障，并跟踪负责处理的成员。关闭工单不会改变设备硬件状态。</p></div><div className="page-intro-actions"><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</button>{canManage && <button ref={createModal.triggerRef} type="button" className="primary-button" onClick={() => setCreateOpen(true)}>创建工单</button>}</div></header>
+    <header className="page-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="operations-title">告警与工单</h2><p className="page-description">调查设备故障，并跟踪负责处理的成员。关闭工单不会改变设备硬件状态。</p></div><div className="page-intro-actions"><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</button>{canManage && <button ref={createModal.triggerRef} type="button" className="primary-button" onClick={() => setCreateOpen(true)} disabled={isPlatformAdmin && !operatorId} title={isPlatformAdmin && !operatorId ? '请先在左上角选择一个运营商' : undefined}>创建工单</button>}</div></header>
     {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}
-    <div className="operation-toolbar">{isPlatformAdmin && <label htmlFor="operation-operator">查看运营商数据<select id="operation-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setLocation(''); setSettingsLocation(''); setTicketDetail(null) }} required><option value="">选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}<label htmlFor="operation-location">位置<select id="operation-location" value={location} onChange={event => { setLocation(event.target.value) }}><option value="">全部可见位置</option>{locations.map(value => <option value={value} key={value}>{value}</option>)}</select></label></div>
-    {operatorLoading || loading ? <div className="order-card skeleton" aria-label="正在加载运维数据" /> : isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看告警、工单和时序策略。</p> : <>
+    <div className="operation-toolbar"><label htmlFor="operation-location">位置<select id="operation-location" value={location} onChange={event => { setLocation(event.target.value) }}><option value="">全部可见位置</option>{locations.map(value => <option value={value} key={value}>{value}</option>)}</select></label></div>
+    {loading ? <div className="order-card skeleton" aria-label="正在加载运维数据" /> : <>
       <WorkspaceTabs id="operations" label="运维工作区" active={view} onChange={setView} tabs={[
         { id: 'tickets', label: '工单', count: data.tickets.length },
         { id: 'alerts', label: '告警', count: data.alerts.filter(alert => alert.status !== 'resolved').length },
         ...(canManage ? [{ id: 'settings' as const, label: '告警策略', count: locations.length }] : []),
       ]} />
-      <WorkspaceTabPanel id="operations" tab="tickets" label="工单" active={view === 'tickets'}><article className="detail-card"><div className="section-heading"><div><h3>工单</h3><p className="page-description">状态流转遵循 legacy 的 open → assigned → in progress → resolved → closed。</p></div><span>{data.tickets.length} 条</span></div>{data.tickets.length === 0 ? <p className="empty-state">还没有工单。使用页面顶部的“创建工单”开始处理任务。</p> : <div className="operation-list">{data.tickets.map(ticket => <div className="operation-row" key={ticket.id}><div><strong>{ticket.title}</strong><span>{ticket.device_name || ticket.device_id} · {ticket.location_name || '未设置位置'} · {ticket.source === 'simulation' ? '模拟' : '实体'}</span><small>{ticket.description} · 更新于 {date(ticket.updated_at)}</small></div><div className="detail-actions"><span className="order-status">{operationStatusLabel(ticket.status)}</span><button type="button" className="secondary-button" disabled={saving} onClick={event => { ticketModal.rememberTrigger(event.currentTarget); void openTicket(ticket.id) }}>查看工单</button></div></div>)}</div>}</article></WorkspaceTabPanel>
+      <WorkspaceTabPanel id="operations" tab="tickets" label="工单" active={view === 'tickets'}><article className="detail-card"><div className="section-heading"><div><h3>工单</h3><p className="page-description">工单依次经过待处理、已分派、处理中、已解决和已关闭。</p></div><span>{data.tickets.length} 条</span></div>{data.tickets.length === 0 ? <p className="empty-state">还没有工单。使用页面顶部的“创建工单”开始处理任务。</p> : <div className="operation-list">{data.tickets.map(ticket => <div className="operation-row" key={ticket.id}><div><strong>{ticket.title}</strong><span>{ticket.device_name || ticket.device_id} · {ticket.location_name || '未设置位置'} · {ticket.source === 'simulation' ? '模拟' : '实体'}</span><small>{ticket.description} · 更新于 {date(ticket.updated_at)}</small></div><div className="detail-actions"><span className="order-status">{operationStatusLabel(ticket.status)}</span><button type="button" className="secondary-button" disabled={saving} onClick={event => { ticketModal.rememberTrigger(event.currentTarget); void openTicket(ticket.id) }}>查看工单</button></div></div>)}</div>}</article></WorkspaceTabPanel>
       <WorkspaceTabPanel id="operations" tab="alerts" label="告警" active={view === 'alerts'}><article className="detail-card"><div className="section-heading"><div><h3>告警</h3><p className="page-description">恢复依赖新鲜的设备观测。</p></div><span>{data.alerts.filter(alert => alert.status !== 'resolved').length} 条未解决</span></div>{data.alerts.length === 0 ? <p className="empty-state">当前范围没有告警。</p> : <div className="operation-list">{data.alerts.map(alert => <div className="operation-row" key={alert.id}><div><strong>{alert.device_name || alert.device_id}</strong><span>{alert.location_name || '未设置位置'} · {operationKindLabel(alert.kind)} · {alert.source === 'simulation' ? '模拟' : '实体'}</span><small>{alert.reason || '暂无原因'} · 更新于 {date(alert.updated_at)}</small></div><div className="detail-actions">{alert.status !== 'resolved' && canManage && <><button type="button" className="secondary-button" disabled={saving} onClick={() => void acknowledge(alert)}>确认</button><button type="button" className="secondary-button" disabled={saving} onClick={event => { silenceModal.rememberTrigger(event.currentTarget); setSilencing(alert); setSilenceUntil(''); setSilenceReason('') }}>静默</button></>}</div></div>)}</div>}</article></WorkspaceTabPanel>
       {canManage && <WorkspaceTabPanel id="operations" tab="settings" label="告警策略" active={view === 'settings'}><article className="detail-card"><div className="section-heading"><div><h3>告警时序策略</h3><p>按位置查看告警延迟、恢复确认、升级和重复提醒；编辑任务在弹窗内完成。</p></div></div>{locations.length === 0 ? <p className="empty-state">当前范围没有可配置的位置。</p> : <div className="operation-list">{locations.map(value => { const setting = data.settings.find(item => item.location_id === value && (!isPlatformAdmin || !item.operator_id || item.operator_id === operatorId)); return <div className="operation-row" key={value}><div><strong>{value}</strong><span>首次延迟 {setting?.delay_seconds ?? 30}s · 恢复 {setting?.recovery_seconds ?? 10}s</span><small>升级 {setting?.escalation_seconds ?? 900}s · 重复提醒 {setting?.reminder_seconds ?? 300}s</small></div><button type="button" className="secondary-button" onClick={event => { settingsModal.rememberTrigger(event.currentTarget); setSettingsLocation(value) }}>编辑时序</button></div> })}</div>}</article></WorkspaceTabPanel>}
     </>}

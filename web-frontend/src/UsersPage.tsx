@@ -99,7 +99,7 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
   if (!canRead) return <section className="page-panel" aria-labelledby="users-title"><div className="section-heading"><div><p className="eyebrow">TEAM</p><h2 id="users-title">成员</h2></div></div><p className="empty-state">当前角色没有成员查看权限。</p></section>
 
   return <section className="page-panel" aria-labelledby="users-title" aria-busy={loading || saving || roleSaving}>
-    <header className="page-heading"><div><p className="eyebrow">TEAM & ACCESS</p><h2 id="users-title">成员</h2><p className="page-description">使用用户名管理后台账号；邮箱不是登录凭据。账号权限和运营商归属由 Go 后端统一管理。</p></div>{canManage && <button ref={createModal.triggerRef} className="primary-button" type="button" onClick={openCreate}>创建成员</button>}</header>
+    <header className="page-heading"><div><p className="eyebrow">TEAM & ACCESS</p><h2 id="users-title">成员</h2><p className="page-description">使用用户名管理后台账号；邮箱不是登录凭据。这里只显示归属于运营商的成员账号。</p></div>{canManage && <button ref={createModal.triggerRef} className="primary-button" type="button" onClick={openCreate}>创建成员</button>}</header>
     {error && <p className="inline-error" role="alert">{error}</p>}
     {loading ? <div className="user-list" aria-label="正在加载成员列表">{Array.from({ length: 4 }, (_, index) => <div className="user-card skeleton" key={index} />)}</div>
       : users.length === 0 ? <p className="empty-state">当前没有可显示的成员。</p>

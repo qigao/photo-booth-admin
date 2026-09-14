@@ -7,6 +7,19 @@ export type Station = {
   longitude?: number | null
   status?: string
   last_seen?: string
+  mqttStatus?: {
+    category: string
+    eventType: string
+    status: string
+    message: string
+    observedAt: string
+  }
+  recentSales?: Array<{
+    currency: string
+    amount: number
+    orderCount: number
+    printCopies: number
+  }>
 }
 
 /**
@@ -49,6 +62,11 @@ export function normalizeStationsResponse(payload: unknown): Station[] {
   if (!isRecord(payload) || !Array.isArray((payload as StationsResponse).stations)) return []
   return (payload.stations as unknown[]).flatMap(value => {
     if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim() || typeof value.name !== 'string' || !value.name.trim()) return []
+    const mqttStatus = isRecord(value.mqtt_status) ? value.mqtt_status : null
+    const recentSales = Array.isArray(value.recent_sales) ? value.recent_sales.flatMap(item => {
+      if (!isRecord(item) || typeof item.currency !== 'string' || typeof item.amount !== 'number' || typeof item.order_count !== 'number' || typeof item.print_copies !== 'number') return []
+      return [{ currency: item.currency.trim() || 'CNY', amount: item.amount, orderCount: item.order_count, printCopies: item.print_copies }]
+    }) : []
     return [{
       id: value.id.trim(),
       name: value.name.trim(),
@@ -58,6 +76,14 @@ export function normalizeStationsResponse(payload: unknown): Station[] {
       ...(typeof value.longitude === 'number' ? { longitude: value.longitude } : {}),
       ...(typeof value.status === 'string' ? { status: value.status } : {}),
       ...(typeof value.last_seen === 'string' ? { last_seen: value.last_seen } : {}),
+      ...(mqttStatus && typeof mqttStatus.message === 'string' && typeof mqttStatus.observed_at === 'string' ? { mqttStatus: {
+        category: typeof mqttStatus.category === 'string' ? mqttStatus.category : '',
+        eventType: typeof mqttStatus.event_type === 'string' ? mqttStatus.event_type : '',
+        status: typeof mqttStatus.status === 'string' ? mqttStatus.status : '',
+        message: mqttStatus.message,
+        observedAt: mqttStatus.observed_at,
+      } } : {}),
+      ...(recentSales.length > 0 ? { recentSales } : {}),
     }]
   })
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -503,6 +504,97 @@ func TestSuperAdminStationReadsCanSelectOneOperator(t *testing.T) {
 	if assert.Len(t, resp.Stations, 1) {
 		assert.Equal(t, "s2", resp.Stations[0].ID)
 		assert.Equal(t, secondTenant.ID, resp.Stations[0].TenantID)
+	}
+}
+
+func TestListStationsCanLimitOverviewToDevicesWithSalesInTheLastThirtyMinutes(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	require := assert.New(t)
+	require.NoError(database.DB.AutoMigrate(&models.Payment{}, &models.PrintOrder{}))
+	require.NoError(database.DB.Create(&models.Station{ID: "recent-sale", Name: "Recent", TenantID: tenantID}).Error)
+	require.NoError(database.DB.Create(&models.Station{ID: "old-sale", Name: "Old", TenantID: tenantID}).Error)
+	require.NoError(database.DB.Create(&models.Station{ID: "pending-sale", Name: "Pending", TenantID: tenantID}).Error)
+
+	now := time.Now().UTC()
+	recentConfirmed := now.Add(-10 * time.Minute)
+	oldConfirmed := now.Add(-31 * time.Minute)
+	payments := []models.Payment{
+		{ID: "recent-payment", OrderID: "recent-order", TenantID: tenantID, Status: "success", Amount: 28.50, Currency: "CNY", ConfirmedAt: &recentConfirmed},
+		{ID: "old-payment", OrderID: "old-order", TenantID: tenantID, Status: "success", ConfirmedAt: &oldConfirmed},
+		{ID: "pending-payment", OrderID: "pending-order", TenantID: tenantID, Status: "pending", ConfirmedAt: &recentConfirmed},
+	}
+	for index := range payments {
+		require.NoError(database.DB.Create(&payments[index]).Error)
+	}
+	orders := []models.PrintOrder{
+		{ID: "recent-order", DeviceID: "recent-sale", TenantID: tenantID, PaymentID: "recent-payment", PrintCopies: 3},
+		{ID: "old-order", DeviceID: "old-sale", TenantID: tenantID, PaymentID: "old-payment"},
+		{ID: "pending-order", DeviceID: "pending-sale", TenantID: tenantID, PaymentID: "pending-payment"},
+	}
+	for index := range orders {
+		require.NoError(database.DB.Create(&orders[index]).Error)
+	}
+
+	r.GET("/api/tenant/stations", withStationActor(tenantID, "admin"), ListStations)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tenant/stations?recent_sales_minutes=30", nil))
+
+	require.Equal(http.StatusOK, w.Code)
+	var response struct {
+		Stations []struct {
+			models.Station
+			RecentSales []struct {
+				Currency    string  `json:"currency"`
+				Amount      float64 `json:"amount"`
+				OrderCount  int64   `json:"order_count"`
+				PrintCopies int64   `json:"print_copies"`
+			} `json:"recent_sales"`
+		} `json:"stations"`
+	}
+	require.NoError(json.Unmarshal(w.Body.Bytes(), &response))
+	if require.Len(response.Stations, 1) {
+		require.Equal("recent-sale", response.Stations[0].ID)
+		if require.Len(response.Stations[0].RecentSales, 1) {
+			require.Equal("CNY", response.Stations[0].RecentSales[0].Currency)
+			require.Equal(28.50, response.Stations[0].RecentSales[0].Amount)
+			require.Equal(int64(1), response.Stations[0].RecentSales[0].OrderCount)
+			require.Equal(int64(3), response.Stations[0].RecentSales[0].PrintCopies)
+		}
+	}
+}
+
+func TestListStationsIncludesLatestAcceptedMQTTStatusForEveryDevice(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	require := assert.New(t)
+	require.NoError(database.DB.Create(&models.Station{ID: "mqtt-station", Name: "MQTT Station", TenantID: tenantID}).Error)
+	older := time.Now().UTC().Add(-5 * time.Minute)
+	latest := time.Now().UTC().Add(-time.Minute)
+	require.NoError(database.DB.Create(&models.DeviceRecord{ID: "old-event", TenantID: tenantID, DeviceID: "mqtt-station", Topic: "booth/status", EventID: "old-event", EventType: "device.starting", Status: models.DeviceRecordStatusAccepted, Payload: []byte(`{"message":"正在启动"}`), CreatedAt: older}).Error)
+	require.NoError(database.DB.Create(&models.DeviceRecord{ID: "latest-event", TenantID: tenantID, DeviceID: "mqtt-station", Topic: "booth/status", EventID: "latest-event", Category: "runtime", EventType: "device.ready", Status: models.DeviceRecordStatusAccepted, Payload: []byte(`{"message":"设备就绪"}`), CreatedAt: latest}).Error)
+
+	r.GET("/api/tenant/stations", withStationActor(tenantID, "admin"), ListStations)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/tenant/stations", nil))
+
+	require.Equal(http.StatusOK, w.Code)
+	var response struct {
+		Stations []struct {
+			ID         string `json:"id"`
+			MQTTStatus struct {
+				Category   string    `json:"category"`
+				EventType  string    `json:"event_type"`
+				Message    string    `json:"message"`
+				ObservedAt time.Time `json:"observed_at"`
+			} `json:"mqtt_status"`
+		} `json:"stations"`
+	}
+	require.NoError(json.Unmarshal(w.Body.Bytes(), &response))
+	if require.Len(response.Stations, 1) {
+		require.Equal("mqtt-station", response.Stations[0].ID)
+		require.Equal("runtime", response.Stations[0].MQTTStatus.Category)
+		require.Equal("device.ready", response.Stations[0].MQTTStatus.EventType)
+		require.Equal("设备就绪", response.Stations[0].MQTTStatus.Message)
+		require.WithinDuration(latest, response.Stations[0].MQTTStatus.ObservedAt, time.Second)
 	}
 }
 

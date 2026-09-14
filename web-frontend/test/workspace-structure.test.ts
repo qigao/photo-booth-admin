@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -57,4 +58,39 @@ test('operator settings keeps its summary on the page and edits in a task dialog
 
   assert.match(markup, />编辑设置</)
   assert.doesNotMatch(markup, /<form class="settings-form"/)
+})
+
+test('overview loads all map devices separately from devices with recent sales', () => {
+  const source = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+
+  assert.match(source, /recent_sales_minutes=30/)
+  assert.match(source, /mapStations/)
+  assert.match(source, /recentSalesStations/)
+  assert.match(source, /<StationMap stations=\{mapStations\} events=\{state\.messages\}/)
+  assert.match(source, /label="实时地图"/)
+  assert.match(source, /label="经营分析"/)
+  assert.match(source, />最近交易的机器</)
+  assert.match(source, /recentSales/)
+  assert.match(source, /mqttStatus/)
+})
+
+test('platform operator scope is selected once in the global workspace switcher', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const pageSources = [
+    'AlertBar.tsx', 'AnalyticsPage.tsx', 'ConfigurationPage.tsx', 'DealerOverviewPage.tsx', 'DevicesPage.tsx',
+    'LocationsPage.tsx', 'OperationsPage.tsx', 'OrdersPage.tsx', 'PhotoDeliveryPage.tsx', 'ServicePage.tsx',
+    'SettingsPage.tsx', 'SettlementsPage.tsx', 'SuppliesPage.tsx',
+  ].map(file => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')).join('\n')
+
+  assert.match(app, /当前运营商/)
+  assert.match(app, />全部运营商</)
+  assert.doesNotMatch(pageSources, /查看运营商数据|请选择数据范围|选择数据范围/)
+})
+
+test('product UI does not expose implementation migration language', () => {
+  const sources = ['App.tsx', 'OperatorsPage.tsx', 'OperationsPage.tsx']
+    .map(file => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'))
+    .join('\n')
+
+  assert.doesNotMatch(sources, /LEGACY ADMIN SURFACE|迁移中|按 legacy admin|兼容 legacy|状态流转遵循 legacy/)
 })

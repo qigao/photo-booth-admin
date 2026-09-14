@@ -332,6 +332,55 @@ func TestGetDealerOverviewSuperAdminCanSelectDealerWithoutCrossTenantData(t *tes
 	require.Equal(t, "shop-b", body.Locations[0].LocationID)
 }
 
+func TestGetDealerOverviewSuperAdminDefaultsToAllOperators(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentRefundRequest{}))
+
+	now := time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)
+	confirmedAt := time.Date(2026, 9, 13, 3, 0, 0, 0, time.UTC)
+	for _, tenantID := range []string{"overview-all-a", "overview-all-b"} {
+		require.NoError(t, db.Create(&models.Tenant{ID: tenantID, Name: tenantID, Slug: tenantID, ActivePaymentEnvironment: "production"}).Error)
+		deviceID := tenantID + "-device"
+		orderID := tenantID + "-order"
+		paymentID := tenantID + "-payment"
+		require.NoError(t, db.Create(&models.Station{ID: deviceID, TenantID: tenantID, Name: deviceID, Location: tenantID, Status: "online", LastSeen: &confirmedAt}).Error)
+		require.NoError(t, db.Create(&models.PrintOrder{ID: orderID, TenantID: tenantID, DeviceID: deviceID, PaymentID: paymentID, Status: "paid", CreatedAt: confirmedAt}).Error)
+		require.NoError(t, db.Create(&models.Payment{ID: paymentID, OrderID: orderID, TenantID: tenantID, Provider: "wechat", PaymentEnvironment: "production", Amount: 5, Currency: "CNY", Status: "success", ConfirmedAt: &confirmedAt, CreatedAt: confirmedAt}).Error)
+	}
+
+	r := gin.New()
+	r.GET("/api/v1/auth/dealer-overview", func(c *gin.Context) {
+		c.Set("user_role", "super_admin")
+		c.Set("tenant_id", "")
+		getDealerOverview(c, now)
+	})
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/auth/dealer-overview?period=day&currency=CNY", nil)
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code)
+
+	var body struct {
+		Source  string `json:"source"`
+		Finance struct {
+			GrossMinor int64 `json:"gross_minor"`
+			PaidOrders int   `json:"paid_orders"`
+		} `json:"finance"`
+		Devices struct {
+			Total int `json:"total"`
+		} `json:"devices"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	require.Equal(t, "channel", body.Source)
+	require.Equal(t, int64(1000), body.Finance.GrossMinor)
+	require.Equal(t, 2, body.Finance.PaidOrders)
+	require.Equal(t, 2, body.Devices.Total)
+}
+
 func TestGetDealerOverviewSeparatesServiceabilityFromUnknownDeviceState(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, err := database.NewTestConnection()

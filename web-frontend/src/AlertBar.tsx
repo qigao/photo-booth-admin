@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ApiClient } from './api'
 import { ApiError } from './api'
 import { normalizeOperationsResponse, operationKindLabel, type OperationNotification, type OperationsResponse } from './operations'
-import { normalizeOperatorsResponse, type Operator } from './operators'
+import { useOperatorScope } from './OperatorScopeContext'
 import { useModalDialog } from './useModalDialog'
 
 type AlertBarProps = {
@@ -26,27 +26,12 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [operators, setOperators] = useState<Operator[]>([])
-  const [operatorId, setOperatorId] = useState('')
+  const { operatorId } = useOperatorScope()
   const [page, setPage] = useState(1)
   const alertModal = useModalDialog(open, () => setOpen(false))
 
-  useEffect(() => {
-    if (!canRead || !isPlatformAdmin) return
-    let cancelled = false
-    client.get<unknown>('/api/v1/operator/distributors').then(response => {
-      if (cancelled) return
-      const values = normalizeOperatorsResponse(response)
-      setOperators(values)
-      setOperatorId(current => current && values.some(operator => operator.id === current) ? current : '')
-    }).catch(cause => {
-      if (!cancelled) setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用，请稍后重试')
-    })
-    return () => { cancelled = true }
-  }, [canRead, client, isPlatformAdmin])
-
   const load = () => {
-    if (!canRead || isPlatformAdmin && !operatorId) {
+    if (!canRead) {
       setData(emptyData)
       setLoading(false)
       return
@@ -55,7 +40,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
     setError('')
     let cancelled = false
     const query = new URLSearchParams({ notification_page: String(page) })
-    if (isPlatformAdmin) query.set('operator_id', operatorId)
+    if (isPlatformAdmin && operatorId) query.set('tenant_id', operatorId)
     client.get<unknown>(`/api/v1/operator/operations/notifications?${query.toString()}`).then(response => {
       if (!cancelled) setData(normalizeOperationsResponse(response))
     }).catch(cause => {
@@ -76,7 +61,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
     setLoading(true)
     setError('')
     try {
-      const query = isPlatformAdmin && operatorId ? `?operator_id=${encodeURIComponent(operatorId)}` : ''
+      const query = isPlatformAdmin && operatorId ? `?tenant_id=${encodeURIComponent(operatorId)}` : ''
       await client.post(`/api/v1/operator/operations/notifications/${encodeURIComponent(notification.id)}/read${query}`, {})
       await load()
     } catch (cause) {
@@ -96,10 +81,8 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
     {open && <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false) }}>
       <dialog ref={alertModal.dialogRef} className="inline-dialog alert-dialog" aria-modal="true" aria-labelledby="alert-dialog-title">
         <div className="dialog-heading"><div><p className="eyebrow">ALERTS</p><h2 id="alert-dialog-title">告警通知</h2></div><button type="button" className="text-button" autoFocus onClick={() => setOpen(false)} aria-label="关闭告警通知">×</button></div>
-        {isPlatformAdmin && <label className="alert-scope" htmlFor="alert-operator">查看运营商数据<select id="alert-operator" value={operatorId} onChange={event => { setData(emptyData); setError(''); setOperatorId(event.target.value); setPage(1) }} disabled={loading || operators.length === 0}><option value="">选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
         {error && <p className="inline-error" role="alert">{error}</p>}
-        {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看告警。</p> : null}
-        {(!isPlatformAdmin || operatorId) && (loading && data.notifications.length === 0 ? <p className="empty-state">正在加载通知…</p> : data.notifications.length === 0 ? <p className="empty-state">暂无通知。</p> : <div className="alert-list">{data.notifications.map(notification => { const scope = isPlatformAdmin && operatorId ? `&operator_id=${encodeURIComponent(operatorId)}` : ''; const path = `/operations?location_id=${encodeURIComponent(notification.alert.location_id)}${scope}`; return <article className={`alert-item${notification.read_at ? ' is-read' : ''}`} key={notification.id}><div><strong>{notification.alert.device_name || notification.alert.device_id}</strong><span>{notification.alert.location_name || '未设置位置'} · {operationKindLabel(notification.alert.kind)} · {notification.kind === 'opened' ? '告警打开' : notification.kind === 'escalated' ? '告警升级' : '重复提醒'} · {date(notification.created_at)}</span></div><div className="detail-actions"><a className="text-button" href={path} onClick={event => { event.preventDefault(); setOpen(false); onNavigate(path) }}>查看运维</a>{notification.read_at ? <span className="order-status">已读</span> : <button type="button" className="secondary-button" disabled={loading} onClick={() => void markRead(notification)}>标记已读</button>}</div></article> })}</div>)}
+        {loading && data.notifications.length === 0 ? <p className="empty-state">正在加载通知…</p> : data.notifications.length === 0 ? <p className="empty-state">暂无通知。</p> : <div className="alert-list">{data.notifications.map(notification => { const scope = isPlatformAdmin && operatorId ? `&operator_id=${encodeURIComponent(operatorId)}` : ''; const path = `/operations?location_id=${encodeURIComponent(notification.alert.location_id)}${scope}`; return <article className={`alert-item${notification.read_at ? ' is-read' : ''}`} key={notification.id}><div><strong>{notification.alert.device_name || notification.alert.device_id}</strong><span>{notification.alert.location_name || '未设置位置'} · {operationKindLabel(notification.alert.kind)} · {notification.kind === 'opened' ? '告警打开' : notification.kind === 'escalated' ? '告警升级' : '重复提醒'} · {date(notification.created_at)}</span></div><div className="detail-actions"><a className="text-button" href={path} onClick={event => { event.preventDefault(); setOpen(false); onNavigate(path) }}>查看运维</a>{notification.read_at ? <span className="order-status">已读</span> : <button type="button" className="secondary-button" disabled={loading} onClick={() => void markRead(notification)}>标记已读</button>}</div></article> })}</div>}
         {data.notification_total > 0 && <nav className="alert-pagination" aria-label="告警通知分页"><button type="button" className="secondary-button" disabled={loading || page <= 1} onClick={() => setPage(value => value - 1)}>较新通知</button><span>第 {page} / {Math.max(1, Math.ceil(data.notification_total / data.notification_page_size))} 页 · 共 {data.notification_total} 条</span><button type="button" className="secondary-button" disabled={loading || page >= Math.max(1, Math.ceil(data.notification_total / data.notification_page_size))} onClick={() => setPage(value => value + 1)}>较早通知</button></nav>}
       </dialog>
     </div>}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type MouseEvent, type RefObject } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { createSettlementQuery, normalizeSettlement, settlementScopeFromSearch, type SettlementBill, type SettlementCase, type SettlementsResponse, type SettlementScope } from './settlements'
-import { normalizeOperatorsResponse, type Operator } from './operators'
+import { useOperatorScope } from './OperatorScopeContext'
 import { useModalDialog } from './useModalDialog'
 
 type SettlementsPageProps = { client: ApiClient; canRead: boolean; isPlatformAdmin: boolean }
@@ -21,9 +21,7 @@ function actionError(cause: unknown) { return cause instanceof ApiError ? cause.
 
 export function SettlementsPage({ client, canRead, isPlatformAdmin }: SettlementsPageProps) {
   const [scope] = useState<SettlementScope>(() => settlementScopeFromSearch(typeof window === 'undefined' ? '' : window.location.search))
-  const [operators, setOperators] = useState<Operator[]>([])
-  const [operatorId, setOperatorId] = useState(scope.operatorId ?? '')
-  const [operatorLoading, setOperatorLoading] = useState(isPlatformAdmin)
+  const { operatorId } = useOperatorScope()
   const [data, setData] = useState<SettlementsResponse>(emptyResponse)
   const [selected, setSelected] = useState<SettlementBill | null>(null)
   const [task, setTask] = useState<SettlementTask | null>(null)
@@ -47,17 +45,7 @@ export function SettlementsPage({ client, canRead, isPlatformAdmin }: Settlement
   const detailModal = useModalDialog(Boolean(selected), () => { if (!busy) setSelected(null) })
 
   useEffect(() => {
-    if (!canRead || !isPlatformAdmin) { setOperatorLoading(false); return }
-    setOperatorLoading(true)
-    client.get<unknown>('/api/v1/operator/distributors').then(response => {
-      const values = normalizeOperatorsResponse(response)
-      setOperators(values)
-      setOperatorId(current => current && values.some(item => item.id === current) ? current : '')
-    }).catch(cause => setError(actionError(cause))).finally(() => setOperatorLoading(false))
-  }, [canRead, client, isPlatformAdmin])
-
-  useEffect(() => {
-    if (!canRead || isPlatformAdmin && !operatorId) { setLoading(false); return }
+    if (!canRead) { setLoading(false); return }
     let cancelled = false
     setLoading(true)
     setError('')
@@ -68,7 +56,7 @@ export function SettlementsPage({ client, canRead, isPlatformAdmin }: Settlement
     return () => { cancelled = true }
   }, [canRead, client, isPlatformAdmin, operatorId, page, source, status, currency, locationId, scope.startAt, scope.endAt])
 
-  const scopeQuery = isPlatformAdmin && operatorId ? `?operator_id=${encodeURIComponent(operatorId)}` : ''
+  const scopeQuery = isPlatformAdmin && operatorId ? `?tenant_id=${encodeURIComponent(operatorId)}` : ''
   const reload = async () => {
     const query = createSettlementQuery({ page, pageSize: 20, operatorId: isPlatformAdmin ? operatorId : undefined, status, source, currency, locationId, startAt: scope.startAt, endAt: scope.endAt })
     const response = await client.get<unknown>(`/api/v1/operator/settlements?${query}`)
@@ -79,7 +67,7 @@ export function SettlementsPage({ client, canRead, isPlatformAdmin }: Settlement
     setBusy(true)
     setError('')
     try {
-      await client.post(path + (isPlatformAdmin && operatorId ? `?operator_id=${encodeURIComponent(operatorId)}` : ''), body)
+      await client.post(path + (isPlatformAdmin && operatorId ? `?tenant_id=${encodeURIComponent(operatorId)}` : ''), body)
       await reload()
       return true
     } catch (cause) {
@@ -134,17 +122,14 @@ export function SettlementsPage({ client, canRead, isPlatformAdmin }: Settlement
   if (!canRead) return <section className="page-panel"><div className="section-heading"><div><p className="eyebrow">DEALER FINANCE</p><h2>结算</h2></div></div><p className="empty-state">当前角色没有结算查看权限。</p></section>
 
   return <>
-    <section className="page-panel" aria-busy={loading || operatorLoading || busy}>
+    <section className="page-panel" aria-busy={loading || busy}>
       <header className="page-heading"><div><p className="eyebrow">DEALER FINANCE</p><h2>结算</h2><p className="page-description">查看账单、差异调查和收款复核；创建与规则调整在独立任务窗口中完成。</p></div><div className="page-intro-actions"><button type="button" className="secondary-button" onClick={event => openTask('rule', event)} disabled={isPlatformAdmin && !operatorId}>结算规则</button><button type="button" className="secondary-button" onClick={event => openTask('case', event)} disabled={isPlatformAdmin && !operatorId}>新建差异案件</button><button type="button" className="primary-button" onClick={event => openTask('bill', event)} disabled={isPlatformAdmin && !operatorId}>创建账单</button></div></header>
       {error && <p className="inline-error" role="alert">{error}</p>}
-      {isPlatformAdmin && <label className="configuration-scope" htmlFor="settlement-operator">查看运营商数据<select id="settlement-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setPage(1) }} required><option value="">请选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
-      {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后管理结算账单。</p> : <>
         <div className="analytics-grid" aria-label="结算概览"><article className="analytics-card"><h3>本页账单总额</h3><strong className="metric-value">{amountMinor(summary.gross, currency)}</strong><p>支付证据总额</p></article><article className="analytics-card"><h3>待收款余额</h3><strong className="metric-value">{amountMinor(summary.due, currency)}</strong><p>按账单状态计算</p></article><article className="analytics-card"><h3>差异案件</h3><strong className="metric-value">{data.cases.filter(item => item.status !== 'resolved').length}</strong><p>需处理的 reconciliation case</p></article></div>
         <div className="device-filters settlement-filters"><label>位置 ID<input className="filter-select" value={locationId} onChange={event => { setLocationId(event.target.value); setPage(1) }} placeholder="全部位置" /></label><label>状态<select className="filter-select" value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}><option value="">全部状态</option>{Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label>来源<select className="filter-select" value={source} onChange={event => { setSource(event.target.value); setPage(1) }}><option value="channel">支付渠道</option><option value="simulation">模拟支付</option></select></label><label>币种<select className="filter-select" value={currency} onChange={event => { setCurrency(event.target.value); setPage(1) }}><option value="CNY">CNY</option><option value="USD">USD</option><option value="EUR">EUR</option></select></label></div>
         {loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载结算账单" /> : <div className="table-scroll"><table className="legacy-table settlement-table"><caption className="sr-only">结算账单</caption><thead><tr><th scope="col">账单</th><th scope="col">周期</th><th scope="col">来源</th><th scope="col">金额</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody>{data.bills.length === 0 ? <tr><td colSpan={6}><p className="empty-state">当前筛选没有账单。可从页面顶部创建账单。</p></td></tr> : data.bills.map(bill => <tr key={bill.id}><th scope="row"><strong>{bill.id.slice(0, 12)}</strong><small>{bill.location_id} · {bill.request_key}</small></th><td>{localDate(bill.from)} — {localDate(bill.to)}</td><td>{sourceLabels[bill.source] ?? bill.source}<small>{bill.currency}</small></td><td><strong>{amountMinor(bill.totals.due_minor, bill.currency)}</strong><small>净额 {amountMinor(bill.totals.net_minor, bill.currency)}</small></td><td><span className="status-badge online">{statusLabels[bill.status] ?? bill.status}</span></td><td><div className="button-row"><button type="button" className="secondary-button" onClick={event => openBill(bill, event)}>查看</button>{bill.status === 'draft' && <><button type="button" className="secondary-button" disabled={busy} onClick={() => void mutate(`/api/v1/operator/settlements/bills/${bill.id}/refresh`)}>刷新</button><button type="button" className="secondary-button" disabled={busy} onClick={() => void mutate(`/api/v1/operator/settlements/bills/${bill.id}/review`)}>复核</button></>}{bill.status === 'reviewed' && <button type="button" className="primary-button" disabled={busy} onClick={() => void mutate(`/api/v1/operator/settlements/bills/${bill.id}/payable`)}>冻结并待收款</button>}{bill.status === 'payable' && !bill.payment && <button type="button" className="primary-button" onClick={event => openBill(bill, event)}>记录收款</button>}{bill.payment && !bill.payment.verified_by && !bill.payment.rejected_by && <button type="button" className="primary-button" onClick={event => openBill(bill, event)}>复核收款</button>}<button type="button" className="secondary-button" disabled={busy} onClick={() => void download(bill)}>导出</button></div></td></tr>)}</tbody></table></div>}
         <nav className="pagination" aria-label="账单分页"><button type="button" className="secondary-button" disabled={loading || page <= 1} onClick={() => setPage(value => value - 1)}>上一页</button><span>第 {page} / {pages} 页</span><button type="button" className="secondary-button" disabled={loading || page >= pages} onClick={() => setPage(value => value + 1)}>下一页</button></nav>
         <section className="settlement-cases"><div className="section-heading"><div><h3>差异调查案件</h3><p className="page-description">案件创建使用页面顶部入口，列表只保留调查状态与后续动作。</p></div><span>{data.cases.length} 件</span></div>{data.cases.length === 0 ? <p className="empty-state">暂无差异案件。</p> : data.cases.map(item => <CaseRow key={item.id} item={item} busy={busy} mutate={mutate} />)}</section>
-      </>}
     </section>
 
     {task === 'bill' && <div className="dialog-backdrop" role="presentation"><dialog ref={taskModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="settlement-create-title" aria-busy={busy}><div className="dialog-heading"><h2 id="settlement-create-title">创建结算账单</h2><button type="button" className="text-button" onClick={() => setTask(null)} disabled={busy} aria-label="关闭创建账单窗口">×</button></div><p>先同步指定位置的已确认支付证据，再创建不可变流程中的草稿账单。</p>{error && <p className="inline-error" role="alert">{error}</p>}<form className="operation-form" onSubmit={event => { event.preventDefault(); void createBill() }}><label>位置 ID<input value={locationId} onChange={event => setLocationId(event.target.value)} placeholder="例如 station-01" required autoFocus /></label><label>账期开始<input type="date" value={from} onChange={event => setFrom(event.target.value)} required /></label><label>账期结束<input type="date" value={to} onChange={event => setTo(event.target.value)} required /></label><label>请求幂等键<input value={requestKey} onChange={event => setRequestKey(event.target.value)} required /></label><div className="dialog-actions"><button type="button" className="secondary-button" onClick={() => void syncEvidence()} disabled={busy}>{busy ? '处理中…' : '同步证据'}</button><button type="button" className="secondary-button" onClick={() => setTask(null)} disabled={busy}>取消</button><button type="submit" className="primary-button" disabled={busy}>{busy ? '创建中…' : '创建草稿账单'}</button></div></form></dialog></div>}

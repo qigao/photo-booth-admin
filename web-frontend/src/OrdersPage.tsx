@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import type { ApiClient } from './api'
 import { ApiError } from './api'
 import { createOrderListQuery, createOrderScopeQuery, normalizeOrderDetail, normalizeOrdersResponse, orderListScopeFromSearch, orderStatus, type OrdersResponse, type PrintOrder, type PrintOrderDetail, type OrderListScope } from './orders'
-import { normalizeOperatorsResponse, type Operator } from './operators'
+import { useOperatorScope } from './OperatorScopeContext'
 import { useModalDialog } from './useModalDialog'
 
 type OrdersPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; canRequestRefund: boolean; canReviewRefund: boolean; currentUserId: string; isPlatformAdmin: boolean; orderId?: string; onOpen: (orderId: string, scope?: OrderListScope) => void; onBack: (scope?: OrderListScope) => void }
@@ -43,9 +43,7 @@ function formatDate(value: string): string {
 export function OrdersPage({ client, canRead, canManage, canRequestRefund, canReviewRefund, currentUserId, isPlatformAdmin, orderId, onOpen, onBack }: OrdersPageProps) {
   const [orders, setOrders] = useState<OrdersResponse>({ total: 0, page: 1, pageSize: 20, orders: [] })
   const [scope] = useState<OrderListScope>(() => orderListScopeFromSearch(typeof window === 'undefined' ? '' : window.location.search))
-  const [operators, setOperators] = useState<Operator[]>([])
-  const [operatorId, setOperatorId] = useState(scope.tenantId ?? '')
-  const [operatorLoading, setOperatorLoading] = useState(isPlatformAdmin)
+  const { operatorId } = useOperatorScope()
   const [status, setStatus] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -64,21 +62,6 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
   const scopeQuery = useMemo(() => isPlatformAdmin && operatorId ? createOrderScopeQuery({ tenantId: operatorId }) : '', [isPlatformAdmin, operatorId])
   const scopedPath = useCallback((path: string) => scopeQuery ? `${path}?${scopeQuery}` : path, [scopeQuery])
 
-  useEffect(() => {
-    if (!canRead || !isPlatformAdmin) {
-      setOperatorLoading(false)
-      return
-    }
-    setOperatorLoading(true)
-    client.get<unknown>('/api/v1/operator/distributors').then(response => {
-      const values = normalizeOperatorsResponse(response)
-      setOperators(values)
-      setOperatorId(current => current && values.some(item => item.id === current) ? current : '')
-    }).catch(cause => {
-      setError(cause instanceof ApiError ? cause.message : '运营商列表暂不可用，请稍后重试')
-    }).finally(() => setOperatorLoading(false))
-  }, [canRead, client, isPlatformAdmin])
-
   const loadDetail = useCallback(async (targetOrderId: string, isCurrent: () => boolean = () => true) => {
     setDetailLoading(true)
     setDetailError('')
@@ -96,7 +79,7 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
   }, [client, scopedPath])
 
   useEffect(() => {
-    if (!canRead || isPlatformAdmin && !operatorId) {
+    if (!canRead) {
       setLoading(false)
       return
     }
@@ -116,7 +99,7 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
   }, [canRead, client, effectiveScope, isPlatformAdmin, operatorId, orders.page, orders.pageSize, status])
 
   useEffect(() => {
-    if (!canRead || !orderId || isPlatformAdmin && !operatorId) {
+    if (!canRead || !orderId) {
       setDetail(null)
       setDetailError('')
       return
@@ -197,16 +180,13 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
     </>}
   </section>
 
-  return <section className="page-panel" aria-labelledby="orders-title" aria-busy={loading || operatorLoading}>
+  return <section className="page-panel" aria-labelledby="orders-title" aria-busy={loading}>
     <div className="section-heading"><div><p className="eyebrow">ORDERS</p><h2 id="orders-title">订单</h2>{(effectiveScope.locationId || effectiveScope.startAt || effectiveScope.endAt || effectiveScope.currency || effectiveScope.source) && <p className="small-note">当前列表沿用经营分析的门店、周期、币种和来源范围。</p>}</div><span>共 {orders.total} 条</span></div>
-    {isPlatformAdmin && <label className="configuration-scope" htmlFor="orders-operator">查看运营商数据<select id="orders-operator" value={operatorId} onChange={event => { setOperatorId(event.target.value); setOrders(current => ({ ...current, page: 1, orders: [] })); setDetail(null) }} disabled={operatorLoading} required><option value="">请选择数据范围</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
-    {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看订单和退款记录。</p> : <>
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="order-toolbar"><label htmlFor="order-status">状态</label><select id="order-status" value={status} onChange={event => { setStatus(event.target.value); setOrders(current => ({ ...current, page: 1 })) }}>{statuses.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}</select></div>
     {loading ? <div className="order-list" aria-label="正在加载订单">{Array.from({ length: 5 }, (_, index) => <div className="order-card skeleton" key={index} />)}</div>
       : orders.orders.length === 0 ? <p className="empty-state">当前筛选没有订单。</p>
         : <div className="order-list">{orders.orders.map(order => <article className="order-card" key={order.id}><div className="order-heading"><div><h3><button type="button" className="order-link" onClick={() => onOpen(order.id, effectiveScope)}>{order.id}</button></h3><time dateTime={order.created_at}>{formatDate(order.created_at)}</time></div><span className="order-status">{orderStatus(order)}</span></div><dl><div><dt>金额</dt><dd>{orderAmount(order)}</dd></div><div><dt>项目</dt><dd>{order.items.length} 项</dd></div><div><dt>收货地址</dt><dd>{order.shipping_address || '未提供'}</dd></div></dl></article>)}</div>}
     <nav className="pagination" aria-label="订单分页"><button type="button" className="secondary-button" disabled={loading || orders.page <= 1} onClick={() => setOrders(current => ({ ...current, page: current.page - 1 }))}>上一页</button><span>第 {orders.page} / {pageCount} 页</span><button type="button" className="secondary-button" disabled={loading || orders.page >= pageCount} onClick={() => setOrders(current => ({ ...current, page: current.page + 1 }))}>下一页</button></nav>
-    </>}
   </section>
 }

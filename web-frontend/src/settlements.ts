@@ -66,12 +66,12 @@ export function settlementScopeFromSearch(search: string): SettlementScope {
     const item = params.get(key)?.trim()
     return item || undefined
   }
-  return { operatorId: value('operator_id'), locationId: value('location_id'), source: value('source'), currency: value('currency'), startAt: value('start_at'), endAt: value('end_at') }
+  return { operatorId: value('operator_id') ?? value('tenant_id'), locationId: value('location_id'), source: value('source'), currency: value('currency'), startAt: value('start_at'), endAt: value('end_at') }
 }
 
 export function createSettlementQuery(params: SettlementQuery): string {
   const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) })
-  if (params.operatorId?.trim()) query.set('operator_id', params.operatorId.trim())
+  if (params.operatorId?.trim()) query.set('tenant_id', params.operatorId.trim())
   if (params.status?.trim()) query.set('status', params.status.trim())
   if (params.provider?.trim()) query.set('provider', params.provider.trim())
   if (params.source?.trim()) query.set('source', params.source.trim())

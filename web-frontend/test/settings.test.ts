@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createOperatorSettingsPayload, createOperatorSettingsQuery, normalizeOperatorSettings, parsePricePlansText, type OperatorSettings } from '../src/settings'
 
 test('creates an explicit operator scope query for platform settings', () => {
-  assert.equal(createOperatorSettingsQuery(' operator-a '), '?operator_id=operator-a')
+  assert.equal(createOperatorSettingsQuery(' operator-a '), '?tenant_id=operator-a')
   assert.equal(createOperatorSettingsQuery(''), '')
 })
 

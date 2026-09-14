@@ -13,7 +13,7 @@ export type OperatorSettings = {
 
 export function createOperatorSettingsQuery(operatorId?: string): string {
   const value = operatorId?.trim()
-  return value ? `?operator_id=${encodeURIComponent(value)}` : ''
+  return value ? `?tenant_id=${encodeURIComponent(value)}` : ''
 }
 
 export type PricePlan = {

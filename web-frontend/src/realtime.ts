@@ -4,6 +4,7 @@ export type RealtimeEvent = {
   id: string
   type: string
   operatorId?: string
+  deviceId?: string
   message?: string
   at?: number
   payload?: unknown
@@ -11,6 +12,7 @@ export type RealtimeEvent = {
 
 export type RealtimeMessage = Required<Pick<RealtimeEvent, 'id' | 'type'>> & {
   operatorId?: string
+  deviceId?: string
   message: string
   at: number
 }
@@ -50,10 +52,12 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
   const directId = stringField(input.id)
   if (directId) {
     const operatorId = stringField(input.operatorId) ?? stringField(input.tenantId)
+    const deviceId = stringField(input.deviceId) ?? stringField(input.device_id)
     return {
       id: directId,
       type,
       ...(operatorId ? { operatorId } : {}),
+      ...(deviceId ? { deviceId } : {}),
       message: stringField(input.message),
       at: typeof input.at === 'number' ? input.at : undefined,
     }
@@ -84,6 +88,7 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
     id: `device.runtime:${deviceId}:${kind}:${seenAt}`,
     type,
     operatorId,
+    deviceId,
     message: stringField(input.payload.message) ?? `${deviceId} ${kind} 状态更新`,
     at: Number.isNaN(parsedAt) ? 0 : parsedAt,
   }
@@ -98,6 +103,7 @@ export function reduceRealtime(state: RealtimeState, event: RealtimeEvent, opera
     id: event.id,
     type: event.type,
     operatorId: event.operatorId,
+    deviceId: event.deviceId,
     message: event.message ?? (event.type === 'ack' ? 'Command acknowledgement received' : 'Device status updated'),
     at: event.at ?? Date.now(),
   }

@@ -15,7 +15,9 @@ import (
 const (
 	bootstrapAdminUsernameEnv = "FRAME_BOOTSTRAP_ADMIN_USERNAME"
 	bootstrapAdminPasswordEnv = "FRAME_BOOTSTRAP_ADMIN_PASSWORD"
-	defaultSuperAdminTenant   = "platform"
+	syntheticPlatformSlug     = "platform"
+	syntheticPlatformName     = "Platform Administration"
+	syntheticPlatformNote     = "System tenant for platform-level administrators"
 )
 
 // EnsureDefaultSuperAdmin bootstraps the first platform administrator only when
@@ -24,24 +26,34 @@ const (
 func EnsureDefaultSuperAdmin() error {
 	username := strings.TrimSpace(os.Getenv(bootstrapAdminUsernameEnv))
 	password := os.Getenv(bootstrapAdminPasswordEnv)
-	if username == "" && password == "" {
-		return nil
-	}
-	if username == "" {
+	if username == "" && password != "" {
 		return errors.New(bootstrapAdminUsernameEnv + " is required when " + bootstrapAdminPasswordEnv + " is set")
 	}
-	if strings.Contains(username, "@") {
+	if username != "" && strings.Contains(username, "@") {
 		return errors.New(bootstrapAdminUsernameEnv + " must be a username without an email domain")
 	}
-	if len(password) < 12 {
+	if username != "" && len(password) < 12 {
 		return errors.New(bootstrapAdminPasswordEnv + " must contain at least 12 characters")
 	}
 	return DB.Transaction(func(tx *gorm.DB) error {
+		// Platform administrators are global identities. Detach any account made
+		// by older releases from an operator before any scoped query can observe
+		// it as an operator member.
+		if err := tx.Model(&models.User{}).
+			Where("role = ? AND tenant_id <> ?", "super_admin", "").
+			Update("tenant_id", "").Error; err != nil {
+			return fmt.Errorf("failed to detach platform administrators from operators: %w", err)
+		}
+		if err := tx.Where("slug = ? AND name = ? AND description = ?", syntheticPlatformSlug, syntheticPlatformName, syntheticPlatformNote).
+			Delete(&models.Tenant{}).Error; err != nil {
+			return fmt.Errorf("failed to remove synthetic platform operator: %w", err)
+		}
+
 		var count int64
 		if err := tx.Model(&models.User{}).Where("role = ?", "super_admin").Count(&count).Error; err != nil {
 			return fmt.Errorf("failed to inspect super admin users: %w", err)
 		}
-		if count > 0 {
+		if count > 0 || username == "" {
 			return nil
 		}
 
@@ -51,26 +63,11 @@ func EnsureDefaultSuperAdmin() error {
 		}
 		hashedPasswordStr := string(hashedPassword)
 
-		var tenant models.Tenant
-		if err := tx.Where("slug = ?", defaultSuperAdminTenant).First(&tenant).Error; err != nil {
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("failed to inspect platform tenant: %w", err)
-			}
-			tenant = models.Tenant{
-				Name:        "Platform Administration",
-				Slug:        defaultSuperAdminTenant,
-				Description: "System tenant for platform-level administrators",
-			}
-			if err := tx.Create(&tenant).Error; err != nil {
-				return fmt.Errorf("failed to create platform tenant: %w", err)
-			}
-		}
-
 		user := models.User{
 			Email:                  username,
 			PasswordHash:           &hashedPasswordStr,
 			PasswordChangeRequired: true,
-			TenantID:               tenant.ID,
+			TenantID:               "",
 			Role:                   "super_admin",
 			ContactName:            "Super Admin",
 		}

@@ -101,18 +101,24 @@ func getDealerOverview(c *gin.Context, now time.Time) {
 
 func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse, error) {
 	tenantID := GetTenantID(c)
+	allOperators := false
 	if c.GetString("user_role") == "super_admin" {
 		if requested := strings.TrimSpace(c.Query("operator_id")); requested != "" {
 			tenantID = requested
+		} else {
+			tenantID = ""
+			allOperators = true
 		}
 	}
-	if tenantID == "" {
+	if tenantID == "" && !allOperators {
 		return dealerOverviewResponse{}, fmt.Errorf("invalid dealer overview tenant")
 	}
 
-	var tenant models.Tenant
-	if err := database.DB.First(&tenant, "id = ?", tenantID).Error; err != nil {
-		return dealerOverviewResponse{}, err
+	tenant := models.Tenant{ActivePaymentEnvironment: paymentEnvironmentProduction}
+	if !allOperators {
+		if err := database.DB.First(&tenant, "id = ?", tenantID).Error; err != nil {
+			return dealerOverviewResponse{}, err
+		}
 	}
 	filter, err := parseDealerOverviewFilter(c, tenant, tenantID, now)
 	if err != nil {
@@ -120,7 +126,11 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	}
 
 	var stations []models.Station
-	if err := database.DB.Where("tenant_id = ?", tenantID).Find(&stations).Error; err != nil {
+	stationQuery := database.DB
+	if !allOperators {
+		stationQuery = stationQuery.Where("tenant_id = ?", tenantID)
+	}
+	if err := stationQuery.Find(&stations).Error; err != nil {
 		return dealerOverviewResponse{}, err
 	}
 	stationByID := make(map[string]models.Station, len(stations))
@@ -128,7 +138,11 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		stationByID[station.ID] = station
 	}
 	var orders []models.PrintOrder
-	if err := database.DB.Where("tenant_id = ?", tenantID).Find(&orders).Error; err != nil {
+	orderQuery := database.DB
+	if !allOperators {
+		orderQuery = orderQuery.Where("tenant_id = ?", tenantID)
+	}
+	if err := orderQuery.Find(&orders).Error; err != nil {
 		return dealerOverviewResponse{}, err
 	}
 	orderByID := make(map[string]models.PrintOrder, len(orders))
@@ -137,7 +151,11 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	}
 
 	var payments []models.Payment
-	if err := database.DB.Where("tenant_id = ? AND status IN ? AND currency = ?", tenantID, []string{"success", "refunded"}, filter.Currency).Find(&payments).Error; err != nil {
+	paymentQuery := database.DB.Where("status IN ? AND currency = ?", []string{"success", "refunded"}, filter.Currency)
+	if !allOperators {
+		paymentQuery = paymentQuery.Where("tenant_id = ?", tenantID)
+	}
+	if err := paymentQuery.Find(&payments).Error; err != nil {
 		return dealerOverviewResponse{}, err
 	}
 	filteredPayments := make([]models.Payment, 0, len(payments))
@@ -158,7 +176,11 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	}
 
 	var refunds []models.PaymentRefundRequest
-	if err := database.DB.Where("tenant_id = ? AND status = ?", tenantID, "processed").Find(&refunds).Error; err != nil {
+	refundQuery := database.DB.Where("status = ?", "processed")
+	if !allOperators {
+		refundQuery = refundQuery.Where("tenant_id = ?", tenantID)
+	}
+	if err := refundQuery.Find(&refunds).Error; err != nil {
 		return dealerOverviewResponse{}, err
 	}
 	// Refund flow is grouped by its processed timestamp, so the original
@@ -168,7 +190,11 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	paymentByID := make(map[string]models.Payment)
 	if len(refunds) > 0 {
 		var attributionPayments []models.Payment
-		if err := database.DB.Where("tenant_id = ? AND status IN ? AND currency = ?", tenantID, []string{"success", "refunded"}, filter.Currency).Find(&attributionPayments).Error; err != nil {
+		attributionQuery := database.DB.Where("status IN ? AND currency = ?", []string{"success", "refunded"}, filter.Currency)
+		if !allOperators {
+			attributionQuery = attributionQuery.Where("tenant_id = ?", tenantID)
+		}
+		if err := attributionQuery.Find(&attributionPayments).Error; err != nil {
 			return dealerOverviewResponse{}, err
 		}
 		paymentByID = make(map[string]models.Payment, len(attributionPayments))
