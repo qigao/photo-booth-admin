@@ -1660,20 +1660,25 @@ func TestGetPaymentConfigsAllowsSuperAdminToViewAllTenants(t *testing.T) {
 		AppID:          "tenant-b-app",
 	}).Error)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/payments/configs", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/payments/configs?page=2&page_size=1", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
 	var resp struct {
-		Configs []PaymentConfigResponse `json:"configs"`
+		Configs  []PaymentConfigResponse `json:"configs"`
+		Total    int64                   `json:"total"`
+		Page     int                     `json:"page"`
+		PageSize int                     `json:"page_size"`
+		Pages    int                     `json:"pages"`
 	}
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	if assert.Len(t, resp.Configs, 2) {
-		tenantNames := []string{resp.Configs[0].TenantName, resp.Configs[1].TenantName}
-		assert.ElementsMatch(t, []string{"Tenant A", "Tenant B"}, tenantNames)
-	}
+	assert.Len(t, resp.Configs, 1)
+	assert.EqualValues(t, 2, resp.Total)
+	assert.Equal(t, 2, resp.Page)
+	assert.Equal(t, 1, resp.PageSize)
+	assert.Equal(t, 2, resp.Pages)
 }
 
 func TestGetPaymentConfigsRejectsAccountant(t *testing.T) {

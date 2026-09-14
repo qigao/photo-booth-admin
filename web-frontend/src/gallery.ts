@@ -17,6 +17,8 @@ export type GalleryAlbum = {
   images: GalleryImage[]
 }
 
+export type GalleryPage<T> = { items: T[]; total: number; page: number; pageSize: number; pages: number }
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -50,6 +52,32 @@ export function normalizeAlbumsResponse(payload: unknown): GalleryAlbum[] {
       images: normalizeImagesResponse({ images: Array.isArray(value.images) ? value.images : [] }),
     }]
   })
+}
+
+function pageNumber(value: unknown, fallback: number, minimum = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(minimum, Math.trunc(value)) : fallback
+}
+
+export function normalizeImagesPage(payload: unknown): GalleryPage<GalleryImage> {
+  const items = normalizeImagesResponse(payload)
+  const value = isRecord(payload) ? payload : {}
+  const total = pageNumber(value.total, items.length)
+  const pageSize = pageNumber(value.page_size, 20, 1)
+  return { items, total, page: pageNumber(value.page, 1, 1), pageSize, pages: pageNumber(value.pages, total === 0 ? 0 : Math.ceil(total / pageSize)) }
+}
+
+export function normalizeAlbumsPage(payload: unknown): GalleryPage<GalleryAlbum> {
+  const items = normalizeAlbumsResponse(payload)
+  const value = isRecord(payload) ? payload : {}
+  const total = pageNumber(value.total, items.length)
+  const pageSize = pageNumber(value.page_size, 20, 1)
+  return { items, total, page: pageNumber(value.page, 1, 1), pageSize, pages: pageNumber(value.pages, total === 0 ? 0 : Math.ceil(total / pageSize)) }
+}
+
+export function galleryPaginationQuery(input: { page: number; pageSize: number; albumId?: string }): string {
+  const query = new URLSearchParams({ page: String(Math.max(1, Math.trunc(input.page))), page_size: String(Math.max(1, Math.min(100, Math.trunc(input.pageSize)))) })
+  if (input.albumId?.trim()) query.set('album_id', input.albumId.trim())
+  return query.toString()
 }
 
 export function resolveMediaUrl(baseUrl: string, mediaUrl: string): string {

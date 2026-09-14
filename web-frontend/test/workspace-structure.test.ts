@@ -38,6 +38,21 @@ test('configuration separates drafts, deployments, versions and payments with wo
   for (const label of ['配置草稿', '设备下发', '版本记录', '支付与定价']) assert.match(markup, new RegExp(`>${label}<`))
 })
 
+test('complex detail dialogs paginate each independent collection', () => {
+  const configuration = readFileSync(new URL('../src/ConfigurationPage.tsx', import.meta.url), 'utf8')
+  const operations = readFileSync(new URL('../src/OperationsPage.tsx', import.meta.url), 'utf8')
+  const settlements = readFileSync(new URL('../src/SettlementsPage.tsx', import.meta.url), 'utf8')
+
+  assert.match(configuration, /label="受影响设备分页"/)
+  assert.match(configuration, /devices_page_size/)
+  assert.match(operations, /label="工单处理历史分页"/)
+  assert.match(operations, /label="工单附件分页"/)
+  assert.match(operations, /history_page_size/)
+  assert.match(operations, /attachments_page_size/)
+  assert.match(settlements, /settlements\/bills\/\$\{encodeURIComponent\(bill\.id\)\}/)
+  assert.match(settlements, /entries_page_size/)
+})
+
 test('audit query controls use a compact disclosure instead of an expanded page-filling header', () => {
   const markup = renderToStaticMarkup(createElement(AuditPage, {
     client: client as never,

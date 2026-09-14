@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { normalizeOperatorsResponse, type Operator } from './operators'
 import { PricingPlansSection } from './PricingPlansSection'
+import { Pagination } from './PaginationControl'
+import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { createPaymentConfigPayload, emptyPaymentConfigForm, normalizePaymentConfigs, paymentConfigForm, paymentGatewayLabel, type PaymentConfig, type PaymentConfigForm } from './paymentConfigs'
 import { useModalDialog } from './useModalDialog'
 
@@ -17,6 +19,9 @@ const gatewayTypes = [
 export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: PaymentConfigsPageProps) {
   const [configs, setConfigs] = useState<PaymentConfig[]>([])
   const [operators, setOperators] = useState<Operator[]>([])
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [total, setTotal] = useState(0)
   const [form, setForm] = useState<PaymentConfigForm>(() => emptyPaymentConfigForm())
   const [dialog, setDialog] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -30,11 +35,13 @@ export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: Payme
     setError('')
     try {
       const [configResponse, operatorResponse] = await Promise.all([
-        client.get<unknown>('/api/v1/payments/configs'),
-        isPlatformAdmin ? client.get<unknown>('/api/v1/operator/distributors') : Promise.resolve(null),
+        client.get<unknown>(paginatedPath('/api/v1/payments/configs', page, pageSize)),
+        isPlatformAdmin ? collectAllPages((operatorPage, size) => client.get<unknown>(paginatedPath('/api/v1/operator/distributors', operatorPage, size)), normalizeOperatorsResponse) : Promise.resolve(null),
       ])
-      setConfigs(normalizePaymentConfigs(configResponse))
-      if (operatorResponse) setOperators(normalizeOperatorsResponse(operatorResponse))
+      const values = normalizePaymentConfigs(configResponse)
+      setConfigs(values)
+      setTotal(paginationMeta(configResponse, values.length).total)
+      if (operatorResponse) setOperators(operatorResponse)
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : '支付配置暂不可用，请稍后重试')
     } finally {
@@ -42,7 +49,7 @@ export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: Payme
     }
   }
 
-  useEffect(() => { void loadConfigs() }, [canManage, client, isPlatformAdmin])
+  useEffect(() => { void loadConfigs() }, [canManage, client, isPlatformAdmin, page, pageSize])
 
   const openCreate = () => { setForm(emptyPaymentConfigForm('', '')); setDialog(true) }
   const openEdit = (config: PaymentConfig) => { setForm(paymentConfigForm(config)); setDialog(true) }
@@ -70,6 +77,7 @@ export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: Payme
     <p className="inline-info">支付回调、二维码和支付状态由系统统一处理。编辑时留空密钥字段，将保留已保存的密钥。</p>
     {error && <p className="inline-error" role="alert">{error}</p>}
     {loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载支付配置" /> : configs.length === 0 ? <p className="empty-state">尚未配置支付渠道。</p> : <div className="table-scroll"><table className="legacy-table payment-config-table"><caption className="sr-only">支付渠道配置</caption><thead><tr><th scope="col">渠道</th>{isPlatformAdmin && <th scope="col">运营商</th>}<th scope="col">模式</th><th scope="col">凭据</th><th scope="col">更新时间</th><th scope="col">操作</th></tr></thead><tbody>{configs.map(config => <tr key={config.id}><th scope="row"><strong>{paymentGatewayLabel(config.gateway_type)}</strong><small>{config.account_name || config.id}</small></th>{isPlatformAdmin && <td>{operators.find(operator => operator.id === config.operator_id)?.name ?? config.operator_id}</td>}<td><span className={`status-badge ${config.is_enabled ? 'online' : 'offline'}`}>{config.is_enabled ? '已启用' : '已停用'}</span><small>{config.default_pay_mode === 'native' ? '原生支付' : '网页支付'}</small></td><td>{[config.has_private_key && '私钥', config.has_public_key && '公钥', config.has_platform_key && '平台密钥', config.has_config_data && '附加配置'].filter(Boolean).join(' · ') || '未配置凭据'}</td><td>{config.updated_at ? new Date(config.updated_at).toLocaleString('zh-CN') : '时间未知'}</td><td><button className="text-button" type="button" onClick={event => { paymentModal.rememberTrigger(event.currentTarget); openEdit(config) }}>编辑</button></td></tr>)}</tbody></table></div>}
+    <Pagination label="支付配置分页" page={page} pageSize={pageSize} total={total} loading={loading} onPageChange={setPage} onPageSizeChange={value => { setPage(1); setPageSize(value) }} />
 
     {dialog && <div className="dialog-backdrop" role="presentation"><dialog ref={paymentModal.dialogRef} className="inline-dialog dialog-wide" aria-modal="true" aria-labelledby="payment-config-dialog-title" aria-busy={saving}><div className="dialog-heading"><h3 id="payment-config-dialog-title">{form.id ? '编辑支付渠道' : '新增支付渠道'}</h3><button className="text-button" type="button" onClick={() => setDialog(false)} disabled={saving} aria-label="关闭支付配置表单">×</button></div><p>敏感字段不会预填；不修改时保持为空即可。</p>{error && <p className="inline-error" role="alert">{error}</p>}<form className="settings-form compact-form" onSubmit={submit}>
       {isPlatformAdmin && <label>运营商<select required disabled={Boolean(form.id)} value={form.operatorId} onChange={event => setForm(current => ({ ...current, operatorId: event.target.value }))}><option value="">请选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}

@@ -304,33 +304,52 @@ func ListOperations(c *gin.Context) {
 		return
 	}
 	var alerts []models.OperationAlert
-	alertsQuery := operationTenantQuery(c, database.DB.Model(&models.OperationAlert{})).Order("updated_at DESC").Limit(1000)
+	alertsQuery := operationTenantQuery(c, database.DB.Model(&models.OperationAlert{}))
 	if status := strings.TrimSpace(c.Query("status")); status != "" {
 		alertsQuery = alertsQuery.Where("status = ?", status)
 	}
 	if locationID := strings.TrimSpace(c.Query("location_id")); locationID != "" {
 		alertsQuery = alertsQuery.Where("location_id = ?", locationID)
 	}
-	if err := alertsQuery.Find(&alerts).Error; err != nil {
+	alertsPage, alertsPageSize := boundedNamedPageQuery(c, "alerts", 20, 100)
+	var alertsTotal int64
+	if err := alertsQuery.Count(&alertsTotal).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count operation alerts"})
+		return
+	}
+	if err := alertsQuery.Order("updated_at DESC, id DESC").Offset((alertsPage - 1) * alertsPageSize).Limit(alertsPageSize).Find(&alerts).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation alerts"})
 		return
 	}
 
 	var tickets []models.OperationTicket
-	ticketsQuery := operationTenantQuery(c, database.DB.Model(&models.OperationTicket{})).Order("updated_at DESC").Limit(1000)
+	ticketsQuery := operationTenantQuery(c, database.DB.Model(&models.OperationTicket{}))
 	if status := strings.TrimSpace(c.Query("ticket_status")); status != "" {
 		ticketsQuery = ticketsQuery.Where("status = ?", status)
 	}
 	if locationID := strings.TrimSpace(c.Query("location_id")); locationID != "" {
 		ticketsQuery = ticketsQuery.Where("location_id = ?", locationID)
 	}
-	if err := ticketsQuery.Find(&tickets).Error; err != nil {
+	ticketsPage, ticketsPageSize := boundedNamedPageQuery(c, "tickets", 20, 100)
+	var ticketsTotal int64
+	if err := ticketsQuery.Count(&ticketsTotal).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count operation tickets"})
+		return
+	}
+	if err := ticketsQuery.Order("updated_at DESC, id DESC").Offset((ticketsPage - 1) * ticketsPageSize).Limit(ticketsPageSize).Find(&tickets).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation tickets"})
 		return
 	}
 
+	stationsPage, stationsPageSize := boundedNamedPageQuery(c, "stations", 100, 100)
+	stationsQuery := operationTenantQuery(c, database.DB.Model(&models.Station{})).Where("deleted_at IS NULL")
+	var stationsTotal int64
+	if err := stationsQuery.Count(&stationsTotal).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count operation devices"})
+		return
+	}
 	var stations []models.Station
-	if err := operationTenantQuery(c, database.DB.Model(&models.Station{})).Where("deleted_at IS NULL").Order("name ASC").Find(&stations).Error; err != nil {
+	if err := stationsQuery.Order("name ASC, id ASC").Offset((stationsPage - 1) * stationsPageSize).Limit(stationsPageSize).Find(&stations).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation devices"})
 		return
 	}
@@ -339,8 +358,15 @@ func ListOperations(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation settings"})
 		return
 	}
+	assigneesPage, assigneesPageSize := boundedNamedPageQuery(c, "assignees", 100, 100)
+	assigneesQuery := operationTenantQuery(c, database.DB.Model(&models.User{})).Where("deleted_at IS NULL AND role <> ?", "super_admin")
+	var assigneesTotal int64
+	if err := assigneesQuery.Count(&assigneesTotal).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count operation assignees"})
+		return
+	}
 	var users []models.User
-	if err := operationTenantQuery(c, database.DB.Model(&models.User{})).Select("id, email, role").Where("deleted_at IS NULL AND role <> ?", "super_admin").Order("email ASC").Find(&users).Error; err != nil {
+	if err := assigneesQuery.Select("id, email, role").Order("email ASC, id ASC").Offset((assigneesPage - 1) * assigneesPageSize).Limit(assigneesPageSize).Find(&users).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation assignees"})
 		return
 	}
@@ -352,12 +378,18 @@ func ListOperations(c *gin.Context) {
 		}
 		assignees = append(assignees, gin.H{"id": user.ID, "username": username, "role": user.Role})
 	}
-	notifications, unreadNotifications, notificationTotal, err := operationNotificationsForVisible(c, 100)
+	_, notificationPageSize := boundedNamedPageQuery(c, "notification", 100, 100)
+	notifications, unreadNotifications, notificationTotal, err := operationNotificationsForVisible(c, notificationPageSize)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation notifications"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "tickets": tickets, "stations": stations, "assignees": assignees, "settings": settings, "notifications": notifications, "unread_notifications": unreadNotifications, "notification_page": operationNotificationPage(c), "notification_page_size": 100, "notification_total": notificationTotal})
+	c.JSON(http.StatusOK, gin.H{"alerts": alerts, "tickets": tickets, "stations": stations, "assignees": assignees, "settings": settings, "notifications": notifications, "unread_notifications": unreadNotifications, "notification_page": operationNotificationPage(c), "notification_page_size": notificationPageSize, "notification_total": notificationTotal, "pagination": gin.H{
+		"alerts":    gin.H{"total": alertsTotal, "page": alertsPage, "page_size": alertsPageSize, "pages": paginationPages(alertsTotal, alertsPageSize)},
+		"tickets":   gin.H{"total": ticketsTotal, "page": ticketsPage, "page_size": ticketsPageSize, "pages": paginationPages(ticketsTotal, ticketsPageSize)},
+		"stations":  gin.H{"total": stationsTotal, "page": stationsPage, "page_size": stationsPageSize, "pages": paginationPages(stationsTotal, stationsPageSize)},
+		"assignees": gin.H{"total": assigneesTotal, "page": assigneesPage, "page_size": assigneesPageSize, "pages": paginationPages(assigneesTotal, assigneesPageSize)},
+	}})
 }
 
 // ListOperationNotifications is the read-only feed used by the global alert
@@ -365,12 +397,13 @@ func ListOperations(c *gin.Context) {
 // opening the modal must not mutate alert state. The daemon and the full
 // operations page remain responsible for evaluating fresh device observations.
 func ListOperationNotifications(c *gin.Context) {
-	notifications, unreadNotifications, notificationTotal, err := operationNotificationsForVisible(c, 100)
+	_, pageSize := boundedNamedPageQuery(c, "notification", 100, 100)
+	notifications, unreadNotifications, notificationTotal, err := operationNotificationsForVisible(c, pageSize)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation notifications"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"notifications": notifications, "unread_notifications": unreadNotifications, "notification_page": operationNotificationPage(c), "notification_page_size": 100, "notification_total": notificationTotal})
+	c.JSON(http.StatusOK, gin.H{"notifications": notifications, "unread_notifications": unreadNotifications, "notification_page": operationNotificationPage(c), "notification_page_size": pageSize, "notification_total": notificationTotal, "notification_pages": paginationPages(int64(notificationTotal), pageSize)})
 }
 
 func ReadOperationNotification(c *gin.Context) {
@@ -643,8 +676,10 @@ func SilenceOperationAlert(c *gin.Context) {
 
 type operationTicketDetail struct {
 	models.OperationTicket
-	History     []models.OperationTicketEvent `json:"history"`
-	Attachments []models.OperationAttachment  `json:"attachments"`
+	History              []models.OperationTicketEvent `json:"history"`
+	Attachments          []models.OperationAttachment  `json:"attachments"`
+	HistoryPagination    gin.H                         `json:"history_pagination"`
+	AttachmentPagination gin.H                         `json:"attachment_pagination"`
 }
 
 func operationTicketForRequest(c *gin.Context) (models.OperationTicket, bool) {
@@ -662,17 +697,37 @@ func GetOperationTicket(c *gin.Context) {
 		return
 	}
 	detail := operationTicketDetail{OperationTicket: ticket, History: []models.OperationTicketEvent{}, Attachments: []models.OperationAttachment{}}
+	historyPage, historyPageSize := boundedNamedPageQuery(c, "history", 20, 100)
 	if database.DB.Migrator().HasTable(&models.OperationTicketEvent{}) {
-		if err := database.DB.Where("tenant_id = ? AND ticket_id = ?", ticket.TenantID, ticket.ID).Order("created_at ASC").Find(&detail.History).Error; err != nil {
+		query := database.DB.Model(&models.OperationTicketEvent{}).Where("tenant_id = ? AND ticket_id = ?", ticket.TenantID, ticket.ID)
+		var total int64
+		if err := query.Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count operation ticket history"})
+			return
+		}
+		if err := query.Order("created_at DESC, id DESC").Offset((historyPage - 1) * historyPageSize).Limit(historyPageSize).Find(&detail.History).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation ticket history"})
 			return
 		}
+		detail.HistoryPagination = gin.H{"total": total, "page": historyPage, "page_size": historyPageSize, "pages": paginationPages(total, historyPageSize)}
+	} else {
+		detail.HistoryPagination = gin.H{"total": 0, "page": historyPage, "page_size": historyPageSize, "pages": 0}
 	}
+	attachmentPage, attachmentPageSize := boundedNamedPageQuery(c, "attachment", 20, 100)
 	if database.DB.Migrator().HasTable(&models.OperationAttachment{}) {
-		if err := database.DB.Model(&models.OperationAttachment{}).Select("id, tenant_id, ticket_id, name, mime, size, created_at").Where("tenant_id = ? AND ticket_id = ?", ticket.TenantID, ticket.ID).Order("created_at ASC").Find(&detail.Attachments).Error; err != nil {
+		query := database.DB.Model(&models.OperationAttachment{}).Where("tenant_id = ? AND ticket_id = ?", ticket.TenantID, ticket.ID)
+		var total int64
+		if err := query.Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count operation ticket attachments"})
+			return
+		}
+		if err := query.Select("id, tenant_id, ticket_id, name, mime, size, created_at").Order("created_at DESC, id DESC").Offset((attachmentPage - 1) * attachmentPageSize).Limit(attachmentPageSize).Find(&detail.Attachments).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch operation ticket attachments"})
 			return
 		}
+		detail.AttachmentPagination = gin.H{"total": total, "page": attachmentPage, "page_size": attachmentPageSize, "pages": paginationPages(total, attachmentPageSize)}
+	} else {
+		detail.AttachmentPagination = gin.H{"total": 0, "page": attachmentPage, "page_size": attachmentPageSize, "pages": 0}
 	}
 	c.JSON(http.StatusOK, detail)
 }

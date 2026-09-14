@@ -34,6 +34,8 @@ export type DealerOverview = {
   finance: DealerOverviewFinancial
   devices: DealerOverviewDevices
   trend: Array<{ label: string; grossMinor: number; refundMinor: number }>
+  comparisonLevel: 'operator' | 'device'
+  comparisons: Array<DealerOverviewFinancial & DealerOverviewDevices & { id: string; name: string }>
   locations: Array<DealerOverviewFinancial & DealerOverviewDevices & { locationId: string; name: string }>
 }
 
@@ -121,7 +123,7 @@ function financial(value: unknown): DealerOverviewFinancial {
 export function normalizeDealerOverview(payload: unknown): DealerOverview {
   const fallback: DealerOverview = {
     updatedAt: '', period: 'day', currency: 'CNY', source: 'unknown', from: '', to: '',
-    finance: emptyFinancial(), devices: emptyDevices(), trend: [], locations: [],
+    finance: emptyFinancial(), devices: emptyDevices(), trend: [], comparisonLevel: 'device', comparisons: [], locations: [],
   }
   if (!isRecord(payload)) return fallback
   const period = payload.period === 'week' || payload.period === 'month' ? payload.period : 'day'
@@ -135,6 +137,11 @@ export function normalizeDealerOverview(payload: unknown): DealerOverview {
     if (!isRecord(value) || typeof value.location_id !== 'string' || !value.location_id.trim()) return []
     return [{ locationId: value.location_id, name: typeof value.name === 'string' && value.name.trim() ? value.name : value.location_id, ...financial(value), ...devices(value) }]
   }) : []
+  const comparisonLevel = payload.comparison_level === 'operator' ? 'operator' : 'device'
+  const comparisons = Array.isArray(payload.comparisons) ? payload.comparisons.flatMap(value => {
+    if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim()) return []
+    return [{ id: value.id.trim(), name: typeof value.name === 'string' && value.name.trim() ? value.name.trim() : value.id.trim(), ...financial(value), ...devices(value) }]
+  }) : []
   return {
     updatedAt: typeof payload.updated_at === 'string' ? payload.updated_at : '',
     period, currency, source,
@@ -142,7 +149,7 @@ export function normalizeDealerOverview(payload: unknown): DealerOverview {
     to: typeof payload.to === 'string' ? payload.to : '',
     finance: financial(payload.finance),
     devices: devices(payload.devices),
-    trend, locations,
+    trend, comparisonLevel, comparisons, locations,
   }
 }
 

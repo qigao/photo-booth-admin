@@ -59,6 +59,7 @@ func TestListStations(t *testing.T) {
 	r.GET("/api/tenant/stations", withStationActor(tenantID, "admin"), ListStations)
 
 	database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID})
+	database.DB.Create(&models.Station{ID: "s2", Name: "S2", TenantID: tenantID})
 	principal := models.MQTTPrincipal{
 		ID:         "mqtt-station-s1",
 		TenantID:   tenantID,
@@ -73,16 +74,24 @@ func TestListStations(t *testing.T) {
 	assert.NoError(t, mqttsync.SyncPrincipal(context.Background(), database.DB, &principal))
 	t.Setenv("FLOWIE_DEFAULT_DOMAIN_PASSWORD", "unavailable-during-list")
 
-	req, _ := http.NewRequest("GET", "/api/tenant/stations", nil)
+	req, _ := http.NewRequest("GET", "/api/tenant/stations?page=2&page_size=1", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	var resp struct {
 		Stations []models.Station `json:"stations"`
+		Total    int64            `json:"total"`
+		Page     int              `json:"page"`
+		PageSize int              `json:"page_size"`
+		Pages    int              `json:"pages"`
 	}
 	json.Unmarshal(w.Body.Bytes(), &resp)
-	assert.NotEmpty(t, resp.Stations)
+	assert.Len(t, resp.Stations, 1)
+	assert.EqualValues(t, 2, resp.Total)
+	assert.Equal(t, 2, resp.Page)
+	assert.Equal(t, 1, resp.PageSize)
+	assert.Equal(t, 2, resp.Pages)
 	if assert.NotNil(t, resp.Stations[0].MQTT) {
 		assert.Empty(t, resp.Stations[0].MQTT.Username)
 		assert.Empty(t, resp.Stations[0].MQTT.Password)

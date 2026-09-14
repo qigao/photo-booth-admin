@@ -12,6 +12,7 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func uniqueStrings(values []string) []string {
@@ -413,24 +414,10 @@ func GetPrintOrder(c *gin.Context) {
 			orderQuery = orderQuery.Where("tenant_id = ?", selectedTenant)
 		}
 	}
-	if err := orderQuery.Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice").Preload("PrintFulfillments").First(&order, "id = ?", orderID).Error; err != nil {
+	if err := orderQuery.Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice").Preload("Payment").First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Order not found"})
 		return
 	}
-	if order.PaymentID != "" {
-		if err := database.DB.Where("tenant_id = ? AND payment_id = ?", order.TenantID, order.PaymentID).Order("created_at ASC").Find(&order.RefundRequests).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch refund requests"})
-			return
-		}
-	}
-	if err := database.DB.Where("tenant_id = ? AND order_id = ?", order.TenantID, order.ID).Order("created_at ASC").Find(&order.PrintCompensations).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch compensation records"})
-		return
-	}
-	if reason, err := printRefundSafetyReason(database.DB, order.TenantID, order.ID); err == nil {
-		order.RefundSafetyReason = reason
-	}
-
 	switch userRole {
 	case "super_admin":
 		// Global access.
@@ -451,7 +438,49 @@ func GetPrintOrder(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusOK, order)
+	collectionMeta := gin.H{}
+	loadCollection := func(name string, query *gorm.DB, orderBy string, destination interface{}) bool {
+		page, pageSize := boundedNamedPageQuery(c, name, 20, 100)
+		var total int64
+		if err := query.Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count " + name})
+			return false
+		}
+		if err := query.Order(orderBy).Offset((page - 1) * pageSize).Limit(pageSize).Find(destination).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch " + name})
+			return false
+		}
+		collectionMeta[name] = gin.H{"total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)}
+		return true
+	}
+	itemsQuery := database.DB.Model(&models.PrintOrderItem{}).Where("print_order_id = ?", order.ID).Preload("Image")
+	if !loadCollection("items", itemsQuery, "created_at ASC, id ASC", &order.Items) {
+		return
+	}
+	fulfillmentQuery := database.DB.Model(&models.PrintFulfillment{}).Where("tenant_id = ? AND order_id = ?", order.TenantID, order.ID)
+	if !loadCollection("fulfillments", fulfillmentQuery, "created_at DESC, id DESC", &order.PrintFulfillments) {
+		return
+	}
+	if order.PaymentID != "" {
+		refundQuery := database.DB.Model(&models.PaymentRefundRequest{}).Where("tenant_id = ? AND payment_id = ?", order.TenantID, order.PaymentID)
+		if !loadCollection("refunds", refundQuery, "created_at DESC, id DESC", &order.RefundRequests) {
+			return
+		}
+	} else {
+		refundsPage, refundsPageSize := boundedNamedPageQuery(c, "refunds", 20, 100)
+		collectionMeta["refunds"] = gin.H{"total": 0, "page": refundsPage, "page_size": refundsPageSize, "pages": 0}
+	}
+	compensationQuery := database.DB.Model(&models.PrintCompensation{}).Where("tenant_id = ? AND order_id = ?", order.TenantID, order.ID)
+	if !loadCollection("compensations", compensationQuery, "created_at DESC, id DESC", &order.PrintCompensations) {
+		return
+	}
+	if reason, err := printRefundSafetyReason(database.DB, order.TenantID, order.ID); err == nil {
+		order.RefundSafetyReason = reason
+	}
+	c.JSON(http.StatusOK, struct {
+		models.PrintOrder
+		Collections gin.H `json:"collections"`
+	}{PrintOrder: order, Collections: collectionMeta})
 }
 
 // UpdatePrintOrderStatus updates the status of an order (Printer Store only)
@@ -568,8 +597,13 @@ func ListPrinterStores(c *gin.Context) {
 	} else {
 		query = query.Where("tenant_id = ?", tenantID)
 	}
-
-	if err := query.Find(&stores).Error; err != nil {
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	var total int64
+	if err := query.Model(&models.User{}).Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count stores"})
+		return
+	}
+	if err := query.Order("created_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&stores).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch stores"})
 		return
 	}
@@ -596,5 +630,5 @@ func ListPrinterStores(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{"stores": res})
+	c.JSON(http.StatusOK, gin.H{"stores": res, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }

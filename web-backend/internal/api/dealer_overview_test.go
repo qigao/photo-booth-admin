@@ -315,11 +315,17 @@ func TestGetDealerOverviewSuperAdminCanSelectDealerWithoutCrossTenantData(t *tes
 	require.Equal(t, http.StatusOK, response.Code)
 
 	var body struct {
-		Source   string `json:"source"`
-		Currency string `json:"currency"`
-		Finance  struct {
+		Source          string `json:"source"`
+		Currency        string `json:"currency"`
+		ComparisonLevel string `json:"comparison_level"`
+		Finance         struct {
 			GrossMinor int64 `json:"gross_minor"`
 		} `json:"finance"`
+		Comparisons []struct {
+			ID         string `json:"id"`
+			Name       string `json:"name"`
+			GrossMinor int64  `json:"gross_minor"`
+		} `json:"comparisons"`
 		Locations []struct {
 			LocationID string `json:"location_id"`
 		} `json:"locations"`
@@ -328,6 +334,11 @@ func TestGetDealerOverviewSuperAdminCanSelectDealerWithoutCrossTenantData(t *tes
 	require.Equal(t, "channel", body.Source)
 	require.Equal(t, "USD", body.Currency)
 	require.Equal(t, int64(925), body.Finance.GrossMinor)
+	require.Equal(t, "device", body.ComparisonLevel)
+	require.Len(t, body.Comparisons, 1)
+	require.Equal(t, "overview-device-b", body.Comparisons[0].ID)
+	require.Equal(t, "Booth B", body.Comparisons[0].Name)
+	require.Equal(t, int64(925), body.Comparisons[0].GrossMinor)
 	require.Len(t, body.Locations, 1)
 	require.Equal(t, "shop-b", body.Locations[0].LocationID)
 }
@@ -365,20 +376,32 @@ func TestGetDealerOverviewSuperAdminDefaultsToAllOperators(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code)
 
 	var body struct {
-		Source  string `json:"source"`
-		Finance struct {
+		Source          string `json:"source"`
+		ComparisonLevel string `json:"comparison_level"`
+		Finance         struct {
 			GrossMinor int64 `json:"gross_minor"`
 			PaidOrders int   `json:"paid_orders"`
 		} `json:"finance"`
 		Devices struct {
 			Total int `json:"total"`
 		} `json:"devices"`
+		Comparisons []struct {
+			ID         string `json:"id"`
+			Name       string `json:"name"`
+			GrossMinor int64  `json:"gross_minor"`
+		} `json:"comparisons"`
 	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
 	require.Equal(t, "channel", body.Source)
 	require.Equal(t, int64(1000), body.Finance.GrossMinor)
 	require.Equal(t, 2, body.Finance.PaidOrders)
 	require.Equal(t, 2, body.Devices.Total)
+	require.Equal(t, "operator", body.ComparisonLevel)
+	require.Len(t, body.Comparisons, 2)
+	require.Equal(t, "overview-all-a", body.Comparisons[0].ID)
+	require.Equal(t, int64(500), body.Comparisons[0].GrossMinor)
+	require.Equal(t, "overview-all-b", body.Comparisons[1].ID)
+	require.Equal(t, int64(500), body.Comparisons[1].GrossMinor)
 }
 
 func TestGetDealerOverviewSeparatesServiceabilityFromUnknownDeviceState(t *testing.T) {

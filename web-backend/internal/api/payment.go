@@ -1707,12 +1707,18 @@ func (h *PaymentHandler) ListRefundRequests(c *gin.Context) {
 	if strings.TrimSpace(req.PaymentID) != "" {
 		query = query.Where("payment_id = ?", strings.TrimSpace(req.PaymentID))
 	}
-	if err := query.Order("created_at DESC").Find(&requests).Error; err != nil {
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	var total int64
+	if err := query.Model(&models.PaymentRefundRequest{}).Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count refund requests"})
+		return
+	}
+	if err := query.Order("created_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&requests).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch refund requests"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"refund_requests": requests})
+	c.JSON(http.StatusOK, gin.H{"refund_requests": requests, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 func (h *PaymentHandler) ReviewRefundRequest(c *gin.Context) {
@@ -2181,12 +2187,18 @@ func (h *PaymentHandler) ListPartners(c *gin.Context) {
 	if strings.TrimSpace(req.Status) != "" {
 		query = query.Where("payment_partners.status = ?", strings.TrimSpace(req.Status))
 	}
-	if err := query.Order("payment_partners.created_at DESC").Scan(&partners).Error; err != nil {
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	var total int64
+	if err := query.Session(&gorm.Session{}).Select("payment_partners.id").Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count partners"})
+		return
+	}
+	if err := query.Order("payment_partners.created_at DESC").Order("payment_partners.id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Scan(&partners).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch partners"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"partners": partners})
+	c.JSON(http.StatusOK, gin.H{"partners": partners, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 func (h *PaymentHandler) QueryPartnerRelations(c *gin.Context) {
@@ -3290,6 +3302,7 @@ func (h *PaymentHandler) GetPaymentConfigs(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 		return
 	}
+	page, pageSize := boundedPageQuery(c, 20, 100)
 
 	if userRole == "super_admin" {
 		targetTenantID := strings.TrimSpace(c.Query("tenant_id"))
@@ -3298,13 +3311,20 @@ func (h *PaymentHandler) GetPaymentConfigs(c *gin.Context) {
 			TenantName string `json:"tenant_name"`
 		}
 
+		countQuery := database.DB.Model(&models.PaymentConfig{})
 		query := database.DB.Table("payment_configs").
 			Select("payment_configs.*, tenants.name as tenant_name").
 			Joins("LEFT JOIN tenants ON tenants.id = payment_configs.tenant_id")
 		if targetTenantID != "" {
+			countQuery = countQuery.Where("tenant_id = ?", targetTenantID)
 			query = query.Where("payment_configs.tenant_id = ?", targetTenantID)
 		}
-		if err := query.Order("payment_configs.updated_at DESC").Scan(&configs).Error; err != nil {
+		var total int64
+		if err := countQuery.Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count payment configs"})
+			return
+		}
+		if err := query.Order("payment_configs.updated_at DESC").Order("payment_configs.id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Scan(&configs).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch payment configs"})
 			return
 		}
@@ -3315,14 +3335,20 @@ func (h *PaymentHandler) GetPaymentConfigs(c *gin.Context) {
 			resp.TenantName = config.TenantName
 			responses = append(responses, resp)
 		}
-		c.JSON(http.StatusOK, gin.H{"configs": responses})
+		c.JSON(http.StatusOK, gin.H{"configs": responses, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 		return
 	}
 
 	tenantID := paymentConfigScopeTenantID(GetTenantID(c))
 
+	query := database.DB.Model(&models.PaymentConfig{}).Where("tenant_id = ?", tenantID)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count payment configs"})
+		return
+	}
 	var configs []models.PaymentConfig
-	if err := database.DB.Where("tenant_id = ?", tenantID).Find(&configs).Error; err != nil {
+	if err := query.Order("updated_at DESC").Order("id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&configs).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch payment configs"})
 		return
 	}
@@ -3330,7 +3356,7 @@ func (h *PaymentHandler) GetPaymentConfigs(c *gin.Context) {
 	for _, config := range configs {
 		responses = append(responses, sanitizePaymentConfig(config))
 	}
-	c.JSON(http.StatusOK, gin.H{"configs": responses})
+	c.JSON(http.StatusOK, gin.H{"configs": responses, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 func (h *PaymentHandler) GetAvailablePaymentMethods(c *gin.Context) {

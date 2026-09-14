@@ -949,8 +949,14 @@ func (h *ImageHandler) ListImages(c *gin.Context) {
 		query = query.Where("format = ?", format)
 	}
 
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	var total int64
+	if err := query.Model(&models.Image{}).Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count images"})
+		return
+	}
 	var images []models.Image
-	if err := query.Order("created_at DESC").Find(&images).Error; err != nil {
+	if err := query.Order("created_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&images).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch images"})
 		return
 	}
@@ -958,7 +964,7 @@ func (h *ImageHandler) ListImages(c *gin.Context) {
 		h.hydrateImageAccessURLs(c, &images[i])
 	}
 
-	c.JSON(http.StatusOK, gin.H{"images": images})
+	c.JSON(http.StatusOK, gin.H{"images": images, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // GetImage returns a single image by ID
@@ -1132,13 +1138,20 @@ func (h *ImageHandler) ListTags(c *gin.Context) {
 		return
 	}
 	userID, _ := c.Get("user_id")
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	query := TenantDB(c).Model(&models.Tag{}).Where("user_id = ?", userID)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count tags"})
+		return
+	}
 	var tags []models.Tag
-	if err := TenantDB(c).Where("user_id = ?", userID).Find(&tags).Error; err != nil {
+	if err := query.Order("created_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&tags).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch tags"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"tags": tags})
+	c.JSON(http.StatusOK, gin.H{"tags": tags, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // CreateAlbum creates a new album
@@ -1203,12 +1216,18 @@ func (h *ImageHandler) ListAlbums(c *gin.Context) {
 	}
 	var albums []models.Album
 	query := buildAlbumReadQuery(c)
-	if err := query.Find(&albums).Error; err != nil {
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	var total int64
+	if err := query.Model(&models.Album{}).Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count albums"})
+		return
+	}
+	if err := query.Order("created_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&albums).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch albums"})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"albums": albums})
+	c.JSON(http.StatusOK, gin.H{"albums": albums, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // GetAlbum returns a single album by ID
@@ -1702,15 +1721,20 @@ func (h *ImageHandler) ListTrash(c *gin.Context) {
 	tenantID := GetTenantID(c)
 
 	var images []models.Image
-	query := TenantDB(c).Unscoped().Where("deleted_at IS NOT NULL")
+	query := TenantDB(c).Unscoped().Model(&models.Image{}).Where("deleted_at IS NOT NULL")
 	switch {
 	case hasTenantWideMediaAccess(userRole):
 		query = query.Where("tenant_id = ?", tenantID).Preload("User")
 	default:
 		query = query.Where("user_id = ?", userID)
 	}
-
-	if err := query.Find(&images).Error; err != nil {
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count trash"})
+		return
+	}
+	if err := query.Order("deleted_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&images).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch trash"})
 		return
 	}
@@ -1718,7 +1742,7 @@ func (h *ImageHandler) ListTrash(c *gin.Context) {
 		h.hydrateImageAccessURLs(c, &images[i])
 	}
 
-	c.JSON(http.StatusOK, gin.H{"images": images})
+	c.JSON(http.StatusOK, gin.H{"images": images, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // RestoreImage restores a soft-deleted image

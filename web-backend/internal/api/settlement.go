@@ -418,6 +418,40 @@ func settlementBillResponse(db *gorm.DB, bill models.SettlementBill) (gin.H, err
 	return body, nil
 }
 
+func settlementBillSummaryResponse(db *gorm.DB, bill models.SettlementBill) (gin.H, error) {
+	var receipt models.SettlementReceipt
+	receiptResult := db.Where("bill_id = ?", bill.ID).First(&receipt)
+	body := gin.H{"id": bill.ID, "tenant_id": bill.TenantID, "location_id": bill.LocationID, "currency": bill.Currency, "source": bill.Source, "from": bill.FromAt, "to": bill.ToAt, "request_key": bill.RequestKey, "status": bill.Status, "creator_id": bill.CreatorID, "reviewer_id": bill.ReviewerID, "reviewed_at": bill.ReviewedAt, "created_at": bill.CreatedAt, "entries": []gin.H{}, "totals": gin.H{"gross_minor": bill.GrossMinor, "refund_minor": bill.RefundMinor, "net_minor": bill.NetMinor, "fees_minor": bill.FeesMinor, "platform_minor": bill.PlatformMinor, "adjustment_minor": bill.AdjustmentMinor, "due_minor": bill.DueMinor, "pending_minor": bill.PendingMinor, "paid_minor": bill.PaidMinor, "simulated_paid_minor": bill.SimulatedPaidMinor}}
+	if receiptResult.Error == nil {
+		body["payment"] = receiptResponse(receipt)
+	}
+	return body, nil
+}
+
+func settlementBillPagedResponse(c *gin.Context, db *gorm.DB, bill models.SettlementBill) (gin.H, error) {
+	body, err := settlementBillSummaryResponse(db, bill)
+	if err != nil {
+		return nil, err
+	}
+	page, pageSize := boundedNamedPageQuery(c, "entries", 20, 100)
+	query := db.Table("settlement_ledger_entries").Joins("JOIN settlement_bill_entries ON settlement_bill_entries.ledger_entry_id = settlement_ledger_entries.id").Where("settlement_bill_entries.bill_id = ?", bill.ID)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, err
+	}
+	var entries []models.SettlementLedgerEntry
+	if err := query.Order("settlement_ledger_entries.occurred_at ASC, settlement_ledger_entries.id ASC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&entries).Error; err != nil {
+		return nil, err
+	}
+	entryJSON := make([]gin.H, 0, len(entries))
+	for _, row := range entries {
+		entryJSON = append(entryJSON, gin.H{"id": row.ID, "order_id": row.OrderID, "source": row.Source, "evidence_id": row.EvidenceID, "kind": row.Kind, "amount_minor": row.AmountMinor, "currency": row.Currency, "occurred_at": row.OccurredAt, "rule_at": row.RuleAt, "fee_minor": row.FeeMinor, "platform_minor": row.PlatformMinor, "due_minor": row.DueMinor})
+	}
+	body["entries"] = entryJSON
+	body["entries_pagination"] = gin.H{"total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)}
+	return body, nil
+}
+
 func receiptResponse(receipt models.SettlementReceipt) gin.H {
 	if receipt.ID == "" {
 		return nil
@@ -507,7 +541,7 @@ func ListSettlements(c *gin.Context) {
 	}
 	rows := make([]gin.H, 0, len(bills))
 	for _, bill := range bills {
-		body, err := settlementBillResponse(database.DB, bill)
+		body, err := settlementBillSummaryResponse(database.DB, bill)
 		if err != nil {
 			settlementJSONError(c, 500, err)
 			return
@@ -530,11 +564,17 @@ func ListSettlements(c *gin.Context) {
 	if windowEnd != nil {
 		caseQuery = caseQuery.Where("created_at < ?", *windowEnd)
 	}
-	if err := caseQuery.Order("created_at DESC, id DESC").Find(&cases).Error; err != nil {
+	casesPage, casesPageSize := boundedNamedPageQuery(c, "cases", 20, 100)
+	var casesTotal int64
+	if err := caseQuery.Model(&models.SettlementReconciliationCase{}).Count(&casesTotal).Error; err != nil {
 		settlementJSONError(c, 500, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"bills": rows, "total": total, "page": page, "page_size": size, "cases": cases})
+	if err := caseQuery.Order("created_at DESC, id DESC").Offset((casesPage - 1) * casesPageSize).Limit(casesPageSize).Find(&cases).Error; err != nil {
+		settlementJSONError(c, 500, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"bills": rows, "total": total, "page": page, "page_size": size, "pages": paginationPages(total, size), "cases": cases, "cases_total": casesTotal, "cases_page": casesPage, "cases_page_size": casesPageSize, "cases_pages": paginationPages(casesTotal, casesPageSize)})
 }
 
 func GetSettlement(c *gin.Context) {
@@ -550,7 +590,7 @@ func GetSettlement(c *gin.Context) {
 		settlementJSONError(c, http.StatusNotFound, errors.New("settlement bill not found"))
 		return
 	}
-	body, err := settlementBillResponse(database.DB, bill)
+	body, err := settlementBillPagedResponse(c, database.DB, bill)
 	if err != nil {
 		settlementJSONError(c, 500, err)
 		return
@@ -1200,12 +1240,19 @@ func ListSettlementRules(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var rules []models.SettlementRule
-	if err := database.DB.Where("tenant_id = ?", tenantID).Order("location_id,currency,effective_at DESC").Find(&rules).Error; err != nil {
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	query := database.DB.Model(&models.SettlementRule{}).Where("tenant_id = ?", tenantID)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
 		settlementJSONError(c, 500, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"rules": rules})
+	var rules []models.SettlementRule
+	if err := query.Order("location_id,currency,effective_at DESC,id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&rules).Error; err != nil {
+		settlementJSONError(c, 500, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"rules": rules, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 func CreateSettlementCase(c *gin.Context) {

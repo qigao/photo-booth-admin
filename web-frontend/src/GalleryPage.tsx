@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ApiClient } from './api'
-import { normalizeAlbumsResponse, normalizeImagesResponse, resolveMediaUrl, type GalleryAlbum, type GalleryImage } from './gallery'
+import { galleryPaginationQuery, normalizeAlbumsPage, normalizeImagesPage, resolveMediaUrl, type GalleryAlbum, type GalleryImage, type GalleryPage } from './gallery'
+import { Pagination } from './PaginationControl'
 
 type GalleryPageProps = { client: ApiClient; apiBaseUrl: string; canRead: boolean }
 
@@ -12,9 +13,11 @@ function imageSize(size?: number): string {
 }
 
 export function GalleryPage({ client, apiBaseUrl, canRead }: GalleryPageProps) {
-  const [albums, setAlbums] = useState<GalleryAlbum[]>([])
-  const [images, setImages] = useState<GalleryImage[]>([])
+  const [albums, setAlbums] = useState<GalleryPage<GalleryAlbum>>({ items: [], total: 0, page: 1, pageSize: 20, pages: 0 })
+  const [images, setImages] = useState<GalleryPage<GalleryImage>>({ items: [], total: 0, page: 1, pageSize: 20, pages: 0 })
   const [selectedAlbum, setSelectedAlbum] = useState('')
+  const [albumPage, setAlbumPage] = useState(1)
+  const [imagePage, setImagePage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -26,30 +29,33 @@ export function GalleryPage({ client, apiBaseUrl, canRead }: GalleryPageProps) {
     let cancelled = false
     setLoading(true)
     setError('')
-    const imagePath = selectedAlbum ? `/api/v1/images?album_id=${encodeURIComponent(selectedAlbum)}` : '/api/v1/images'
-    Promise.all([client.get<unknown>('/api/v1/albums'), client.get<unknown>(imagePath)]).then(([albumResponse, imageResponse]) => {
+    const albumQuery = galleryPaginationQuery({ page: albumPage, pageSize: albums.pageSize })
+    const imageQuery = galleryPaginationQuery({ page: imagePage, pageSize: images.pageSize, albumId: selectedAlbum })
+    Promise.all([client.get<unknown>(`/api/v1/albums?${albumQuery}`), client.get<unknown>(`/api/v1/images?${imageQuery}`)]).then(([albumResponse, imageResponse]) => {
       if (cancelled) return
-      setAlbums(normalizeAlbumsResponse(albumResponse))
-      setImages(normalizeImagesResponse(imageResponse))
+      setAlbums(normalizeAlbumsPage(albumResponse))
+      setImages(normalizeImagesPage(imageResponse))
     }).catch(() => {
       if (!cancelled) setError('图片库暂不可用，请稍后重试')
     }).finally(() => {
       if (!cancelled) setLoading(false)
     })
     return () => { cancelled = true }
-  }, [canRead, client, selectedAlbum])
+  }, [albumPage, albums.pageSize, canRead, client, imagePage, images.pageSize, selectedAlbum])
 
   if (!canRead) return <section className="page-panel" aria-labelledby="gallery-title"><div className="section-heading"><div><p className="eyebrow">GALLERY</p><h2 id="gallery-title">图片库</h2></div></div><p className="empty-state">当前角色没有图片查看权限。</p></section>
 
   return <section className="page-panel" aria-labelledby="gallery-title" aria-busy={loading}>
-    <div className="section-heading"><div><p className="eyebrow">GALLERY</p><h2 id="gallery-title">图片库</h2></div><span>{images.length} 张图片</span></div>
+    <div className="section-heading"><div><p className="eyebrow">GALLERY</p><h2 id="gallery-title">图片库</h2></div><span>共 {images.total} 张图片</span></div>
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="album-tabs" aria-label="相册筛选">
-      <button type="button" className={selectedAlbum ? 'album-tab' : 'album-tab selected'} aria-pressed={!selectedAlbum} onClick={() => setSelectedAlbum('')}>全部</button>
-      {albums.map(album => <button type="button" className={selectedAlbum === album.id ? 'album-tab selected' : 'album-tab'} aria-pressed={selectedAlbum === album.id} key={album.id} onClick={() => setSelectedAlbum(album.id)}>{album.name}</button>)}
+      <button type="button" className={selectedAlbum ? 'album-tab' : 'album-tab selected'} aria-pressed={!selectedAlbum} onClick={() => { setSelectedAlbum(''); setImagePage(1) }}>全部</button>
+      {albums.items.map(album => <button type="button" className={selectedAlbum === album.id ? 'album-tab selected' : 'album-tab'} aria-pressed={selectedAlbum === album.id} key={album.id} onClick={() => { setSelectedAlbum(album.id); setImagePage(1) }}>{album.name}</button>)}
     </div>
+    <Pagination label="相册分页" page={albums.page} pageSize={albums.pageSize} total={albums.total} loading={loading} onPageChange={value => { setAlbumPage(value); setSelectedAlbum(''); setImagePage(1) }} onPageSizeChange={value => { setAlbums(current => ({ ...current, pageSize: value })); setAlbumPage(1); setSelectedAlbum(''); setImagePage(1) }} />
     {loading ? <div className="image-grid" aria-label="正在加载图片">{Array.from({ length: 8 }, (_, index) => <div className="image-card skeleton" key={index} />)}</div>
-      : images.length === 0 ? <p className="empty-state">当前筛选没有图片。</p>
-        : <div className="image-grid">{images.map(image => <article className="image-card" key={image.id}><img src={resolveMediaUrl(apiBaseUrl, image.thumbnail_url)} alt={image.title || '图片'} loading="lazy" /><div className="image-meta"><strong>{image.title || '未命名图片'}</strong><span>{[image.format?.toUpperCase(), imageSize(image.size)].filter(Boolean).join(' · ')}</span></div></article>)}</div>}
+      : images.items.length === 0 ? <p className="empty-state">当前筛选没有图片。</p>
+        : <div className="image-grid">{images.items.map(image => <article className="image-card" key={image.id}><img src={resolveMediaUrl(apiBaseUrl, image.thumbnail_url)} alt={image.title || '图片'} loading="lazy" /><div className="image-meta"><strong>{image.title || '未命名图片'}</strong><span>{[image.format?.toUpperCase(), imageSize(image.size)].filter(Boolean).join(' · ')}</span></div></article>)}</div>}
+    <Pagination label="图片分页" page={images.page} pageSize={images.pageSize} total={images.total} loading={loading} onPageChange={setImagePage} onPageSizeChange={value => { setImages(current => ({ ...current, pageSize: value })); setImagePage(1) }} />
   </section>
 }
