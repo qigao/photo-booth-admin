@@ -1,18 +1,19 @@
 # EU web deployment
 
 This directory is the single Git-managed Compose deployment for the EU host.
-It owns PostgreSQL, Flowie, the Go backend, web frontend, private miniapp
+It owns PostgreSQL, Flowie, the Go backend, web frontend, protected miniapp
 artifacts, and one HTTPS edge on ports 80/443:
 
 | Public origin | Container target |
 | --- | --- |
-| `https://admin.dev.my-photo.xyz` | static `web-frontend` SPA and its same-origin `/gateway/v1` API + WebSocket proxy |
+| `https://admin.dev.my-photo.xyz` | static `web-frontend` SPA, same-origin `/gateway/v1` API + WebSocket proxy, and protected `/mini-artifacts/` downloads |
 | `https://api.dev.my-photo.xyz` | Go `web-backend` API and `/api/v1/ws` |
 
 PostgreSQL, Flowie, the backend, frontend and mini artifacts bind only host
 loopback ports. The edge is the only public listener. The mini container builds
-both native targets and serves them privately at `127.0.0.1:4174`; it does not
-run or publish either native platform application.
+both native targets and serves them at `127.0.0.1:4174`; the edge makes those
+files remotely retrievable only through an authenticated administrator session.
+It does not run or publish either native platform application.
 
 The SPA is deliberately built to call the same-origin admin `/gateway/v1` path.
 This keeps embedded browsers that block an `api` subdomain or `/api` path from
@@ -78,7 +79,7 @@ its persistent data volume to have non-root ownership.
 
 ## Retrieve native miniapp artifacts
 
-The container health endpoint and both output trees are host-private:
+The container health endpoint and both output trees remain available locally:
 
 ```sh
 curl --fail http://127.0.0.1:4174/health
@@ -87,7 +88,16 @@ docker cp frame-admin-eu-mini-1:/usr/share/nginx/html/alipay ./alipay
 ```
 
 Import those directories into the corresponding platform developer tools.
-Never route the mini artifact container through the public edge.
+
+For remote retrieval, first sign in to `https://<ADMIN_DOMAIN>/` as an
+administrator, then open:
+
+- `https://<ADMIN_DOMAIN>/mini-artifacts/weapp/`
+- `https://<ADMIN_DOMAIN>/mini-artifacts/alipay/`
+
+The edge validates the current admin cookie with the Go backend on every
+request. Anonymous users and non-administrator accounts receive an HTTP 401 or
+403 response. The loopback port `4174` is never exposed directly.
 
 ## Clean Flowie reset
 

@@ -25,6 +25,13 @@ test('EU admin edge reaches private backend and frontend listeners through host 
   assert.match(euEdge, /proxy_pass http:\/\/\$frontend_upstream;/)
 })
 
+test('EU mini artifacts are remotely available only after administrator session authorization', () => {
+  assert.match(euCompose, /mini:[\s\S]*?127\.0\.0\.1:4174:80/)
+  assert.match(euCompose, /edge:[\s\S]*?depends_on:[\s\S]*?- mini/)
+  assert.match(euEdge, /location = \/_mini_artifacts_auth \{[\s\S]*?internal;[\s\S]*?proxy_pass http:\/\/\$backend_upstream\/api\/v1\/tenant\/mini-artifacts\/access;[\s\S]*?proxy_set_header Cookie \$http_cookie;/)
+  assert.match(euEdge, /location \^~ \/mini-artifacts\/ \{[\s\S]*?auth_request \/_mini_artifacts_auth;[\s\S]*?proxy_pass http:\/\/127\.0\.0\.1:4174\//)
+})
+
 test('EU TLS edge enables HSTS on both public HTTPS hosts', () => {
   assert.equal((euEdge.match(/add_header Strict-Transport-Security/g) ?? []).length, 2)
   assert.match(euEdge, /add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;/)

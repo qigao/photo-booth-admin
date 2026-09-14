@@ -585,6 +585,7 @@ func main() {
 			admin.Use(api.AuthMiddleware(), api.AdminMiddleware())
 			{
 				admin.GET("/settings", api.GetTenantSettings)
+				admin.GET("/mini-artifacts/access", api.MiniArtifactAccess)
 				admin.PUT("/settings", api.UpdateTenantSettings)
 				admin.GET("/operations", api.RoleMiddleware("admin", "super_admin"), api.ListOperations)
 				admin.GET("/operations/notifications", api.RoleMiddleware("admin", "super_admin"), api.ListOperationNotifications)
