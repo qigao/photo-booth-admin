@@ -63,17 +63,36 @@ func GetDeviceLifecycle(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load device lifecycle"})
 		return
 	}
+	eventsPage, eventsPageSize := boundedNamedPageQuery(c, "events", 20, 100)
+	eventsQuery := database.DB.Model(&models.DeviceLifecycleEvent{}).Where("station_id = ? AND tenant_id = ?", station.ID, station.TenantID)
+	var eventsTotal int64
+	if err := eventsQuery.Count(&eventsTotal).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count lifecycle history"})
+		return
+	}
 	var events []models.DeviceLifecycleEvent
-	if err := database.DB.Where("station_id = ? AND tenant_id = ?", station.ID, station.TenantID).Order("created_at ASC, id ASC").Find(&events).Error; err != nil {
+	if err := eventsQuery.Order("created_at DESC, id DESC").Offset((eventsPage - 1) * eventsPageSize).Limit(eventsPageSize).Find(&events).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load lifecycle history"})
 		return
 	}
+	ownershipPage, ownershipPageSize := boundedNamedPageQuery(c, "ownership", 20, 100)
+	ownershipQuery := database.DB.Model(&models.DeviceOwnershipHistory{}).Where("station_id = ? AND tenant_id = ?", station.ID, station.TenantID)
+	var ownershipTotal int64
+	if err := ownershipQuery.Count(&ownershipTotal).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count ownership history"})
+		return
+	}
 	var history []models.DeviceOwnershipHistory
-	if err := database.DB.Where("station_id = ? AND tenant_id = ?", station.ID, station.TenantID).Order("started_at ASC, id ASC").Find(&history).Error; err != nil {
+	if err := ownershipQuery.Order("started_at DESC, id DESC").Offset((ownershipPage - 1) * ownershipPageSize).Limit(ownershipPageSize).Find(&history).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load ownership history"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"station": station, "lifecycle": lifecycle, "events": events, "ownership_history": history, "contract_note": "Lifecycle actions are versioned and append an immutable event. Activation requires a fresh physical heartbeat after delivery."})
+	c.JSON(http.StatusOK, gin.H{
+		"station": station, "lifecycle": lifecycle, "events": events, "ownership_history": history,
+		"events_pagination":    gin.H{"total": eventsTotal, "page": eventsPage, "page_size": eventsPageSize, "pages": paginationPages(eventsTotal, eventsPageSize)},
+		"ownership_pagination": gin.H{"total": ownershipTotal, "page": ownershipPage, "page_size": ownershipPageSize, "pages": paginationPages(ownershipTotal, ownershipPageSize)},
+		"contract_note":        "Lifecycle actions are versioned and append an immutable event. Activation requires a fresh physical heartbeat after delivery.",
+	})
 }
 
 type lifecycleInput struct {

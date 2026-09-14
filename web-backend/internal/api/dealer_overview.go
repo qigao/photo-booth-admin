@@ -51,6 +51,13 @@ type dealerOverviewLocation struct {
 	dealerOverviewDevices
 }
 
+type dealerOverviewComparison struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	dealerOverviewFinancial
+	dealerOverviewDevices
+}
+
 type dealerOverviewDevices struct {
 	Online          int      `json:"online"`
 	Offline         int      `json:"offline"`
@@ -63,16 +70,18 @@ type dealerOverviewDevices struct {
 }
 
 type dealerOverviewResponse struct {
-	UpdatedAt time.Time                `json:"updated_at"`
-	Period    string                   `json:"period"`
-	Currency  string                   `json:"currency"`
-	Source    string                   `json:"source"`
-	From      time.Time                `json:"from"`
-	To        time.Time                `json:"to"`
-	Finance   dealerOverviewFinancial  `json:"finance"`
-	Devices   dealerOverviewDevices    `json:"devices"`
-	Trend     []dealerOverviewTrend    `json:"trend"`
-	Locations []dealerOverviewLocation `json:"locations"`
+	UpdatedAt       time.Time                  `json:"updated_at"`
+	Period          string                     `json:"period"`
+	Currency        string                     `json:"currency"`
+	Source          string                     `json:"source"`
+	From            time.Time                  `json:"from"`
+	To              time.Time                  `json:"to"`
+	Finance         dealerOverviewFinancial    `json:"finance"`
+	Devices         dealerOverviewDevices      `json:"devices"`
+	Trend           []dealerOverviewTrend      `json:"trend"`
+	ComparisonLevel string                     `json:"comparison_level"`
+	Comparisons     []dealerOverviewComparison `json:"comparisons"`
+	Locations       []dealerOverviewLocation   `json:"locations,omitempty"`
 }
 
 type dealerOverviewLocationTotals struct {
@@ -234,6 +243,12 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		Devices:   dealerOverviewDeviceTotals(stations, filter.LocationID, now),
 	}
 	response.Finance = dealerOverviewFinancialTotals(filteredPayments, filteredRefunds, paymentByID, orderByID)
+	comparisonLevel := "device"
+	if allOperators {
+		comparisonLevel = "operator"
+	}
+	response.ComparisonLevel = comparisonLevel
+	response.Comparisons = dealerOverviewComparisonsFor(comparisonLevel, filteredPayments, filteredRefunds, paymentByID, orderByID, stations, hasSourceEvidence, now)
 	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence, paymentByID, now)
 	for _, payment := range filteredPayments {
 		index := dealerOverviewBucketIndex(dealerOverviewPaymentTime(payment), filter)
@@ -248,6 +263,107 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		}
 	}
 	return response, nil
+}
+
+type dealerOverviewComparisonTotals struct {
+	id       string
+	name     string
+	stations []models.Station
+	payments []models.Payment
+	refunds  []models.PaymentRefundRequest
+}
+
+func dealerOverviewComparisonsFor(level string, payments []models.Payment, refunds []models.PaymentRefundRequest, paymentByID map[string]models.Payment, orderByID map[string]models.PrintOrder, stations []models.Station, hasSourceEvidence bool, now time.Time) []dealerOverviewComparison {
+	totals := make(map[string]*dealerOverviewComparisonTotals)
+	stationByID := make(map[string]models.Station, len(stations))
+	operatorNames := make(map[string]string)
+	if level == "operator" {
+		var tenants []models.Tenant
+		if err := database.DB.Find(&tenants).Error; err == nil {
+			for _, tenant := range tenants {
+				operatorNames[tenant.ID] = tenant.Name
+			}
+		}
+	}
+	for _, station := range stations {
+		stationByID[station.ID] = station
+		id, name := station.ID, station.Name
+		if level == "operator" {
+			id, name = station.TenantID, operatorNames[station.TenantID]
+		}
+		if name == "" {
+			name = id
+		}
+		if hasSourceEvidence && id != "" {
+			if totals[id] == nil {
+				totals[id] = &dealerOverviewComparisonTotals{id: id, name: name}
+			}
+			totals[id].stations = append(totals[id].stations, station)
+		}
+	}
+	group := func(payment models.Payment) (string, string) {
+		if level == "operator" {
+			name := operatorNames[payment.TenantID]
+			if name == "" {
+				name = payment.TenantID
+			}
+			return payment.TenantID, name
+		}
+		order := orderByID[payment.OrderID]
+		station := stationByID[order.DeviceID]
+		name := station.Name
+		if name == "" {
+			name = station.ID
+		}
+		return station.ID, name
+	}
+	ensure := func(id, name string) *dealerOverviewComparisonTotals {
+		if id == "" {
+			return nil
+		}
+		if totals[id] == nil {
+			totals[id] = &dealerOverviewComparisonTotals{id: id, name: name}
+			if level == "device" {
+				if station, ok := stationByID[id]; ok {
+					totals[id].stations = []models.Station{station}
+				}
+			} else {
+				for _, station := range stations {
+					if station.TenantID == id {
+						totals[id].stations = append(totals[id].stations, station)
+					}
+				}
+			}
+		}
+		return totals[id]
+	}
+	for _, payment := range payments {
+		id, name := group(payment)
+		if total := ensure(id, name); total != nil {
+			total.payments = append(total.payments, payment)
+		}
+	}
+	for _, refund := range refunds {
+		payment, ok := paymentByID[refund.PaymentID]
+		if !ok {
+			continue
+		}
+		id, name := group(payment)
+		if total := ensure(id, name); total != nil {
+			total.refunds = append(total.refunds, refund)
+		}
+	}
+	result := make([]dealerOverviewComparison, 0, len(totals))
+	for _, total := range totals {
+		result = append(result, dealerOverviewComparison{ID: total.id, Name: total.name, dealerOverviewFinancial: dealerOverviewFinancialTotals(total.payments, total.refunds, paymentByID, orderByID), dealerOverviewDevices: dealerOverviewDeviceTotals(total.stations, "", now)})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].GrossMinor == result[j].GrossMinor {
+			return result[i].ID < result[j].ID
+		}
+		return result[i].GrossMinor > result[j].GrossMinor
+	})
+	return result
 }
 
 func parseDealerOverviewFilter(c *gin.Context, tenant models.Tenant, tenantID string, now time.Time) (dealerOverviewFilter, error) {

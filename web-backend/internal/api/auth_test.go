@@ -877,6 +877,7 @@ func TestListUsers(t *testing.T) {
 	db.Create(&models.User{ID: "admin-id", Email: "admin@test.com", Role: "admin", TenantID: "def-tenant"})
 	db.Create(&models.User{ID: "user-id", Email: "user@test.com", Role: "user", TenantID: "def-tenant"})
 	db.Create(&models.User{ID: "store-id", Email: "store@test.com", Role: "printer_store", TenantID: "def-tenant"})
+	db.Create(&models.User{ID: "store-id-2", Email: "store2@test.com", Role: "printer_store", TenantID: "def-tenant"})
 	storePrincipal := models.MQTTPrincipal{
 		ID:         "mqtt-store-id",
 		TenantID:   "def-tenant",
@@ -891,16 +892,24 @@ func TestListUsers(t *testing.T) {
 	assert.NoError(t, mqttsync.SyncPrincipal(context.Background(), db, &storePrincipal))
 
 	t.Run("Admin only sees printer store accounts", func(t *testing.T) {
-		req, _ := http.NewRequest("GET", "/api/auth/users?role=admin", nil)
+		req, _ := http.NewRequest("GET", "/api/auth/users?role=admin&page=2&page_size=1", nil)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusOK, w.Code)
 		var resp struct {
-			Users []models.User `json:"users"`
+			Users    []models.User `json:"users"`
+			Total    int64         `json:"total"`
+			Page     int           `json:"page"`
+			PageSize int           `json:"page_size"`
+			Pages    int           `json:"pages"`
 		}
 		json.Unmarshal(w.Body.Bytes(), &resp)
-		assert.NotEmpty(t, resp.Users)
+		assert.Len(t, resp.Users, 1)
+		assert.EqualValues(t, 2, resp.Total)
+		assert.Equal(t, 2, resp.Page)
+		assert.Equal(t, 1, resp.PageSize)
+		assert.Equal(t, 2, resp.Pages)
 		for _, listedUser := range resp.Users {
 			assert.Equal(t, "printer_store", listedUser.Role)
 			if assert.NotNil(t, listedUser.MQTT) {
@@ -937,9 +946,15 @@ func TestListUsers(t *testing.T) {
 			Users []models.User `json:"users"`
 		}
 		assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		if assert.NotEmpty(t, resp.Users) && assert.NotNil(t, resp.Users[0].MQTT) {
-			assert.Equal(t, models.MQTTPrincipalSyncError, resp.Users[0].MQTT.SyncStatus)
-			assert.NotNil(t, resp.Users[0].MQTT.LastSyncError)
+		if assert.NotEmpty(t, resp.Users) {
+			for _, listedUser := range resp.Users {
+				if listedUser.ID == "store-id" && assert.NotNil(t, listedUser.MQTT) {
+					assert.Equal(t, models.MQTTPrincipalSyncError, listedUser.MQTT.SyncStatus)
+					assert.NotNil(t, listedUser.MQTT.LastSyncError)
+					return
+				}
+			}
+			t.Fatal("store-id was not returned")
 		}
 	})
 }
@@ -992,18 +1007,27 @@ func TestListAllUsersRequiresSuperAdmin(t *testing.T) {
 
 	assert.NoError(t, db.Create(&models.User{ID: "root-user", Email: "root@test.com", Role: "super_admin", TenantID: "def-tenant"}).Error)
 	assert.NoError(t, db.Create(&models.User{ID: "tenant-admin", Email: "tenant-admin@test.com", Role: "admin", TenantID: "def-tenant"}).Error)
+	assert.NoError(t, db.Create(&models.User{ID: "tenant-accountant", Email: "tenant-accountant@test.com", Role: "accountant", TenantID: "def-tenant"}).Error)
 
 	t.Run("super admin can list all users", func(t *testing.T) {
-		req, _ := http.NewRequest("GET", "/api/auth/all-users?actor_id=root-user&actor_role=super_admin&tenant_id=def-tenant", nil)
+		req, _ := http.NewRequest("GET", "/api/auth/all-users?actor_id=root-user&actor_role=super_admin&tenant_id=def-tenant&page=2&page_size=1", nil)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 
 		assert.Equal(t, http.StatusOK, w.Code)
 		var resp struct {
-			Users []map[string]any `json:"users"`
+			Users    []map[string]any `json:"users"`
+			Total    int64            `json:"total"`
+			Page     int              `json:"page"`
+			PageSize int              `json:"page_size"`
+			Pages    int              `json:"pages"`
 		}
 		assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-		assert.NotEmpty(t, resp.Users)
+		assert.Len(t, resp.Users, 1)
+		assert.EqualValues(t, 2, resp.Total)
+		assert.Equal(t, 2, resp.Page)
+		assert.Equal(t, 1, resp.PageSize)
+		assert.Equal(t, 2, resp.Pages)
 	})
 
 	t.Run("tenant admin is rejected", func(t *testing.T) {

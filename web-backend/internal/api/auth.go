@@ -361,7 +361,13 @@ func ListUsers(c *gin.Context) {
 	if role := strings.TrimSpace(c.Query("role")); role != "" && currentUserRole == "super_admin" {
 		query = query.Where("role = ?", role)
 	}
-	if err := query.Find(&users).Error; err != nil {
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count users"})
+		return
+	}
+	if err := query.Order("created_at DESC").Order("id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&users).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch users"})
 		return
 	}
@@ -375,7 +381,7 @@ func ListUsers(c *gin.Context) {
 	for _, user := range users {
 		responseUsers = append(responseUsers, newManagedUserResponse(user))
 	}
-	c.JSON(http.StatusOK, gin.H{"users": responseUsers})
+	c.JSON(http.StatusOK, gin.H{"users": responseUsers, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // ListAllUsers returns all users in the system (Super Admin only)
@@ -395,10 +401,20 @@ func ListAllUsers(c *gin.Context) {
 		OperatorID   string `json:"operator_id"`
 	}
 
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	baseQuery := tenantUserQuery(database.DB)
+	var total int64
+	if err := baseQuery.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count all users"})
+		return
+	}
+
 	var users []UserWithTenant
-	if err := tenantUserQuery(database.DB).
+	if err := baseQuery.
 		Select("users.*, tenants.name as tenant_name, tenants.slug as tenant_slug").
 		Joins("left join tenants on users.tenant_id = tenants.id").
+		Order("users.created_at DESC").Order("users.id DESC").
+		Offset((page - 1) * pageSize).Limit(pageSize).
 		Scan(&users).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch all users"})
 		return
@@ -420,7 +436,7 @@ func ListAllUsers(c *gin.Context) {
 		sanitizeUserMQTT(&users[idx].User)
 	}
 
-	c.JSON(http.StatusOK, gin.H{"users": users})
+	c.JSON(http.StatusOK, gin.H{"users": users, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // AuthMiddleware is re-exported from middleware package

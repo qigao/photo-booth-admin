@@ -153,7 +153,8 @@ try {
   {
     const { context, page } = await reviewedPage(browser, 'accountant', '/configuration', { width: 1440, height: 1000 })
     assert.equal(new URL(page.url()).pathname, '/')
-    await page.getByText('当前周期还没有交易').waitFor()
+    await page.getByLabel('周期收入比较，可横向滚动').waitFor()
+    assert.equal(await page.getByLabel('柱状图缩放比例').count(), 1)
     assert.equal(await page.locator('.dealer-trend-list').count(), 0)
     assert.equal(await page.locator('.stations-panel').count(), 0)
     assert.equal(await page.locator('h1').count(), 1)
@@ -217,14 +218,16 @@ try {
     assert.equal(await page.locator('.map-device-status-list li').count(), 2, 'map status list must include every device')
     assert.match(await page.locator('.map-device-status-list').textContent(), /设备就绪/)
     assert.match(await page.locator('.map-device-status-list').textContent(), /打印纸余量偏低/)
+    assert.equal(await page.getByRole('navigation', { name: '设备 MQTT 状态分页' }).count(), 1)
     assert.equal(await page.locator('.station-card').count(), 1, 'device status cards must only include recent-sale devices')
     assert.match(await page.locator('.station-card').textContent(), /近半小时销售设备/)
     assert.match(await page.locator('.station-card').textContent(), /¥28\.50/)
     assert.match(await page.locator('.station-card').textContent(), /5 张/)
     assert.doesNotMatch(await page.locator('.station-card').textContent(), /无近期销售设备/)
+    assert.equal(await page.getByRole('navigation', { name: '最近交易设备分页' }).count(), 1)
     await page.screenshot({ path: join(outputDir, 'overview-live-map.png'), fullPage: true })
     await page.getByRole('tab', { name: '经营分析' }).click()
-    await page.getByText('当前周期还没有交易').waitFor()
+    await page.getByLabel('周期收入比较，可横向滚动').waitFor()
     assert.equal(await page.locator('.overview-map-panel').count(), 0, 'business analysis must not be flattened into the map workspace')
     await context.close()
   }
@@ -291,7 +294,9 @@ try {
     const { context, page } = await reviewedPage(browser, 'super_admin', '/configuration', { width: 1440, height: 900 })
     const configurationTabs = page.getByRole('tablist', { name: '配置工作区' })
     await configurationTabs.waitFor()
-    assert.deepEqual(await configurationTabs.getByRole('tab').allTextContents(), ['配置草稿', '设备下发', '版本记录', '支付与定价'])
+    for (const label of ['配置草稿', '设备下发', '版本记录', '支付与定价']) {
+      assert.equal(await configurationTabs.getByRole('tab', { name: new RegExp(`^${label}`) }).count(), 1)
+    }
     await page.getByLabel('切换当前运营商').selectOption('operator-1')
     await page.getByText('初始配置').waitFor()
     await page.screenshot({ path: join(outputDir, 'configuration-tabs.png'), fullPage: true })

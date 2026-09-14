@@ -374,9 +374,19 @@ func ListTenants(c *gin.Context) {
 		StationCount int64 `json:"station_count"`
 	}
 
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	baseQuery := database.DB.Model(&models.Tenant{})
+	var total int64
+	if err := baseQuery.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count tenants"})
+		return
+	}
+
 	var results []TenantWithCount
-	err := database.DB.Model(&models.Tenant{}).
+	err := baseQuery.
 		Select("tenants.*, (SELECT COUNT(*) FROM users WHERE users.tenant_id = tenants.id AND users.deleted_at IS NULL AND users.role <> ?) as user_count, (SELECT COUNT(*) FROM stations WHERE stations.tenant_id = tenants.id AND stations.deleted_at IS NULL) as station_count", "super_admin").
+		Order("tenants.created_at ASC").Order("tenants.id ASC").
+		Offset((page - 1) * pageSize).Limit(pageSize).
 		Scan(&results).Error
 
 	if err != nil {
@@ -384,7 +394,7 @@ func ListTenants(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"tenants": results, "operators": results})
+	c.JSON(http.StatusOK, gin.H{"tenants": results, "operators": results, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // DeleteTenant soft-deletes an empty tenant. Existing business data must be

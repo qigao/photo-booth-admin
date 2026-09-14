@@ -826,8 +826,9 @@ func TestListTenantsExcludesSoftDeletedUsersFromCounts(t *testing.T) {
 		TenantID: tenantID,
 	}).Error)
 	assert.NoError(t, database.DB.Delete(&models.User{}, "id = ?", "regular-user-id").Error)
+	assert.NoError(t, database.DB.Create(&models.Tenant{ID: "second-tenant", Slug: "second-tenant", Name: "Second tenant"}).Error)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/tenants", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/tenants?page=1&page_size=1", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -837,8 +838,17 @@ func TestListTenantsExcludesSoftDeletedUsersFromCounts(t *testing.T) {
 			ID        string `json:"id"`
 			UserCount int64  `json:"user_count"`
 		} `json:"tenants"`
+		Total    int64 `json:"total"`
+		Page     int   `json:"page"`
+		PageSize int   `json:"page_size"`
+		Pages    int   `json:"pages"`
 	}
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Len(t, resp.Tenants, 1)
+	assert.GreaterOrEqual(t, resp.Total, int64(2))
+	assert.Equal(t, 1, resp.Page)
+	assert.Equal(t, 1, resp.PageSize)
+	assert.GreaterOrEqual(t, resp.Pages, 2)
 	for _, tenant := range resp.Tenants {
 		if tenant.ID == tenantID {
 			assert.EqualValues(t, 1, tenant.UserCount)

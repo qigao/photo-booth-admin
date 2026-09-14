@@ -43,7 +43,7 @@ export type SettlementEntry = { id: string; order_id: string; evidence_id: strin
 export type SettlementPayment = { direction: string; request_key: string; reference: string; reason: string; actor_id: string; at: string; amount_minor: number; currency: string; received_at: string; verified_by?: string; verified_at?: string; verification_reason?: string; rejected_by?: string; rejected_at?: string; rejection_reason?: string }
 export type SettlementBill = { id: string; operator_id: string; location_id: string; currency: string; source: 'channel' | 'simulation'; from: string; to: string; request_key: string; status: SettlementStatus; creator_id: string; reviewer_id?: string; reviewed_at?: string; created_at: string; entries: SettlementEntry[]; totals: SettlementTotals; payment?: SettlementPayment | null }
 export type SettlementCase = { id: string; location_id: string; order_id: string; source: string; currency: string; type: string; description: string; status: 'open' | 'submitted' | 'resolved'; opened_by: string; resolved_by?: string; created_at: string }
-export type SettlementsResponse = { bills: SettlementBill[]; total: number; page: number; page_size: number; cases: SettlementCase[] }
+export type SettlementsResponse = { bills: SettlementBill[]; total: number; page: number; page_size: number; cases: SettlementCase[]; cases_total: number; cases_page: number; cases_page_size: number }
 
 export type SettlementQuery = {
   page: number
@@ -83,10 +83,10 @@ export function createSettlementQuery(params: SettlementQuery): string {
 }
 
 export function normalizeSettlement(value: unknown): SettlementsResponse {
-  if (!isRecord(value)) return { bills: [], total: 0, page: 1, page_size: 20, cases: [] }
+  if (!isRecord(value)) return { bills: [], total: 0, page: 1, page_size: 20, cases: [], cases_total: 0, cases_page: 1, cases_page_size: 20 }
   const bills = Array.isArray(value.bills) ? value.bills.flatMap(normalizeSettlementBill) : []
   const cases = Array.isArray(value.cases) ? value.cases.flatMap(item => isRecord(item) && text(item.id) ? [{ id: text(item.id), location_id: text(item.location_id), order_id: text(item.order_id), source: text(item.source), currency: text(item.currency), type: text(item.type), description: text(item.description), status: (text(item.status) || 'open') as SettlementCase['status'], opened_by: text(item.opened_by), resolved_by: text(item.resolved_by), created_at: text(item.created_at) }] : []) : []
-  return { bills, total: Math.max(0, Math.trunc(number(value.total))), page: Math.max(1, Math.trunc(number(value.page)) || 1), page_size: Math.max(1, Math.trunc(number(value.page_size)) || 20), cases }
+  return { bills, total: Math.max(0, Math.trunc(number(value.total))), page: Math.max(1, Math.trunc(number(value.page)) || 1), page_size: Math.max(1, Math.trunc(number(value.page_size)) || 20), cases, cases_total: Math.max(0, Math.trunc(number(value.cases_total)) || cases.length), cases_page: Math.max(1, Math.trunc(number(value.cases_page)) || 1), cases_page_size: Math.max(1, Math.trunc(number(value.cases_page_size)) || 20) }
 }
 
 function settlementTotals(value: unknown): SettlementTotals {

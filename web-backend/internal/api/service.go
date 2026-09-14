@@ -126,6 +126,9 @@ func listServiceRecords(c *gin.Context, detail bool) error {
 	if pathID := strings.TrimSpace(c.Param("id")); pathID != "" {
 		deviceFilter = pathID
 	}
+	devicesPage, devicesPageSize := boundedNamedPageQuery(c, "devices", 20, 100)
+	requestsPage, requestsPageSize := boundedNamedPageQuery(c, "requests", 20, 100)
+	requestEventsPage, requestEventsPageSize := boundedNamedPageQuery(c, "request_events", 20, 100)
 	var stations []models.Station
 	query := operationTenantQuery(c, database.DB.Model(&models.Station{})).Where("deleted_at IS NULL")
 	if deviceFilter != "" {
@@ -179,13 +182,22 @@ func listServiceRecords(c *gin.Context, detail bool) error {
 	if deviceFilter != "" {
 		requestQuery = requestQuery.Where("device_id = ?", deviceFilter)
 	}
-	if err := requestQuery.Find(&serviceRequests).Error; err != nil {
+	var requestsTotal int64
+	if err := requestQuery.Count(&requestsTotal).Error; err != nil {
+		return err
+	}
+	if err := requestQuery.Offset((requestsPage - 1) * requestsPageSize).Limit(requestsPageSize).Find(&serviceRequests).Error; err != nil {
 		return err
 	}
 	requests := make([]gin.H, 0, len(serviceRequests))
 	for _, request := range serviceRequests {
+		eventsQuery := database.DB.Model(&models.ServiceRequestEvent{}).Where("request_id = ?", request.ID)
+		var eventsTotal int64
+		if err := eventsQuery.Count(&eventsTotal).Error; err != nil {
+			return err
+		}
 		var events []models.ServiceRequestEvent
-		if err := database.DB.Where("request_id = ?", request.ID).Order("created_at ASC").Find(&events).Error; err != nil {
+		if err := eventsQuery.Order("created_at DESC, id DESC").Offset((requestEventsPage - 1) * requestEventsPageSize).Limit(requestEventsPageSize).Find(&events).Error; err != nil {
 			return err
 		}
 		deviceID := ""
@@ -196,15 +208,24 @@ func listServiceRecords(c *gin.Context, detail bool) error {
 		if err != nil {
 			return err
 		}
-		requests = append(requests, gin.H{"id": request.ID, "tenant_id": request.TenantID, "location_id": request.LocationID, "device_id": request.DeviceID, "custody_id": request.CustodyID, "model": request.Model, "source": request.Source, "paper": request.Paper, "ribbon": request.Ribbon, "reason": request.Reason, "status": request.Status, "revision": request.Revision, "created_at": request.CreatedAt, "updated_at": request.UpdatedAt, "history": events, "ticket_links": links, "ticket_candidates": candidates})
+		requests = append(requests, gin.H{"id": request.ID, "tenant_id": request.TenantID, "location_id": request.LocationID, "device_id": request.DeviceID, "custody_id": request.CustodyID, "model": request.Model, "source": request.Source, "paper": request.Paper, "ribbon": request.Ribbon, "reason": request.Reason, "status": request.Status, "revision": request.Revision, "created_at": request.CreatedAt, "updated_at": request.UpdatedAt, "history": events, "history_pagination": gin.H{"total": eventsTotal, "page": requestEventsPage, "page_size": requestEventsPageSize, "pages": paginationPages(eventsTotal, requestEventsPageSize)}, "ticket_links": links, "ticket_candidates": candidates})
 	}
 	if detail {
 		if detailStation != nil {
-			return writeServiceDevice(c, *detailStation, source, detailDevice, locationsByID, requests)
+			return writeServiceDevice(c, *detailStation, source, detailDevice, locationsByID, requests, requestsTotal, requestsPage, requestsPageSize)
 		}
 		return gorm.ErrRecordNotFound
 	}
-	c.JSON(http.StatusOK, gin.H{"source": source, "locations": orderedServiceLocations(locationsByID), "devices": devices, "device_total": len(devices), "requests": requests, "total": len(requests), "page": 1, "page_size": 50})
+	deviceTotal := len(devices)
+	deviceStart := (devicesPage - 1) * devicesPageSize
+	if deviceStart > deviceTotal {
+		deviceStart = deviceTotal
+	}
+	deviceEnd := deviceStart + devicesPageSize
+	if deviceEnd > deviceTotal {
+		deviceEnd = deviceTotal
+	}
+	c.JSON(http.StatusOK, gin.H{"source": source, "locations": orderedServiceLocations(locationsByID), "devices": devices[deviceStart:deviceEnd], "device_total": deviceTotal, "requests": requests, "total": requestsTotal, "page": requestsPage, "page_size": requestsPageSize, "pagination": gin.H{"devices": gin.H{"total": deviceTotal, "page": devicesPage, "page_size": devicesPageSize, "pages": paginationPages(int64(deviceTotal), devicesPageSize)}, "requests": gin.H{"total": requestsTotal, "page": requestsPage, "page_size": requestsPageSize, "pages": paginationPages(requestsTotal, requestsPageSize)}}})
 	return nil
 }
 
@@ -218,7 +239,7 @@ func orderedServiceLocations(values map[string]gin.H) []gin.H {
 	return locations
 }
 
-func writeServiceDevice(c *gin.Context, station models.Station, source string, device gin.H, locations map[string]gin.H, requests []gin.H) error {
+func writeServiceDevice(c *gin.Context, station models.Station, source string, device gin.H, locations map[string]gin.H, requests []gin.H, requestsTotal int64, requestsPage, requestsPageSize int) error {
 	custody, err := currentServiceCustody(station)
 	if err != nil {
 		return err
@@ -226,7 +247,12 @@ func writeServiceDevice(c *gin.Context, station models.Station, source string, d
 	var history []models.ServiceWarranty
 	historyQuery := database.DB.Where("tenant_id = ? AND device_id = ? AND source = ?", station.TenantID, station.ID, source)
 	historyQuery = serviceWarrantyScope(historyQuery, custody.ID)
-	if err := historyQuery.Order("revision DESC").Find(&history).Error; err != nil {
+	warrantyPage, warrantyPageSize := boundedNamedPageQuery(c, "warranty", 20, 100)
+	var warrantyTotal int64
+	if err := historyQuery.Model(&models.ServiceWarranty{}).Count(&warrantyTotal).Error; err != nil {
+		return err
+	}
+	if err := historyQuery.Order("revision DESC").Offset((warrantyPage - 1) * warrantyPageSize).Limit(warrantyPageSize).Find(&history).Error; err != nil {
 		return err
 	}
 	locationID, _ := serviceLocation(station)
@@ -235,7 +261,7 @@ func writeServiceDevice(c *gin.Context, station models.Station, source string, d
 		return err
 	}
 	device["custody_id"], device["ticket_links"], device["ticket_candidates"] = custody.ID, links, candidates
-	c.JSON(http.StatusOK, gin.H{"source": source, "locations": orderedServiceLocations(locations), "device": device, "devices": []gin.H{device}, "device_total": 1, "warranty_history": history, "warranty_total": len(history), "requests": requests, "total": len(requests), "page": 1, "page_size": 50})
+	c.JSON(http.StatusOK, gin.H{"source": source, "locations": orderedServiceLocations(locations), "device": device, "devices": []gin.H{device}, "device_total": 1, "warranty_history": history, "warranty_total": warrantyTotal, "requests": requests, "total": requestsTotal, "page": requestsPage, "page_size": requestsPageSize, "pagination": gin.H{"warranty": gin.H{"total": warrantyTotal, "page": warrantyPage, "page_size": warrantyPageSize, "pages": paginationPages(warrantyTotal, warrantyPageSize)}, "requests": gin.H{"total": requestsTotal, "page": requestsPage, "page_size": requestsPageSize, "pages": paginationPages(requestsTotal, requestsPageSize)}}})
 	return nil
 }
 

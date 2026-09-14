@@ -238,26 +238,27 @@ func ListConfiguration(c *gin.Context) {
 	var versions []models.ConfigurationVersion
 	var bindings []models.ConfigurationBinding
 	var deployments []models.ConfigurationDeployment
-	if err := query.Session(&gorm.Session{}).Where("source = ?", source).Order("updated_at DESC").Find(&drafts).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration drafts"})
-		return
-	}
-	if err := query.Session(&gorm.Session{}).Where("source = ?", source).Order("created_at DESC").Find(&versions).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration versions"})
-		return
-	}
-	if err := query.Session(&gorm.Session{}).Where("source = ?", source).Order("updated_at DESC").Find(&bindings).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration bindings"})
-		return
-	}
-	if err := query.Session(&gorm.Session{}).Where("source = ?", source).Order("created_at DESC").Find(&deployments).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration deployments"})
-		return
-	}
-	stationQuery := query.Session(&gorm.Session{}).Model(&models.Station{}).Where("deleted_at IS NULL")
 	var stations []models.Station
-	if err := stationQuery.Order("name ASC").Find(&stations).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration devices"})
+	pagination := gin.H{}
+	load := func(name string, scoped *gorm.DB, order string, destination interface{}, defaultSize int) bool {
+		page, pageSize := boundedNamedPageQuery(c, name, defaultSize, 100)
+		var total int64
+		if err := scoped.Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count configuration " + name})
+			return false
+		}
+		if err := scoped.Order(order).Offset((page - 1) * pageSize).Limit(pageSize).Find(destination).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load configuration " + name})
+			return false
+		}
+		pagination[name] = gin.H{"total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)}
+		return true
+	}
+	if !load("drafts", query.Session(&gorm.Session{}).Model(&models.ConfigurationDraft{}).Where("source = ?", source), "updated_at DESC, id DESC", &drafts, 20) ||
+		!load("versions", query.Session(&gorm.Session{}).Model(&models.ConfigurationVersion{}).Where("source = ?", source), "created_at DESC, id DESC", &versions, 20) ||
+		!load("bindings", query.Session(&gorm.Session{}).Model(&models.ConfigurationBinding{}).Where("source = ?", source), "updated_at DESC, id DESC", &bindings, 20) ||
+		!load("deployments", query.Session(&gorm.Session{}).Model(&models.ConfigurationDeployment{}).Where("source = ?", source), "created_at DESC, id DESC", &deployments, 20) ||
+		!load("devices", query.Session(&gorm.Session{}).Model(&models.Station{}).Where("deleted_at IS NULL"), "name ASC, id ASC", &stations, 100) {
 		return
 	}
 	serializedDrafts := make([]map[string]interface{}, 0, len(drafts))
@@ -272,7 +273,7 @@ func ListConfiguration(c *gin.Context) {
 	for _, binding := range bindings {
 		serializedBindings = append(serializedBindings, configurationBindingJSON(binding))
 	}
-	c.JSON(http.StatusOK, gin.H{"source": source, "drafts": serializedDrafts, "versions": serializedVersions, "bindings": serializedBindings, "deployments": deployments, "devices": stations})
+	c.JSON(http.StatusOK, gin.H{"source": source, "drafts": serializedDrafts, "versions": serializedVersions, "bindings": serializedBindings, "deployments": deployments, "devices": stations, "pagination": pagination})
 }
 
 func PreviewConfigurationDraft(c *gin.Context) {
@@ -309,7 +310,21 @@ func PreviewConfigurationDraft(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to calculate configuration impact"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"draft": configurationDraftJSON(draft), "expected_version_id": nullIfEmpty(current.VersionID), "before": before, "after": json.RawMessage(draft.Config), "devices": stations})
+	devicesPage, devicesPageSize := boundedNamedPageQuery(c, "devices", 20, 100)
+	devicesTotal := int64(len(stations))
+	start := (devicesPage - 1) * devicesPageSize
+	if start > len(stations) {
+		start = len(stations)
+	}
+	end := start + devicesPageSize
+	if end > len(stations) {
+		end = len(stations)
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"draft": configurationDraftJSON(draft), "expected_version_id": nullIfEmpty(current.VersionID), "before": before, "after": json.RawMessage(draft.Config),
+		"devices":            stations[start:end],
+		"devices_pagination": gin.H{"total": devicesTotal, "page": devicesPage, "page_size": devicesPageSize, "pages": paginationPages(devicesTotal, devicesPageSize)},
+	})
 }
 
 func PublishConfigurationDraft(c *gin.Context) {

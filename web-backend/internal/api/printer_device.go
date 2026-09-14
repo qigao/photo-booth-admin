@@ -133,8 +133,15 @@ func ListPrinterDevices(c *gin.Context) {
 		return
 	}
 
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	query := scopedPrinterDevices(c)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count printer devices"})
+		return
+	}
 	var devices []models.PrinterDevice
-	if err := scopedPrinterDevices(c).Order("is_default DESC, created_at DESC").Find(&devices).Error; err != nil {
+	if err := query.Order("is_default DESC, created_at DESC, id DESC").Offset((page - 1) * pageSize).Limit(pageSize).Find(&devices).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch printer devices"})
 		return
 	}
@@ -144,7 +151,7 @@ func ListPrinterDevices(c *gin.Context) {
 	}
 	sanitizePrinterDevicesMQTT(devices)
 
-	c.JSON(http.StatusOK, gin.H{"devices": devices})
+	c.JSON(http.StatusOK, gin.H{"devices": devices, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 func CreatePrinterDevice(c *gin.Context) {

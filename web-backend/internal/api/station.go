@@ -448,7 +448,7 @@ func ListStations(c *gin.Context) {
 	}
 
 	scope := stationScopeFromRequest(c)
-	db := stationScopeDB(c, scope)
+	db := stationScopeDB(c, scope).Model(&models.Station{})
 	var recentSalesCutoff *time.Time
 	if rawMinutes := strings.TrimSpace(c.Query("recent_sales_minutes")); rawMinutes != "" {
 		minutes, err := strconv.Atoi(rawMinutes)
@@ -466,8 +466,14 @@ func ListStations(c *gin.Context) {
 			Where("payments.confirmed_at IS NOT NULL AND payments.confirmed_at >= ?", cutoff)
 		db = db.Where("stations.id IN (?)", recentDeviceIDs)
 	}
+	page, pageSize := boundedPageQuery(c, 20, 100)
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count stations"})
+		return
+	}
 	var stations []models.Station
-	if err := db.Order("created_at desc").Find(&stations).Error; err != nil {
+	if err := db.Order("stations.created_at desc").Order("stations.id desc").Offset((page - 1) * pageSize).Limit(pageSize).Find(&stations).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch stations"})
 		return
 	}
@@ -501,7 +507,7 @@ func ListStations(c *gin.Context) {
 		}
 		items = append(items, item)
 	}
-	c.JSON(http.StatusOK, gin.H{"stations": items})
+	c.JSON(http.StatusOK, gin.H{"stations": items, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // GetStation returns one station belonging to the current scope.

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	stdimage "image"
 	"image/color"
 	"image/png"
@@ -366,6 +367,55 @@ func TestRegisterUploadedObjectCreatesGalleryImage(t *testing.T) {
 	assert.NoError(t, json.Unmarshal(listW.Body.Bytes(), &listResp))
 	assert.Len(t, listResp.Images, 1)
 	assert.Equal(t, storageKey, listResp.Images[0].StorageKey)
+}
+
+func TestGalleryListsApplyAuthorizedBackendPagination(t *testing.T) {
+	r, h := setupTestRouter()
+	r.GET("/api/images", h.ListImages)
+	r.GET("/api/albums", h.ListAlbums)
+	userID := "test-user"
+	for index := 1; index <= 23; index++ {
+		image := models.Image{ID: fmt.Sprintf("page-image-%02d", index), UserID: userID, TenantID: "test-tenant", URL: fmt.Sprintf("https://example.test/%02d.jpg", index)}
+		assert.NoError(t, database.DB.Create(&image).Error)
+	}
+	for index := 1; index <= 12; index++ {
+		album := models.Album{ID: fmt.Sprintf("page-album-%02d", index), Name: fmt.Sprintf("Album %02d", index), UserID: &userID, TenantID: "test-tenant"}
+		assert.NoError(t, database.DB.Create(&album).Error)
+	}
+
+	imageResponse := httptest.NewRecorder()
+	r.ServeHTTP(imageResponse, httptest.NewRequest(http.MethodGet, "/api/images?page=2&page_size=10", nil))
+	assert.Equal(t, http.StatusOK, imageResponse.Code)
+	var imageBody struct {
+		Images   []models.Image `json:"images"`
+		Total    int64          `json:"total"`
+		Page     int            `json:"page"`
+		PageSize int            `json:"page_size"`
+		Pages    int            `json:"pages"`
+	}
+	assert.NoError(t, json.Unmarshal(imageResponse.Body.Bytes(), &imageBody))
+	assert.Len(t, imageBody.Images, 10)
+	assert.Equal(t, int64(23), imageBody.Total)
+	assert.Equal(t, 2, imageBody.Page)
+	assert.Equal(t, 10, imageBody.PageSize)
+	assert.Equal(t, 3, imageBody.Pages)
+
+	albumResponse := httptest.NewRecorder()
+	r.ServeHTTP(albumResponse, httptest.NewRequest(http.MethodGet, "/api/albums?page=2&page_size=10", nil))
+	assert.Equal(t, http.StatusOK, albumResponse.Code)
+	var albumBody struct {
+		Albums   []models.Album `json:"albums"`
+		Total    int64          `json:"total"`
+		Page     int            `json:"page"`
+		PageSize int            `json:"page_size"`
+		Pages    int            `json:"pages"`
+	}
+	assert.NoError(t, json.Unmarshal(albumResponse.Body.Bytes(), &albumBody))
+	assert.Len(t, albumBody.Albums, 2)
+	assert.Equal(t, int64(12), albumBody.Total)
+	assert.Equal(t, 2, albumBody.Page)
+	assert.Equal(t, 10, albumBody.PageSize)
+	assert.Equal(t, 2, albumBody.Pages)
 }
 
 func TestRegisterUploadedObjectRejectsForeignTenantKey(t *testing.T) {

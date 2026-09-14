@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { normalizeOperatorsResponse, type Operator } from './operators'
 import { normalizeUsersResponse, createUserPayload, usernameFromStoredIdentifier, userRole, type ManagedUser, type UserForm } from './users'
+import { Pagination } from './PaginationControl'
+import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { useModalDialog } from './useModalDialog'
 
 type UsersPageProps = {
@@ -26,6 +28,9 @@ function emptyForm(): UserForm {
 export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: UsersPageProps) {
   const [users, setUsers] = useState<ManagedUser[]>([])
   const [operators, setOperators] = useState<Operator[]>([])
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState(false)
@@ -46,11 +51,13 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
     setError('')
     try {
       const [usersResponse, operatorsResponse] = await Promise.all([
-        client.get<unknown>(isPlatformAdmin ? '/api/v1/auth/all-users' : '/api/v1/auth/users'),
-        isPlatformAdmin ? client.get<unknown>('/api/v1/operator/distributors') : Promise.resolve(null),
+        client.get<unknown>(paginatedPath(isPlatformAdmin ? '/api/v1/auth/all-users' : '/api/v1/auth/users', page, pageSize)),
+        isPlatformAdmin ? collectAllPages((operatorPage, size) => client.get<unknown>(paginatedPath('/api/v1/operator/distributors', operatorPage, size)), normalizeOperatorsResponse) : Promise.resolve(null),
       ])
-      setUsers(normalizeUsersResponse(usersResponse))
-      if (operatorsResponse) setOperators(normalizeOperatorsResponse(operatorsResponse))
+      const values = normalizeUsersResponse(usersResponse)
+      setUsers(values)
+      setTotal(paginationMeta(usersResponse, values.length).total)
+      if (operatorsResponse) setOperators(operatorsResponse)
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : '成员列表暂不可用，请稍后重试')
     } finally {
@@ -58,7 +65,7 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
     }
   }
 
-  useEffect(() => { void loadUsers() }, [canRead, client, isPlatformAdmin])
+  useEffect(() => { void loadUsers() }, [canRead, client, isPlatformAdmin, page, pageSize])
 
   const openCreate = () => {
     setForm(emptyForm())
@@ -104,6 +111,7 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
     {loading ? <div className="user-list" aria-label="正在加载成员列表">{Array.from({ length: 4 }, (_, index) => <div className="user-card skeleton" key={index} />)}</div>
       : users.length === 0 ? <p className="empty-state">当前没有可显示的成员。</p>
         : <div className="user-table-wrap"><table className="user-table"><caption>成员账号列表</caption><thead><tr><th scope="col">用户名</th><th scope="col">角色</th>{isPlatformAdmin && <th scope="col">运营商</th>}<th scope="col">联系人</th><th scope="col">创建时间</th></tr></thead><tbody>{users.map(user => <tr key={user.id}><td><strong>{user.username}</strong><small>{user.id}</small></td><td>{canManage && roleOptions.some(role => role.value === user.role) ? <button type="button" className="secondary-button" aria-label={`修改 ${user.username} 的角色`} onClick={event => { roleModal.rememberTrigger(event.currentTarget); setRoleDialog({ user, role: user.role }) }}>{roleOptions.find(role => role.value === user.role)?.label ?? userRole(user)}</button> : <span className="role-badge">{userRole(user)}</span>}</td>{isPlatformAdmin && <td>{operators.find(operator => operator.id === user.operator_id)?.name ?? user.operator_id ?? '未分配'}</td>}<td>{[user.contact_name, user.phone].filter(Boolean).join(' · ') || '未提供'}</td><td>{user.created_at ? new Date(user.created_at).toLocaleString() : '时间未知'}</td></tr>)}</tbody></table></div>}
+    <Pagination label="成员列表分页" page={page} pageSize={pageSize} total={total} loading={loading} onPageChange={setPage} onPageSizeChange={value => { setPage(1); setPageSize(value) }} />
 
     {dialog && <div className="dialog-backdrop" role="presentation"><dialog ref={createModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="user-dialog-title" aria-busy={saving}><div className="dialog-heading"><h3 id="user-dialog-title">创建成员</h3><button className="text-button" type="button" onClick={() => setDialog(false)} disabled={saving} aria-label="关闭成员表单">×</button></div><p>只需设置用户名和密码；系统内部会保留兼容字段，但不会要求邮箱。</p>{error && <p className="inline-error" role="alert">{error}</p>}<form className="settings-form compact-form" onSubmit={submit}>
       <label>用户名<input required maxLength={80} pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" autoComplete="username" value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))} /></label>
