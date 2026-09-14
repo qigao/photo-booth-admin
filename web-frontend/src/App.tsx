@@ -20,7 +20,7 @@ import { PrintSettingsPage } from './PrintSettingsPage'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import { nestedDeviceId, nestedOrderId, routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
-import { createStationCommand, normalizeStationsResponse, stationScopeQuery, stationStatus, type Station } from './stations'
+import { createStationCommand, normalizeStationsResponse, stationActivityRecords, stationScopeQuery, stationStatus, type Station } from './stations'
 import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedForRole, showsDeviceOverviewForRole } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
@@ -83,6 +83,7 @@ export function App() {
   const [overviewTab, setOverviewTab] = useState<'live' | 'business'>('live')
   const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
   const client = useMemo(() => createBrowserApiClient(apiBaseUrl), [])
+  const mapActivityRecords = useMemo(() => stationActivityRecords(mapStations ?? [], state.messages), [mapStations, state.messages])
 
   useEffect(() => {
     const handlePopState = () => {
@@ -312,7 +313,7 @@ export function App() {
 
       {route === 'platform' && <OperatorsPage client={client} canManage={user?.role === 'super_admin'} />}
 
-      {route === 'locations' && <LocationsPage client={client} canRead={stationRoles.has(user?.role ?? '')} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'locations' && <LocationsPage client={client} canRead={stationRoles.has(user?.role ?? '')} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} events={state.messages} />}
 
       {route === 'settings' && <SettingsPage client={client} canRead={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 
@@ -337,7 +338,7 @@ export function App() {
       {['dashboard', 'dealer'].includes(route) && <>
       <WorkspaceTabs id="overview-workspace" label="概览工作区" tabs={[{ id: 'live', label: '实时地图' }, { id: 'business', label: '经营分析' }]} active={overviewTab} onChange={setOverviewTab} />
       <WorkspaceTabPanel id="overview-workspace" tab="live" label="实时地图" active={overviewTab === 'live'}>
-      {mapStations && <section className="stations-panel overview-map-panel" aria-labelledby="overview-map-title"><div className="section-heading"><div><p className="eyebrow">LIVE FLEET MAP</p><h2 id="overview-map-title">位置地图</h2><p>地图展示全部设备，并读取每台设备由 MQTT 上报的最新状态消息。</p></div><span>{mapStations.length} 台</span></div>{mapStations.length === 0 ? <p className="empty-state">当前范围还没有设备。</p> : <><StationMap stations={mapStations} events={state.messages} canManage={false} onAddAt={() => undefined} onSelect={station => navigate(`/devices/${encodeURIComponent(station.id)}`)} /><ul className="map-device-status-list" aria-label="设备 MQTT 最新状态">{mapStations.slice((mapStatusPage - 1) * mapStatusPageSize, mapStatusPage * mapStatusPageSize).map(station => { const liveEvent = state.messages.filter(message => message.deviceId === station.id).at(-1); const status = stationStatus(station); const observedAt = liveEvent?.at ? new Date(liveEvent.at).toLocaleString() : station.mqttStatus?.observedAt ? new Date(station.mqttStatus.observedAt).toLocaleString() : '暂无上报'; return <li key={station.id}><span className={`status-badge ${status.tone}`}>{status.label}</span><span><strong>{station.name}</strong><small>{station.location || '未设置位置'} · {observedAt}</small></span><span className="mqtt-status-message">{liveEvent?.message || station.mqttStatus?.message || '暂无 MQTT 状态消息'}</span></li> })}</ul><Pagination label="设备 MQTT 状态分页" page={mapStatusPage} pageSize={mapStatusPageSize} total={mapStations.length} loading={loading} onPageChange={setMapStatusPage} onPageSizeChange={value => { setMapStatusPage(1); setMapStatusPageSize(value) }} /></>}</section>}
+      {mapStations && <section className="stations-panel overview-map-panel" aria-labelledby="overview-map-title"><div className="section-heading"><div><p className="eyebrow">LIVE FLEET MAP</p><h2 id="overview-map-title">位置地图</h2><p>地图展示全部设备，标记颜色优先采用每台设备由 MQTT 上报的最新状态。</p></div><span>{mapStations.length} 台</span></div>{mapStations.length === 0 ? <p className="empty-state">当前范围还没有设备。</p> : <><StationMap stations={mapStations} events={state.messages} canManage={false} onAddAt={() => undefined} onSelect={station => navigate(`/devices/${encodeURIComponent(station.id)}`)} /><section className="map-message-panel" aria-labelledby="latest-map-messages-title"><div className="section-heading compact-heading"><div><h3 id="latest-map-messages-title">最新消息记录</h3><p>每台设备显示最新一条 MQTT 状态，按上报时间排序。</p></div><span>{mapActivityRecords.length} 条</span></div><ul className="map-device-status-list">{mapActivityRecords.slice((mapStatusPage - 1) * mapStatusPageSize, mapStatusPage * mapStatusPageSize).map(record => <li key={record.id}><span className={`status-badge ${record.status.tone}`}>{record.status.label}</span><span><strong>{record.stationName}</strong><small>{record.location} · {record.observedAt ? new Date(record.observedAt).toLocaleString() : '暂无上报'}</small></span><span className="mqtt-status-message">{record.message}</span></li>)}</ul><Pagination label="最新 MQTT 消息分页" page={mapStatusPage} pageSize={mapStatusPageSize} total={mapActivityRecords.length} loading={loading} onPageChange={setMapStatusPage} onPageSizeChange={value => { setMapStatusPage(1); setMapStatusPageSize(value) }} /></section></>}</section>}
 
       {showsDeviceOverviewForRole(user?.role) && <section className="stations-panel" aria-labelledby="stations-title" aria-busy={loading}>
         <div className="section-heading"><div><p className="eyebrow">RECENT SALES</p><h2 id="stations-title">最近交易的机器</h2><p>仅显示最近 30 分钟内产生成功交易的机器及其成交金额、打印张数。</p></div><span>{recentSalesStations ? `${recentSalesTotal} 台` : '仅管理员'}</span></div>

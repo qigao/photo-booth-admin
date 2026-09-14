@@ -7,6 +7,7 @@ import { AuditPage } from '../src/AuditPage'
 import { ConfigurationPage } from '../src/ConfigurationPage'
 import { PhotoDeliveryPage } from '../src/PhotoDeliveryPage'
 import { SettingsPage } from '../src/SettingsPage'
+import { SettlementsPage } from '../src/SettlementsPage'
 
 const client = {
   get: async () => ({}),
@@ -15,7 +16,7 @@ const client = {
   patch: async () => ({}),
 }
 
-test('photo retention policy is launched as a task instead of filling the list page', () => {
+test('photo delivery does not expose retention policy controlled by object storage', () => {
   const markup = renderToStaticMarkup(createElement(PhotoDeliveryPage, {
     client: client as never,
     canRead: true,
@@ -23,8 +24,24 @@ test('photo retention policy is launched as a task instead of filling the list p
     isPlatformAdmin: false,
   }))
 
-  assert.match(markup, />编辑保留策略</)
-  assert.doesNotMatch(markup, /class="settings-form photo-retention-policy"/)
+  assert.doesNotMatch(markup, /保留策略|保留期限|挂起保护|清理照片/)
+  assert.doesNotMatch(markup, /photo-delivery\/policy|\/hold|\/cleanup/)
+})
+
+test('settlement bills and difference cases are separated into workspace tabs', () => {
+  const markup = renderToStaticMarkup(createElement(SettlementsPage, {
+    client: client as never,
+    canRead: true,
+    isPlatformAdmin: false,
+  }))
+
+  assert.match(markup, /role="tablist" aria-label="结算工作区"/)
+  assert.match(markup, />结算账单</)
+  assert.match(markup, />差异案件</)
+  assert.equal((markup.match(/role="tabpanel"/g) ?? []).length, 1)
+
+  const source = readFileSync(new URL('../src/SettlementsPage.tsx', import.meta.url), 'utf8')
+  assert.ok(source.indexOf('settlement-filters') < source.indexOf('<WorkspaceTabs'), 'shared settlement filters must remain visible above the tabs')
 })
 
 test('configuration separates drafts, deployments, versions and payments with workspace tabs', () => {
@@ -82,11 +99,12 @@ test('overview loads all map devices separately from devices with recent sales',
   assert.match(source, /mapStations/)
   assert.match(source, /recentSalesStations/)
   assert.match(source, /<StationMap stations=\{mapStations\} events=\{state\.messages\}/)
+  assert.match(source, /<LocationsPage[^>]*events=\{state\.messages\}/)
   assert.match(source, /label="实时地图"/)
   assert.match(source, /label="经营分析"/)
   assert.match(source, />最近交易的机器</)
   assert.match(source, /recentSales/)
-  assert.match(source, /mqttStatus/)
+  assert.match(source, /stationActivityRecords/)
 })
 
 test('platform operator scope is selected once in the global workspace switcher', () => {

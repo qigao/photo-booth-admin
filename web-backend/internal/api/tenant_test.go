@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -826,7 +827,9 @@ func TestListTenantsExcludesSoftDeletedUsersFromCounts(t *testing.T) {
 		TenantID: tenantID,
 	}).Error)
 	assert.NoError(t, database.DB.Delete(&models.User{}, "id = ?", "regular-user-id").Error)
-	assert.NoError(t, database.DB.Create(&models.Tenant{ID: "second-tenant", Slug: "second-tenant", Name: "Second tenant"}).Error)
+	var firstTenant models.Tenant
+	assert.NoError(t, database.DB.First(&firstTenant, "id = ?", tenantID).Error)
+	assert.NoError(t, database.DB.Create(&models.Tenant{ID: "second-tenant", Slug: "second-tenant", Name: "Second tenant", CreatedAt: firstTenant.CreatedAt.Add(time.Hour)}).Error)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/tenants?page=1&page_size=1", nil)
 	w := httptest.NewRecorder()
@@ -855,7 +858,7 @@ func TestListTenantsExcludesSoftDeletedUsersFromCounts(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("tenant %s not found in response", tenantID)
+	t.Fatalf("tenant %s not found in response: %+v", tenantID, resp.Tenants)
 }
 
 func TestDistributorManagementRejectsReservedTenantSlug(t *testing.T) {

@@ -494,6 +494,8 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .workspace-scope-switcher select { appearance: none; background: transparent; border: 0; color: inherit; cursor: pointer; font: inherit; font-weight: 700; max-width: 132px; min-height: 28px; padding: 0 18px 0 0; text-overflow: ellipsis; }
 .workspace-scope-switcher select:focus-visible { border-radius: 4px; outline: 2px solid currentColor; outline-offset: 2px; }
 .map-device-status-list { display: grid; gap: 8px; list-style: none; margin: 14px 0 0; padding: 0; }
+.map-message-panel { margin-block-start: 28px; }
+.compact-heading { align-items: end; }
 .map-device-status-list li { align-items: center; background: #f8f6f0; border: 1px solid #e4ddd1; border-radius: 10px; display: grid; gap: 12px; grid-template-columns: auto minmax(150px, .8fr) minmax(220px, 1.5fr); padding: 10px 12px; }
 .map-device-status-list strong, .map-device-status-list small { display: block; }
 .map-device-status-list small { color: #68706a; margin-top: 2px; }
