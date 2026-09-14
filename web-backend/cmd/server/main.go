@@ -20,6 +20,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
 	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
 	"github.com/besscroft/picimpact/backend/internal/services/image"
+	"github.com/besscroft/picimpact/backend/internal/services/messageretention"
 	"github.com/besscroft/picimpact/backend/internal/services/messaging"
 	"github.com/besscroft/picimpact/backend/internal/services/metrics"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
@@ -71,6 +72,31 @@ func initializeLocalStorage() storage.Storage {
 		log.Fatal("Failed to initialize local storage service:", err)
 	}
 	return storageSvc
+}
+
+func runMessageRetention(options messageretention.Options) {
+	prune := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		result, err := messageretention.PruneOnce(ctx, database.DB, time.Now().UTC(), options)
+		if err != nil {
+			log.Printf("Message retention sweep deferred: %v", err)
+			return
+		}
+		if result.Total() > 0 {
+			log.Printf(
+				"Message retention sweep removed %d rows (topic_traces=%d device_records=%d operation_notifications=%d notification_reads=%d)",
+				result.Total(), result.TopicTraces, result.DeviceRecords, result.OperationNotifications, result.NotificationReads,
+			)
+		}
+	}
+
+	prune()
+	ticker := time.NewTicker(options.SweepInterval)
+	defer ticker.Stop()
+	for range ticker.C {
+		prune()
+	}
 }
 
 // readStorageConfig remains a compatibility helper for local-only storage tests.
@@ -368,6 +394,11 @@ func main() {
 	if err := initializeApplicationData(appDSN); err != nil {
 		log.Fatal("Failed to initialize application database:", err)
 	}
+	retentionOptions, err := messageretention.LoadOptions(os.Getenv)
+	if err != nil {
+		log.Fatal("Invalid message retention configuration: ", err)
+	}
+	go runMessageRetention(retentionOptions)
 	storageSvc := initializeLocalStorage()
 
 	// Initialize Image service

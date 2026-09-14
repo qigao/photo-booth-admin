@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"github.com/eclipse/paho.mqtt.golang/packets"
@@ -58,6 +59,19 @@ func (t *controlledMQTTToken) Error() error          { return t.err }
 type controlledMQTTClient struct {
 	token mqtt.Token
 }
+
+type inboundMQTTMessage struct {
+	topic   string
+	payload []byte
+}
+
+func (m inboundMQTTMessage) Duplicate() bool   { return false }
+func (m inboundMQTTMessage) Qos() byte         { return 1 }
+func (m inboundMQTTMessage) Retained() bool    { return false }
+func (m inboundMQTTMessage) Topic() string     { return m.topic }
+func (m inboundMQTTMessage) MessageID() uint16 { return 1 }
+func (m inboundMQTTMessage) Payload() []byte   { return m.payload }
+func (m inboundMQTTMessage) Ack()              {}
 
 func (c *controlledMQTTClient) IsConnected() bool      { return true }
 func (c *controlledMQTTClient) IsConnectionOpen() bool { return true }
@@ -170,6 +184,32 @@ func TestValidateInboundMessageExpiryRejectsExpiredAndMalformedMessages(t *testi
 	require.ErrorContains(t, validateInboundMessageExpiry([]byte(`{"expires_at":"later"}`), now), "positive Unix timestamp")
 	require.NoError(t, validateInboundMessageExpiry([]byte(`{"expires_at":1001}`), now))
 	require.NoError(t, validateInboundMessageExpiry([]byte(`{"kind":"legacy"}`), now))
+}
+
+func TestMQTTMessageHandlerDoesNotPersistExpiredInboundTrace(t *testing.T) {
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.MQTTPrincipal{}, &models.DeviceTopicTrace{}))
+	require.NoError(t, db.Create(&models.Tenant{ID: "tenant-a", Slug: "tenant-a", Name: "Tenant A", RegionID: "beijing", GroupID: "great-wall"}).Error)
+	require.NoError(t, db.Create(&models.MQTTPrincipal{
+		ID: "client-a", TenantID: "tenant-a", OwnerType: models.MQTTPrincipalOwnerStation,
+		OwnerID: "station-a", Username: "station-a", Enabled: true,
+	}).Error)
+	previousDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = previousDB })
+
+	called := false
+	handler := mqttMessageHandler(func(string, []byte) { called = true })
+	handler(nil, inboundMQTTMessage{
+		topic:   "booth/service/client-a/camera/event",
+		payload: []byte(`{"schema":"picimpact.device.v2","kind":"event","expires_at":1}`),
+	})
+
+	require.False(t, called)
+	var traceCount int64
+	require.NoError(t, db.Model(&models.DeviceTopicTrace{}).Count(&traceCount).Error)
+	require.Zero(t, traceCount)
 }
 
 func TestPublishContextPropagatesContextToTraceDatabase(t *testing.T) {

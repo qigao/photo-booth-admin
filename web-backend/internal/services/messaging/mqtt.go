@@ -473,13 +473,13 @@ func mqttMessageHandler(handler func(string, []byte)) mqtt.MessageHandler {
 	return func(_ mqtt.Client, message mqtt.Message) {
 		payload := append([]byte(nil), message.Payload()...)
 		metrics.ObserveMQTTInbound()
-		if err := mqtttrace.RecordMessage(database.DB, message.Topic(), models.DeviceTopicTraceDirectionInbound, payload); err != nil {
-			observability.LogEvent("mqtt.trace_failed", map[string]any{"direction": "inbound", "topic": message.Topic(), "error": err.Error()})
-		}
 		if err := validateInboundMessageExpiry(payload, time.Now()); err != nil {
 			metrics.ObserveMQTTRejected()
 			observability.LogEvent("mqtt.message_rejected", map[string]any{"topic": message.Topic(), "error": err.Error()})
 			return
+		}
+		if err := mqtttrace.RecordMessage(database.DB, message.Topic(), models.DeviceTopicTraceDirectionInbound, payload); err != nil {
+			observability.LogEvent("mqtt.trace_failed", map[string]any{"direction": "inbound", "topic": message.Topic(), "error": err.Error()})
 		}
 		handler(message.Topic(), payload)
 	}
