@@ -23,6 +23,27 @@ test('realtime reducer drops events for another operator', () => {
   assert.deepEqual(state, initialRealtimeState)
 })
 
+test('operation notifications enter the bounded realtime stream only for the selected operator', () => {
+  const event = normalizeRealtimeEvent({
+    id: 'operation.notification:notification-a',
+    type: 'operation.notification',
+    operatorId: 'operator-a',
+    deviceId: 'device-a',
+    category: 'operations',
+    eventType: 'offline',
+    status: 'open',
+    message: '设备 A 出现离线告警',
+    at: 1_789_470_600_000,
+  })
+
+  assert.ok(event)
+  const visible = reduceRealtime(initialRealtimeState, event, 'operator-a')
+  assert.equal(visible.messages.length, 1)
+  assert.equal(visible.messages[0]?.type, 'operation.notification')
+  assert.equal(visible.messages[0]?.message, '设备 A 出现离线告警')
+  assert.deepEqual(reduceRealtime(initialRealtimeState, event, 'operator-b'), initialRealtimeState)
+})
+
 test('normalizes the Go websocket envelope and preserves nested device state', () => {
   const event = normalizeRealtimeEvent({
     type: 'device.runtime',

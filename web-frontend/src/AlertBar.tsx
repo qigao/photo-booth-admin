@@ -9,6 +9,7 @@ type AlertBarProps = {
   client: ApiClient
   canRead: boolean
   isPlatformAdmin: boolean
+  refreshVersion: number
   onNavigate: (path: string) => void
 }
 
@@ -21,7 +22,7 @@ function date(value: string): string {
   return value ? new Date(value).toLocaleString() : '时间未知'
 }
 
-export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: AlertBarProps) {
+export function AlertBar({ client, canRead, isPlatformAdmin, refreshVersion, onNavigate }: AlertBarProps) {
   const [data, setData] = useState<OperationsResponse>(emptyData)
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -54,7 +55,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
   useEffect(() => {
     const cancel = load()
     return typeof cancel === 'function' ? cancel : undefined
-  }, [canRead, client, isPlatformAdmin, operatorId, page])
+  }, [canRead, client, isPlatformAdmin, operatorId, page, refreshVersion])
 
   const markRead = async (notification: OperationNotification) => {
     if (notification.read_at) return

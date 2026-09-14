@@ -127,7 +127,7 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
 export function reduceRealtime(state: RealtimeState, event: RealtimeEvent, operatorId?: string): RealtimeState {
   if (!event.id || state.seen.includes(event.id)) return state
   if (operatorId && event.operatorId && event.operatorId !== operatorId) return state
-  if (event.type !== 'device.runtime' && event.type !== 'ack' && event.type !== 'client.error') return state
+  if (event.type !== 'device.runtime' && event.type !== 'operation.notification' && event.type !== 'ack' && event.type !== 'client.error') return state
 
   const message: RealtimeMessage = {
     id: event.id,
