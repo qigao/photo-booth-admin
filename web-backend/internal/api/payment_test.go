@@ -766,6 +766,35 @@ func TestCreateRefundRequestLeavesRefundPendingForIndependentReview(t *testing.T
 	assert.Error(t, database.DB.First(&outbox, "message_id = ?", "payment:payment-refund-request-1:refunded").Error)
 }
 
+func TestSuperAdminRefundRequestHonorsSelectedTenant(t *testing.T) {
+	r, handler, cleanup := setupPaymentTestRouter()
+	defer cleanup()
+	handler.paymentSvc = &stubPaymentService{}
+	r.POST("/api/payments/:id/refund-requests", func(c *gin.Context) {
+		c.Set("user_id", "super-1")
+		c.Set("user_role", "super_admin")
+		c.Set("tenant_id", "")
+		handler.CreateRefundRequest(c)
+	})
+	assert.NoError(t, database.DB.Create(&models.Payment{
+		ID: "payment-super-scope", TenantID: "tenant-b", Provider: "dummy", Status: "success", Amount: 10,
+	}).Error)
+
+	body := strings.NewReader(`{"amount":5,"reason":"Selected tenant refund"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/payments/payment-super-scope/refund-requests?tenant_id=tenant-a", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusForbidden, w.Code)
+
+	body = strings.NewReader(`{"amount":5,"reason":"Selected tenant refund"}`)
+	req = httptest.NewRequest(http.MethodPost, "/api/payments/payment-super-scope/refund-requests?tenant_id=tenant-b", body)
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusCreated, w.Code)
+}
+
 func TestCreateRefundRequestDoesNotCallGatewayBeforeReview(t *testing.T) {
 	r, handler, cleanup := setupPaymentTestRouter()
 	defer cleanup()
@@ -870,6 +899,39 @@ func TestReviewRefundRequestApprovesAndRefundsPayment(t *testing.T) {
 	assert.NoError(t, database.DB.First(&refundRequest, "id = ?", "refund-review-1").Error)
 	assert.Equal(t, "processed", refundRequest.Status)
 	assert.Equal(t, "admin-1", refundRequest.ApprovedBy)
+}
+
+func TestSuperAdminReviewRefundHonorsSelectedTenant(t *testing.T) {
+	r, handler, cleanup := setupPaymentTestRouter()
+	defer cleanup()
+	handler.paymentSvc = &stubPaymentService{}
+	r.POST("/api/payments/refund-requests/:id/review", func(c *gin.Context) {
+		c.Set("user_id", "super-1")
+		c.Set("user_role", "super_admin")
+		c.Set("tenant_id", "")
+		handler.ReviewRefundRequest(c)
+	})
+	assert.NoError(t, database.DB.Create(&models.Payment{
+		ID: "payment-review-super-scope", TenantID: "tenant-b", Provider: "dummy", Status: "success", Amount: 10,
+	}).Error)
+	assert.NoError(t, database.DB.Create(&models.PaymentRefundRequest{
+		ID: "refund-review-super-scope", PaymentID: "payment-review-super-scope", TenantID: "tenant-b", Provider: "dummy",
+		RequestedBy: "owner-1", Amount: 10, Reason: "Selected tenant review", Status: "pending",
+	}).Error)
+
+	body := strings.NewReader(`{"action":"approve","note":"Wrong scope"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/payments/refund-requests/refund-review-super-scope/review?tenant_id=tenant-a", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusForbidden, w.Code)
+
+	body = strings.NewReader(`{"action":"approve","note":"Selected tenant review"}`)
+	req = httptest.NewRequest(http.MethodPost, "/api/payments/refund-requests/refund-review-super-scope/review?tenant_id=tenant-b", body)
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
 }
 
 func TestReviewRefundRequestRejectsAccountantAccess(t *testing.T) {

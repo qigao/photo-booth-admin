@@ -1736,6 +1736,10 @@ func (h *PaymentHandler) ReviewRefundRequest(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 		return
 	}
+	if c.GetString("user_role") == "super_admin" && strings.TrimSpace(c.Query("tenant_id")) != "" && refundRequest.TenantID != strings.TrimSpace(c.Query("tenant_id")) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
 	if refundRequest.Status != "pending" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Refund request has already been processed"})
 		return
@@ -4080,6 +4084,12 @@ func authorizePaymentAccess(c *gin.Context, paymentRec *models.Payment) (*models
 	if role != "super_admin" && paymentRec.TenantID != tenantID {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 		return nil, false
+	}
+	if role == "super_admin" {
+		if selectedTenant := strings.TrimSpace(c.Query("tenant_id")); selectedTenant != "" && paymentRec.TenantID != selectedTenant {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+			return nil, false
+		}
 	}
 
 	if paymentRec.OrderID == "" {

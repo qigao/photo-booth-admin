@@ -122,7 +122,10 @@ func (h *PaymentHandler) CreateCompensationPrint(c *gin.Context) {
 	}
 
 	refundID := strings.TrimSpace(c.Param("id"))
-	tenantID := GetTenantID(c)
+	tenantID, ok := resolveScopedTenantID(c, c.Query("tenant_id"))
+	if !ok {
+		return
+	}
 	var refund models.PaymentRefundRequest
 	if err := database.DB.Where("id = ? AND tenant_id = ?", refundID, tenantID).First(&refund).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Refund request not found"})

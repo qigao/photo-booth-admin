@@ -407,7 +407,13 @@ func GetPrintOrder(c *gin.Context) {
 	}
 
 	var order models.PrintOrder
-	if err := database.DB.Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice").Preload("PrintFulfillments").First(&order, "id = ?", orderID).Error; err != nil {
+	orderQuery := database.DB
+	if userRole == "super_admin" {
+		if selectedTenant := strings.TrimSpace(c.Query("tenant_id")); selectedTenant != "" {
+			orderQuery = orderQuery.Where("tenant_id = ?", selectedTenant)
+		}
+	}
+	if err := orderQuery.Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice").Preload("PrintFulfillments").First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Order not found"})
 		return
 	}
@@ -471,7 +477,13 @@ func UpdatePrintOrderStatus(c *gin.Context) {
 	}
 
 	var order models.PrintOrder
-	if err := database.DB.First(&order, "id = ?", orderID).Error; err != nil {
+	orderQuery := database.DB
+	if isSuperAdmin {
+		if selectedTenant := strings.TrimSpace(c.Query("tenant_id")); selectedTenant != "" {
+			orderQuery = orderQuery.Where("tenant_id = ?", selectedTenant)
+		}
+	}
+	if err := orderQuery.First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Order not found"})
 		return
 	}
