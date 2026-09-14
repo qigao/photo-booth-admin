@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { createElement } from 'react'
+import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AuditPage } from '../src/AuditPage'
 import { ConfigurationPage } from '../src/ConfigurationPage'
@@ -108,7 +108,9 @@ test('overview loads all map devices separately from devices with recent sales',
 })
 
 test('platform operator scope is selected once in the global workspace switcher', () => {
-  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const app = ['App.tsx', 'SidebarAccountPanel.tsx']
+    .map(file => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'))
+    .join('\n')
   const pageSources = [
     'AlertBar.tsx', 'AnalyticsPage.tsx', 'ConfigurationPage.tsx', 'DealerOverviewPage.tsx', 'DevicesPage.tsx',
     'LocationsPage.tsx', 'OperationsPage.tsx', 'OrdersPage.tsx', 'PhotoDeliveryPage.tsx', 'ServicePage.tsx',
@@ -118,6 +120,39 @@ test('platform operator scope is selected once in the global workspace switcher'
   assert.match(app, /当前运营商/)
   assert.match(app, />全部运营商</)
   assert.doesNotMatch(pageSources, /查看运营商数据|请选择数据范围|选择数据范围/)
+})
+
+test('platform sidebar account footer groups operator scope with the signed-in user and logout', async () => {
+  const sidebarModule = await import('../src/SidebarAccountPanel').catch(() => ({} as Record<string, unknown>))
+  const SidebarAccountPanel = (sidebarModule as Record<string, unknown>).SidebarAccountPanel
+  if (typeof SidebarAccountPanel !== 'function') assert.fail('SidebarAccountPanel is not implemented')
+
+  const markup = renderToStaticMarkup(createElement(SidebarAccountPanel as ComponentType<{
+    apiBaseUrl: string
+    displayUsername: string
+    roleLabel: string
+    isPlatformAdmin: boolean
+    operators: Array<{ id: string; name: string }>
+    selectedOperatorId: string
+    operatorLoading: boolean
+    onOperatorChange: (operatorId: string) => void
+  }>, {
+    apiBaseUrl: '/gateway',
+    displayUsername: 'platform-admin',
+    roleLabel: '平台管理员',
+    isPlatformAdmin: true,
+    operators: [{ id: 'south', name: '华南' }],
+    selectedOperatorId: 'south',
+    operatorLoading: false,
+    onOperatorChange: () => undefined,
+  }))
+
+  assert.match(markup, /class="sidebar-scope-switcher"/)
+  assert.match(markup, /<select[^>]*aria-label="切换当前运营商"/)
+  assert.match(markup, />华南<\/option>/)
+  assert.doesNotMatch(markup, /平台治理工作区/)
+  assert.ok(markup.indexOf('sidebar-scope-switcher') < markup.indexOf('class="profile"'))
+  assert.ok(markup.indexOf('platform-admin') < markup.indexOf('退出登录'))
 })
 
 test('product UI does not expose implementation migration language', () => {

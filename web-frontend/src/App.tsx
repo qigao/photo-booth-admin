@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useReducer, useState } from 'react'
-import { BrowserLogoutForm } from './BrowserAuthForms'
 import { LoginPage } from './LoginPage'
 import { AnalyticsPage } from './AnalyticsPage'
 import { DealerOverviewPage } from './DealerOverviewPage'
@@ -38,6 +37,7 @@ import { Pagination } from './PaginationControl'
 import { normalizeOperatorsResponse, type Operator } from './operators'
 import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { OperatorScopeProvider } from './OperatorScopeContext'
+import { SidebarAccountPanel } from './SidebarAccountPanel'
 import { browserLoginError, createBrowserApiClient, loginPathFor, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
@@ -279,17 +279,16 @@ export function App() {
     <div className="admin-frame">
       <aside className={`sidebar${navigationOpen ? ' nav-open' : ''}`} aria-label="管理后台导航">
         <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></a>
-        {isPlatformAdmin ? <label className="workspace-switcher workspace-scope-switcher"><span className="workspace-icon" aria-hidden="true">F</span><span><small>当前运营商：</small><select aria-label="切换当前运营商" value={selectedOperatorId} onChange={event => changeOperatorScope(event.target.value)} disabled={operatorLoading}><option value="">全部运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></span><span className="workspace-tag">切换</span></label> : <button className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></button>}
+        {!isPlatformAdmin && <button className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></button>}
         <span className="nav-label">WORKSPACE</span>
         <nav id="admin-navigation" className="side-nav" aria-label="主导航">
           {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
         </nav>
-        <div className="sidebar-bottom"><div className="studio-note"><span className="note-star" aria-hidden="true">✳</span><h2>{isPlatformAdmin ? '平台治理工作区' : '运营商工作区'}</h2><p>{isPlatformAdmin ? '跨运营商查看与治理；选择运营商只改变数据范围。' : '设备、订单与服务任务集中处理。'}</p></div><div className="profile"><span className="studio-avatar">{(displayUsername.slice(0, 2) || 'FS').toUpperCase()}</span><div><strong>{displayUsername || '未登录'}</strong><small>{user?.role ? userRole({ role: user.role }) : '访客'}</small></div></div></div>
+        <SidebarAccountPanel apiBaseUrl={apiBaseUrl} displayUsername={displayUsername} roleLabel={user?.role ? userRole({ role: user.role }) : '访客'} isPlatformAdmin={isPlatformAdmin} operators={operators} selectedOperatorId={selectedOperatorId} operatorLoading={operatorLoading} onOperatorChange={changeOperatorScope} />
       </aside>
       <div className="content-frame">
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><span className="slash">/</span><strong>{currentNavigation?.label ?? '概览'}</strong></div>
-          <div className="topbar-actions">{user && <BrowserLogoutForm apiBaseUrl={apiBaseUrl} />}</div>
         </header>
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
