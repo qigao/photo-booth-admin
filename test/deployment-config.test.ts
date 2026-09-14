@@ -29,6 +29,7 @@ POSTGRES_DB=flowie_control
 POSTGRES_USER=flowie_control
 POSTGRES_PASSWORD=a-long-unique-postgres-password
 POSTGRES_PORT=5432
+PICIMPACT_DOMAIN=booth
 FLOWIE_SERVER_IMAGE=flowie-server:84e31d3-eu-live-20260904
 FLOWIE_DATA_DIR=/srv/frame-admin/flowie
 FLOWIE_CONTROL_HOSTNAME=flowie.frame.local
@@ -150,6 +151,26 @@ test('EU deployment config rejects invalid private service ports and weak Postgr
       assert.equal(error.code, 1)
       assert.match(error.stderr, /POSTGRES_PASSWORD/i)
       assert.doesNotMatch(error.stderr, /weak/)
+      return true
+    },
+  )
+})
+
+test('EU deployment config requires the Flowie control database identity and business domain', async () => {
+  await assert.rejects(
+    withEnv(validEnv.replace('POSTGRES_DB=flowie_control', 'POSTGRES_DB=other_database')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /POSTGRES_DB/i)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('PICIMPACT_DOMAIN=booth', 'PICIMPACT_DOMAIN=booth/dev')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /PICIMPACT_DOMAIN/i)
+      assert.doesNotMatch(error.stderr, /booth\/dev/)
       return true
     },
   )

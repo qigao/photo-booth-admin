@@ -28,8 +28,9 @@ addressable public API for miniapp and non-browser integrations.
    set a monitored `ACME_EMAIL`; then restrict the file to the deployment user.
 3. Set `FLOWIE_SERVER_IMAGE` to an immutable deployed image, set
    `FLOWIE_DATA_DIR` to the prepared absolute data directory, and populate the
-   Flowie/MQTT identities from the intended environment. Do not invent or reuse
-   credentials from another application.
+   Flowie/MQTT identities from the intended environment. Set
+   `PICIMPACT_DOMAIN` to the business domain provisioned in Flowie. Do not
+   invent or reuse credentials from another application.
 4. Confirm both DNS names already resolve to this host and that ports 80 and
    443 are unused.
 
