@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { legacyCapabilities } from '../src/legacyCapabilities'
-import { homePathForRole, legacyNavigation, legacyNavigationForRole, pathAllowedForRole } from '../src/legacyRoutes'
+import { homePathForRole, legacyNavigation, legacyNavigationForRole, pathAllowedForRole, showsDeviceOverviewForRole } from '../src/legacyRoutes'
 
 test('legacy admin capability inventory covers the new design surface', () => {
   const keys = new Set(legacyCapabilities.map(capability => capability.key))
@@ -72,4 +72,11 @@ test('direct routes use the same role boundary as navigation', () => {
   assert.equal(pathAllowedForRole('/', 'user'), false)
   assert.equal(pathAllowedForRole('/devices/device-1/data', 'admin'), true)
   assert.equal(pathAllowedForRole('/devices/device-1/data', 'user'), false)
+})
+
+test('dashboard only shows fleet panels to roles that can act on devices', () => {
+  assert.equal(showsDeviceOverviewForRole('admin'), true)
+  assert.equal(showsDeviceOverviewForRole('super_admin'), true)
+  assert.equal(showsDeviceOverviewForRole('accountant'), false)
+  assert.equal(showsDeviceOverviewForRole('user'), false)
 })

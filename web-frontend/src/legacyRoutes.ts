@@ -63,6 +63,10 @@ export function homePathForRole(role: string | undefined): '/' | '/bookings' {
   return role === 'user' || role === 'printer_store' ? '/bookings' : '/'
 }
 
+export function showsDeviceOverviewForRole(role: string | undefined): boolean {
+  return role === 'admin' || role === 'super_admin'
+}
+
 export function pathAllowedForRole(path: string, role: string | undefined): boolean {
   const pathname = path.split(/[?#]/, 1)[0] || '/'
   if (pathname === '/login' || pathname.startsWith('/login/')) return true
