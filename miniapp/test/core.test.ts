@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseScan, launchScan, providerFor, sessionAfterStatus, validOrigin } from '../src/core'
+import { parseScan, launchScan, previewBatch, providerFor, sessionAfterStatus, validOrigin } from '../src/core'
 const origin = 'https://photos.example.com', token = 'abcDEF0123456789_-'
 test('accepts only scoped supported customer paths', () => {
  assert.deepEqual(parseScan(`${origin}/customer/claim/${token}`, origin), {kind:'claim',token})
@@ -25,6 +25,12 @@ test('launch does not promote arbitrary raw token into account authorization', (
  assert.throws(()=>launchScan({scene:token},origin))
  assert.throws(()=>launchScan({kind:'admin',token},origin))
  assert.equal(parseScan(`${origin}/customer/link/${token}`,origin).kind,'link')
+})
+test('photo previews advance through bounded unloaded batches', () => {
+ assert.deepEqual(previewBatch([0,1,2,3], {}, 2), [0,1])
+ assert.deepEqual(previewBatch([0,1,2,3], {0:'url',1:'url'}, 2), [2,3])
+ assert.deepEqual(previewBatch([0,1,2,3], {0:'url',2:'url'}, 2), [1,3])
+ assert.deepEqual(previewBatch([0,1], {}, 0), [])
 })
 
 import { commitLogin } from '../src/core'

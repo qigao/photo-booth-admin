@@ -33,6 +33,10 @@ export function launchScan(query: Record<string, unknown>, origin: string): Scan
 export function sessionAfterStatus(token: string, status: number): string { return status === 401 ? '' : token }
 export function validOrigin(origin: string): boolean { return /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(origin) }
 
+export function previewBatch(indices: number[], loaded: Record<number, string>, size: number): number[] {
+ return size > 0 ? indices.filter(index => !loaded[index]).slice(0, size) : []
+}
+
 export function commitLogin(startingToken:string, incoming:unknown, read:()=>string, write:(token:string)=>void) {
  if(read()!==startingToken)throw new Error('登录账户已变化，请重新打开页面')
  if(typeof incoming!=='string'||!tokenPattern.test(incoming))throw new Error('登录响应无效，请联系运营方')
