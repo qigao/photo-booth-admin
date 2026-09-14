@@ -88,14 +88,14 @@ export function AlertBar({ client, canRead, isPlatformAdmin, onNavigate }: Alert
   if (!canRead) return null
 
   return <div className="alert-bar">
-    <button ref={alertModal.triggerRef} type="button" className="alert-bar-trigger" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); void load() }}>
+    <button ref={alertModal.triggerRef} type="button" className="status-dock-button alert-bar-trigger" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); void load() }}>
       <span className="alert-bar-icon" aria-hidden="true">!</span>
-      <span>告警提醒</span>
+      <span>告警通知</span>
       {data.unread_notifications > 0 && <span className="alert-bar-count" aria-label={`${data.unread_notifications} 条未读通知`}>{data.unread_notifications > 99 ? '99+' : data.unread_notifications}</span>}
     </button>
     {open && <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false) }}>
       <dialog ref={alertModal.dialogRef} className="inline-dialog alert-dialog" aria-modal="true" aria-labelledby="alert-dialog-title">
-        <div className="dialog-heading"><div><p className="eyebrow">ALERTS</p><h2 id="alert-dialog-title">告警提醒</h2></div><button type="button" className="text-button" autoFocus onClick={() => setOpen(false)} aria-label="关闭告警提醒">×</button></div>
+        <div className="dialog-heading"><div><p className="eyebrow">ALERTS</p><h2 id="alert-dialog-title">告警通知</h2></div><button type="button" className="text-button" autoFocus onClick={() => setOpen(false)} aria-label="关闭告警通知">×</button></div>
         {isPlatformAdmin && <label className="alert-scope" htmlFor="alert-operator">运营商<select id="alert-operator" value={operatorId} onChange={event => { setData(emptyData); setError(''); setOperatorId(event.target.value); setPage(1) }} disabled={loading || operators.length === 0}><option value="">选择运营商</option>{operators.map(operator => <option value={operator.id} key={operator.id}>{operator.name}</option>)}</select></label>}
         {error && <p className="inline-error" role="alert">{error}</p>}
         {isPlatformAdmin && !operatorId ? <p className="empty-state">请选择运营商后查看告警。</p> : null}

@@ -22,6 +22,12 @@ export type RealtimeState = {
 
 export const initialRealtimeState: RealtimeState = { messages: [], seen: [] }
 
+const exceptionPattern = /(?:失败|异常|错误|故障|离线|超时|不可用|failed|error|fault|offline|timeout|unavailable)/i
+
+export function isRealtimeException(message: Pick<RealtimeMessage, 'type' | 'message'>): boolean {
+  return exceptionPattern.test(message.message)
+}
+
 export function browserRealtimeUrl(baseUrl: string, token?: string | null): string {
   const endpoint = resolveApiUrl(baseUrl, '/api/v1/ws')
   const value = token?.trim()
@@ -86,7 +92,7 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
 export function reduceRealtime(state: RealtimeState, event: RealtimeEvent, operatorId?: string): RealtimeState {
   if (!event.id || state.seen.includes(event.id)) return state
   if (operatorId && event.operatorId && event.operatorId !== operatorId) return state
-  if (event.type !== 'device.runtime' && event.type !== 'ack') return state
+  if (event.type !== 'device.runtime' && event.type !== 'ack' && event.type !== 'client.error') return state
 
   const message: RealtimeMessage = {
     id: event.id,

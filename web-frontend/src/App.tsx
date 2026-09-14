@@ -32,6 +32,7 @@ import { SettlementsPage } from './SettlementsPage'
 import { ConfigurationPage } from './ConfigurationPage'
 import { AlertBar } from './AlertBar'
 import { AdminPageHeader } from './AdminPageHeader'
+import { StatusDock } from './StatusDock'
 import { browserLoginError, createBrowserApiClient, loginPathFor, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
@@ -96,7 +97,9 @@ export function App() {
           const normalized = normalizeRealtimeEvent(JSON.parse(event.data) as unknown)
           const operatorId = user?.operator_id ?? user?.tenant_id
           if (normalized && (!operatorId || !normalized.operatorId || normalized.operatorId === operatorId)) dispatch(normalized)
-        } catch { setError('实时消息格式无法识别') }
+        } catch {
+          dispatch({ id: `client.error:${event.timeStamp}`, type: 'client.error', message: '实时消息格式无法识别', at: Date.now() })
+        }
       }
       socket.onclose = () => { setConnected(false); if (!stopped) window.setTimeout(connect, 2000) }
       socket.onerror = () => socket?.close()
@@ -217,7 +220,7 @@ export function App() {
       <div className="content-frame">
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><span className="slash">/</span><strong>{currentNavigation?.label ?? '概览'}</strong></div>
-          <div className="topbar-actions">{user && <AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} onNavigate={navigate} />}<span className={connected ? 'connection online' : 'connection'}>{connected ? '实时已连接' : '实时连接中'}</span>{user && <BrowserLogoutForm apiBaseUrl={apiBaseUrl} />}</div>
+          <div className="topbar-actions">{user && <BrowserLogoutForm apiBaseUrl={apiBaseUrl} />}</div>
         </header>
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
@@ -280,11 +283,8 @@ export function App() {
 
       {!['login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
-      <details className="message-panel">
-        <summary><span className={`message-connection${connected ? ' online' : ''}`}><span className="status-dot" aria-hidden="true" />{connected ? '实时已连接' : '实时连接中'}</span><strong>实时消息</strong><span className="message-count" role="status">{state.messages.length} 条</span><span className="message-toggle" aria-hidden="true"><span className="message-toggle-closed">展开</span><span className="message-toggle-open">收起</span></span></summary>
-        <div className="message-panel-body">{state.messages.length === 0 ? <p className="empty-state">等待设备事件或命令确认。</p> : <ul className="message-list">{state.messages.slice().reverse().map(message => <li key={message.id}><span className="message-dot" aria-hidden="true" /><div><strong>{message.message}</strong><time dateTime={new Date(message.at).toISOString()}>{new Date(message.at).toLocaleString()}</time></div><small>{message.type}</small></li>)}</ul>}</div>
-      </details>
         </main>
+        {user && <StatusDock connected={connected} messages={state.messages}><AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} onNavigate={navigate} /></StatusDock>}
       </div>
     </div>
   </>

@@ -67,3 +67,26 @@ test('browser realtime uses the auth cookie when no bearer token is stored', asy
   assert.equal(makeUrl('wss://admin.example.test/gateway', null), 'wss://admin.example.test/gateway/v1/ws')
   assert.equal(makeUrl('wss://admin.example.test/gateway', 'session-token'), 'wss://admin.example.test/gateway/v1/ws?token=session-token')
 })
+
+test('classifies failed acknowledgements and fault-like device updates as realtime exceptions', async () => {
+  const realtimeModule = await import('../src/realtime')
+  const isRealtimeException = (realtimeModule as Record<string, unknown>).isRealtimeException
+  if (typeof isRealtimeException !== 'function') {
+    assert.fail('isRealtimeException is not implemented')
+  }
+
+  const classify = isRealtimeException as (message: { type: string; message: string }) => boolean
+  assert.equal(classify({ type: 'ack', message: '命令失败：设备离线' }), true)
+  assert.equal(classify({ type: 'device.runtime', message: '打印机故障，需要人工处理' }), true)
+  assert.equal(classify({ type: 'ack', message: '命令已确认' }), false)
+  assert.equal(classify({ type: 'device.runtime', message: '设备状态更新' }), false)
+})
+
+test('keeps client-side realtime parsing errors in the bounded exception stream', () => {
+  const state = reduceRealtime(initialRealtimeState, {
+    id: 'client-error-1', type: 'client.error', message: '实时消息格式无法识别', at: 20,
+  })
+
+  assert.equal(state.messages.length, 1)
+  assert.equal(state.messages[0]?.type, 'client.error')
+})
