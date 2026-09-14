@@ -307,6 +307,31 @@ func BroadcastDeviceRuntimeToRealtime(topic string, payload []byte) {
 	})
 }
 
+func broadcastOperationNotificationToRealtime(notification models.OperationNotification, alert models.OperationAlert) {
+	deviceName := strings.TrimSpace(alert.DeviceName)
+	if deviceName == "" {
+		deviceName = strings.TrimSpace(alert.DeviceID)
+	}
+	message := deviceName + " 出现" + strings.TrimSpace(alert.Kind) + "告警"
+	if reason := strings.TrimSpace(alert.Reason); reason != "" {
+		message += "：" + reason
+	}
+	defaultRealtimeHub.broadcastToTenant(notification.TenantID, gin.H{
+		"id":               "operation.notification:" + notification.ID,
+		"type":             "operation.notification",
+		"operatorId":       notification.TenantID,
+		"deviceId":         alert.DeviceID,
+		"locationId":       notification.LocationID,
+		"alertId":          notification.AlertID,
+		"notificationKind": notification.Kind,
+		"category":         "operations",
+		"eventType":        alert.Kind,
+		"status":           alert.Status,
+		"message":          message,
+		"at":               notification.CreatedAt.UnixMilli(),
+	})
+}
+
 func parseDeviceRuntimeTopicForRealtime(topic string) (struct {
 	TenantID string
 	DeviceID string

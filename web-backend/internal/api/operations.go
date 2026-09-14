@@ -108,7 +108,15 @@ func operationNotification(c *gin.Context, alert models.OperationAlert, kind, ke
 	if !database.DB.Migrator().HasTable(&models.OperationNotification{}) {
 		return nil
 	}
-	return database.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&models.OperationNotification{TenantID: alert.TenantID, LocationID: alert.LocationID, AlertID: alert.ID, Kind: kind, DedupeKey: alert.ID + ":" + key, CreatedAt: now}).Error
+	notification := models.OperationNotification{TenantID: alert.TenantID, LocationID: alert.LocationID, AlertID: alert.ID, Kind: kind, DedupeKey: alert.ID + ":" + key, CreatedAt: now}
+	result := database.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&notification)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		broadcastOperationNotificationToRealtime(notification, alert)
+	}
+	return nil
 }
 
 type operationNotificationView struct {
