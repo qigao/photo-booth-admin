@@ -25,7 +25,7 @@ export function LoginPage({ apiBaseUrl, operatorLabel, returnTo, error, checking
         <div className="login-panel-heading">
           <p className="eyebrow">WELCOME BACK</p>
           <h2>使用后台账号继续</h2>
-          <p>请输入用户名和密码。普通运营商账号还需要填写运营商标识。</p>
+          <p>请输入用户名和密码。普通运营商账号必须填写运营商标识；平台管理员可留空。</p>
         </div>
         {error && <p className="login-error" role="alert">{error}</p>}
         {checking

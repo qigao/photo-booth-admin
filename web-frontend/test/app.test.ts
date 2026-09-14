@@ -2,6 +2,29 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ApiError } from '../src/api'
 import { sessionBootstrapError } from '../src/session'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { AdminPageHeader } from '../src/AdminPageHeader'
+import { useModalDialog } from '../src/useModalDialog'
+
+test('accessible modal hook is available to own native dialog focus', () => {
+  assert.equal(typeof useModalDialog, 'function')
+})
+
+test('admin task shell exposes one page heading and a labelled mobile menu', () => {
+  const markup = renderToStaticMarkup(createElement(AdminPageHeader, {
+    title: '经营概览',
+    description: '查看当前运营商的经营数据。',
+    menuOpen: false,
+    onToggleMenu: () => undefined,
+    onRefresh: () => undefined,
+    refreshing: false,
+  }))
+  assert.match(markup, /<h1[^>]*>经营概览<\/h1>/)
+  assert.match(markup, /aria-controls="admin-navigation"/)
+  assert.match(markup, /aria-expanded="false"/)
+  assert.match(markup, />打开导航</)
+})
 
 test('unauthorized navigation moves to login while preserving the requested page', async () => {
   const sessionModule = await import('../src/session')

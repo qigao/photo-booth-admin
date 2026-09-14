@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { normalizeAuditResponse } from '../src/audit'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { AuditPage } from '../src/AuditPage'
+
+test('audit workspace presents filters and pagination in Chinese', () => {
+  const client = { get: async () => ({ logs: [], total: 0 }) }
+  const markup = renderToStaticMarkup(createElement(AuditPage, { client: client as never, canRead: true }))
+  assert.match(markup, />审计记录</)
+  assert.match(markup, />重置</)
+  assert.doesNotMatch(markup, /Audit history|Previous events|Next events|Reset|Loading audit history/)
+})
 
 test('normalizes Go audit logs into the legacy audit table fields', () => {
   const result = normalizeAuditResponse({

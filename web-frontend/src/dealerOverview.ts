@@ -146,6 +146,10 @@ export function normalizeDealerOverview(payload: unknown): DealerOverview {
   }
 }
 
+export function hasTrendActivity(overview: Pick<DealerOverview, 'trend'>): boolean {
+  return overview.trend.some(point => point.grossMinor !== 0 || point.refundMinor !== 0)
+}
+
 export function dealerOverviewPeriodLabel(period: DealerOverviewPeriod): string {
   return ({ day: '日', week: '周', month: '月' } as const)[period]
 }

@@ -14,7 +14,8 @@ export function BrowserLoginForm({ apiBaseUrl, operatorLabel, returnTo }: Browse
     <label htmlFor="login-password">密码</label>
     <input id="login-password" name="password" type="password" autoComplete="current-password" required />
     <label htmlFor="login-operator">{operatorLabel}</label>
-    <input id="login-operator" name="operator_slug" autoComplete="organization" />
+    <input id="login-operator" name="operator_slug" autoComplete="organization" aria-describedby="login-operator-help" />
+    <small id="login-operator-help" className="field-help">普通运营商账号必填；平台管理员可留空。</small>
     <button type="submit" className="primary-button">登录</button>
   </form>
 }

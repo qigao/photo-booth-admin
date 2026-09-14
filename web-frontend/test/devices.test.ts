@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { deviceCredentialDialogCopy, deviceManagementDialogCopy, filterLegacyDevices, normalizeDeviceDataResponse, normalizeDeviceDetail, normalizeDeviceDetailResponse, normalizeLegacyDevicesResponse } from '../src/devices'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { DevicesPage } from '../src/DevicesPage'
+
+test('device workspace presents its task copy in Chinese', () => {
+  const client = { get: async () => ({ stations: [] }), post: async () => ({}) }
+  const markup = renderToStaticMarkup(createElement(DevicesPage, { client: client as never, canManage: true, isPlatformAdmin: false, onCommand: async () => undefined }))
+  assert.match(markup, />设备</)
+  assert.match(markup, />注册设备</)
+  assert.match(markup, /每 10 秒自动刷新/)
+  assert.doesNotMatch(markup, /Register device|Refresh|No devices|Loading devices/)
+})
 
 test('keeps device management confirmation copy aligned with each operation', () => {
   assert.deepEqual(deviceManagementDialogCopy('status'), {
