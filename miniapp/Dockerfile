@@ -6,6 +6,7 @@ RUN npm ci --ignore-scripts
 
 COPY babel.config.js tsconfig.json unocss.config.ts ./
 COPY check-artifacts.mjs ./
+COPY scripts ./scripts
 COPY config ./config
 COPY src ./src
 COPY test ./test
