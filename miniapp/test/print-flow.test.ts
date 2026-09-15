@@ -15,7 +15,7 @@ test('printer selection accepts HTTPS and relative printer QR values only', () =
   assert.deepEqual(parsePrinterSelection(`${origin}/customer/printer/${token}`, origin), { kind: 'printer', token })
   assert.deepEqual(parsePrinterSelection(`/customer/printer/${token}`, origin), { kind: 'printer', token })
   assert.throws(() => parsePrinterSelection(`${origin}/customer/claim/${token}`, origin), /打印机二维码/)
-  assert.throws(() => parsePrinterSelection(`${origin}/customer/link/${token}`, origin), /打印机二维码/)
+  assert.throws(() => parsePrinterSelection(`${origin}/customer/link/${token}`, origin), /本服务|打印机二维码/)
 })
 
 test('print summary contains printer, photo total, and copy count', () => {

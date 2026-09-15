@@ -28,7 +28,6 @@ export default function Home() {
   useDidShow(() => { void run(refresh) })
   return <Shell title='留住这一刻' subtitle='先在设备完成支付，再用同一微信/支付宝账号登录。' error={error} showHomeAction={false}>
     {!signed || !token() ? <View className='card'><View className='heading'>支付后自动找回相册</View><Text className='muted'>设备支付回调会验证付款账号并绑定订单。请使用支付时的同一平台账号授权，登录后即可查看照片。</Text><Button color='primary' block loading={busy} disabled={busy} onClick={() => run(async () => { await login(); const restored = await refresh(); const destination = destinationAfterLogin(restored); if (destination) go(destination) })}>授权关联并进入相册</Button></View> : <>
-      <View className='actions'><Button variant='outlined' color='primary' block onClick={() => go('/pages/link/index')}>关联另一平台账户</Button></View>
       <View className='section'><View className='heading'>我的相册</View><Button variant='outlined' color='primary' block disabled={busy} loading={busy} onClick={() => run(refresh)}>刷新相册</Button></View>
       {loaded && !albums.length && <View className='card muted'>已付款照片会自动出现在这里。</View>}
       {albums.map(album => <View className='card' key={album.orderId}><View className='heading'>{album.deviceName}</View><View className='muted'>{album.availablePhotos} 张照片 · {money(album)}</View><Tag color={album.paid ? 'success' : 'warning'} shape='rounded'>{album.paid ? '已付款' : '待付款'}</Tag><Button variant='outlined' color='primary' block onClick={() => go(`/pages/album/index?id=${encodeURIComponent(album.orderId)}`)}>查看照片</Button></View>)}

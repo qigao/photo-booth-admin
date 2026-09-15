@@ -7,7 +7,7 @@ test('accepts only scoped supported customer paths', () => {
  assert.equal(parseScan(`/customer/printer/${token}`, origin).kind, 'printer')
  for (const input of [`http://photos.example.com/customer/claim/${token}`,`https://evil.test/customer/claim/${token}`,`${origin}.evil.test/customer/claim/${token}`,`/customer/claim/${token}?next=evil`,`/customer/claim/../${token}`,`//evil.test/customer/claim/${token}`]) assert.throws(() => parseScan(input, origin))
 })
-test('binding tokens accepted only by deliberate link input', () => { assert.throws(() => parseScan(token,origin)); assert.equal(parseScan(token,origin,true).kind,'link') })
+test('binding tokens are not accepted by the mini-program scanner', () => { assert.throws(() => parseScan(token,origin)); assert.throws(() => parseScan(`/customer/link/${token}`,origin)) })
 test('launch query decoding and malformed inputs', () => { assert.equal(launchScan({q:encodeURIComponent(`${origin}/customer/claim/${token}`)},origin)?.token,token); assert.throws(()=>launchScan({q:'%'},origin)); assert.equal(launchScan({},origin),null) })
 test('platform payment identity and auth expiry do not fall back', () => { assert.equal(providerFor('weapp'),'wechat'); assert.equal(providerFor('alipay'),'alipay'); assert.throws(()=>providerFor('h5')); assert.equal(sessionAfterStatus('secret',401),''); assert.equal(sessionAfterStatus('secret',403),'secret'); assert.equal(validOrigin('http://localhost'),false) })
 test('login opens the only paid album directly, but keeps the list for multiple albums', () => {
@@ -18,8 +18,8 @@ test('login opens the only paid album directly, but keeps the list for multiple 
 
 import { captureLaunch, takeLaunch } from '../src/launch'
 test('cold and warm launch tickets remain pending until login consumes them once', () => {
- captureLaunch({kind:'link',token})
- assert.deepEqual(takeLaunch(origin),{kind:'link',token})
+ captureLaunch({kind:'claim',token})
+ assert.deepEqual(takeLaunch(origin),{kind:'claim',token})
  assert.equal(takeLaunch(origin),null)
  captureLaunch({qrCode:`${origin}/customer/printer/${token}`})
  captureLaunch(undefined)
@@ -29,7 +29,7 @@ test('cold and warm launch tickets remain pending until login consumes them once
 test('launch does not promote arbitrary raw token into account authorization', () => {
  assert.throws(()=>launchScan({scene:token},origin))
  assert.throws(()=>launchScan({kind:'admin',token},origin))
- assert.equal(parseScan(`${origin}/customer/link/${token}`,origin).kind,'link')
+ assert.throws(()=>parseScan(`${origin}/customer/link/${token}`,origin))
 })
 test('photo previews advance through bounded unloaded batches', () => {
  assert.deepEqual(previewBatch([0,1,2,3], {}, 2), [0,1])

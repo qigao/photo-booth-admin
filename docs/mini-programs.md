@@ -23,7 +23,7 @@ Alipay keys can use escaped newlines in environment values. The adapter uses off
 
 ## Linking accounts
 
-Both platforms initially create independent accounts. In the first account, generate a five-minute link ticket. In the other authenticated account, paste/scan it and explicitly join. Return to the initiating account, refresh the verified platform and explicitly confirm the merge. Creating/scanning a ticket does not merge anything by itself.
+Each mini-program login is scoped to the provider used for payment. A paid WeChat order is shown after WeChat login, and a paid Alipay order is shown after Alipay login. The mini-program does not expose cross-platform account merging.
 
 The final transaction moves albums, consumed claims, identities and customer payment-request ownership to the initiator, revokes all source sessions and cancels other pending link attempts. Existing print jobs and immutable order facts are unchanged. A duplicate platform identity, payment request-key collision, or identical order ID across the two accounts rejects the merge before any mutation. Re-login on either linked platform resolves to the same permanent account. There is no automatic account merge by a customer's name.
 
@@ -44,9 +44,6 @@ All paths start `/api/v1/customer`. POST requires `Content-Type: application/jso
 | GET /printers/:token | Enabled current printer metadata |
 | POST /printers/:token/print | `{orderId,requestKey}` → existing/new initial attempt |
 | POST /albums/:id/payment | `{requestKey}` → durable queue request (legacy compatibility; provider comes from login session) |
-| POST /links | `{}` → id,token,expiresAt |
-| POST /links/join | `{token}` → joined status |
-| GET /links/:id; POST /links/:id/confirm | Initiator-only status and explicit merge |
 
 The supported pay-first flow uses the station's provider QR: the customer pays with WeChat or Alipay, the verified provider callback is received, and only then does the mini-program login with the same platform account. The verified payer subject is bound only when the payment account AppID matches the corresponding mini-program login AppID. Payment settlement remains authoritative even if an already-owned order produces a permanent ownership conflict. Photos are read from MinIO through short-lived backend-issued HTTPS URLs; the mini-program scans a printer QR only after selecting a paid, ready album, then submits immutable order quantities for fulfillment. The mini-program never accepts an order/payment ID as proof of ownership. Legacy simulated-payment and claim endpoints remain available for migration compatibility but are not part of the normal mini-program UI.
 
@@ -54,7 +51,7 @@ The supported pay-first flow uses the station's provider QR: the customer pays w
 
 See [miniapp/README.md](../miniapp/README.md) for exact install/build/import steps. Configure `FRAME_MINIAPP_API_ORIGIN` to the public canonical HTTPS backend origin at client build time. It is a public address, never a secret. `npm run miniapp:verify` at repo root typechecks, tests, builds both mini-program targets and scans both output directories for server-only credentials after `npm --prefix miniapp ci`.
 
-Inside either mini-program, scanning a supported `/customer/claim/:token`, `/customer/printer/:token` or `/customer/link/:token` URL works through the client parser and explicit confirmation flow. Opening the mini-program directly from the host app's external scanner additionally requires each platform's registered URL-QR/launch configuration. A generated ordinary HTTPS QR is not automatically a platform-issued mini-program code. Platform-generated code APIs and routing rules must be configured/validated for the actual AppIDs; the client handles supported launch-query URLs without assuming that registration exists.
+Inside either mini-program, scanning a supported `/customer/claim/:token` or `/customer/printer/:token` URL works through the client parser. Opening the mini-program directly from the host app's external scanner additionally requires each platform's registered URL-QR/launch configuration. A generated ordinary HTTPS QR is not automatically a platform-issued mini-program code. Platform-generated code APIs and routing rules must be configured/validated for the actual AppIDs; the client handles supported launch-query URLs without assuming that registration exists.
 
 Each platform needs its own registered app, developer-tool import, configured HTTPS request/image/download domains (including the actual S3 host), device acceptance and review/release. Build success validates artifacts; it is not proof of real platform login, automatic external scanner launch, payment eligibility or published availability. No code is uploaded/published by this change and no platform credentials are committed.
 
