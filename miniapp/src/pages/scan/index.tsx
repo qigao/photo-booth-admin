@@ -17,9 +17,9 @@ export default function ScanPage() {
   const [notice, setNotice] = useState('')
   const { busy, error, run } = useAction()
   const load = async () => {
-    if (!orderID) throw new Error('请从已付款相册进入打印机选择')
+    if (!orderID) throw new Error('请从可打印相册进入打印机选择')
     const result = await api<{ album: Album }>(`/albums/${encodeURIComponent(orderID)}`)
-    if (!result.album.paid || !result.album.ready || result.album.mode !== 'deferred') throw new Error('该相册尚未准备好打印')
+    if (!result.album.ready || result.album.mode !== 'deferred') throw new Error('该相册尚未准备好打印')
     setAlbum(result.album)
   }
   useDidShow(() => { void run(load) })
@@ -36,9 +36,9 @@ export default function ScanPage() {
     const result = await api<{ attemptId: string; state: string }>(`/printers/${encodeURIComponent(printer.token)}/print`, 'POST', { orderId: orderID, requestKey: requestKey(`print.${orderID}.${printer.token}`) })
     setNotice(`打印请求已提交（${result.state}）。请在相册刷新最终状态。`)
   }
-  return <Shell title='扫码选择打印机' subtitle='已付款相册只需扫码选择打印机，照片数量与份数不可在此修改。' error={error}>
+  return <Shell title='扫码选择打印机' subtitle='扫描打印机二维码后，服务器会发送打印任务；照片数量与份数由相册决定。' error={error}>
     <View className='card'><Button color='primary' block disabled={busy || !album} loading={busy} onClick={() => run(async () => { const result = await scanCode(); setInput(result); await inspect(result) })}>打开扫一扫</Button><Label for='scan-value'>或粘贴打印机链接</Label><Input id='scan-value' value={input} onInput={e => { setInput(e.detail.value); setPrinter(undefined) }} placeholder='https://…/customer/printer/…' /><Button variant='outlined' color='primary' block disabled={busy || !album} onClick={() => run(() => inspect(input))}>识别打印机</Button></View>
     {notice && <View className='notice'>{notice}</View>}
-    {album && <View className='card'><View className='heading'>{album.deviceName}</View><View className='muted'>{album.availablePhotos} 张照片 · {album.copies} 份</View><View>付款：{album.paid ? '已付款' : '尚未确认'} · 打印：{status(album.printState)}</View>{printer && <><View className='heading'>{printer.name}</View><View className='muted'>{printer.locationName}</View><Button color='primary' block disabled={busy} onClick={() => run(submit)}>确认发送打印</Button></>}</View>}
+    {album && <View className='card'><View className='heading'>{album.deviceName}</View><View className='muted'>{album.availablePhotos} 张照片 · {album.copies} 份</View><View>打印：{status(album.printState)}</View>{printer && <><View className='heading'>{printer.name}</View><View className='muted'>{printer.locationName}</View><Button color='primary' block disabled={busy} onClick={() => run(submit)}>确认发送打印</Button></>}</View>}
   </Shell>
 }

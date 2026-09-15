@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useDidShow } from '@tarojs/taro'
-import { Button, Tag } from '@taroify/core'
+import { Button } from '@taroify/core'
 import { Image, Text, View } from '@tarojs/components'
-import { Album, api, login, logout, money, token } from '../../api'
+import { Album, api, login, logout, origin, token } from '../../api'
 import { ApiError } from '../../http'
 import { Shell, go, useAction } from '../../ui'
-import { destinationAfterLogin } from '../../core'
+import { takeLaunch } from '../../launch'
 
 export default function Home() {
   const [albums, setAlbums] = useState<Album[]>([])
@@ -40,13 +40,13 @@ export default function Home() {
       throw e
     }
   }
-  useDidShow(() => { void run(refresh) })
-  return <Shell title='相册' subtitle='已付款的照片会自动归入你的相册。' error={error} showHomeAction={false}>
-    {!signed || !token() ? <View className='card'><View className='heading'>支付后自动找回相册</View><Text className='muted'>设备支付回调会验证付款账号。请使用支付时的同一微信/支付宝账号登录，登录后即可查看照片。</Text><Button color='primary' block loading={busy} disabled={busy} onClick={() => run(async () => { await login(); const restored = await refresh(); const destination = destinationAfterLogin(restored); if (destination) go(destination) })}>登录并查看相册</Button></View> : <>
+  useDidShow(() => { void run(async () => { const pending = takeLaunch(origin); if (pending?.kind === 'claim') { if (!token()) await login(); const claimed = await api<{ orderId: string }>('/claims', 'POST', { token: pending.token }); await refresh(); if (claimed.orderId) { go(`/pages/album/index?id=${encodeURIComponent(claimed.orderId)}`); return } } await refresh() }) })
+  return <Shell title='相册' subtitle='查看已关联的远程照片，并按相册发起打印。' error={error} showHomeAction={false}>
+    {!signed || !token() ? <View className='card'><View className='heading'>登录后查看相册</View><Text className='muted'>支付完成后，请从关联地址进入小程序，并使用支付时的同一微信/支付宝账号登录。小程序只读取已授权相册中的远程照片。</Text><Button color='primary' block loading={busy} disabled={busy} onClick={() => run(async () => { await login(); await refresh() })}>登录并查看相册</Button></View> : <>
       <View className='section gallery-toolbar'><View className='heading'>我的相册</View><Button variant='text' color='primary' disabled={busy} loading={busy} onClick={() => run(refresh)}>刷新</Button></View>
-      {signed && !loaded && <View className='card'><View className='heading'>正在加载相册</View><Text className='muted'>正在查找已付款订单和照片，请稍候。</Text></View>}
-      {signed && loaded && !albums.length && <View className='card'><View className='empty-album-preview'><View className='empty-album-preview-cover'><View className='empty-album-preview-badge'>相册</View></View><View className='empty-album-preview-title'>我的相册</View><View className='empty-album-preview-state'>等待已付款照片</View></View><View className='heading'>暂无已付款相册</View><Text className='muted'>请确认已在设备完成支付，并使用支付时的同一微信/支付宝账号登录。若刚完成支付，请稍后刷新。</Text><Button variant='outlined' color='primary' block disabled={busy} onClick={() => run(async () => { await logout(); setSigned(false); setAlbums([]); setCovers({}); setLoaded(false); await login(); await refresh() })}>重新登录并查找照片</Button></View>}
-      <View className='album-grid'>{albums.map(album => <Button variant='text' color='primary' className='album-tile' key={album.orderId} onClick={() => go(`/pages/album/index?id=${encodeURIComponent(album.orderId)}`)}><View className='album-cover'>{covers[album.orderId] ? <Image src={covers[album.orderId]} mode='aspectFill' className='album-cover-image' ariaLabel={`${album.deviceName} 封面`} /> : <View className='album-cover-placeholder'>相册</View>}</View><View className='album-tile-title'>{album.deviceName}</View><View className='album-tile-meta'>{album.availablePhotos} 张照片 · {money(album)}</View><Tag color={album.paid ? 'success' : 'warning'} shape='rounded'>{album.paid ? '已付款' : '待付款'}</Tag></Button>)}</View>
+      {signed && !loaded && <View className='card'><View className='heading'>正在加载相册</View><Text className='muted'>正在查找关联相册和远程照片，请稍候。</Text></View>}
+      {signed && loaded && !albums.length && <View className='card'><View className='empty-album-preview'><View className='empty-album-preview-cover'><View className='empty-album-preview-badge'>相册</View></View><View className='empty-album-preview-title'>我的相册</View><View className='empty-album-preview-state'>尚未找到关联照片</View></View><View className='heading'>暂无相册</View><Text className='muted'>当前账号没有可查看的关联相册。请从支付完成后收到的关联地址进入小程序；如果已经打开关联地址，请确认使用的是支付时的同一微信/支付宝账号。</Text><Button variant='outlined' color='primary' block disabled={busy} onClick={() => run(refresh)}>重新查找相册</Button></View>}
+      <View className='album-grid'>{albums.map(album => <Button variant='text' color='primary' className='album-tile' key={album.orderId} onClick={() => go(`/pages/album/index?id=${encodeURIComponent(album.orderId)}`)}><View className='album-cover'>{covers[album.orderId] ? <Image src={covers[album.orderId]} mode='aspectFill' className='album-cover-image' ariaLabel={`${album.deviceName} 封面`} /> : <View className='album-cover-placeholder'>相册</View>}</View><View className='album-tile-title'>{album.deviceName}</View><View className='album-tile-meta'>{album.availablePhotos} 张照片</View></Button>)}</View>
       <Button variant='text' color='primary' block disabled={busy} onClick={() => run(async () => { await logout(); setSigned(false); setAlbums([]); setCovers({}); setLoaded(false) })}>退出登录</Button>
     </>}
   </Shell>
