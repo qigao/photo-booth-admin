@@ -2,7 +2,7 @@
   "miniprogramRoot": "./dist/weapp",
   "projectname": "frame-customer",
   "description": "Frame customer mini-program",
-  "appid": "touristappid",
+  "appid": "wx7dc6e893e68ba2e5",
   "setting": {
     "urlCheck": true,
     "es6": false,
