@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build:weapp": "taro build --type weapp",
-    "build:alipay": "taro build --type alipay",
+    "build:weapp": "taro build --type weapp && node scripts/ensure-page-wxss.mjs weapp",
+    "build:alipay": "taro build --type alipay && node scripts/ensure-page-wxss.mjs alipay",
     "artifact-check": "node check-artifacts.mjs --root dist",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts"
