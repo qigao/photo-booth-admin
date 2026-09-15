@@ -45,7 +45,9 @@ func supplyAvailableCopies(observation *supplyObservation, profile supplyProfile
 
 func supplySource(value string) bool { return value == "device" || value == "simulation" }
 
-func canManageSupplies(role string) bool { return role == "admin" || role == "super_admin" }
+func canManageSupplies(role string) bool {
+	return role == "admin" || role == "super_admin"
+}
 
 func supplyTenantID(c *gin.Context, requested string) (string, bool) {
 	if c.GetString("user_role") == "super_admin" {

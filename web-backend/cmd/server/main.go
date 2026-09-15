@@ -580,6 +580,31 @@ func main() {
 			tenant.POST("/gallery/:slug/delivery-address", api.SubmitPublicDeliveryAddress)
 			tenant.POST("/gallery/:slug/cancel-payment/:id", paymentHandler.ClosePublicGalleryPayment)
 
+			// Field operations routes. These are deliberately separate from the
+			// administrator workspace so printer-store staff can maintain devices
+			// without receiving access to billing, configuration, or user management.
+			field := tenant.Group("/field")
+			field.Use(api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin", "printer_store"))
+			field.Use(func(c *gin.Context) {
+				// Field staff share tenant-scoped handler implementations without widening legacy admin routes.
+				if c.GetString("user_role") == "printer_store" {
+					c.Set("user_role", "admin")
+				}
+				c.Next()
+			})
+			{
+				field.GET("/artifacts/access", api.MiniArtifactAccess)
+				field.GET("/operations", api.ListOperations)
+				field.GET("/operations/tickets/:id", api.GetOperationTicket)
+				field.POST("/operations/tickets", api.CreateOperationTicket)
+				field.PATCH("/operations/tickets/:id/status", api.UpdateOperationTicketStatus)
+				field.PATCH("/operations/tickets/:id/assignee", api.AssignOperationTicket)
+				field.GET("/supplies", api.ListSupplyRecords)
+				field.POST("/supplies/devices/:id/:action", api.SaveSupplyLoad)
+				field.GET("/stations/:id/lifecycle", api.GetDeviceLifecycle)
+				field.POST("/stations/:id/lifecycle/:action", api.UpdateDeviceLifecycle)
+			}
+
 			// Operator Admin routes (Disty managing their own operator)
 			admin := tenant.Group("")
 			admin.Use(api.AuthMiddleware(), api.AdminMiddleware())

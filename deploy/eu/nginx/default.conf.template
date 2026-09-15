@@ -80,6 +80,23 @@ server {
     proxy_set_header Host $host;
   }
 
+  location = /_field_artifacts_auth {
+    internal;
+    proxy_pass http://$backend_upstream/api/v1/tenant/field/artifacts/access;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Cookie $http_cookie;
+    proxy_set_header Authorization $http_authorization;
+    proxy_set_header X-Original-URI $request_uri;
+  }
+
+  location ^~ /field-artifacts/ {
+    auth_request /_field_artifacts_auth;
+    proxy_pass http://127.0.0.1:4175/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+  }
+
   location / {
     proxy_pass http://$frontend_upstream;
     proxy_http_version 1.1;

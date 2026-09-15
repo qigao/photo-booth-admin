@@ -1,0 +1,1 @@
+export default defineAppConfig({ pages: ['pages/login/index', 'pages/home/index', 'pages/device/index', 'pages/ticket/index'], window: { navigationBarTitleText: '现场运维', navigationBarBackgroundColor: '#f5f7fb', navigationBarTextStyle: 'black', backgroundColor: '#f5f7fb' } })

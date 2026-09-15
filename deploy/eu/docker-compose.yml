@@ -156,6 +156,17 @@ services:
     ports:
       - "127.0.0.1:4174:80"
 
+  field-mini:
+    build:
+      context: ../../field-miniapp
+      dockerfile: Dockerfile
+      args:
+        FRAME_MINIAPP_API_ORIGIN: https://${API_DOMAIN}
+    image: frame-admin-field-mini:${FRAME_ADMIN_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4175:80"
+
   edge-bootstrap:
     image: nginx:1.29-alpine
     profiles: ["bootstrap"]
@@ -175,6 +186,7 @@ services:
       - backend
       - frontend
       - mini
+      - field-mini
     environment:
       ADMIN_DOMAIN: ${ADMIN_DOMAIN}
       API_DOMAIN: ${API_DOMAIN}
