@@ -509,6 +509,55 @@ func (h *CustomerHandler) Printer(c *gin.Context) {
 	}})
 }
 
+// ResolvePrinter turns the tenant-scoped field printer QR into the same
+// short-lived customer printer token used by the legacy printer-code flow.
+// The order id is mandatory so a paid album is always checked before a token
+// is issued.
+func (h *CustomerHandler) ResolvePrinter(c *gin.Context) {
+	operatorID := strings.TrimSpace(c.Query("operator_id"))
+	printerID := strings.TrimSpace(c.Query("printer_id"))
+	orderID := strings.TrimSpace(c.Query("order_id"))
+	if operatorID == "" || printerID == "" || orderID == "" {
+		customerError(c, http.StatusUnprocessableEntity, "invalid_request", "Invalid printer QR")
+		return
+	}
+	association, err := h.findCustomerAlbum(customerSession(c).CustomerID, orderID)
+	if err != nil || association.TenantID != operatorID {
+		customerError(c, http.StatusNotFound, "not_found", "Album unavailable")
+		return
+	}
+	var device models.PrinterDevice
+	if err := h.db.Preload("Store").Where("id = ? AND tenant_id = ? AND status <> ?", printerID, operatorID, "disabled").First(&device).Error; err != nil {
+		customerError(c, http.StatusNotFound, "not_found", "Printer unavailable")
+		return
+	}
+	settings, err := loadDevicePrintSetting(h.db, device.ID, device.TenantID)
+	if err != nil || !settings.EnabledPrinter || settings.Mode != "deferred" {
+		customerError(c, http.StatusConflict, "conflict", "Printer is not enabled for customer printing")
+		return
+	}
+	token, err := customerClaimToken()
+	if err != nil {
+		customerError(c, http.StatusInternalServerError, "unavailable", "Unable to issue printer code")
+		return
+	}
+	now := time.Now()
+	if err := h.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.CustomerPrinterCode{}).Where("tenant_id = ? AND device_id = ? AND revoked_at IS NULL", device.TenantID, device.ID).Update("revoked_at", now).Error; err != nil {
+			return err
+		}
+		return tx.Create(&models.CustomerPrinterCode{TokenHash: customeridentity.HashToken(token), TenantID: device.TenantID, DeviceID: device.ID}).Error
+	}); err != nil {
+		customerError(c, http.StatusInternalServerError, "unavailable", "Unable to issue printer code")
+		return
+	}
+	locationName := strings.TrimSpace(device.Store.Address)
+	if locationName == "" {
+		locationName = strings.TrimSpace(device.Store.ContactName)
+	}
+	c.JSON(http.StatusOK, gin.H{"token": token, "printer": gin.H{"deviceId": device.ID, "workspaceId": device.TenantID, "name": device.Name, "locationName": locationName}})
+}
+
 func (h *CustomerHandler) Print(c *gin.Context) {
 	var input struct {
 		OrderID    string `json:"orderId"`

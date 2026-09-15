@@ -26,6 +26,7 @@ const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   platform: ['super_admin'],
   audit: ['super_admin'],
   'field-bindings': ['admin', 'super_admin'],
+  permissions: ['admin', 'super_admin'],
 }
 
 const item = (key: string, path: string, capability = key): LegacyNavigationItem => {
@@ -53,6 +54,7 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('platform', '/platform'),
   item('audit', '/audit'),
   item('field-bindings', '/field-bindings'),
+  item('permissions', '/permissions'),
 ]
 
 export function legacyNavigationForRole(role: string | undefined): LegacyNavigationItem[] {
@@ -84,6 +86,7 @@ function navigationKeyForPath(pathname: string): string {
   if (pathname === '/users' || pathname.startsWith('/users/')) return 'members'
   if (pathname === '/settings' || pathname.startsWith('/settings/')) return 'configuration'
   if (pathname === '/events' || pathname.startsWith('/events/')) return 'operations'
+  if (pathname === '/permissions' || pathname.startsWith('/permissions/')) return 'permissions'
   if (pathname === '/mqtt/activity' || pathname.startsWith('/mqtt/activity/')) return 'devices'
   if (pathname === '/devices' || pathname.startsWith('/devices/')) return 'devices'
 

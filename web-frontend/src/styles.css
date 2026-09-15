@@ -179,6 +179,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .pagination { align-items: center; display: flex; gap: 12px; justify-content: center; margin-top: 20px; }
 .pagination span { color: #6e746e; font-size: .85rem; }
 .user-table-wrap { overflow-x: auto; }
+.qr-payload { display: block; max-width: 260px; white-space: normal; overflow-wrap: anywhere; margin-top: .35rem; font-size: .75rem; color: var(--ink-muted); }
 .user-table { border-collapse: collapse; min-width: 680px; width: 100%; }
 .user-table caption { color: #6e746e; font-size: .85rem; margin-bottom: 8px; text-align: left; }
 .user-table th { color: #8a8c84; font-size: .72rem; font-weight: 700; letter-spacing: .04em; padding: 10px 12px; text-align: left; }

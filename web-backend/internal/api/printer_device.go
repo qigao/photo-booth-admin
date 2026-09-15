@@ -150,6 +150,9 @@ func ListPrinterDevices(c *gin.Context) {
 		return
 	}
 	sanitizePrinterDevicesMQTT(devices)
+	for index := range devices {
+		devices[index].FieldQR = printerQR(devices[index].TenantID, devices[index].ID)
+	}
 
 	c.JSON(http.StatusOK, gin.H{"devices": devices, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }

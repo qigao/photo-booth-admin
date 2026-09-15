@@ -9,6 +9,7 @@ export type LegacyDevice = {
   credentialStatus: 'not-issued' | 'active' | 'revoked'
   lastSeen?: string
   lifecycleState: string
+  fieldQR?: string
 }
 
 export type DeviceFilters = {
@@ -189,6 +190,7 @@ function normalizeDevice(value: unknown): LegacyDevice | null {
     credentialStatus: credentialStatus(value),
     ...(lastSeen ? { lastSeen } : {}),
     lifecycleState: text(value.lifecycleState || value.lifecycle_state) || (status === 'inactive' ? 'disabled' : 'active'),
+    ...(text(value.field_qr || value.fieldQR) ? { fieldQR: text(value.field_qr || value.fieldQR) } : {}),
   }
 }
 

@@ -4,10 +4,19 @@ export function providerFor(platform: string): Provider {
  if (platform === 'alipay') return 'alipay'
  throw new Error('请在微信或支付宝小程序中打开')
 }
-export type Scan = { kind: 'claim' | 'printer'; token: string }
+export type Scan = { kind: 'claim' | 'printer'; token: string; operatorId?: string; printerId?: string }
 const tokenPattern = /^[A-Za-z0-9_-]{16,256}$/
 export function parseScan(input: string, origin: string): Scan {
  const value = input.trim()
+	const field = /^frame:\/\/printer\?([^#]+)$/i.exec(value)
+	if (field) {
+		const params: Record<string, string> = {}
+		for (const pair of field[1].split('&')) { const [key, raw] = pair.split('='); if (key && raw) { try { params[key] = decodeURIComponent(raw) } catch { throw new Error('打印机二维码格式错误') } } }
+		const operatorId = params.operator_id || params.tenant_id
+		const printerId = params.printer_id || params.device_id
+		if (!operatorId || !printerId) throw new Error('打印机二维码缺少运营商或设备标识')
+		return { kind: 'printer', token: `field:${printerId}`, operatorId, printerId }
+	}
  // Parse without depending on URL (not provided by every mini-program runtime).
  let path = value
  if (/^https:\/\//i.test(value)) {

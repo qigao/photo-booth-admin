@@ -16,6 +16,8 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/besscroft/picimpact/backend/internal/services/resourcescope"
+	"github.com/besscroft/picimpact/backend/internal/services/rules"
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -172,9 +174,89 @@ func processStationStatusEvent(topic string, payload []byte) error {
 		Updates(updates).Error; err != nil {
 		return fmt.Errorf("failed to update station runtime state: %w", err)
 	}
+	if err := evaluateRuntimeAlert(owner, event, status, details); err != nil {
+		// Rules are an operator-configurable extension point. A malformed rule
+		// must never make MQTT acknowledgement fail, so retain the event state
+		// and log the rule error instead.
+		log.Printf("failed to evaluate device alert rule tenant=%s device=%s: %v", owner.TenantID, owner.OwnerID, err)
+	}
 
 	if err := reconcilePrintDeliveryReport(owner.TenantID, owner.OwnerID, details); err != nil {
 		return err
+	}
+	return nil
+}
+
+func evaluateRuntimeAlert(owner resourcescope.DeviceOwner, event stationStatusPayload, status string, details map[string]interface{}) error {
+	if !database.DB.Migrator().HasTable(&models.OperationAlert{}) {
+		return nil
+	}
+	message := strings.TrimSpace(event.Message)
+	if message == "" {
+		message = detailString(details, "message")
+	}
+	fact := rules.DefaultFact(event.EventType, event.Category, status, message, event.Source)
+	contents := []string{""}
+	if database.DB.Migrator().HasTable(&models.AlertRule{}) {
+		var configured []models.AlertRule
+		if err := database.DB.Where("tenant_id = ? AND enabled = ?", owner.TenantID, true).Order("created_at ASC").Find(&configured).Error; err != nil {
+			return err
+		}
+		if len(configured) > 0 {
+			contents = make([]string, 0, len(configured))
+			for _, rule := range configured {
+				contents = append(contents, rule.Content)
+			}
+		}
+	}
+	for _, content := range contents {
+		candidate := *fact
+		if err := rules.Evaluate(content, &candidate); err != nil {
+			if content != "" {
+				continue
+			}
+			return err
+		}
+		if !candidate.Alert {
+			continue
+		}
+		kind := strings.TrimSpace(candidate.AlertKind)
+		if kind == "" {
+			kind = "device_fault"
+		}
+		reason := strings.TrimSpace(candidate.AlertReason)
+		if reason == "" {
+			reason = message
+		}
+		locationID, deviceName := "", owner.DeviceName
+		if owner.OwnerType == models.MQTTPrincipalOwnerPrinter {
+			var printer models.PrinterDevice
+			if err := database.DB.Select("name", "store_id").Where("id = ? AND tenant_id = ?", owner.OwnerID, owner.TenantID).First(&printer).Error; err == nil {
+				deviceName, locationID = printer.Name, printer.StoreID
+			}
+		} else {
+			var station models.Station
+			if err := database.DB.Select("name", "location").Where("id = ? AND tenant_id = ?", owner.OwnerID, owner.TenantID).First(&station).Error; err == nil {
+				deviceName, locationID = station.Name, station.Location
+			}
+		}
+		var alert models.OperationAlert
+		find := database.DB.Where("tenant_id = ? AND device_id = ? AND kind = ? AND source = ? AND status <> ?", owner.TenantID, owner.OwnerID, kind, owner.OwnerType, "resolved").First(&alert)
+		if find.Error == nil {
+			return nil
+		}
+		if !errors.Is(find.Error, gorm.ErrRecordNotFound) {
+			return find.Error
+		}
+		now := time.Now().UTC()
+		alert = models.OperationAlert{TenantID: owner.TenantID, LocationID: locationID, LocationName: locationID, DeviceID: owner.OwnerID, DeviceName: deviceName, Kind: kind, Source: owner.OwnerType, Status: "open", Reason: reason, CreatedAt: now, UpdatedAt: now}
+		if err := database.DB.Create(&alert).Error; err != nil {
+			return err
+		}
+		ctx := &gin.Context{}
+		ctx.Set("user_id", "system:mqtt-rules")
+		ctx.Set("user_role", "super_admin")
+		return operationNotification(ctx, alert, "opened", "opened", now)
 	}
 	return nil
 }

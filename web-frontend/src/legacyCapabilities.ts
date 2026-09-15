@@ -31,6 +31,7 @@ export const legacyCapabilities: readonly LegacyCapability[] = [
   { key: 'audit', label: '审计', group: '平台', sourceRoute: '/audit', apiOwner: 'go-backend' },
   { key: 'platform', label: '平台管理', group: '平台', sourceRoute: '/platform', apiOwner: 'go-backend' },
   { key: 'field-bindings', label: '微信运维绑定', group: '平台', sourceRoute: '/field-bindings', apiOwner: 'go-backend' },
+  { key: 'permissions', label: '权限与告警规则', group: '平台', sourceRoute: '/permissions', apiOwner: 'go-backend' },
   { key: 'analytics', label: '分析', group: '订单与交付', sourceRoute: '/analytics', apiOwner: 'go-backend' },
 ]
 

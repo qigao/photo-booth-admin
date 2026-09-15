@@ -39,6 +39,7 @@ import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { OperatorScopeProvider } from './OperatorScopeContext'
 import { SidebarAccountPanel } from './SidebarAccountPanel'
 import { FieldWechatBindingsPage } from './FieldWechatBindingsPage'
+import { PermissionsPage } from './PermissionsPage'
 import { browserLoginError, createBrowserApiClient, loginPathFor, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
@@ -343,6 +344,8 @@ export function App() {
       {route === 'audit' && <AuditPage client={client} canRead={user?.role === 'super_admin'} />}
 
       {route === 'field-bindings' && <FieldWechatBindingsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
+
+      {route === 'permissions' && <PermissionsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
 

@@ -501,6 +501,7 @@ func ListStations(c *gin.Context) {
 	}
 	items := make([]stationListItem, 0, len(stations))
 	for _, station := range stations {
+		station.FieldQR = deviceQR(station.TenantID, station.ID)
 		item := stationListItem{Station: station, RecentSales: recentSales[station.ID]}
 		if status, ok := mqttStatuses[station.ID]; ok {
 			item.MQTTStatus = &status
@@ -538,6 +539,7 @@ func GetStation(c *gin.Context) {
 		return
 	}
 	station = stationList[0]
+	station.FieldQR = deviceQR(station.TenantID, station.ID)
 	sanitizeStationMQTT(&station)
 	c.JSON(http.StatusOK, station)
 }

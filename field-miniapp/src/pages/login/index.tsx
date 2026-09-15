@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Taro from '@tarojs/taro'
 import { Button, Text, View } from '@tarojs/components'
-import { scanCameraAndBind, wechatLogin } from '../../api'
+import { scanOperatorAndBind, wechatLogin } from '../../api'
 import { Shell, useAction } from '../../ui'
 
 export default function Login() {
@@ -18,10 +18,10 @@ export default function Login() {
       })}>微信登录</Button>
       <Button className='secondary full mt-md' loading={action.busy} onClick={() => action.run(async () => {
         setNotice('')
-        await scanCameraAndBind()
+        await scanOperatorAndBind()
         await Taro.reLaunch({ url: '/pages/home/index' })
-      })}>扫码相机并绑定运维</Button>
-      <Text className='block muted mt-md'>现场相机二维码会校验所属运营商；绑定不需要输入密码。</Text>
+      })}>扫码运营商二维码并绑定运维</Button>
+      <Text className='block muted mt-md'>运营商二维码用于绑定运维账号；设备和打印机二维码用于进入对应现场操作。</Text>
     </View>
   </Shell>
 }

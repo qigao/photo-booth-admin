@@ -8,10 +8,12 @@ export function printerSelectionPath(orderID: string, photoIndex?: number): stri
   return `/pages/scan/index?orderId=${encodeURIComponent(value)}${suffix}`
 }
 
-export function parsePrinterSelection(value: string, origin: string): { kind: 'printer'; token: string } {
-  const parsed = parseScan(value, origin)
-  if (parsed.kind !== 'printer') throw new Error('请扫描打印机二维码')
-  return { kind: 'printer', token: parsed.token }
+export function parsePrinterSelection(value: string, origin: string): { kind: 'printer'; token: string; operatorId?: string; printerId?: string } {
+ const parsed = parseScan(value, origin)
+ if (parsed.kind !== 'printer') throw new Error('请扫描打印机二维码')
+ return parsed.printerId
+  ? { kind: 'printer', token: parsed.token, operatorId: parsed.operatorId, printerId: parsed.printerId }
+  : { kind: 'printer', token: parsed.token }
 }
 
 export function printSummary(album: Album, printer: { name: string; locationName: string }, photoIndex?: number): string {

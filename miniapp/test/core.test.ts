@@ -15,6 +15,10 @@ test('login opens the only paid album directly, but keeps the list for multiple 
  assert.equal(destinationAfterLogin([{ orderId: 'paid-1', paid: true }, { orderId: 'paid-2', paid: true }]), null)
  assert.equal(destinationAfterLogin([{ orderId: 'pending-1', paid: false }]), null)
 })
+test('accepts tenant-scoped field printer QR for paid album printing', () => {
+ const parsed = parseScan('frame://printer?operator_id=tenant-a&printer_id=printer-1', origin)
+ assert.deepEqual(parsed, { kind: 'printer', token: 'field:printer-1', operatorId: 'tenant-a', printerId: 'printer-1' })
+})
 
 import { captureLaunch, takeLaunch } from '../src/launch'
 test('cold and warm launch tickets remain pending until login consumes them once', () => {

@@ -24,6 +24,7 @@ type PrinterDevice struct {
 	LastSeen       *time.Time        `json:"last_seen"`
 	MQTT           *MQTTPrincipal    `gorm:"-" json:"mqtt,omitempty"`
 	Storage        *StoragePrincipal `gorm:"-" json:"-"`
+	FieldQR        string            `gorm:"-" json:"field_qr,omitempty"`
 	CreatedAt      time.Time         `json:"created_at"`
 	UpdatedAt      time.Time         `json:"updated_at"`
 	DeletedAt      gorm.DeletedAt    `gorm:"index" json:"-"`
