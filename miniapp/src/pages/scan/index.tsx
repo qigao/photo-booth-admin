@@ -30,10 +30,10 @@ export default function ScanPage() {
   const inspect = async (value: string) => {
     if (!album) throw new Error('相册尚未加载')
     const parsed = parsePrinterSelection(value, origin)
-    const found = parsed.printerId
+    const found: { printer: Printer; token?: string } = parsed.printerId
       ? await api<{ printer: Printer; token: string }>(`/printers/resolve?operator_id=${encodeURIComponent(parsed.operatorId || '')}&printer_id=${encodeURIComponent(parsed.printerId)}&order_id=${encodeURIComponent(orderID)}`)
       : await api<{ printer: Printer }>(`/printers/${encodeURIComponent(parsed.token)}`)
-    setPrinter({ ...found.printer, token: 'token' in found ? found.token : parsed.token })
+    setPrinter({ ...found.printer, token: found.token || parsed.token })
     setNotice('')
   }
   const submit = async () => {
