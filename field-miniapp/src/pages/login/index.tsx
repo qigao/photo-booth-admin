@@ -1,10 +1,21 @@
 import { useState } from 'react'
 import Taro from '@tarojs/taro'
-import { Button, Input, Text, View } from '@tarojs/components'
-import { login, wechatLogin } from '../../api'
+import { Button, Text, View } from '@tarojs/components'
+import { wechatLogin } from '../../api'
 import { Shell, useAction } from '../../ui'
 
 export default function Login() {
-  const [username, setUsername] = useState(''), [password, setPassword] = useState(''), [operatorSlug, setOperatorSlug] = useState(''), action = useAction()
-  return <Shell title='现场运维登录' subtitle='微信登录需先由服务端绑定到已有运维账号' error={action.error} showHomeAction={false}><View className='form card'><View className='form-field'><Text>用户名</Text><Input value={username} onInput={e => setUsername(e.detail.value)} placeholder='首次绑定时填写' /></View><View className='form-field'><Text>密码</Text><Input password value={password} onInput={e => setPassword(e.detail.value)} placeholder='首次绑定时填写' /></View><View className='form-field'><Text>运营商标识（可选）</Text><Input value={operatorSlug} onInput={e => setOperatorSlug(e.detail.value)} placeholder='仅多运营商账号填写' /></View><Button className='primary full' loading={action.busy} onClick={() => action.run(async () => { await wechatLogin(username.trim() || undefined, password || undefined, operatorSlug.trim() || undefined); await Taro.reLaunch({ url: '/pages/home/index' }) })}>微信登录并绑定</Button><Button className='secondary full' loading={action.busy} onClick={() => action.run(async () => { await login(username.trim(), password, operatorSlug.trim() || undefined); await Taro.reLaunch({ url: '/pages/home/index' }) })}>账号密码登录</Button></View></Shell>
+  const [notice, setNotice] = useState(''), action = useAction()
+  return <Shell title='现场运维登录' subtitle='仅支持微信登录' error={action.error} showHomeAction={false}>
+    <View className='card form'>
+      <Text className='block text-md text-gray-7'>首次登录会将微信身份提交给平台管理员。审核通过后，再次打开即可直接进入运维工作台。</Text>
+      {notice && <View className='page-error mt-md rounded-md bg-orange-1 p-md text-orange-8' role='status'>{notice}</View>}
+      <Button className='primary full mt-lg' loading={action.busy} onClick={() => action.run(async () => {
+        setNotice('')
+        const result = await wechatLogin()
+        if ('status' in result) { setNotice(result.message); return }
+        await Taro.reLaunch({ url: '/pages/home/index' })
+      })}>微信登录</Button>
+    </View>
+  </Shell>
 }

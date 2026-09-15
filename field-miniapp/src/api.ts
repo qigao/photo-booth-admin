@@ -12,17 +12,13 @@ export const authApi = createApi(origin, transport, token, () => Taro.removeStor
 
 export type AuthUser = { id: string; username: string; role: string; tenant_id?: string; operator_id?: string; operator_name?: string }
 export type LoginResult = { token: string; user: AuthUser }
-export async function login(username: string, password: string, operatorSlug?: string) {
-  const result = await authApi<LoginResult>('/auth/login', 'POST', { username, password, ...(operatorSlug ? { operator_slug: operatorSlug } : {}) }, false)
-  Taro.setStorageSync(storageKey, result.token)
-  return result.user
-}
-export async function wechatLogin(username?: string, password?: string, operatorSlug?: string) {
+export type WechatLoginResult = LoginResult | { status: 'pending'; request_id: string; message: string }
+export async function wechatLogin() {
   const result = await Taro.login()
   if (!result.code) throw new Error('微信登录未返回 code，请重试')
-  const response = await authApi<LoginResult>('/tenant/field/wechat-login', 'POST', { code: result.code, ...(username ? { username } : {}), ...(password ? { password } : {}), ...(operatorSlug ? { operator_slug: operatorSlug } : {}) }, false)
-  Taro.setStorageSync(storageKey, response.token)
-  return response.user
+  const response = await authApi<WechatLoginResult>('/tenant/field/wechat-login', 'POST', { code: result.code }, false)
+  if ('token' in response) Taro.setStorageSync(storageKey, response.token)
+  return response
 }
 export async function me() { return authApi<AuthUser>('/auth/me') }
 export async function logout() { try { await authApi('/auth/logout', 'POST', undefined, true) } finally { Taro.removeStorageSync(storageKey) } }

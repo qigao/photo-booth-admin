@@ -11,20 +11,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
 func TestFieldWechatLoginBindsExistingStaffAccount(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:field-wechat-binding?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}, &models.OpenIDAccount{}))
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}, &models.OpenIDAccount{}, &models.FieldWechatBindingRequest{}))
 	tenant := models.Tenant{ID: "field-tenant", Name: "Field", Slug: "field"}
 	require.NoError(t, db.Create(&tenant).Error)
-	hash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-	require.NoError(t, err)
-	password := string(hash)
-	require.NoError(t, db.Create(&models.User{ID: "field-user", Email: "worker@my-photo.xyz", TenantID: tenant.ID, Role: "printer_store", PasswordHash: &password}).Error)
+	require.NoError(t, db.Create(&models.User{ID: "field-user", Email: "worker@my-photo.xyz", TenantID: tenant.ID, Role: "printer_store"}).Error)
 	previous := database.DB
 	database.DB = db
 	defer func() { database.DB = previous }()
@@ -32,13 +28,26 @@ func TestFieldWechatLoginBindsExistingStaffAccount(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.POST("/api/v1/tenant/field/wechat-login", handler.Login)
+	r.POST("/api/v1/tenant/field/wechat-bindings/:id/approve", func(c *gin.Context) {
+		c.Set("user_id", "admin-user")
+		c.Set("user_role", "super_admin")
+		handler.Approve(c)
+	})
 	request := func(body string) *httptest.ResponseRecorder {
 		response := httptest.NewRecorder()
 		r.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/tenant/field/wechat-login", jsonBody(body)))
 		return response
 	}
-	require.Equal(t, http.StatusConflict, request(`{"code":"wx-1"}`).Code)
-	bound := request(`{"code":"wx-1","username":"worker","password":"secret","operator_slug":"field"}`)
+	pending := request(`{"code":"wx-1"}`)
+	require.Equal(t, http.StatusAccepted, pending.Code)
+	var pendingPayload map[string]any
+	require.NoError(t, json.Unmarshal(pending.Body.Bytes(), &pendingPayload))
+	requestID, ok := pendingPayload["request_id"].(string)
+	require.True(t, ok)
+	approve := httptest.NewRecorder()
+	r.ServeHTTP(approve, httptest.NewRequest(http.MethodPost, "/api/v1/tenant/field/wechat-bindings/"+requestID+"/approve", jsonBody(`{"user_id":"field-user"}`)))
+	require.Equal(t, http.StatusOK, approve.Code)
+	bound := request(`{"code":"wx-1"}`)
 	require.Equal(t, http.StatusOK, bound.Code)
 	var payload map[string]any
 	require.NoError(t, json.Unmarshal(bound.Body.Bytes(), &payload))

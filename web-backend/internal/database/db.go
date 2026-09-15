@@ -137,6 +137,7 @@ func Migrate() error {
 		&models.User{},
 		&models.Passkey{},
 		&models.OpenIDAccount{},
+		&models.FieldWechatBindingRequest{},
 		&models.MQTTPrincipal{},
 		&models.StoragePrincipal{},
 		&models.Station{},

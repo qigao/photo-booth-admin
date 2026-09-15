@@ -578,6 +578,11 @@ func main() {
 		// verified and bound their WeChat identity to an existing staff account.
 		fieldAuth := apiGroup.Group("/tenant/field")
 		fieldAuth.POST("/wechat-login", fieldWechatHandler.Login)
+		fieldBinding := apiGroup.Group("/tenant/field/wechat-bindings")
+		fieldBinding.Use(api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin"))
+		fieldBinding.GET("", fieldWechatHandler.ListBindings)
+		fieldBinding.POST("/:id/approve", fieldWechatHandler.Approve)
+		fieldBinding.POST("/:id/reject", fieldWechatHandler.Reject)
 
 		// Tenant routes (Distributor Management)
 		tenant := apiGroup.Group("/tenant")
