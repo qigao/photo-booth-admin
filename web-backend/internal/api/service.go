@@ -438,6 +438,7 @@ type serviceRequestInput struct {
 	Paper             int    `json:"paper"`
 	Ribbon            int    `json:"ribbon"`
 	Reason            string `json:"reason" binding:"required"`
+	QR                string `json:"qr"`
 }
 
 func CreateServiceRequest(c *gin.Context) {
@@ -451,12 +452,17 @@ func CreateServiceRequest(c *gin.Context) {
 		return
 	}
 	input.LocationID, input.DeviceID, input.ExpectedCustodyID, input.Model, input.Source, input.Reason = strings.TrimSpace(input.LocationID), strings.TrimSpace(input.DeviceID), strings.TrimSpace(input.ExpectedCustodyID), strings.TrimSpace(input.Model), strings.TrimSpace(input.Source), strings.TrimSpace(input.Reason)
+	input.QR = strings.TrimSpace(input.QR)
 	if !serviceSource(input.Source) || input.Model == "" || len(input.Model) > 100 || input.Reason == "" || len(input.Reason) > 1000 || input.Paper < 0 || input.Ribbon < 0 || input.Paper == 0 && input.Ribbon == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid service request fields"})
 		return
 	}
 	var station models.Station
 	if input.DeviceID != "" {
+		if err := ValidateFieldDeviceQR(c, input.DeviceID, input.QR); err != nil {
+			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			return
+		}
 		if err := operationTenantQuery(c, database.DB.Model(&models.Station{})).Where("id = ? AND deleted_at IS NULL", input.DeviceID).First(&station).Error; err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Device not found"})
 			return
@@ -537,12 +543,14 @@ func UpdateServiceRequestStatus(c *gin.Context) {
 		Action    string `json:"action"`
 		Reason    string `json:"reason" binding:"required"`
 		Reference string `json:"reference"`
+		QR        string `json:"qr"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	input.Action, input.Reason, input.Reference = strings.TrimSpace(input.Action), strings.TrimSpace(input.Reason), strings.TrimSpace(input.Reference)
+	input.QR = strings.TrimSpace(input.QR)
 	if input.Action == "" || input.Reason == "" || len(input.Reason) > 1000 || len(input.Reference) > 256 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid service transition fields"})
 		return
@@ -551,6 +559,12 @@ func UpdateServiceRequestStatus(c *gin.Context) {
 	if err := operationTenantQuery(c, database.DB.Model(&models.ServiceRequest{})).Where("id = ?", c.Param("id")).First(&request).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Service request not found"})
 		return
+	}
+	if request.DeviceID != nil {
+		if err := ValidateFieldDeviceQR(c, *request.DeviceID, input.QR); err != nil {
+			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			return
+		}
 	}
 	next, ok := serviceRequestStatus(request.Status, input.Action)
 	if !ok {

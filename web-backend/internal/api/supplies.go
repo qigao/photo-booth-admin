@@ -743,6 +743,7 @@ type supplyLoadInput struct {
 	Ribbon           int    `json:"ribbon"`
 	Reason           string `json:"reason" binding:"required"`
 	ExpectedRevision int    `json:"expected_revision"`
+	QR               string `json:"qr"`
 }
 
 func SaveSupplyLoad(c *gin.Context) {
@@ -761,8 +762,13 @@ func SaveSupplyLoad(c *gin.Context) {
 		return
 	}
 	input.Source, input.Reason = strings.TrimSpace(input.Source), strings.TrimSpace(input.Reason)
+	input.QR = strings.TrimSpace(input.QR)
 	if !supplySource(input.Source) || input.Paper < 0 || input.Paper > 1000000 || input.Ribbon < 0 || input.Ribbon > 1000000 || input.Paper == 0 && input.Ribbon == 0 || input.Reason == "" || len(input.Reason) > 1000 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid supply load fields"})
+		return
+	}
+	if err := ValidateFieldDeviceQR(c, c.Param("id"), input.QR); err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
 	var saved models.SupplyLoad

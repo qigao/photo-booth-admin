@@ -14,6 +14,33 @@ import (
 var permissionRoles = []string{"admin", "accountant", "printer_store", "operations"}
 var permissionResources = []string{"overview", "devices", "printer", "operations", "supplies", "orders", "finance", "users", "settings"}
 
+// PermissionMiddleware is shared by web and field routes. Stored tenant
+// overrides are consulted first; otherwise the safe role defaults apply.
+func PermissionMiddleware(resource string, manage bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role := c.GetString("principal_role")
+		if role == "" {
+			role = c.GetString("user_role")
+		}
+		if role == "super_admin" {
+			c.Next()
+			return
+		}
+		read, canManage := defaultPermission(role, resource)
+		if tenantID := strings.TrimSpace(GetTenantID(c)); tenantID != "" && database.DB.Migrator().HasTable(&models.RolePermission{}) {
+			var item models.RolePermission
+			if err := database.DB.Where("tenant_id = ? AND role = ? AND resource = ?", tenantID, role, resource).First(&item).Error; err == nil {
+				read, canManage = item.CanRead, item.CanManage
+			}
+		}
+		if (!manage && read) || (manage && canManage) {
+			c.Next()
+			return
+		}
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "当前角色没有此功能权限"})
+	}
+}
+
 func defaultPermission(role, resource string) (bool, bool) {
 	switch role {
 	case "admin":

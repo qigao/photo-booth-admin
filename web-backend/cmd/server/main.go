@@ -600,6 +600,8 @@ func main() {
 			field := tenant.Group("/field")
 			field.Use(api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin", "printer_store", "operations"))
 			field.Use(func(c *gin.Context) {
+				c.Set("principal_role", c.GetString("user_role"))
+				c.Set("frame.field.qr_required", true)
 				// Field staff share tenant-scoped handler implementations without widening legacy admin routes.
 				if c.GetString("user_role") == "printer_store" || c.GetString("user_role") == "operations" {
 					c.Set("user_role", "admin")
@@ -608,13 +610,20 @@ func main() {
 			})
 			{
 				field.GET("/artifacts/access", api.MiniArtifactAccess)
-				field.GET("/operations", api.ListOperations)
+				field.GET("/operations", api.PermissionMiddleware("operations", false), api.ListOperations)
+				field.GET("/operations/notifications", api.PermissionMiddleware("operations", false), api.ListOperationNotifications)
+				field.GET("/service", api.PermissionMiddleware("supplies", false), api.ListServiceRecords)
+				field.GET("/service/devices/:id", api.PermissionMiddleware("supplies", false), api.ListServiceRecords)
+				field.POST("/service/warranties", api.PermissionMiddleware("supplies", true), api.SaveServiceWarranty)
+				field.POST("/service/requests", api.PermissionMiddleware("supplies", true), api.CreateServiceRequest)
+				field.PATCH("/service/requests/:id/status", api.PermissionMiddleware("supplies", true), api.UpdateServiceRequestStatus)
+				field.POST("/service/tickets", api.PermissionMiddleware("supplies", true), api.LinkServiceTicket)
 				field.GET("/operations/tickets/:id", api.GetOperationTicket)
 				field.POST("/operations/tickets", api.CreateOperationTicket)
 				field.PATCH("/operations/tickets/:id/status", api.UpdateOperationTicketStatus)
 				field.PATCH("/operations/tickets/:id/assignee", api.AssignOperationTicket)
-				field.GET("/supplies", api.ListSupplyRecords)
-				field.POST("/supplies/devices/:id/:action", api.SaveSupplyLoad)
+				field.GET("/supplies", api.PermissionMiddleware("supplies", false), api.ListSupplyRecords)
+				field.POST("/supplies/devices/:id/:action", api.PermissionMiddleware("supplies", true), api.SaveSupplyLoad)
 				field.GET("/stations/:id/lifecycle", api.GetDeviceLifecycle)
 				field.POST("/stations/:id/lifecycle/:action", api.UpdateDeviceLifecycle)
 			}
@@ -676,6 +685,7 @@ func main() {
 				admin.GET("/stations/:id/data", api.GetStationData)
 				admin.GET("/stations/:id/mqtt-credentials", api.GetStationMQTTCredentials)
 				admin.GET("/stations/:id/field-qr", api.RoleMiddleware("admin", "super_admin"), api.GetStationFieldQR)
+				admin.GET("/stations/:id/field-qr/image", api.RoleMiddleware("admin", "super_admin"), api.GetStationFieldQRImage)
 				admin.GET("/printer/devices/:id/field-qr", api.RoleMiddleware("admin", "super_admin"), api.GetPrinterFieldQR)
 				admin.GET("/field-qr/operator", api.RoleMiddleware("admin", "super_admin"), api.GetOperatorFieldQR)
 				admin.GET("/stations/:id/print-settings", api.GetStationPrintSettings)

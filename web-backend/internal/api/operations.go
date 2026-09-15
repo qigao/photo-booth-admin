@@ -491,6 +491,7 @@ type operationTicketInput struct {
 	Description string `json:"description" binding:"required"`
 	Source      string `json:"source" binding:"required"`
 	AlertID     string `json:"alert_id"`
+	QR          string `json:"qr"`
 }
 
 func CreateOperationTicket(c *gin.Context) {
@@ -506,8 +507,13 @@ func CreateOperationTicket(c *gin.Context) {
 	input.Title = strings.TrimSpace(input.Title)
 	input.Description = strings.TrimSpace(input.Description)
 	input.Source = strings.TrimSpace(input.Source)
+	input.QR = strings.TrimSpace(input.QR)
 	if input.Title == "" || len(input.Title) > 200 || input.Description == "" || len(input.Description) > 2000 || (input.Source != "device" && input.Source != "simulation") {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid operation ticket fields"})
+		return
+	}
+	if err := ValidateFieldDeviceQR(c, input.DeviceID, input.QR); err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
 	var station models.Station
@@ -555,6 +561,7 @@ func UpdateOperationTicketStatus(c *gin.Context) {
 	var input struct {
 		Status string `json:"status" binding:"required"`
 		Reason string `json:"reason"`
+		QR     string `json:"qr"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -564,6 +571,10 @@ func UpdateOperationTicketStatus(c *gin.Context) {
 	var ticket models.OperationTicket
 	if err := operationTenantQuery(c, database.DB.Model(&models.OperationTicket{})).Where("id = ?", c.Param("id")).First(&ticket).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Operation ticket not found"})
+		return
+	}
+	if err := ValidateFieldDeviceQR(c, ticket.DeviceID, input.QR); err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
 	if !isValidOperationTransition(ticket.Status, input.Status) {
@@ -595,6 +606,7 @@ func AssignOperationTicket(c *gin.Context) {
 	var input struct {
 		UserID string `json:"user_id" binding:"required"`
 		Reason string `json:"reason"`
+		QR     string `json:"qr"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -603,6 +615,10 @@ func AssignOperationTicket(c *gin.Context) {
 	var ticket models.OperationTicket
 	if err := operationTenantQuery(c, database.DB.Model(&models.OperationTicket{})).Where("id = ?", c.Param("id")).First(&ticket).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Operation ticket not found"})
+		return
+	}
+	if err := ValidateFieldDeviceQR(c, ticket.DeviceID, input.QR); err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
 	var assignee models.User

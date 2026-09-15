@@ -1,17 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { createPrintSettingsPayload, normalizePrintSettings, type LegacyPrintSettings } from './printSettings'
+import { useModalDialog } from './useModalDialog'
 
-type PrintSettingsPageProps = { client: ApiClient; deviceId: string; canManage: boolean; onBack: () => void }
+type PrintSettingsPageProps = { client: ApiClient; deviceId: string; canManage: boolean; onBack: () => void; modal?: boolean; onClose?: () => void }
 
 const initialSettings: LegacyPrintSettings = { mode: 'immediate', copies: 2, enabledPrinter: false, revision: 0 }
 
-export function PrintSettingsPage({ client, deviceId, canManage, onBack }: PrintSettingsPageProps) {
+export function PrintSettingsPage({ client, deviceId, canManage, onBack, modal = false, onClose }: PrintSettingsPageProps) {
   const [settings, setSettings] = useState(initialSettings)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const modalDialog = useModalDialog(modal, () => onClose?.())
 
   useEffect(() => {
     if (!canManage) {
@@ -50,7 +52,7 @@ export function PrintSettingsPage({ client, deviceId, canManage, onBack }: Print
 
   if (!canManage) return <section className="page-panel" aria-labelledby="print-settings-title"><div className="section-heading"><div><p className="eyebrow">DEVICE POLICY</p><h2 id="print-settings-title">打印设置</h2></div></div><p className="empty-state">当前角色没有打印设置权限。</p></section>
 
-  return <section className="page-panel print-settings-page" aria-labelledby="print-settings-title" aria-busy={loading || saving}>
+  const content = <section className="page-panel print-settings-page" aria-labelledby="print-settings-title" aria-busy={loading || saving}>
     <header className="page-heading"><div><p className="eyebrow">DEVICE POLICY</p><h2 id="print-settings-title">打印设置</h2><p className="page-description">Configure how future orders print for this device.</p></div><button className="secondary-button" type="button" onClick={onBack}>返回设备</button></header>
     <p className="inline-info">这些设置只影响新订单。已有订单会保留创建时的打印设置。</p>
     {error && <p className="inline-error" role="alert">{error}</p>}
@@ -63,4 +65,6 @@ export function PrintSettingsPage({ client, deviceId, canManage, onBack }: Print
       <div className="form-actions"><button type="submit" className="primary-button" disabled={saving}>{saving ? '保存中…' : '保存打印设置'}</button></div>
     </form>}
   </section>
+  if (!modal) return content
+  return <div className="dialog-backdrop" role="presentation"><dialog ref={modalDialog.dialogRef} className="inline-dialog dialog-wide print-settings-dialog" aria-modal="true" aria-labelledby="print-settings-title"><div className="dialog-heading"><h2 id="print-settings-title">打印设置</h2><button className="text-button" type="button" onClick={() => onClose?.()} disabled={saving} aria-label="关闭打印设置">×</button></div>{content}</dialog></div>
 }

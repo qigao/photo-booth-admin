@@ -98,6 +98,7 @@ func GetDeviceLifecycle(c *gin.Context) {
 type lifecycleInput struct {
 	TargetLocation string `json:"target_location"`
 	Reason         string `json:"reason" binding:"required"`
+	QR             string `json:"qr"`
 }
 
 func UpdateDeviceLifecycle(c *gin.Context) {
@@ -115,8 +116,13 @@ func UpdateDeviceLifecycle(c *gin.Context) {
 		return
 	}
 	input.Reason, input.TargetLocation = strings.TrimSpace(input.Reason), strings.TrimSpace(input.TargetLocation)
+	input.QR = strings.TrimSpace(input.QR)
 	if input.Reason == "" || len(input.Reason) > 1000 || action == "relocate" && (input.TargetLocation == "" || len(input.TargetLocation) > 100) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid lifecycle fields"})
+		return
+	}
+	if err := ValidateFieldDeviceQR(c, c.Param("id"), input.QR); err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
 	var saved models.DeviceLifecycle

@@ -134,4 +134,5 @@ label { display: block; margin-top: 24px; }
 .primary { background:#2563eb !important; color:#fff !important; border:0 !important; }.secondary { background:#eef2f7 !important; color:#25324a !important; border:0 !important; }.full { width:100%; }.small-button { padding: 0 12px !important; font-size: 13px !important; }
 .pagination { display:flex; align-items:center; justify-content:center; gap:18px; margin:24px 0; }
 .modal-mask { position:fixed; inset:0; background:rgba(15,23,42,.45); display:flex; align-items:flex-end; justify-content:center; z-index:10; }.modal { width:min(680px, calc(100% - 32px)); margin:16px; }
+.tabs { display:flex; gap:8px; margin:16px 0; }.tabs .primary,.tabs .secondary { flex:1; }.bound-device { background:#eef4ff; border-radius:8px; padding:10px 12px; margin-bottom:12px; color:#2457a6; }
 @media (max-width: 600px) { .page { padding-left: 16px !important; padding-right: 16px !important; } .toolbar > button { flex:1; } }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -8,7 +9,48 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"github.com/skip2/go-qrcode"
 )
+
+const fieldQRContextKey = "frame.field.qr_required"
+
+// ValidateFieldDeviceQR verifies that a mutation came from a physical device
+// QR code belonging to the authenticated operator. The raw payload is not a
+// credential; ownership and device id are always checked server-side.
+func ValidateFieldDeviceQR(c *gin.Context, deviceID, raw string) error {
+	if !fieldQRRequired(c) {
+		return nil
+	}
+	parsed, err := parseFieldDeviceQR(raw)
+	if err != nil || parsed.deviceID != strings.TrimSpace(deviceID) || parsed.operatorID != GetTenantID(c) {
+		return fmt.Errorf("请先扫描当前设备二维码并完成绑定")
+	}
+	var station models.Station
+	if err := database.DB.Where("id = ? AND tenant_id = ? AND deleted_at IS NULL", parsed.deviceID, parsed.operatorID).First(&station).Error; err != nil {
+		return fmt.Errorf("设备二维码无效或设备已移除")
+	}
+	return nil
+}
+
+func fieldQRRequired(c *gin.Context) bool {
+	value, ok := c.Get(fieldQRContextKey)
+	return ok && value == true
+}
+
+type parsedFieldDeviceQR struct{ operatorID, deviceID string }
+
+func parseFieldDeviceQR(raw string) (parsedFieldDeviceQR, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !strings.EqualFold(u.Scheme, "frame") || !strings.EqualFold(u.Host, "device") {
+		return parsedFieldDeviceQR{}, fmt.Errorf("invalid device qr")
+	}
+	q := u.Query()
+	operatorID, deviceID := strings.TrimSpace(q.Get("operator_id")), strings.TrimSpace(q.Get("device_id"))
+	if operatorID == "" || deviceID == "" {
+		return parsedFieldDeviceQR{}, fmt.Errorf("missing qr ids")
+	}
+	return parsedFieldDeviceQR{operatorID: operatorID, deviceID: deviceID}, nil
+}
 
 // Field QR payloads deliberately carry the operator (tenant) id on every
 // device/printer code. The miniapps can route the scan locally while the
@@ -57,6 +99,25 @@ func GetStationFieldQR(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"kind": "device", "operator_id": station.TenantID, "device_id": station.ID, "name": station.Name, "qr": deviceQR(station.TenantID, station.ID)})
+}
+
+func GetStationFieldQRImage(c *gin.Context) {
+	var station models.Station
+	query := database.DB.Where("id = ? AND deleted_at IS NULL", c.Param("id"))
+	if tenantID := resolveQRTargetTenant(c); tenantID != "" {
+		query = query.Where("tenant_id = ?", tenantID)
+	}
+	if err := query.First(&station).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "设备不存在"})
+		return
+	}
+	payload := deviceQR(station.TenantID, station.ID)
+	data, err := qrcode.Encode(payload, qrcode.Medium, 360)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "二维码生成失败"})
+		return
+	}
+	c.Data(http.StatusOK, "image/png", data)
 }
 
 func GetPrinterFieldQR(c *gin.Context) {
