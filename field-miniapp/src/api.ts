@@ -17,6 +17,13 @@ export async function login(username: string, password: string, operatorSlug?: s
   Taro.setStorageSync(storageKey, result.token)
   return result.user
 }
+export async function wechatLogin(username?: string, password?: string, operatorSlug?: string) {
+  const result = await Taro.login()
+  if (!result.code) throw new Error('微信登录未返回 code，请重试')
+  const response = await authApi<LoginResult>('/tenant/field/wechat-login', 'POST', { code: result.code, ...(username ? { username } : {}), ...(password ? { password } : {}), ...(operatorSlug ? { operator_slug: operatorSlug } : {}) }, false)
+  Taro.setStorageSync(storageKey, response.token)
+  return response.user
+}
 export async function me() { return authApi<AuthUser>('/auth/me') }
 export async function logout() { try { await authApi('/auth/logout', 'POST', undefined, true) } finally { Taro.removeStorageSync(storageKey) } }
 

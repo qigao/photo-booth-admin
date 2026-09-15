@@ -459,7 +459,9 @@ func main() {
 	api.SetPhotoDeliveryStorage(storageSvc)
 	paymentSvc := payment.NewService()
 	paymentHandler := api.NewPaymentHandler(paymentSvc)
-	customerHandler := api.NewCustomerHandler(customeridentity.New(database.DB, nil), api.NewEnvCustomerAuthenticator(), storageSvc)
+	customerAuthenticator := api.NewEnvCustomerAuthenticator()
+	customerHandler := api.NewCustomerHandler(customeridentity.New(database.DB, nil), customerAuthenticator, storageSvc)
+	fieldWechatHandler := api.NewFieldWechatHandler(customerAuthenticator)
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
@@ -571,6 +573,11 @@ func main() {
 			customer.GET("/printers/:token", customerHandler.Authenticate(), customerHandler.Printer)
 			customer.POST("/printers/:token/print", customerHandler.Authenticate(), customerHandler.Print)
 		}
+
+		// Field operators may authenticate with wx.login after the server has
+		// verified and bound their WeChat identity to an existing staff account.
+		fieldAuth := apiGroup.Group("/tenant/field")
+		fieldAuth.POST("/wechat-login", fieldWechatHandler.Login)
 
 		// Tenant routes (Distributor Management)
 		tenant := apiGroup.Group("/tenant")
