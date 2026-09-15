@@ -1,7 +1,7 @@
 export type AppRoute =
   | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration'
   | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data'
-  | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events'
+  | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings'
   | 'customer-print-settings' | 'images' | 'users' | 'settings' | 'mqtt-activity'
 
 export function routeForPath(path: string): AppRoute {
@@ -28,6 +28,7 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/members' || path.startsWith('/members/')) return 'members'
   if (path === '/platform' || path.startsWith('/platform/')) return 'platform'
   if (path === '/audit' || path.startsWith('/audit/')) return 'audit'
+  if (path === '/field-bindings' || path.startsWith('/field-bindings/')) return 'field-bindings'
   if (path === '/events' || path.startsWith('/events/')) return 'events'
   if (path === '/users' || path.startsWith('/users/')) return 'users'
   if (path === '/settings' || path.startsWith('/settings/')) return 'settings'

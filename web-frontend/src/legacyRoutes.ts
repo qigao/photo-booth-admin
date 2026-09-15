@@ -25,6 +25,7 @@ const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   members: ['admin', 'super_admin'],
   platform: ['super_admin'],
   audit: ['super_admin'],
+  'field-bindings': ['admin', 'super_admin'],
 }
 
 const item = (key: string, path: string, capability = key): LegacyNavigationItem => {
@@ -51,6 +52,7 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('members', '/members'),
   item('platform', '/platform'),
   item('audit', '/audit'),
+  item('field-bindings', '/field-bindings'),
 ]
 
 export function legacyNavigationForRole(role: string | undefined): LegacyNavigationItem[] {

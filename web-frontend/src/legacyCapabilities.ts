@@ -30,6 +30,7 @@ export const legacyCapabilities: readonly LegacyCapability[] = [
   { key: 'members', label: '成员', group: '客户与成员', sourceRoute: '/members', apiOwner: 'go-backend' },
   { key: 'audit', label: '审计', group: '平台', sourceRoute: '/audit', apiOwner: 'go-backend' },
   { key: 'platform', label: '平台管理', group: '平台', sourceRoute: '/platform', apiOwner: 'go-backend' },
+  { key: 'field-bindings', label: '微信运维绑定', group: '平台', sourceRoute: '/field-bindings', apiOwner: 'go-backend' },
   { key: 'analytics', label: '分析', group: '订单与交付', sourceRoute: '/analytics', apiOwner: 'go-backend' },
 ]
 
