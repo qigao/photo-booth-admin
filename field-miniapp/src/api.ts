@@ -21,7 +21,7 @@ export async function me() { return authApi<AuthUser>('/auth/me') }
 export async function logout() { try { await authApi('/auth/logout', 'POST', undefined, true) } finally { Taro.removeStorageSync(storageKey) } }
 
 export type Page<T> = { items: T[]; total: number; page: number; page_size: number }
-export type Device = { id?: string; name?: string; serial_number?: string; status?: string; location?: string; paper_status?: string; ribbon_status?: string; revision?: number; device_id?: string; device_name?: string; device_serial?: string; location_name?: string; paper_remaining?: number | null; ribbon_remaining?: number | null; load_revision?: number }
+export type Device = { id?: string; name?: string; serial_number?: string; serial?: string; status?: string; location?: string; latitude?: number | null; longitude?: number | null; paper_status?: string; ribbon_status?: string; revision?: number; device_id?: string; device_name?: string; device_serial?: string; location_name?: string; paper_remaining?: number | null; ribbon_remaining?: number | null; load_revision?: number }
 export type Ticket = { id: string; device_id?: string; title: string; description?: string; status: string; created_at?: string; updated_at?: string; assignee_id?: string; device_name?: string }
 export type SupplyRecord = { id: string; device_id: string; action: string; source?: string; paper?: number; ribbon?: number; reason?: string; created_at?: string }
 export const statusLabel = (value: string) => ({ open: '待处理', assigned: '已分派', in_progress: '处理中', resolved: '已解决', closed: '已关闭', online: '在线', offline: '离线', warning: '告警' } as Record<string, string>)[value] || value
