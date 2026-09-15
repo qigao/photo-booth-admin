@@ -76,6 +76,22 @@ page { background: var(--background-color); color: var(--text-color); font-famil
 .muted, .subtitle { color: var(--gray-6); font-size: var(--font-size-sm); }
 .actions { display: flex; flex-direction: column; gap: 16px; }
 .section { margin-top: 40px; }
+.gallery-toolbar { align-items: center; display: flex; justify-content: space-between; }
+.gallery-toolbar .heading { margin-bottom: 0; }
+.gallery-heading { align-items: baseline; display: flex; gap: 16px; margin-top: 40px; }
+.gallery-heading .heading { margin-bottom: 0; }
+.album-grid { display: grid; gap: 24px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.album-tile { background: var(--white); border-radius: var(--border-radius-lg); box-shadow: 0 4px 16px rgba(0, 0, 0, .04); box-sizing: border-box; display: block; margin: 0; min-height: 0; overflow: hidden; padding: 0 0 24px; text-align: start; width: 100%; }
+.album-cover { aspect-ratio: 1; background: var(--gray-2); width: 100%; }
+.album-cover-image { display: block; height: 100%; width: 100%; }
+.album-cover-placeholder { align-items: center; color: var(--gray-6); display: flex; font-size: var(--font-size-md); height: 100%; justify-content: center; }
+.album-tile-title { color: var(--gray-10); font-size: var(--font-size-md); font-weight: 600; overflow-wrap: anywhere; padding: 20px 20px 0; }
+.album-tile-meta { color: var(--gray-6); font-size: var(--font-size-sm); overflow-wrap: anywhere; padding: 4px 20px 0; }
+.album-tile .taroify-tag { margin: 12px 20px 0; }
+.gallery-photo-grid { gap: 8px; }
+.photo-tile { background: var(--white); border: 0; border-radius: var(--border-radius-sm); box-shadow: none; box-sizing: border-box; margin: 0; min-height: 0; overflow: hidden; padding: 0; width: calc((100% - 16px) / 3); }
+.photo-tile .thumbnail { border: 0; border-radius: 0; display: block; height: auto; aspect-ratio: 1; outline: 0; width: 100%; }
+.thumbnail-placeholder { align-items: center; background: var(--gray-2); color: var(--gray-6); display: flex; aspect-ratio: 1; font-size: var(--font-size-sm); justify-content: center; width: 100%; }
 .notice { background: var(--blue-1); border-radius: var(--border-radius-md); margin: 24px 0; padding: 24px; }
 .badge { display: inline-block; background: var(--gray-2); border-radius: var(--border-radius-md); margin-top: 16px; padding: 4px 16px; }
 .error { background: #fff1f0; border-radius: var(--border-radius-md); color: var(--danger-color); margin: 24px 0; overflow-wrap: anywhere; padding: 24px; }
