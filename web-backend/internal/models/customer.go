@@ -149,6 +149,7 @@ type CustomerPrintRequest struct {
 	OrderID         string    `gorm:"not null;index" json:"order_id"`
 	CustomerID      string    `gorm:"not null;index;uniqueIndex:idx_customer_print_request_key,priority:1" json:"customer_id"`
 	PrinterDeviceID string    `gorm:"not null;index" json:"printer_device_id"`
+	PhotoIndex      *int      `gorm:"index" json:"photo_index,omitempty"`
 	RequestKey      string    `gorm:"type:varchar(256);not null;uniqueIndex:idx_customer_print_request_key,priority:2" json:"request_key"`
 	Status          string    `gorm:"type:varchar(16);not null;index" json:"status"`
 	CreatedAt       time.Time `json:"created_at"`

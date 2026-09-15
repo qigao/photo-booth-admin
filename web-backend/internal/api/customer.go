@@ -67,9 +67,9 @@ func (h *CustomerHandler) Config(c *gin.Context) {
 		// The subsequent mini-program login therefore only needs to use the
 		// same provider account; it must never accept an order/payment id as a
 		// substitute for authentication.
-		"paymentMode":       "provider_qr",
+		"paymentMode":        "provider_qr",
 		"paymentBeforeLogin": true,
-		"paymentBinding":    "verified_webhook",
+		"paymentBinding":     "verified_webhook",
 	})
 }
 
@@ -512,6 +512,7 @@ func (h *CustomerHandler) Printer(c *gin.Context) {
 func (h *CustomerHandler) Print(c *gin.Context) {
 	var input struct {
 		OrderID    string `json:"orderId"`
+		PhotoIndex *int   `json:"photoIndex"`
 		RequestKey string `json:"requestKey"`
 	}
 	decoder := json.NewDecoder(c.Request.Body)
@@ -535,7 +536,7 @@ func (h *CustomerHandler) Print(c *gin.Context) {
 	var request models.CustomerPrintRequest
 	err = h.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("customer_id = ? AND request_key = ?", customerID, input.RequestKey).First(&request).Error; err == nil {
-			if request.OrderID != input.OrderID || request.PrinterDeviceID != device.ID {
+			if request.OrderID != input.OrderID || request.PrinterDeviceID != device.ID || !sameOptionalInt(request.PhotoIndex, input.PhotoIndex) {
 				return gorm.ErrDuplicatedKey
 			}
 			return nil
@@ -543,7 +544,7 @@ func (h *CustomerHandler) Print(c *gin.Context) {
 			return err
 		}
 		var order models.PrintOrder
-		if err := tx.Where("id = ? AND tenant_id = ?", input.OrderID, device.TenantID).Preload("Items").Preload("Items.Image").Preload("Payment").First(&order).Error; err != nil {
+		if err := tx.Where("id = ? AND tenant_id = ?", input.OrderID, device.TenantID).Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("created_at ASC, id ASC") }).Preload("Items.Image").Preload("Payment").First(&order).Error; err != nil {
 			return err
 		}
 		if order.Payment == nil || order.Payment.Status != "success" || len(order.Items) == 0 {
@@ -560,19 +561,44 @@ func (h *CustomerHandler) Print(c *gin.Context) {
 		if printMode != "deferred" {
 			return gorm.ErrDuplicatedKey
 		}
-		for _, item := range order.Items {
+		if input.PhotoIndex != nil && (*input.PhotoIndex < 0 || *input.PhotoIndex >= len(order.Items)) {
+			return gorm.ErrDuplicatedKey
+		}
+		for index, item := range order.Items {
+			if input.PhotoIndex != nil && index != *input.PhotoIndex {
+				continue
+			}
 			if strings.TrimSpace(item.Image.StorageKey) == "" {
 				return gorm.ErrDuplicatedKey
 			}
 		}
-		request = models.CustomerPrintRequest{TenantID: device.TenantID, OrderID: order.ID, CustomerID: customerID, PrinterDeviceID: device.ID, RequestKey: input.RequestKey, Status: "queued"}
+		request = models.CustomerPrintRequest{TenantID: device.TenantID, OrderID: order.ID, CustomerID: customerID, PrinterDeviceID: device.ID, PhotoIndex: input.PhotoIndex, RequestKey: input.RequestKey, Status: "queued"}
 		if err := tx.Create(&request).Error; err != nil {
 			return err
 		}
 		if err := tx.Model(&models.PrintOrder{}).Where("id = ? AND tenant_id = ?", order.ID, device.TenantID).Update("printer_device_id", device.ID).Error; err != nil {
 			return err
 		}
-		return tx.Model(&models.PrintJob{}).Where("order_id = ? AND status = ?", order.ID, "queued").Updates(map[string]any{"printer_device_id": device.ID}).Error
+		jobs := tx.Model(&models.PrintJob{}).Where("order_id = ? AND status = ?", order.ID, "queued")
+		if input.PhotoIndex != nil {
+			selectedItem := order.Items[*input.PhotoIndex]
+			var selectedJob models.PrintJob
+			if err := tx.Where("order_id = ? AND print_order_item_id = ? AND status = ?", order.ID, selectedItem.ID, "queued").First(&selectedJob).Error; err != nil {
+				return gorm.ErrDuplicatedKey
+			}
+			if err := tx.Model(&models.PrintJob{}).Where("order_id = ? AND status = ? AND id <> ?", order.ID, "queued", selectedJob.ID).Updates(map[string]any{"status": "cancelled", "completed_at": time.Now()}).Error; err != nil {
+				return err
+			}
+			jobs = tx.Model(&models.PrintJob{}).Where("id = ?", selectedJob.ID)
+		}
+		result := jobs.Updates(map[string]any{"printer_device_id": device.ID})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrDuplicatedKey
+		}
+		return nil
 	})
 	if err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
@@ -585,6 +611,13 @@ func (h *CustomerHandler) Print(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"attemptId": request.ID, "state": request.Status})
+}
+
+func sameOptionalInt(left, right *int) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return *left == *right
 }
 
 func (h *CustomerHandler) customerPrinter(token string) (*models.PrinterDevice, error) {
@@ -779,7 +812,7 @@ func (h *CustomerHandler) findCustomerAlbum(customerID, orderID string) (*models
 func (h *CustomerHandler) loadCustomerOrder(tenantID, orderID string) (*models.PrintOrder, error) {
 	var order models.PrintOrder
 	err := h.db.Where("id = ? AND tenant_id = ?", orderID, tenantID).
-		Preload("Album").Preload("Items").Preload("Items.Image").Preload("Payment").Preload("PrinterDevice").First(&order).Error
+		Preload("Album").Preload("Items", func(db *gorm.DB) *gorm.DB { return db.Order("created_at ASC, id ASC") }).Preload("Items.Image").Preload("Payment").Preload("PrinterDevice").First(&order).Error
 	return &order, err
 }
 

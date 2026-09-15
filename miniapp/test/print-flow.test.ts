@@ -8,6 +8,7 @@ const album = { deviceName: '设备 A', availablePhotos: 3, copies: 2 } as any
 
 test('printer selection path encodes the order ID', () => {
   assert.equal(printerSelectionPath('order/a?b'), '/pages/scan/index?orderId=order%2Fa%3Fb')
+  assert.equal(printerSelectionPath('order-1', 3), '/pages/scan/index?orderId=order-1&photoIndex=3')
   assert.throws(() => printerSelectionPath('   '), /订单编号不可为空/)
 })
 
@@ -24,4 +25,5 @@ test('print summary contains printer, photo total, and copy count', () => {
   assert.match(text, /南门/)
   assert.match(text, /3 张照片/)
   assert.match(text, /2 份/)
+  assert.match(printSummary(album, { name: '打印机 1', locationName: '南门' }, 1), /第 2 张照片/)
 })

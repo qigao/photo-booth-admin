@@ -42,7 +42,7 @@ All paths start `/api/v1/customer`. POST requires `Content-Type: application/jso
 | GET /albums/:id/photos/:index | Authorized HTTPS S3 URL with60-second expiry; exact session and photo authorization rechecked after signing |
 | POST /claims | `{token}` → claimed orderId (legacy compatibility; not shown in normal UI) |
 | GET /printers/:token | Enabled current printer metadata |
-| POST /printers/:token/print | `{orderId,requestKey}` → existing/new initial attempt |
+| POST /printers/:token/print | `{orderId,requestKey,photoIndex?}` → queue the full album, or only the selected zero-based photo |
 | POST /albums/:id/payment | Legacy compatibility only; not used by the mini-program |
 
 Payment is completed outside the mini-program. The payment flow issues a short-lived association address; opening it captures the claim code, then the user logs in and the mini-program exchanges that code for album access. Photos are read from MinIO through short-lived backend-issued HTTPS URLs; the mini-program never receives MinIO credentials. After selecting a printable album, the client scans a printer QR and sends an HTTP print request; the backend publishes the corresponding MQTT command for the printer program, which downloads and prints the authorized photos. Legacy simulated-payment endpoints remain available only for migration compatibility.

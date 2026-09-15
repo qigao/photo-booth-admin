@@ -1,10 +1,11 @@
 import { Album } from './api'
 import { parseScan } from './core'
 
-export function printerSelectionPath(orderID: string): string {
+export function printerSelectionPath(orderID: string, photoIndex?: number): string {
   const value = orderID.trim()
   if (!value) throw new Error('订单编号不可为空')
-  return `/pages/scan/index?orderId=${encodeURIComponent(value)}`
+  const suffix = Number.isInteger(photoIndex) && (photoIndex as number) >= 0 ? `&photoIndex=${photoIndex}` : ''
+  return `/pages/scan/index?orderId=${encodeURIComponent(value)}${suffix}`
 }
 
 export function parsePrinterSelection(value: string, origin: string): { kind: 'printer'; token: string } {
@@ -13,6 +14,9 @@ export function parsePrinterSelection(value: string, origin: string): { kind: 'p
   return { kind: 'printer', token: parsed.token }
 }
 
-export function printSummary(album: Album, printer: { name: string; locationName: string }): string {
-  return `将「${album.deviceName}」的 ${album.availablePhotos} 张照片、${album.copies} 份发送到「${printer.name}」（${printer.locationName}）。`
+export function printSummary(album: Album, printer: { name: string; locationName: string }, photoIndex?: number): string {
+  const selection = Number.isInteger(photoIndex) && (photoIndex as number) >= 0
+    ? `第 ${(photoIndex as number) + 1} 张照片`
+    : `${album.availablePhotos} 张照片`
+  return `将「${album.deviceName}」的 ${selection}、${album.copies} 份发送到「${printer.name}」（${printer.locationName}）。`
 }

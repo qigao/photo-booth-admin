@@ -32,7 +32,7 @@ User scope (2026-09-11): device/payment operations use MQTT, referencing PicImpa
 - `photo(customerId,orderId,index)` -> {key}
 - `requestPayment(customerId, orderId, provider, requestKey)` -> {id,status}; `requestAutomationPayment(actor,orderId,{requestKey,provider?})` -> {id,status}; `requestDevicePayment(device,orderId,provider,requestKey,source)` -> {id,status}
 - `pendingPayments()` -> {id}[]; `processPayment(id)` -> void (trusted runtime only)
-- `requestPrint(customerId,orderId,printerToken,requestKey)` -> print attempt
+- `requestPrint(customerId,orderId,printerToken,requestKey,photoIndex?)` -> print attempt; omit `photoIndex` for the full album, or provide the zero-based photo index for a single photo
 - `printMaterials(device,source,orderId,attemptId)` -> {key,index}[] (target/epoch/attempt/entitlement rechecked)
 
 Public web route names begin `/customer`; device material route `/device-print/:orderId/:attemptId/materials`. The root integration installs customer routes BEFORE installAuth and admin settings routes AFTER installAuth. Root owns app.ts/store.ts/print-jobs.ts/order-workflows.ts/database.ts; UI task owns new routes/views/client plus device/order entry links; MQTT task owns devices/runtime.ts/devices/telemetry.ts/simulation-daemon.ts and broker tests.
@@ -55,6 +55,11 @@ The customer browser or miniapp sends only `requestKey` to the Go HTTP API at
 cannot provide an amount, currency, merchant, transaction ID or trusted result.
 The request is persisted as `pending`; a duplicate key replays the same request
 and a conflicting order/provider binding is rejected.
+
+For deferred printing, the printer request uses `orderId`, `requestKey`, and an
+optional zero-based `photoIndex` at `/api/v1/customer/printers/:token/print`.
+Omit `photoIndex` to queue every photo in the album; provide it to queue only
+that photo. The request binds the queued print job(s) to the scanned printer.
 
 After a verified provider callback, or an explicitly labelled backend simulation,
 the Go payment transition writes the authoritative payment state and publishes

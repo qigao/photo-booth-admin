@@ -414,10 +414,14 @@ func TestOperatorPrinterCodeBindsCustomerPrintRequestToActiveDevice(t *testing.T
 	device := models.PrinterDevice{ID: "device-printer", TenantID: tenant.ID, StoreID: operator.ID, Name: "Printer A", Identifier: "printer-a", Status: "active"}
 	album := models.Album{ID: "album-printer", Name: "Printer album", TenantID: tenant.ID, UserID: &operator.ID}
 	image := models.Image{ID: "image-printer", URL: "https://origin.example/photo.jpg", StorageKey: "images/printer.jpg", TenantID: tenant.ID, UserID: operator.ID}
+	image2 := models.Image{ID: "image-printer-2", URL: "https://origin.example/photo-2.jpg", StorageKey: "images/printer-2.jpg", TenantID: tenant.ID, UserID: operator.ID}
 	payment := models.Payment{ID: "payment-printer", OrderID: "order-printer", TenantID: tenant.ID, Provider: "wechat", Currency: "CNY", Amount: 1, Status: "success"}
 	order := models.PrintOrder{ID: "order-printer", UserID: operator.ID, TenantID: tenant.ID, AlbumID: album.ID, PrinterDeviceID: &device.ID, PrintMode: "deferred", PrintCopies: 1, PaymentID: payment.ID, Status: "paid", TotalAmount: 1}
 	item := models.PrintOrderItem{ID: "item-printer", PrintOrderID: order.ID, ImageID: image.ID, Quantity: 1, Size: "4x6"}
-	for _, value := range []any{&tenant, &operator, &device, &album, &image, &payment, &order, &item} {
+	item2 := models.PrintOrderItem{ID: "item-printer-2", PrintOrderID: order.ID, ImageID: image2.ID, Quantity: 1, Size: "4x6"}
+	job := models.PrintJob{ID: "job-printer-1", TenantID: tenant.ID, OrderID: order.ID, PrintOrderItemID: item.ID, StoreID: operator.ID, ImageID: image.ID, Copies: 1, Size: "4x6", Status: "queued"}
+	job2 := models.PrintJob{ID: "job-printer-2", TenantID: tenant.ID, OrderID: order.ID, PrintOrderItemID: item2.ID, StoreID: operator.ID, ImageID: image2.ID, Copies: 1, Size: "4x6", Status: "queued"}
+	for _, value := range []any{&tenant, &operator, &device, &album, &image, &image2, &payment, &order, &item, &item2, &job, &job2} {
 		require.NoError(t, db.Create(value).Error)
 	}
 	require.NoError(t, db.Create(&models.DevicePrintSetting{DeviceID: device.ID, TenantID: tenant.ID, Mode: "deferred", Copies: 1, EnabledPrinter: true}).Error)
@@ -453,11 +457,18 @@ func TestOperatorPrinterCodeBindsCustomerPrintRequestToActiveDevice(t *testing.T
 	require.Contains(t, printer.Body.String(), "Printer A")
 
 	print := httptest.NewRecorder()
-	printRequest := httptest.NewRequest(http.MethodPost, "/api/customer/printers/"+issued.Token+"/print", jsonBody(`{"orderId":"order-printer","requestKey":"print-key-1"}`))
+	printRequest := httptest.NewRequest(http.MethodPost, "/api/customer/printers/"+issued.Token+"/print", jsonBody(`{"orderId":"order-printer","photoIndex":1,"requestKey":"print-key-1"}`))
 	printRequest.Header.Set("Authorization", "Bearer "+session.Token)
 	r.ServeHTTP(print, printRequest)
 	require.Equal(t, http.StatusOK, print.Code)
 	require.Contains(t, print.Body.String(), `"state":"queued"`)
+	var jobs []models.PrintJob
+	require.NoError(t, db.Where("order_id = ?", order.ID).Order("id ASC").Find(&jobs).Error)
+	require.Len(t, jobs, 2)
+	require.Equal(t, "cancelled", jobs[0].Status)
+	require.Equal(t, "queued", jobs[1].Status)
+	require.NotNil(t, jobs[1].PrinterDeviceID)
+	require.Equal(t, device.ID, *jobs[1].PrinterDeviceID)
 }
 
 var _ storage.Storage = customerTestStorage{}
