@@ -62,6 +62,9 @@ func TestCustomerLoginSessionAndLogoutUseBearerContract(t *testing.T) {
 	require.NoError(t, json.Unmarshal(config.Body.Bytes(), &configBody))
 	require.Equal(t, true, configBody["providers"].(map[string]any)[customeridentity.ProviderWechat])
 	require.Equal(t, false, configBody["providers"].(map[string]any)[customeridentity.ProviderAlipay])
+	require.Equal(t, "provider_qr", configBody["paymentMode"])
+	require.Equal(t, true, configBody["paymentBeforeLogin"])
+	require.Equal(t, "verified_webhook", configBody["paymentBinding"])
 
 	login := httptest.NewRecorder()
 	r.ServeHTTP(login, httptest.NewRequest(http.MethodPost, "/api/customer/login", jsonBody(`{"provider":"wechat","code":"one"}`)))

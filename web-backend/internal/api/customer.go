@@ -61,7 +61,15 @@ func (h *CustomerHandler) Config(c *gin.Context) {
 			customeridentity.ProviderWechat: h.auth.Configured(customeridentity.ProviderWechat),
 			customeridentity.ProviderAlipay: h.auth.Configured(customeridentity.ProviderAlipay),
 		},
-		"paymentMode": "simulation",
+		// Customers may complete payment at the station before opening the
+		// mini-program. Provider webhooks carry the verified payer subject and
+		// settleSuccessfulOrderPayment binds that subject to the paid album.
+		// The subsequent mini-program login therefore only needs to use the
+		// same provider account; it must never accept an order/payment id as a
+		// substitute for authentication.
+		"paymentMode":       "provider_qr",
+		"paymentBeforeLogin": true,
+		"paymentBinding":    "verified_webhook",
 	})
 }
 

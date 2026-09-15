@@ -35,7 +35,7 @@ All paths start `/api/v1/customer`. POST requires `Content-Type: application/jso
 
 | Method/path | Body / response |
 | --- | --- |
-| GET /config | Available login providers, paymentMode simulation; no credentials |
+| GET /config | Available login providers, `paymentMode: provider_qr`, `paymentBeforeLogin: true`, and `paymentBinding: verified_webhook`; no credentials |
 | POST /login | `{provider,code}` → token,customerId,expiresAt,provider |
 | GET /me; POST /logout | Current account; revoke current token |
 | GET /albums; GET /albums/:id | Own paid albums/details; optional printerToken filters dealer |
@@ -48,7 +48,7 @@ All paths start `/api/v1/customer`. POST requires `Content-Type: application/jso
 | POST /links/join | `{token}` → joined status |
 | GET /links/:id; POST /links/:id/confirm | Initiator-only status and explicit merge |
 
-Real provider callbacks are the ownership boundary: the verified payer subject is bound only when the payment account AppID matches the corresponding mini-program login AppID. Payment settlement remains authoritative even if an already-owned order produces a permanent ownership conflict. Photos are read from MinIO through short-lived backend-issued HTTPS URLs; the mini-program scans a printer QR only after selecting a paid, ready album, then submits immutable order quantities for fulfillment. Legacy simulated-payment and claim endpoints remain available for migration compatibility but are not part of the normal mini-program UI.
+The supported pay-first flow uses the station's provider QR: the customer pays with WeChat or Alipay, the verified provider callback is received, and only then does the mini-program login with the same platform account. The verified payer subject is bound only when the payment account AppID matches the corresponding mini-program login AppID. Payment settlement remains authoritative even if an already-owned order produces a permanent ownership conflict. Photos are read from MinIO through short-lived backend-issued HTTPS URLs; the mini-program scans a printer QR only after selecting a paid, ready album, then submits immutable order quantities for fulfillment. The mini-program never accepts an order/payment ID as proof of ownership. Legacy simulated-payment and claim endpoints remain available for migration compatibility but are not part of the normal mini-program UI.
 
 ## Build and platform acceptance
 
