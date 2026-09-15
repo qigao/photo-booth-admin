@@ -38,17 +38,17 @@ All paths start `/api/v1/customer`. POST requires `Content-Type: application/jso
 | GET /config | Available login providers, paymentMode simulation; no credentials |
 | POST /login | `{provider,code}` → token,customerId,expiresAt,provider |
 | GET /me; POST /logout | Current account; revoke current token |
-| GET /albums; GET /albums/:id | Own albums/details; optional printerToken filters dealer |
+| GET /albums; GET /albums/:id | Own paid albums/details; optional printerToken filters dealer |
 | GET /albums/:id/photos/:index | Authorized HTTPS S3 URL with60-second expiry; exact session and photo authorization rechecked after signing |
-| POST /claims | `{token}` → claimed orderId |
+| POST /claims | `{token}` → claimed orderId (legacy compatibility; not shown in normal UI) |
 | GET /printers/:token | Enabled current printer metadata |
 | POST /printers/:token/print | `{orderId,requestKey}` → existing/new initial attempt |
-| POST /albums/:id/payment | `{requestKey}` → durable queue request; provider comes from login session |
+| POST /albums/:id/payment | `{requestKey}` → durable queue request (legacy compatibility; provider comes from login session) |
 | POST /links | `{}` → id,token,expiresAt |
 | POST /links/join | `{token}` → joined status |
 | GET /links/:id; POST /links/:id/confirm | Initiator-only status and explicit merge |
 
-Payments remain **simulated**. The WeChat build requests the wechat simulation channel and the Alipay build requests alipay. Only the internal MQTT processor confirms a payment and releases immediate printing; deferred printing still waits for customer selection. This release does not call either platform's real payment UI or debit funds. PayPal remains available in the web demonstration.
+Real provider callbacks are the ownership boundary: the verified payer subject is bound only when the payment account AppID matches the corresponding mini-program login AppID. Payment settlement remains authoritative even if an already-owned order produces a permanent ownership conflict. Photos are read from MinIO through short-lived backend-issued HTTPS URLs; the mini-program scans a printer QR only after selecting a paid, ready album, then submits immutable order quantities for fulfillment. Legacy simulated-payment and claim endpoints remain available for migration compatibility but are not part of the normal mini-program UI.
 
 ## Build and platform acceptance
 

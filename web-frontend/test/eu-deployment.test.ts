@@ -4,6 +4,7 @@ import test from 'node:test'
 
 const euCompose = readFileSync(new URL('../../deploy/eu/docker-compose.yml', import.meta.url), 'utf8')
 const euEdge = readFileSync(new URL('../../deploy/eu/nginx/default.conf.template', import.meta.url), 'utf8')
+const euEnvExample = readFileSync(new URL('../../deploy/eu/.env.example', import.meta.url), 'utf8')
 
 test('EU SPA build uses a relative same-origin API gateway for embedded browsers', () => {
   assert.match(euCompose, /VITE_API_BASE_URL:\s*\/gateway/)
@@ -35,4 +36,11 @@ test('EU mini artifacts are remotely available only after administrator session 
 test('EU TLS edge enables HSTS on both public HTTPS hosts', () => {
   assert.equal((euEdge.match(/add_header Strict-Transport-Security/g) ?? []).length, 2)
   assert.match(euEdge, /add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;/)
+})
+
+test('EU miniapp provider environment is templated and passed only through the backend env file', () => {
+  for (const key of ['FRAME_WECHAT_APP_ID', 'FRAME_WECHAT_APP_SECRET', 'FRAME_ALIPAY_APP_ID', 'FRAME_ALIPAY_PRIVATE_KEY', 'FRAME_ALIPAY_PUBLIC_KEY']) {
+    assert.match(euEnvExample, new RegExp(`^${key}=replace-with-`, 'm'))
+  }
+  assert.match(euCompose, /backend:[\s\S]*?env_file:\s*- \.env/)
 })
