@@ -22,7 +22,8 @@ test('normalizes legacy email-shaped accounts as usernames for compatibility', (
 test('maps known and unknown account roles to readable labels', () => {
   const base: ManagedUser = { id: 'user-1', username: 'user', role: 'admin', operator_id: '', contact_name: '', phone: '', created_at: '' }
   assert.equal(userRole(base), '管理员')
-  assert.equal(userRole({ ...base, role: 'printer_store' }), '打印店')
+  assert.equal(userRole({ ...base, role: 'printer_store' }), '打印机')
+  assert.equal(userRole({ ...base, role: 'operations' }), '运维')
   assert.equal(userRole({ ...base, role: 'unknown' }), '未知角色')
 })
 

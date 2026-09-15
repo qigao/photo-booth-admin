@@ -28,7 +28,7 @@ const (
 
 func UserRoleNeedsPrincipal(role string) bool {
 	switch strings.TrimSpace(role) {
-	case "admin", "printer_store", "user", "network_node", "accountant":
+	case "admin", "printer_store", "operations", "user", "network_node", "accountant":
 		return true
 	default:
 		return false
@@ -55,6 +55,8 @@ func EnsurePrincipalForUser(tx *gorm.DB, user models.User) (*models.MQTTPrincipa
 	switch strings.TrimSpace(user.Role) {
 	case "printer_store":
 		spec.username = tenantScopedUsername(userPrincipalTenantID(user), printerStoreUsernamePrefix, user.ID)
+	case "operations":
+		spec.username = tenantScopedUsername(userPrincipalTenantID(user), tenantUserUsernamePrefix, user.ID)
 	case "admin":
 		spec.username = tenantScopedUsername(userPrincipalTenantID(user), tenantAdminUsernamePrefix, user.ID)
 	case "user", "network_node", "accountant":
@@ -495,6 +497,8 @@ func policyKindForUserRole(role string) string {
 	switch strings.TrimSpace(role) {
 	case "printer_store":
 		return principalPolicyPrinterStore
+	case "operations":
+		return principalPolicyTenantUser
 	case "admin":
 		return principalPolicyTenantAdmin
 	case "user", "network_node", "accountant":

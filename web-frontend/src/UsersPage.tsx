@@ -18,7 +18,8 @@ type RoleDialog = { user: ManagedUser; role: string }
 const managedRoles = [
   { value: 'admin', label: '管理员' },
   { value: 'accountant', label: '财务' },
-  { value: 'printer_store', label: '打印店' },
+  { value: 'printer_store', label: '打印机' },
+  { value: 'operations', label: '运维' },
 ]
 
 function emptyForm(): UserForm {
@@ -40,7 +41,7 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
   const [roleSaving, setRoleSaving] = useState(false)
   const createModal = useModalDialog(dialog, () => { if (!saving) setDialog(false) })
   const roleModal = useModalDialog(Boolean(roleDialog), () => { if (!roleSaving) setRoleDialog(null) })
-  const roleOptions = managedRoles.filter(role => isPlatformAdmin || role.value === 'printer_store')
+  const roleOptions = managedRoles.filter(role => isPlatformAdmin || role.value === 'printer_store' || role.value === 'operations')
 
   const loadUsers = async () => {
     if (!canRead) {

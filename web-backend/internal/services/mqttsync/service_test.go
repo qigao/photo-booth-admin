@@ -596,6 +596,17 @@ func TestEnsurePrincipalForPrinterStoreUsesScopedRoleAndUsername(t *testing.T) {
 		"}", acl.Document)
 }
 
+func TestEnsurePrincipalForOperationsUsesTenantUserPolicy(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:mqtt-operations-policy?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.MQTTPrincipal{}))
+	principal, err := EnsurePrincipalForUser(db, models.User{ID: "operations-a", Role: "operations", TenantID: "tenant-a"})
+	require.NoError(t, err)
+	require.NotNil(t, principal)
+	require.Equal(t, "tenant-tenant-a-tenant-user-operations-a", principal.Username)
+	require.Equal(t, principalPolicyTenantUser, principal.PolicyKind)
+}
+
 func TestEnsurePrincipalForStationAndPrinterUseDifferentUsernames(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
 	require.NoError(t, err)

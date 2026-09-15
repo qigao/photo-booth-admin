@@ -43,7 +43,7 @@ export function normalizeUsersResponse(payload: unknown): ManagedUser[] {
 
 export function userRole(user: Pick<ManagedUser, 'role'>): string {
   return ({
-    admin: '管理员', accountant: '财务', printer_store: '打印店', user: '用户',
+    admin: '管理员', accountant: '财务', printer_store: '打印机', operations: '运维', user: '用户',
     network_node: '网络节点', super_admin: '平台管理员',
   } as Record<string, string>)[user.role] ?? '未知角色'
 }

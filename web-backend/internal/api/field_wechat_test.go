@@ -59,3 +59,33 @@ func TestFieldWechatLoginBindsExistingStaffAccount(t *testing.T) {
 	require.NoError(t, db.Model(&models.OpenIDAccount{}).Where("subject = ?", "subject-wx-1").Count(&count).Error)
 	require.Equal(t, int64(1), count)
 }
+
+func TestFieldWechatCameraQRCreatesPasswordlessOperationsAccount(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:field-wechat-camera-qr?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}, &models.OpenIDAccount{}, &models.FieldWechatBindingRequest{}, &models.Station{}))
+	tenant := models.Tenant{ID: "camera-tenant", Name: "Camera", Slug: "camera"}
+	require.NoError(t, db.Create(&tenant).Error)
+	require.NoError(t, db.Create(&models.Station{ID: "camera-1", Name: "相机 1", Serial: "CAM-001", TenantID: tenant.ID}).Error)
+	previous := database.DB
+	database.DB = db
+	defer func() { database.DB = previous }()
+	handler := NewFieldWechatHandler(fakeCustomerAuthenticator{})
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.POST("/api/v1/tenant/field/wechat-bind", handler.BindWithCameraQR)
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/tenant/field/wechat-bind", jsonBody(`{"code":"wx-camera","qr":"frame://camera/camera-1"}`)))
+	require.Equal(t, http.StatusOK, response.Code)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+	require.NotEmpty(t, payload["token"])
+	userPayload := payload["user"].(map[string]any)
+	require.Equal(t, "operations", userPayload["role"])
+	var user models.User
+	require.NoError(t, db.Where("tenant_id = ? AND role = ?", tenant.ID, "operations").First(&user).Error)
+	require.Nil(t, user.PasswordHash)
+	var binding models.OpenIDAccount
+	require.NoError(t, db.Where("user_id = ?", user.ID).First(&binding).Error)
+	require.Equal(t, "subject-wx-camera", binding.Subject)
+}

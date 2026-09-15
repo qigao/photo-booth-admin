@@ -578,6 +578,7 @@ func main() {
 		// verified and bound their WeChat identity to an existing staff account.
 		fieldAuth := apiGroup.Group("/tenant/field")
 		fieldAuth.POST("/wechat-login", fieldWechatHandler.Login)
+		fieldAuth.POST("/wechat-bind", fieldWechatHandler.BindWithCameraQR)
 		fieldBinding := apiGroup.Group("/tenant/field/wechat-bindings")
 		fieldBinding.Use(api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin"))
 		fieldBinding.GET("", fieldWechatHandler.ListBindings)
@@ -596,10 +597,10 @@ func main() {
 			// administrator workspace so printer-store staff can maintain devices
 			// without receiving access to billing, configuration, or user management.
 			field := tenant.Group("/field")
-			field.Use(api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin", "printer_store"))
+			field.Use(api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin", "printer_store", "operations"))
 			field.Use(func(c *gin.Context) {
 				// Field staff share tenant-scoped handler implementations without widening legacy admin routes.
-				if c.GetString("user_role") == "printer_store" {
+				if c.GetString("user_role") == "printer_store" || c.GetString("user_role") == "operations" {
 					c.Set("user_role", "admin")
 				}
 				c.Next()
@@ -667,6 +668,7 @@ func main() {
 				admin.GET("/stations/:id", api.GetStation)
 				admin.GET("/stations/:id/data", api.GetStationData)
 				admin.GET("/stations/:id/mqtt-credentials", api.GetStationMQTTCredentials)
+				admin.GET("/stations/:id/field-bind-qr", api.RoleMiddleware("admin", "super_admin"), fieldWechatHandler.CameraQR)
 				admin.GET("/stations/:id/print-settings", api.GetStationPrintSettings)
 				admin.POST("/stations", api.CreateStation)
 				admin.PUT("/stations/:id", api.UpdateStation)

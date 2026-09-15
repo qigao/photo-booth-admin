@@ -20,6 +20,15 @@ export async function wechatLogin() {
   if ('token' in response) Taro.setStorageSync(storageKey, response.token)
   return response
 }
+export async function scanCameraAndBind() {
+  const scan = await Taro.scanCode({ scanType: ['qrCode'] })
+  if (!scan.result?.trim()) throw new Error('未读取到相机二维码')
+  const result = await Taro.login()
+  if (!result.code) throw new Error('微信登录未返回 code，请重试')
+  const response = await authApi<LoginResult>('/tenant/field/wechat-bind', 'POST', { code: result.code, qr: scan.result.trim() }, false)
+  Taro.setStorageSync(storageKey, response.token)
+  return response
+}
 export async function me() { return authApi<AuthUser>('/auth/me') }
 export async function logout() { try { await authApi('/auth/logout', 'POST', undefined, true) } finally { Taro.removeStorageSync(storageKey) } }
 

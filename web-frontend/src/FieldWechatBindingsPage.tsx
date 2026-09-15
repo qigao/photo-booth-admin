@@ -27,7 +27,7 @@ export function FieldWechatBindingsPage({ client, isPlatformAdmin }: FieldWechat
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const modal = useModalDialog(Boolean(selected), () => { if (!saving) setSelected(null) })
-  const operatorUsers = useMemo(() => users.filter(user => ['printer_store', 'admin', 'super_admin'].includes(user.role)), [users])
+  const operatorUsers = useMemo(() => users.filter(user => ['operations', 'printer_store'].includes(user.role)), [users])
 
   const load = async () => {
     setLoading(true)

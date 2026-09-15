@@ -7,7 +7,7 @@ import (
 
 func isAssignableUserRole(role string) bool {
 	switch role {
-	case "super_admin", "admin", "user", "printer_store", "network_node", "accountant":
+	case "super_admin", "admin", "user", "printer_store", "operations", "network_node", "accountant":
 		return true
 	default:
 		return false
@@ -16,7 +16,7 @@ func isAssignableUserRole(role string) bool {
 
 func isAdminManagedUserRole(role string) bool {
 	switch role {
-	case "admin", "printer_store", "accountant":
+	case "admin", "printer_store", "operations", "accountant":
 		return true
 	default:
 		return false
@@ -38,7 +38,7 @@ func canActorAssignManagedRole(actorRole, targetRole string) bool {
 	case "super_admin":
 		return true
 	case "admin":
-		return targetRole == "printer_store"
+		return targetRole == "printer_store" || targetRole == "operations"
 	default:
 		return false
 	}
@@ -49,7 +49,7 @@ func canActorInviteRole(actorRole, targetRole string) bool {
 }
 
 func canTenantAdminManageRole(currentRole, nextRole string) bool {
-	return currentRole == "printer_store" && nextRole == "printer_store"
+	return (currentRole == "printer_store" || currentRole == "operations") && (nextRole == "printer_store" || nextRole == "operations")
 }
 
 func canActorManageUser(actorRole, actorTenantID string, targetUser models.User) bool {
@@ -61,7 +61,7 @@ func canActorManageUser(actorRole, actorTenantID string, targetUser models.User)
 	case "super_admin":
 		return true
 	case "admin":
-		return targetUser.TenantID == actorTenantID && targetUser.Role == "printer_store"
+		return targetUser.TenantID == actorTenantID && (targetUser.Role == "printer_store" || targetUser.Role == "operations")
 	default:
 		return false
 	}
