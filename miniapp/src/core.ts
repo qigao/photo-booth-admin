@@ -33,6 +33,12 @@ export function launchScan(query: Record<string, unknown>, origin: string): Scan
 export function sessionAfterStatus(token: string, status: number): string { return status === 401 ? '' : token }
 export function validOrigin(origin: string): boolean { return /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(origin) }
 
+/** Return a direct album destination when login unambiguously restored one album. */
+export function destinationAfterLogin(albums: Array<{ orderId: string; paid?: boolean }>): string | null {
+ const paid = albums.filter(album => album.paid !== false && typeof album.orderId === 'string' && album.orderId.length > 0)
+ return paid.length === 1 ? `/pages/album/index?id=${encodeURIComponent(paid[0].orderId)}` : null
+}
+
 export function previewBatch(indices: number[], loaded: Record<number, string>, size: number): number[] {
  return size > 0 ? indices.filter(index => !loaded[index]).slice(0, size) : []
 }

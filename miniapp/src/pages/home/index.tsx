@@ -5,19 +5,21 @@ import { Text, View } from '@tarojs/components'
 import { Album, api, login, logout, money, token } from '../../api'
 import { ApiError } from '../../http'
 import { Shell, go, useAction } from '../../ui'
+import { destinationAfterLogin } from '../../core'
 
 export default function Home() {
   const [albums, setAlbums] = useState<Album[]>([])
   const [signed, setSigned] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const { busy, error, run } = useAction()
-  const refresh = async () => {
+  const refresh = async (): Promise<Album[]> => {
     setSigned(!!token())
-    if (!token()) { setAlbums([]); setLoaded(false); return }
+    if (!token()) { setAlbums([]); setLoaded(false); return [] }
     try {
       const data = await api<{ albums: Album[] }>('/albums')
       setAlbums(data.albums)
       setLoaded(true)
+      return data.albums
     } catch (e) {
       if (e instanceof ApiError && [401, 403].includes(e.status)) { setAlbums([]); setLoaded(false) }
       throw e
@@ -25,7 +27,7 @@ export default function Home() {
   }
   useDidShow(() => { void run(refresh) })
   return <Shell title='留住这一刻' subtitle='先在设备完成支付，再用同一微信/支付宝账号登录。' error={error} showHomeAction={false}>
-    {!signed || !token() ? <View className='card'><View className='heading'>支付后自动找回相册</View><Text className='muted'>设备支付回调会验证付款账号并绑定订单。请使用支付时的同一平台账号授权登录，付款后的照片会自动归入相册。</Text><Button color='primary' block loading={busy} disabled={busy} onClick={() => run(async () => { await login(); await refresh() })}>授权登录</Button></View> : <>
+    {!signed || !token() ? <View className='card'><View className='heading'>支付后自动找回相册</View><Text className='muted'>设备支付回调会验证付款账号并绑定订单。请使用支付时的同一平台账号授权，登录后即可查看照片。</Text><Button color='primary' block loading={busy} disabled={busy} onClick={() => run(async () => { await login(); const restored = await refresh(); const destination = destinationAfterLogin(restored); if (destination) go(destination) })}>授权关联并进入相册</Button></View> : <>
       <View className='actions'><Button variant='outlined' color='primary' block onClick={() => go('/pages/link/index')}>关联另一平台账户</Button></View>
       <View className='section'><View className='heading'>我的相册</View><Button variant='outlined' color='primary' block disabled={busy} loading={busy} onClick={() => run(refresh)}>刷新相册</Button></View>
       {loaded && !albums.length && <View className='card muted'>已付款照片会自动出现在这里。</View>}

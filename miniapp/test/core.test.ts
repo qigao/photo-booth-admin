@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseScan, launchScan, previewBatch, providerFor, sessionAfterStatus, validOrigin } from '../src/core'
+import { parseScan, launchScan, previewBatch, providerFor, sessionAfterStatus, validOrigin, destinationAfterLogin } from '../src/core'
 const origin = 'https://photos.example.com', token = 'abcDEF0123456789_-'
 test('accepts only scoped supported customer paths', () => {
  assert.deepEqual(parseScan(`${origin}/customer/claim/${token}`, origin), {kind:'claim',token})
@@ -10,6 +10,11 @@ test('accepts only scoped supported customer paths', () => {
 test('binding tokens accepted only by deliberate link input', () => { assert.throws(() => parseScan(token,origin)); assert.equal(parseScan(token,origin,true).kind,'link') })
 test('launch query decoding and malformed inputs', () => { assert.equal(launchScan({q:encodeURIComponent(`${origin}/customer/claim/${token}`)},origin)?.token,token); assert.throws(()=>launchScan({q:'%'},origin)); assert.equal(launchScan({},origin),null) })
 test('platform payment identity and auth expiry do not fall back', () => { assert.equal(providerFor('weapp'),'wechat'); assert.equal(providerFor('alipay'),'alipay'); assert.throws(()=>providerFor('h5')); assert.equal(sessionAfterStatus('secret',401),''); assert.equal(sessionAfterStatus('secret',403),'secret'); assert.equal(validOrigin('http://localhost'),false) })
+test('login opens the only paid album directly, but keeps the list for multiple albums', () => {
+ assert.equal(destinationAfterLogin([{ orderId: 'paid-1', paid: true }]), '/pages/album/index?id=paid-1')
+ assert.equal(destinationAfterLogin([{ orderId: 'paid-1', paid: true }, { orderId: 'paid-2', paid: true }]), null)
+ assert.equal(destinationAfterLogin([{ orderId: 'pending-1', paid: false }]), null)
+})
 
 import { captureLaunch, takeLaunch } from '../src/launch'
 test('cold and warm launch tickets remain pending until login consumes them once', () => {
