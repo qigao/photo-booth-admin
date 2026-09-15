@@ -73,8 +73,9 @@ docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
   --profile edge --profile renew up -d --build
 ```
 
-The final command starts PostgreSQL, Flowie, backend, frontend, mini artifacts,
-HTTPS edge, and the renewal loop. The backend waits for healthy Flowie and for
+The final command starts PostgreSQL, Flowie, backend, frontend, customer mini
+artifacts, field operations mini artifacts, HTTPS edge, and the renewal loop.
+The backend waits for healthy Flowie and for
 its persistent data volume to have non-root ownership.
 
 ## Retrieve native miniapp artifacts
@@ -94,6 +95,14 @@ administrator, then open:
 
 - `https://<ADMIN_DOMAIN>/mini-artifacts/weapp/`
 - `https://<ADMIN_DOMAIN>/mini-artifacts/alipay/`
+
+现场运维小程序使用同一套受保护的边缘路径：
+
+- `https://<ADMIN_DOMAIN>/field-artifacts/weapp/`
+- `https://<ADMIN_DOMAIN>/field-artifacts/alipay/`
+
+现场小程序 API 请求仍发送到 `https://<API_DOMAIN>/api/v1/tenant/field/*`，登录
+使用现有账号体系；`printer_store` 账号只获得租户范围内的现场接口权限。
 
 The edge validates the current admin cookie with the Go backend on every
 request. Anonymous users and non-administrator accounts receive an HTTP 401 or
