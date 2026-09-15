@@ -393,7 +393,7 @@ func (h *CustomerHandler) ProcessPendingPayments(limit int) error {
 			}
 			payment.Status, payment.ExternalID = "success", externalID
 			paymentRec = payment
-			notify, settleErr := settleSuccessfulOrderPayment(tx, &paymentRec, order.ID, order.TenantID, now)
+			notify, settleErr := settleSuccessfulOrderPayment(tx, &paymentRec, order.ID, order.TenantID, "", now)
 			shouldNotify = notify
 			if settleErr != nil {
 				return settleErr

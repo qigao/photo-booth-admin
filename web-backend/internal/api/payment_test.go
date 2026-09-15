@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"log"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -46,6 +47,9 @@ func setupPaymentTestRouter() (*gin.Engine, *PaymentHandler, func()) {
 		&models.Tenant{},
 		&models.User{},
 		&models.OpenIDAccount{},
+		&models.CustomerAccount{},
+		&models.CustomerPlatformIdentity{},
+		&models.CustomerAlbum{},
 		&models.PrinterDevice{},
 		&models.PrintOrder{},
 		&models.Payment{},
@@ -3110,6 +3114,246 @@ func TestHandlePaymentStatusUpdateUsesVerifiedProviderSubjectForLoginPayments(t 
 	assert.NoError(t, database.DB.First(&openAccount, "subject = ?", "wx-openid-123").Error)
 	assert.Equal(t, "wechat", openAccount.Issuer)
 	assert.Equal(t, "tenant-a", openAccount.TenantID)
+}
+
+func TestSuccessfulPaymentCreatesCustomerAlbumForMatchingWechatAccount(t *testing.T) {
+	t.Setenv("FRAME_WECHAT_APP_ID", "  wx-customer-album-app  ")
+	_, handler, cleanup := setupPaymentTestRouter()
+	defer cleanup()
+
+	require.NoError(t, database.DB.Create(&models.PaymentConfig{
+		ID:          "config-customer-album-wechat",
+		TenantID:    "tenant-customer-album",
+		GatewayType: "wechat",
+		AppID:       "wx-customer-album-app",
+		IsEnabled:   true,
+	}).Error)
+	require.NoError(t, database.DB.Create(&models.PrintOrder{
+		ID:       "order-customer-album-wechat",
+		UserID:   "operator-customer-album",
+		TenantID: "tenant-customer-album",
+		Status:   "created",
+	}).Error)
+	paymentRec := models.Payment{
+		ID:              "payment-customer-album-wechat",
+		OrderID:         "order-customer-album-wechat",
+		TenantID:        "tenant-customer-album",
+		Provider:        "wechat",
+		PaymentConfigID: "config-customer-album-wechat",
+		Amount:          25,
+		Status:          "pending",
+	}
+	require.NoError(t, database.DB.Create(&paymentRec).Error)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/payments/webhook/wechat", nil)
+	require.NoError(t, handler.handlePaymentStatusUpdate(
+		c, &paymentRec, "wechat", "success", `{"event":"paid"}`, "tx-customer-album-wechat",
+		"", "openid-customer-album", "notification-customer-album-wechat",
+	))
+
+	var identity models.CustomerPlatformIdentity
+	require.NoError(t, database.DB.First(&identity,
+		"provider = ? AND app_id = ? AND subject = ?", "wechat", "wx-customer-album-app", "openid-customer-album").Error)
+	var album models.CustomerAlbum
+	require.NoError(t, database.DB.First(&album,
+		"tenant_id = ? AND order_id = ?", "tenant-customer-album", "order-customer-album-wechat").Error)
+	assert.Equal(t, identity.CustomerID, album.CustomerID)
+	assert.Equal(t, "operator-customer-album", album.OperatorID)
+}
+
+func TestSuccessfulPaymentCustomerAlbumReplayIsIdempotent(t *testing.T) {
+	t.Setenv("FRAME_WECHAT_APP_ID", "wx-replay-app")
+	_, handler, cleanup := setupPaymentTestRouter()
+	defer cleanup()
+
+	require.NoError(t, database.DB.Create(&models.PaymentConfig{
+		ID: "config-customer-album-replay", TenantID: "tenant-customer-album-replay",
+		GatewayType: "wechat", AppID: "wx-replay-app", IsEnabled: true,
+	}).Error)
+	require.NoError(t, database.DB.Create(&models.PrintOrder{
+		ID: "order-customer-album-replay", UserID: "operator-replay", TenantID: "tenant-customer-album-replay", Status: "created",
+	}).Error)
+	paymentRec := models.Payment{
+		ID: "payment-customer-album-replay", OrderID: "order-customer-album-replay", TenantID: "tenant-customer-album-replay",
+		Provider: "wechat", PaymentConfigID: "config-customer-album-replay", Amount: 18, Status: "pending",
+	}
+	require.NoError(t, database.DB.Create(&paymentRec).Error)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/payments/webhook/wechat", nil)
+	var logOutput strings.Builder
+	originalLogOutput := log.Writer()
+	log.SetOutput(&logOutput)
+	defer log.SetOutput(originalLogOutput)
+	require.NoError(t, handler.handlePaymentStatusUpdate(
+		c, &paymentRec, "wechat", "success", `{"event":"paid"}`, "tx-customer-album-replay",
+		"", "openid-customer-album-replay", "notification-customer-album-replay-1",
+	))
+	require.NoError(t, handler.handlePaymentStatusUpdate(
+		c, &paymentRec, "wechat", "success", `{"event":"paid","replay":true}`, "tx-customer-album-replay",
+		"", "openid-customer-album-replay", "notification-customer-album-replay-2",
+	))
+
+	for name, model := range map[string]any{
+		"customer accounts":            &models.CustomerAccount{},
+		"customer platform identities": &models.CustomerPlatformIdentity{},
+		"customer albums":              &models.CustomerAlbum{},
+	} {
+		var count int64
+		require.NoError(t, database.DB.Model(model).Count(&count).Error)
+		assert.Equal(t, int64(1), count, name)
+	}
+}
+
+func TestSuccessfulPaymentCustomerAlbumRequiresMatchingPaymentAccountAppID(t *testing.T) {
+	testCases := []struct {
+		name         string
+		accountAppID string
+		payerSubject string
+	}{
+		{name: "missing payer subject", accountAppID: "wx-required-app", payerSubject: ""},
+		{name: "missing payment account app id", accountAppID: "", payerSubject: "openid-missing-account-app"},
+		{name: "mismatched payment account app id", accountAppID: "wx-other-app", payerSubject: "openid-mismatched-account-app"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("FRAME_WECHAT_APP_ID", "wx-required-app")
+			_, handler, cleanup := setupPaymentTestRouter()
+			defer cleanup()
+
+			configID := "config-customer-album-skip-" + strings.ReplaceAll(tc.name, " ", "-")
+			orderID := "order-customer-album-skip-" + strings.ReplaceAll(tc.name, " ", "-")
+			paymentID := "payment-customer-album-skip-" + strings.ReplaceAll(tc.name, " ", "-")
+			require.NoError(t, database.DB.Create(&models.PaymentConfig{
+				ID: configID, TenantID: "tenant-customer-album-skip", GatewayType: "wechat",
+				AppID: tc.accountAppID, IsEnabled: true,
+			}).Error)
+			require.NoError(t, database.DB.Create(&models.PrintOrder{
+				ID: orderID, UserID: "operator-skip", TenantID: "tenant-customer-album-skip", Status: "created",
+			}).Error)
+			paymentRec := models.Payment{
+				ID: paymentID, OrderID: orderID, TenantID: "tenant-customer-album-skip", Provider: "wechat",
+				PaymentConfigID: configID, Amount: 11, Status: "pending",
+			}
+			require.NoError(t, database.DB.Create(&paymentRec).Error)
+
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/payments/webhook/wechat", nil)
+			require.NoError(t, handler.handlePaymentStatusUpdate(
+				c, &paymentRec, "wechat", "success", `{"event":"paid"}`, "tx-customer-album-skip",
+				"", tc.payerSubject, "notification-customer-album-skip",
+			))
+
+			var albumCount int64
+			require.NoError(t, database.DB.Model(&models.CustomerAlbum{}).Count(&albumCount).Error)
+			assert.Equal(t, int64(0), albumCount)
+			var identityCount int64
+			require.NoError(t, database.DB.Model(&models.CustomerPlatformIdentity{}).Count(&identityCount).Error)
+			assert.Equal(t, int64(0), identityCount)
+			var storedPayment models.Payment
+			require.NoError(t, database.DB.First(&storedPayment, "id = ?", paymentID).Error)
+			assert.Equal(t, "success", storedPayment.Status)
+			var order models.PrintOrder
+			require.NoError(t, database.DB.First(&order, "id = ?", orderID).Error)
+			assert.Equal(t, "paid", order.Status)
+		})
+	}
+}
+
+func TestSuccessfulPaymentCustomerAlbumConflictPreservesOwnerAndSettlement(t *testing.T) {
+	t.Setenv("FRAME_WECHAT_APP_ID", "wx-conflict-app")
+	_, handler, cleanup := setupPaymentTestRouter()
+	defer cleanup()
+	var logOutput strings.Builder
+	originalLogOutput := log.Writer()
+	log.SetOutput(&logOutput)
+	defer log.SetOutput(originalLogOutput)
+
+	require.NoError(t, database.DB.Create(&models.PaymentConfig{
+		ID: "config-customer-album-conflict", TenantID: "tenant-customer-album-conflict",
+		GatewayType: "wechat", AppID: "wx-conflict-app", IsEnabled: true,
+	}).Error)
+	require.NoError(t, database.DB.Create(&models.PrintOrder{
+		ID: "order-customer-album-conflict", UserID: "operator-conflict", TenantID: "tenant-customer-album-conflict", Status: "created",
+	}).Error)
+	require.NoError(t, database.DB.Create(&models.CustomerAccount{ID: "customer-existing-owner"}).Error)
+	require.NoError(t, database.DB.Create(&models.CustomerAlbum{
+		ID: "album-existing-owner", TenantID: "tenant-customer-album-conflict", OrderID: "order-customer-album-conflict",
+		CustomerID: "customer-existing-owner", OperatorID: "operator-legacy",
+	}).Error)
+	paymentRec := models.Payment{
+		ID: "payment-customer-album-conflict", OrderID: "order-customer-album-conflict", TenantID: "tenant-customer-album-conflict",
+		Provider: "wechat", PaymentConfigID: "config-customer-album-conflict", Amount: 21, Status: "pending",
+	}
+	require.NoError(t, database.DB.Create(&paymentRec).Error)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/payments/webhook/wechat", nil)
+	require.NoError(t, handler.handlePaymentStatusUpdate(
+		c, &paymentRec, "wechat", "success", `{"event":"paid"}`, "tx-customer-album-conflict",
+		"", "openid-must-not-appear-in-log", "notification-customer-album-conflict",
+	))
+
+	var album models.CustomerAlbum
+	require.NoError(t, database.DB.First(&album,
+		"tenant_id = ? AND order_id = ?", "tenant-customer-album-conflict", "order-customer-album-conflict").Error)
+	assert.Equal(t, "customer-existing-owner", album.CustomerID)
+	assert.Equal(t, "operator-legacy", album.OperatorID)
+	var storedPayment models.Payment
+	require.NoError(t, database.DB.First(&storedPayment, "id = ?", paymentRec.ID).Error)
+	assert.Equal(t, "success", storedPayment.Status)
+	var order models.PrintOrder
+	require.NoError(t, database.DB.First(&order, "id = ?", "order-customer-album-conflict").Error)
+	assert.Equal(t, "paid", order.Status)
+	var identityCount int64
+	require.NoError(t, database.DB.Model(&models.CustomerPlatformIdentity{}).Count(&identityCount).Error)
+	assert.Equal(t, int64(0), identityCount)
+	assert.Contains(t, logOutput.String(), "tenant_id=tenant-customer-album-conflict")
+	assert.Contains(t, logOutput.String(), "order_id=order-customer-album-conflict")
+	assert.Contains(t, logOutput.String(), "payment_id=payment-customer-album-conflict")
+	assert.NotContains(t, logOutput.String(), "openid-must-not-appear-in-log")
+}
+
+func TestSuccessfulPaymentCustomerAlbumBindingDatabaseErrorRollsBackSettlement(t *testing.T) {
+	t.Setenv("FRAME_ALIPAY_APP_ID", "alipay-customer-album-app")
+	_, handler, cleanup := setupPaymentTestRouter()
+	defer cleanup()
+
+	require.NoError(t, database.DB.Create(&models.PaymentConfig{
+		ID: "config-customer-album-db-error", TenantID: "tenant-customer-album-db-error",
+		GatewayType: "alipay", AppID: "alipay-customer-album-app", IsEnabled: true,
+	}).Error)
+	require.NoError(t, database.DB.Create(&models.PrintOrder{
+		ID: "order-customer-album-db-error", UserID: "operator-db-error", TenantID: "tenant-customer-album-db-error", Status: "created",
+	}).Error)
+	paymentRec := models.Payment{
+		ID: "payment-customer-album-db-error", OrderID: "order-customer-album-db-error", TenantID: "tenant-customer-album-db-error",
+		Provider: "alipay", PaymentConfigID: "config-customer-album-db-error", Amount: 14, Status: "pending",
+	}
+	require.NoError(t, database.DB.Create(&paymentRec).Error)
+	require.NoError(t, database.DB.Migrator().DropTable(&models.CustomerAccount{}))
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/payments/webhook/alipay", nil)
+	err := handler.handlePaymentStatusUpdate(
+		c, &paymentRec, "alipay", "success", `{"event":"paid"}`, "tx-customer-album-db-error",
+		"", "alipay-subject-db-error", "notification-customer-album-db-error",
+	)
+	require.Error(t, err)
+
+	var storedPayment models.Payment
+	require.NoError(t, database.DB.First(&storedPayment, "id = ?", paymentRec.ID).Error)
+	assert.Equal(t, "pending", storedPayment.Status)
+	var order models.PrintOrder
+	require.NoError(t, database.DB.First(&order, "id = ?", "order-customer-album-db-error").Error)
+	assert.Equal(t, "created", order.Status)
 }
 
 func TestHandlePaymentStatusUpdateDoesNotPublishPrinterCommandForStoreOrders(t *testing.T) {

@@ -26,6 +26,7 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/middleware"
 	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/customeridentity"
 	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
 	"github.com/besscroft/picimpact/backend/internal/services/payment"
 	"github.com/besscroft/picimpact/backend/internal/services/secretbox"
@@ -952,7 +953,7 @@ func applyPaymentStatusUpdate(
 			if orderID != "" {
 				var err error
 				if status == "success" {
-					shouldNotify, err = settleSuccessfulOrderPayment(tx, paymentRec, orderID, tenantID, time.Now())
+					shouldNotify, err = settleSuccessfulOrderPayment(tx, paymentRec, orderID, tenantID, payerSubject, time.Now())
 				} else {
 					shouldNotify, err = shouldNotifyOrderPayment(tx, paymentRec.ID, orderID, tenantID)
 				}
@@ -1010,7 +1011,7 @@ func applyPaymentStatusUpdate(
 	if orderID != "" {
 		var err error
 		if status == "success" {
-			shouldNotify, err = settleSuccessfulOrderPayment(tx, paymentRec, orderID, tenantID, now)
+			shouldNotify, err = settleSuccessfulOrderPayment(tx, paymentRec, orderID, tenantID, payerSubject, now)
 		} else {
 			shouldNotify, err = shouldNotifyOrderPayment(tx, paymentRec.ID, orderID, tenantID)
 		}
@@ -1080,11 +1081,12 @@ func settleSuccessfulOrderPayment(
 	paymentRec *models.Payment,
 	orderID string,
 	tenantID string,
+	payerSubject string,
 	now time.Time,
 ) (bool, error) {
 	var order models.PrintOrder
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Select("id", "tenant_id", "payment_id", "status").
+		Select("id", "tenant_id", "payment_id", "status", "user_id").
 		Where("id = ? AND tenant_id = ?", orderID, tenantID).
 		First(&order).Error; err != nil {
 		return false, err
@@ -1134,6 +1136,38 @@ func settleSuccessfulOrderPayment(
 		Where("order_id = ? AND tenant_id = ? AND id <> ? AND status = ?", orderID, tenantID, paymentRec.ID, "pending").
 		Updates(map[string]interface{}{"status": "closed", "updated_at": now}).Error; err != nil {
 		return false, err
+	}
+
+	// A verified provider payer subject is the only source of customer album
+	// ownership. Bind it only when the payment account is explicitly configured
+	// for the same mini-program AppID used by customer login.
+	if subject := strings.TrimSpace(payerSubject); subject != "" {
+		var config models.PaymentConfig
+		configID := strings.TrimSpace(paymentRec.PaymentConfigID)
+		if configID != "" {
+			configErr := tx.Select("id", "tenant_id", "gateway_type", "app_id").
+				Where("id = ? AND tenant_id = ?", configID, tenantID).First(&config).Error
+			if configErr != nil && !errors.Is(configErr, gorm.ErrRecordNotFound) {
+				return false, configErr
+			}
+			provider := strings.ToLower(strings.TrimSpace(paymentRec.Provider))
+			configuredAppID := ""
+			switch provider {
+			case customeridentity.ProviderWechat:
+				configuredAppID = strings.TrimSpace(os.Getenv("FRAME_WECHAT_APP_ID"))
+			case customeridentity.ProviderAlipay:
+				configuredAppID = strings.TrimSpace(os.Getenv("FRAME_ALIPAY_APP_ID"))
+			}
+			if configErr == nil && strings.EqualFold(strings.TrimSpace(config.GatewayType), provider) &&
+				configuredAppID != "" && strings.TrimSpace(config.AppID) == configuredAppID {
+				_, bindErr := customeridentity.BindPaidOrder(tx, provider, configuredAppID, subject, tenantID, orderID, order.UserID)
+				if errors.Is(bindErr, customeridentity.ErrOrderOwnershipConflict) {
+					log.Printf("paid order ownership conflict tenant_id=%s order_id=%s payment_id=%s", tenantID, orderID, paymentRec.ID)
+				} else if bindErr != nil {
+					return false, bindErr
+				}
+			}
+		}
 	}
 	return true, nil
 }
