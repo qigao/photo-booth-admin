@@ -49,3 +49,14 @@ test('extracts order ids safely from bookings and orders pages', () => {
   assert.equal(nestedOrderId('/bookings'), '')
   assert.equal(nestedOrderId('/devices/order-1'), '')
 })
+
+
+test('query parameters and fragments preserve the requested page', () => {
+  for (const path of ['/bookings', '/operations', '/settlements', '/devices', '/configuration', '/payment-settings', '/analytics']) {
+    for (const suffix of ['?operator_id=operator-a', '#details', '?ticket=ticket-1#history']) {
+      assert.equal(routeForPath(`${path}${suffix}`), routeForPath(path), `${path}${suffix}`)
+    }
+  }
+  assert.equal(routeForPath('/devices/device-a?return_to=/data'), 'devices')
+  assert.equal(routeForPath('/devices/device-a/print-settings?operator_id=a'), 'customer-print-settings')
+})

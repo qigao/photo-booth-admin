@@ -5,6 +5,7 @@ export type AppRoute =
   | 'customer-print-settings' | 'images' | 'users' | 'settings' | 'mqtt-activity'
 
 export function routeForPath(path: string): AppRoute {
+  path = path.split(/[?#]/, 1)[0] || '/'
   if (path === '/login' || path.startsWith('/login/')) return 'login'
   if (path === '/dealer' || path.startsWith('/dealer/')) return 'dealer'
   if (path === '/settlements' || path.startsWith('/settlements/')) return 'settlements'
