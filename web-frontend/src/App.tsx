@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton'
 import { useEffect, useMemo, useReducer, useState, type MouseEvent } from 'react'
 import { LoginPage } from './LoginPage'
 import { AnalyticsPage } from './AnalyticsPage'
@@ -302,7 +303,7 @@ export function App() {
     <div className="admin-frame" onClick={handleInternalLink}>
       <aside className={`sidebar${navigationOpen ? ' nav-open' : ''}`} aria-label="管理后台导航">
         <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></a>
-        {!isPlatformAdmin && <button className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></button>}
+        {!isPlatformAdmin && <ActionButton className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></ActionButton>}
         <span className="nav-label">WORKSPACE</span>
         <nav id="admin-navigation" className="side-nav" aria-label="主导航">
           {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}

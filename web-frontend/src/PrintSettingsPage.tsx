@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { createPrintSettingsPayload, normalizePrintSettings, type LegacyPrintSettings } from './printSettings'
@@ -53,7 +54,7 @@ export function PrintSettingsPage({ client, deviceId, canManage, onBack, modal =
   if (!canManage) return <section className="page-panel" aria-labelledby="print-settings-title"><div className="section-heading"><div><p className="eyebrow">DEVICE POLICY</p><h2 id="print-settings-title">打印设置</h2></div></div><p className="empty-state">当前角色没有打印设置权限。</p></section>
 
   const content = <section className="page-panel print-settings-page" aria-labelledby="print-settings-title" aria-busy={loading || saving}>
-    <header className="page-heading"><div><p className="eyebrow">DEVICE POLICY</p><h2 id="print-settings-title">打印设置</h2><p className="page-description">设置该设备新订单的打印方式。</p></div><button className="secondary-button" type="button" onClick={onBack}>返回设备</button></header>
+    <header className="page-heading"><div><p className="eyebrow">DEVICE POLICY</p><h2 id="print-settings-title">打印设置</h2><p className="page-description">设置该设备新订单的打印方式。</p></div><ActionButton className="secondary-button" type="button" onClick={onBack}>返回设备</ActionButton></header>
     <p className="inline-info">这些设置只影响新订单。已有订单会保留创建时的打印设置。</p>
     {error && <p className="inline-error" role="alert">{error}</p>}
     {saved && <p className="save-status" role="status">打印设置已保存。</p>}
@@ -62,9 +63,9 @@ export function PrintSettingsPage({ client, deviceId, canManage, onBack, modal =
       <label htmlFor="print-copies">打印份数<input id="print-copies" type="number" min={1} max={20} step={1} value={settings.copies} onChange={event => setSettings(current => ({ ...current, copies: Number(event.target.value) }))} required /><small>每个新订单打印 1–20 份。</small></label>
       <label className="checkbox-row"><input type="checkbox" checked={settings.enabledPrinter} onChange={event => setSettings(current => ({ ...current, enabledPrinter: event.target.checked }))} /><span><strong>启用打印机</strong><small>允许该设备作为新订单的打印目标。</small></span></label>
       <p className="revision-note">配置版本 {settings.revision}</p>
-      <div className="form-actions"><button type="submit" className="primary-button" disabled={saving}>{saving ? '保存中…' : '保存打印设置'}</button></div>
+      <div className="form-actions"><ActionButton type="submit" className="primary-button" disabled={saving}>{saving ? '保存中…' : '保存打印设置'}</ActionButton></div>
     </form>}
   </section>
   if (!modal) return content
-  return <div className="dialog-backdrop" role="presentation"><dialog ref={modalDialog.dialogRef} className="inline-dialog dialog-wide print-settings-dialog" aria-modal="true" aria-labelledby="print-settings-title"><div className="dialog-heading"><h2 id="print-settings-title">打印设置</h2><button className="text-button" type="button" onClick={() => onClose?.()} disabled={saving} aria-label="关闭打印设置">×</button></div>{content}</dialog></div>
+  return <div className="dialog-backdrop" role="presentation"><dialog ref={modalDialog.dialogRef} className="inline-dialog dialog-wide print-settings-dialog" aria-modal="true" aria-labelledby="print-settings-title"><div className="dialog-heading"><h2 id="print-settings-title">打印设置</h2><ActionButton className="text-button" type="button" onClick={() => onClose?.()} disabled={saving} aria-label="关闭打印设置">×</ActionButton></div>{content}</dialog></div>
 }

@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton'
 import type { KeyboardEvent, ReactNode } from 'react'
 
 export type WorkspaceTab<T extends string> = {
@@ -38,7 +39,7 @@ export function WorkspaceTabs<T extends string>({ id, label, tabs, active, onCha
   }
 
   return <div className="workspace-tabs" role="tablist" aria-label={label} aria-orientation="horizontal">
-    {tabs.map((tab, index) => <button
+    {tabs.map((tab, index) => <ActionButton
       id={tabId(id, tab.id)}
       type="button"
       role="tab"
@@ -52,7 +53,7 @@ export function WorkspaceTabs<T extends string>({ id, label, tabs, active, onCha
     >
       <span>{tab.label}</span>
       {tab.count !== undefined && <span className="workspace-tab-count" aria-hidden="true">{tab.count}</span>}
-    </button>)}
+    </ActionButton>)}
   </div>
 }
 

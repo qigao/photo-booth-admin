@@ -570,3 +570,6 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 @media (max-width: 640px), (pointer: coarse) {
   :root { --control-height: 44px; --control-padding-y: 9px; }
 }
+
+.action-button-content { align-items: center; display: inline-flex; gap: 6px; justify-content: center; white-space: nowrap; }
+.action-button-content svg { flex: 0 0 16px; }

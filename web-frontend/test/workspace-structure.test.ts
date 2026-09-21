@@ -88,7 +88,7 @@ test('operator settings keeps its summary on the page and edits in a task dialog
     isPlatformAdmin: false,
   }))
 
-  assert.match(markup, />编辑设置</)
+  assert.match(markup, />编辑</)
   assert.doesNotMatch(markup, /<form class="settings-form"/)
 })
 

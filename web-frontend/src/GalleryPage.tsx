@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton'
 import { useEffect, useState } from 'react'
 import type { ApiClient } from './api'
 import { galleryPaginationQuery, normalizeAlbumsPage, normalizeImagesPage, resolveMediaUrl, type GalleryAlbum, type GalleryImage, type GalleryPage } from './gallery'
@@ -47,11 +48,11 @@ export function GalleryPage({ client, apiBaseUrl, canRead }: GalleryPageProps) {
   if (!canRead) return <section className="page-panel" aria-labelledby="gallery-title"><div className="section-heading"><div><p className="eyebrow">GALLERY</p><h2 id="gallery-title">图片库</h2></div></div><p className="empty-state">当前角色没有图片查看权限。</p></section>
 
   return <section className="page-panel" aria-labelledby="gallery-title" aria-busy={loading}>
-    <div className="section-heading"><div><p className="eyebrow">GALLERY</p><h2 id="gallery-title">图片库</h2></div><span>共 {images.total} 张图片</span><button className="secondary-button" type="button" disabled={loading} onClick={() => setRefreshVersion(value => value + 1)}>刷新照片</button></div>
+    <div className="section-heading"><div><p className="eyebrow">GALLERY</p><h2 id="gallery-title">图片库</h2></div><span>共 {images.total} 张图片</span><ActionButton className="secondary-button" type="button" disabled={loading} onClick={() => setRefreshVersion(value => value + 1)}>刷新照片</ActionButton></div>
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="album-tabs" aria-label="相册筛选">
-      <button type="button" className={selectedAlbum ? 'album-tab' : 'album-tab selected'} aria-pressed={!selectedAlbum} onClick={() => { setSelectedAlbum(''); setImagePage(1) }}>全部</button>
-      {albums.items.map(album => <button type="button" className={selectedAlbum === album.id ? 'album-tab selected' : 'album-tab'} aria-pressed={selectedAlbum === album.id} key={album.id} onClick={() => { setSelectedAlbum(album.id); setImagePage(1) }}>{album.name}</button>)}
+      <ActionButton type="button" className={selectedAlbum ? 'album-tab' : 'album-tab selected'} aria-pressed={!selectedAlbum} onClick={() => { setSelectedAlbum(''); setImagePage(1) }}>全部</ActionButton>
+      {albums.items.map(album => <ActionButton type="button" className={selectedAlbum === album.id ? 'album-tab selected' : 'album-tab'} aria-pressed={selectedAlbum === album.id} key={album.id} onClick={() => { setSelectedAlbum(album.id); setImagePage(1) }}>{album.name}</ActionButton>)}
     </div>
     <Pagination label="相册分页" page={albums.page} pageSize={albums.pageSize} total={albums.total} loading={loading} onPageChange={value => { setAlbumPage(value); setSelectedAlbum(''); setImagePage(1) }} onPageSizeChange={value => { setAlbums(current => ({ ...current, pageSize: value })); setAlbumPage(1); setSelectedAlbum(''); setImagePage(1) }} />
     {loading ? <div className="image-grid" aria-label="正在加载图片">{Array.from({ length: 8 }, (_, index) => <div className="image-card skeleton" key={index} />)}</div>

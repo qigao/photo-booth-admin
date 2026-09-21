@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton'
 type AdminPageHeaderProps = {
   title: string
   description: string
@@ -15,14 +16,14 @@ export function AdminPageHeader({ title, description, menuOpen, onToggleMenu, on
       <p>{description}</p>
     </div>
     <div className="page-intro-actions">
-      <button
+      <ActionButton
         type="button"
         className="secondary-button mobile-nav-toggle"
         aria-controls="admin-navigation admin-account-panel"
         aria-expanded={menuOpen}
         onClick={onToggleMenu}
-      >{menuOpen ? '关闭导航' : '打开导航'}</button>
-      <button type="button" className="secondary-button" onClick={onRefresh} disabled={refreshing}>{refreshing ? '刷新中…' : '刷新数据'}</button>
+      >{menuOpen ? '关闭导航' : '打开导航'}</ActionButton>
+      <ActionButton type="button" className="secondary-button" onClick={onRefresh} disabled={refreshing}>{refreshing ? '刷新中…' : '刷新数据'}</ActionButton>
     </div>
   </header>
 }

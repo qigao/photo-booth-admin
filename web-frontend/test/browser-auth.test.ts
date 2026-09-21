@@ -76,5 +76,5 @@ test('browser logout renders a native same-origin form', async () => {
   }))
 
   assert.match(html, /<form[^>]*action="\/gateway\/v1\/auth\/logout"[^>]*method="post"/)
-  assert.match(html, /<button[^>]*type="submit"[^>]*>退出登录<\/button>/)
+  assert.match(html, /<button[^>]*type="submit"[^>]*aria-label="退出登录"[^>]*><span[^>]*><span>退出<\/span>/)
 })

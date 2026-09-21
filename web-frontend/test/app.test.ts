@@ -23,7 +23,7 @@ test('admin task shell exposes one page heading and a labelled mobile menu', () 
   assert.match(markup, /<h1[^>]*>经营概览<\/h1>/)
   assert.match(markup, /aria-controls="admin-navigation admin-account-panel"/)
   assert.match(markup, /aria-expanded="false"/)
-  assert.match(markup, />打开导航</)
+  assert.match(markup, />导航</)
 })
 
 test('unauthorized navigation moves to login while preserving the requested page', async () => {

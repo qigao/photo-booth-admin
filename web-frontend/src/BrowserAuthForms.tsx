@@ -1,3 +1,4 @@
+import { ActionButton } from './ActionButton'
 import { resolveApiUrl } from './api'
 
 type BrowserLoginFormProps = {
@@ -16,12 +17,12 @@ export function BrowserLoginForm({ apiBaseUrl, operatorLabel, returnTo }: Browse
     <label htmlFor="login-operator">{operatorLabel}</label>
     <input id="login-operator" name="operator_slug" autoComplete="organization" aria-describedby="login-operator-help" />
     <small id="login-operator-help" className="field-help">普通运营商账号必填；平台管理员可留空。</small>
-    <button type="submit" className="primary-button">登录</button>
+    <ActionButton type="submit" className="primary-button">登录</ActionButton>
   </form>
 }
 
 export function BrowserLogoutForm({ apiBaseUrl }: { apiBaseUrl: string }) {
   return <form action={resolveApiUrl(apiBaseUrl, '/api/v1/auth/logout')} method="post">
-    <button type="submit" className="text-button">退出登录</button>
+    <ActionButton type="submit" className="text-button">退出登录</ActionButton>
   </form>
 }
