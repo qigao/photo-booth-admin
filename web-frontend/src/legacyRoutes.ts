@@ -39,7 +39,7 @@ const item = (key: string, path: string, capability = key): LegacyNavigationItem
 // Keep this order aligned with legacy-node/views/partials/sidebar.ejs. The
 // React app can change its renderer without changing the admin's mental model.
 export const legacyNavigation: readonly LegacyNavigationItem[] = [
-  { key: 'dashboard', path: '/', label: '概览', group: '平台', capability: 'dealer-home' },
+  { key: 'dashboard', path: '/', label: '运营概览', group: '平台功能', capability: 'dealer-home' },
   item('analytics', '/analytics'),
   item('settlements', '/settlements'),
   item('orders', '/bookings'),

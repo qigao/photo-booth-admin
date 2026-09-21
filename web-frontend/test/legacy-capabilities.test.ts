@@ -34,8 +34,8 @@ test('legacy capabilities retain the source route and API ownership', () => {
   const devices = legacyCapabilities.find(capability => capability.key === 'devices')
   assert.deepEqual(devices, {
     key: 'devices',
-    label: '设备',
-    group: '设备与运行',
+    label: '设备管理',
+    group: '设备运行',
     sourceRoute: '/devices',
     apiOwner: 'go-backend',
   })

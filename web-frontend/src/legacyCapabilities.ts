@@ -1,4 +1,4 @@
-export type LegacyCapabilityGroup = '设备与运行' | '订单与交付' | '客户与成员' | '配置与财务' | '平台'
+export type LegacyCapabilityGroup = '设备运行' | '订单交付' | '客户成员' | '配置财务' | '平台功能'
 
 export type LegacyCapability = {
   key: string
@@ -12,28 +12,28 @@ export type LegacyCapability = {
 // keeps the React shell from silently shrinking the product surface while Go
 // APIs are migrated underneath it.
 export const legacyCapabilities: readonly LegacyCapability[] = [
-  { key: 'dealer-home', label: '经销商首页', group: '平台', sourceRoute: '/dealer', apiOwner: 'go-backend' },
-  { key: 'devices', label: '设备', group: '设备与运行', sourceRoute: '/devices', apiOwner: 'go-backend' },
-  { key: 'locations', label: '位置', group: '设备与运行', sourceRoute: '/locations', apiOwner: 'go-backend' },
-  { key: 'device-lifecycle', label: '设备生命周期', group: '设备与运行', sourceRoute: '/devices/:id/lifecycle', apiOwner: 'go-backend' },
-  { key: 'mqtt-activity', label: 'MQTT 活动', group: '设备与运行', sourceRoute: '/mqtt/activity', apiOwner: 'go-backend' },
-  { key: 'orders', label: '订单与照片', group: '订单与交付', sourceRoute: '/bookings', apiOwner: 'go-backend' },
-  { key: 'customer-print-settings', label: '客户打印', group: '订单与交付', sourceRoute: '/devices/:id/print-settings', apiOwner: 'go-backend' },
-  { key: 'photo-delivery', label: '照片交付', group: '订单与交付', sourceRoute: '/photo-delivery', apiOwner: 'go-backend' },
-  { key: 'service', label: '服务中心', group: '客户与成员', sourceRoute: '/service', apiOwner: 'go-backend' },
-  { key: 'photos', label: '订单照片', group: '订单与交付', sourceRoute: '/photos', apiOwner: 'go-backend' },
-  { key: 'events', label: '事件中心', group: '订单与交付', sourceRoute: '/events/panel/:kind', apiOwner: 'go-backend' },
-  { key: 'operations', label: '运维工单', group: '客户与成员', sourceRoute: '/operations', apiOwner: 'go-backend' },
-  { key: 'supplies', label: '耗材', group: '设备与运行', sourceRoute: '/supplies', apiOwner: 'go-backend' },
-  { key: 'payment-settings', label: '支付设定', group: '配置与财务', sourceRoute: '/payment-settings', apiOwner: 'go-backend' },
-  { key: 'configuration', label: '配置发布', group: '配置与财务', sourceRoute: '/configuration', apiOwner: 'go-backend' },
-  { key: 'settlements', label: '结算', group: '配置与财务', sourceRoute: '/settlements', apiOwner: 'go-backend' },
-  { key: 'members', label: '成员', group: '客户与成员', sourceRoute: '/members', apiOwner: 'go-backend' },
-  { key: 'audit', label: '审计', group: '平台', sourceRoute: '/audit', apiOwner: 'go-backend' },
-  { key: 'platform', label: '平台管理', group: '平台', sourceRoute: '/platform', apiOwner: 'go-backend' },
-  { key: 'field-bindings', label: '微信运维绑定', group: '平台', sourceRoute: '/field-bindings', apiOwner: 'go-backend' },
-  { key: 'permissions', label: '权限与告警规则', group: '平台', sourceRoute: '/permissions', apiOwner: 'go-backend' },
-  { key: 'analytics', label: '分析', group: '订单与交付', sourceRoute: '/analytics', apiOwner: 'go-backend' },
+  { key: 'dealer-home', label: '经销商首页', group: '平台功能', sourceRoute: '/dealer', apiOwner: 'go-backend' },
+  { key: 'devices', label: '设备管理', group: '设备运行', sourceRoute: '/devices', apiOwner: 'go-backend' },
+  { key: 'locations', label: '位置管理', group: '设备运行', sourceRoute: '/locations', apiOwner: 'go-backend' },
+  { key: 'device-lifecycle', label: '设备生命周期', group: '设备运行', sourceRoute: '/devices/:id/lifecycle', apiOwner: 'go-backend' },
+  { key: 'mqtt-activity', label: 'MQTT 活动', group: '设备运行', sourceRoute: '/mqtt/activity', apiOwner: 'go-backend' },
+  { key: 'orders', label: '订单管理', group: '订单交付', sourceRoute: '/bookings', apiOwner: 'go-backend' },
+  { key: 'customer-print-settings', label: '客户打印', group: '订单交付', sourceRoute: '/devices/:id/print-settings', apiOwner: 'go-backend' },
+  { key: 'photo-delivery', label: '照片交付', group: '订单交付', sourceRoute: '/photo-delivery', apiOwner: 'go-backend' },
+  { key: 'service', label: '服务中心', group: '客户成员', sourceRoute: '/service', apiOwner: 'go-backend' },
+  { key: 'photos', label: '订单照片', group: '订单交付', sourceRoute: '/photos', apiOwner: 'go-backend' },
+  { key: 'events', label: '事件中心', group: '订单交付', sourceRoute: '/events/panel/:kind', apiOwner: 'go-backend' },
+  { key: 'operations', label: '运维工单', group: '客户成员', sourceRoute: '/operations', apiOwner: 'go-backend' },
+  { key: 'supplies', label: '耗材管理', group: '设备运行', sourceRoute: '/supplies', apiOwner: 'go-backend' },
+  { key: 'payment-settings', label: '支付设定', group: '配置财务', sourceRoute: '/payment-settings', apiOwner: 'go-backend' },
+  { key: 'configuration', label: '配置发布', group: '配置财务', sourceRoute: '/configuration', apiOwner: 'go-backend' },
+  { key: 'settlements', label: '财务结算', group: '配置财务', sourceRoute: '/settlements', apiOwner: 'go-backend' },
+  { key: 'members', label: '成员管理', group: '客户成员', sourceRoute: '/members', apiOwner: 'go-backend' },
+  { key: 'audit', label: '审计日志', group: '平台功能', sourceRoute: '/audit', apiOwner: 'go-backend' },
+  { key: 'platform', label: '平台管理', group: '平台功能', sourceRoute: '/platform', apiOwner: 'go-backend' },
+  { key: 'field-bindings', label: '微信用户', group: '平台功能', sourceRoute: '/field-bindings', apiOwner: 'go-backend' },
+  { key: 'permissions', label: '告警规则', group: '平台功能', sourceRoute: '/permissions', apiOwner: 'go-backend' },
+  { key: 'analytics', label: '经营分析', group: '订单交付', sourceRoute: '/analytics', apiOwner: 'go-backend' },
 ]
 
 export function legacyCapability(key: string): LegacyCapability | undefined {
