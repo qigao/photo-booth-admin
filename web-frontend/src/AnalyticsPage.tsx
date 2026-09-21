@@ -14,11 +14,11 @@ function money(minor: number | null, currency: DealerOverview['currency']): stri
 }
 
 function percent(value: number | null): string {
-  return value === null ? '未知' : `${(value * 100).toFixed(1)}%`
+  return value === null ? '0%' : `${(value * 100).toFixed(1)}%`
 }
 
 function serviceableLabel(devices: DealerOverview['devices']): string {
-  return devices.known > 0 ? `${devices.serviceable} / ${devices.known}` : '未知'
+  return devices.known > 0 ? `${devices.serviceable} / ${devices.known}` : '0'
 }
 
 export function AnalyticsPage({ client, canRead, isPlatformAdmin }: AnalyticsPageProps) {
