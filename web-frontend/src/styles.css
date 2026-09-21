@@ -595,3 +595,5 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .permissions-matrix .permission-cell label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 
 .collection-preview { width: 100%; height: 180px; object-fit: contain; background: #f1ece3; border-radius: 8px; }
+
+.device-model-table { min-width: 560px; }
