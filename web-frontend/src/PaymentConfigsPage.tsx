@@ -2,7 +2,6 @@ import { ActionButton } from './ActionButton'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { normalizeOperatorsResponse, type Operator } from './operators'
-import { PricingPlansSection } from './PricingPlansSection'
 import { Pagination } from './PaginationControl'
 import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { createPaymentConfigPayload, emptyPaymentConfigForm, normalizePaymentConfigs, paymentConfigForm, paymentGatewayLabel, type PaymentConfig, type PaymentConfigForm } from './paymentConfigs'
@@ -95,6 +94,5 @@ export function PaymentConfigsPage({ client, canManage, isPlatformAdmin }: Payme
       <div className="dialog-actions"><ActionButton className="secondary-button" type="button" onClick={() => setDialog(false)} disabled={saving}>取消</ActionButton><ActionButton className="primary-button" type="submit" disabled={saving}>{saving ? '保存中…' : '保存配置'}</ActionButton></div>
     </form></dialog></div>}
   </section>
-  <PricingPlansSection client={client} canManage={canManage} isPlatformAdmin={isPlatformAdmin} />
   </>
 }

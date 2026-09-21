@@ -44,24 +44,21 @@ test('settlement bills and difference cases are separated into workspace tabs', 
   assert.ok(source.indexOf('settlement-filters') < source.indexOf('<WorkspaceTabs'), 'shared settlement filters must remain visible above the tabs')
 })
 
-test('configuration separates drafts, deployments, versions and payments with workspace tabs', () => {
+test('configuration shows only pricing plans', () => {
   const markup = renderToStaticMarkup(createElement(ConfigurationPage, {
     client: client as never,
     canManage: true,
     isPlatformAdmin: true,
   }))
 
-  assert.match(markup, /role="tablist" aria-label="配置工作区"/)
-  for (const label of ['配置草稿', '设备下发', '版本记录', '支付与定价']) assert.match(markup, new RegExp(`>${label}<`))
+  assert.match(markup, />价格方案</)
+  for (const label of ['配置草稿', '设备下发', '版本记录', '支付与定价']) assert.doesNotMatch(markup, new RegExp(`>${label}<`))
 })
 
 test('complex detail dialogs paginate each independent collection', () => {
-  const configuration = readFileSync(new URL('../src/ConfigurationPage.tsx', import.meta.url), 'utf8')
   const operations = readFileSync(new URL('../src/OperationsPage.tsx', import.meta.url), 'utf8')
   const settlements = readFileSync(new URL('../src/SettlementsPage.tsx', import.meta.url), 'utf8')
 
-  assert.match(configuration, /label="受影响设备分页"/)
-  assert.match(configuration, /devices_page_size/)
   assert.match(operations, /label="工单处理历史分页"/)
   assert.match(operations, /label="工单附件分页"/)
   assert.match(operations, /history_page_size/)
