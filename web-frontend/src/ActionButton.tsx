@@ -18,6 +18,8 @@ function register(label: string, icon: Icon, originals: string[]) {
   for (const original of [label, ...originals]) labels.set(original, { label, icon })
 }
 register('新增', 'add', ['新增规则版本', '创建案件', '创建草稿账单', '创建', '新增支付渠道', '创建成员', '创建运营商', '创建工单', '新建草稿', '新建差异案件', '创建账单', '新建补给申请', '配置新机型'])
+register('案件', 'add', ['新建差异案件', '创建案件'])
+register('账单', 'add', ['创建账单', '创建草稿账单'])
 register('注册', 'add', ['注册设备', '登记设备'])
 register('刷新', 'refresh', ['刷新数据', '刷新状态', '刷新概览', '刷新分析', '刷新照片'])
 register('编辑', 'edit', ['编辑设备', '编辑设置', '编辑时序'])
