@@ -1,7 +1,7 @@
 export type AppRoute =
   | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration' | 'payment-settings'
   | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data'
-  | 'device-models' | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
+  | 'storage-settings' | 'device-models' | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
   | 'customer-print-settings' | 'images' | 'users' | 'settings' | 'mqtt-activity'
 
 export function routeForPath(path: string): AppRoute {
@@ -9,6 +9,7 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/login' || path.startsWith('/login/')) return 'login'
   if (path === '/dealer' || path.startsWith('/dealer/')) return 'dealer'
   if (path === '/settlements' || path.startsWith('/settlements/')) return 'settlements'
+  if (path === '/storage-settings') return 'storage-settings'
   if (path === '/payment-settings' || path.startsWith('/payment-settings/')) return 'payment-settings'
   if (path === '/configuration' || path.startsWith('/configuration/')) return 'configuration'
   if (path === '/service' || path.startsWith('/service/')) return 'service'
