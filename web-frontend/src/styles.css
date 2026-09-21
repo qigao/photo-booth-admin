@@ -585,4 +585,4 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 
 .pricing-plan-fields { border: 0; padding: 0; min-width: 0; display: grid; gap: 16px; }
 .pricing-editor-table input, .pricing-editor-table select { width: 100%; min-width: 90px; }
-.pricing-plan-dialog { width: min(900px, calc(100vw - 32px)); }
+.pricing-plan-fields > button { justify-self: start; }
