@@ -18,7 +18,7 @@ import { MQTTActivityPage } from './MQTTActivityPage'
 import { AuditPage } from './AuditPage'
 import { PrintSettingsPage } from './PrintSettingsPage'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
-import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath, type AppRoute } from './routes'
+import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } from './routes'
 import { SettingsPage } from './SettingsPage'
 import { createStationCommand, normalizeStationsResponse, stationActivityRecords, stationScopeQuery, stationStatus, type Station } from './stations'
 import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedForRole, showsDeviceOverviewForRole } from './legacyRoutes'
@@ -86,7 +86,8 @@ export function App() {
   const [notificationRefreshVersion, setNotificationRefreshVersion] = useState(0)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [overviewTab, setOverviewTab] = useState<'live' | 'business'>('live')
-  const [route, setRoute] = useState<AppRoute>(() => routeForPath(window.location.pathname))
+  const [currentPath, setCurrentPath] = useState(() => `${window.location.pathname}${window.location.search}${window.location.hash}`)
+  const route = routeForPath(currentPath)
   const client = useMemo(() => createBrowserApiClient(apiBaseUrl), [])
   const mapActivityRecords = useMemo(() => stationActivityRecords(mapStations ?? [], state.messages), [mapStations, state.messages])
 
@@ -95,7 +96,7 @@ export function App() {
       const requestedPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
       const destination = user?.role && !pathAllowedForRole(requestedPath, user.role) ? homePathForRole(user.role) : requestedPath
       if (destination !== requestedPath) window.history.replaceState({}, '', destination)
-      setRoute(routeForPath(destination))
+      setCurrentPath(destination)
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
@@ -104,7 +105,7 @@ export function App() {
   const navigate = (path: string) => {
     const destination = user?.role && !pathAllowedForRole(path, user.role) ? homePathForRole(user.role) : path
     window.history.pushState({}, '', destination)
-    setRoute(routeForPath(destination))
+    setCurrentPath(destination)
     setNavigationOpen(false)
   }
 
@@ -169,7 +170,7 @@ export function App() {
         ? `${requestedUrl.pathname}${requestedUrl.search}${requestedUrl.hash}`
         : homePathForRole(result.role)
       window.history.replaceState({}, '', destination)
-      setRoute(routeForPath(new URL(destination, window.location.origin).pathname))
+      setCurrentPath(destination)
       if (!stationRoles.has(result.role ?? '')) setOverviewTab('business')
     } catch (cause) {
       setUser(null)
@@ -179,7 +180,7 @@ export function App() {
       if (route !== 'login') {
         const loginPath = loginPathFor(`${window.location.pathname}${window.location.search}${window.location.hash}`)
         window.history.replaceState({}, '', loginPath)
-        setRoute('login')
+        setCurrentPath(loginPath)
       }
     } finally {
       setLoading(false)
