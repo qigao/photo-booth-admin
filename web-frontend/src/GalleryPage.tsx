@@ -47,7 +47,7 @@ export function GalleryPage({ client, apiBaseUrl, canRead }: GalleryPageProps) {
   if (!canRead) return <section className="page-panel" aria-labelledby="gallery-title"><div className="section-heading"><div><p className="eyebrow">GALLERY</p><h2 id="gallery-title">图片库</h2></div></div><p className="empty-state">当前角色没有图片查看权限。</p></section>
 
   return <section className="page-panel" aria-labelledby="gallery-title" aria-busy={loading}>
-    <div className="section-heading"><div><p className="eyebrow">GALLERY</p><h2 id="gallery-title">图片库</h2></div><span>共 {images.total} 张图片</span><button type="button" disabled={loading} onClick={() => setRefreshVersion(value => value + 1)}>刷新照片</button></div>
+    <div className="section-heading"><div><p className="eyebrow">GALLERY</p><h2 id="gallery-title">图片库</h2></div><span>共 {images.total} 张图片</span><button className="secondary-button" type="button" disabled={loading} onClick={() => setRefreshVersion(value => value + 1)}>刷新照片</button></div>
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="album-tabs" aria-label="相册筛选">
       <button type="button" className={selectedAlbum ? 'album-tab' : 'album-tab selected'} aria-pressed={!selectedAlbum} onClick={() => { setSelectedAlbum(''); setImagePage(1) }}>全部</button>

@@ -53,7 +53,7 @@ export function PrintSettingsPage({ client, deviceId, canManage, onBack, modal =
   if (!canManage) return <section className="page-panel" aria-labelledby="print-settings-title"><div className="section-heading"><div><p className="eyebrow">DEVICE POLICY</p><h2 id="print-settings-title">打印设置</h2></div></div><p className="empty-state">当前角色没有打印设置权限。</p></section>
 
   const content = <section className="page-panel print-settings-page" aria-labelledby="print-settings-title" aria-busy={loading || saving}>
-    <header className="page-heading"><div><p className="eyebrow">DEVICE POLICY</p><h2 id="print-settings-title">打印设置</h2><p className="page-description">Configure how future orders print for this device.</p></div><button className="secondary-button" type="button" onClick={onBack}>返回设备</button></header>
+    <header className="page-heading"><div><p className="eyebrow">DEVICE POLICY</p><h2 id="print-settings-title">打印设置</h2><p className="page-description">设置该设备新订单的打印方式。</p></div><button className="secondary-button" type="button" onClick={onBack}>返回设备</button></header>
     <p className="inline-info">这些设置只影响新订单。已有订单会保留创建时的打印设置。</p>
     {error && <p className="inline-error" role="alert">{error}</p>}
     {saved && <p className="save-status" role="status">打印设置已保存。</p>}
