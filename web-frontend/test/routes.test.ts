@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nestedDeviceId, nestedOrderId, routeForPath } from '../src/routes'
+import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } from '../src/routes'
 
 test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/'), 'dashboard')
@@ -59,4 +59,15 @@ test('query parameters and fragments preserve the requested page', () => {
   }
   assert.equal(routeForPath('/devices/device-a?return_to=/data'), 'devices')
   assert.equal(routeForPath('/devices/device-a/print-settings?operator_id=a'), 'customer-print-settings')
+})
+
+
+test('internal links retain filters while external, download endpoints and in-page anchors stay native', () => {
+  const current = 'https://admin.example/analytics'
+  assert.equal(internalNavigationPath('/settlements?currency=CNY&source=channel', current), '/settlements?currency=CNY&source=channel')
+  assert.equal(internalNavigationPath('/bookings/order-1', current), '/bookings/order-1')
+  assert.equal(internalNavigationPath('#main-content', current), null)
+  assert.equal(internalNavigationPath('https://external.example/settlements', current), null)
+  assert.equal(internalNavigationPath('/gateway/v1/photos/download', current), null)
+  assert.equal(internalNavigationPath('mailto:support@example.com', current), null)
 })

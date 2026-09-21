@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState } from 'react'
+import { useEffect, useMemo, useReducer, useState, type MouseEvent } from 'react'
 import { LoginPage } from './LoginPage'
 import { AnalyticsPage } from './AnalyticsPage'
 import { DealerOverviewPage } from './DealerOverviewPage'
@@ -17,7 +17,7 @@ import { MQTTActivityPage } from './MQTTActivityPage'
 import { AuditPage } from './AuditPage'
 import { PrintSettingsPage } from './PrintSettingsPage'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
-import { nestedDeviceId, nestedOrderId, routeForPath, type AppRoute } from './routes'
+import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath, type AppRoute } from './routes'
 import { SettingsPage } from './SettingsPage'
 import { createStationCommand, normalizeStationsResponse, stationActivityRecords, stationScopeQuery, stationStatus, type Station } from './stations'
 import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedForRole, showsDeviceOverviewForRole } from './legacyRoutes'
@@ -105,6 +105,17 @@ export function App() {
     window.history.pushState({}, '', destination)
     setRoute(routeForPath(destination))
     setNavigationOpen(false)
+  }
+
+  const handleInternalLink = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (!(event.target instanceof Element)) return
+    const anchor = event.target.closest('a[href]')
+    if (!(anchor instanceof HTMLAnchorElement) || anchor.hasAttribute('download') || (anchor.target && anchor.target !== '_self')) return
+    const path = internalNavigationPath(anchor.href, window.location.href)
+    if (path === null) return
+    event.preventDefault()
+    navigate(path)
   }
 
   useEffect(() => {
@@ -288,7 +299,7 @@ export function App() {
 
   return <OperatorScopeProvider operatorId={selectedOperatorId}>
     <a className="skip-link" href="#main-content">跳到主要内容</a>
-    <div className="admin-frame">
+    <div className="admin-frame" onClick={handleInternalLink}>
       <aside className={`sidebar${navigationOpen ? ' nav-open' : ''}`} aria-label="管理后台导航">
         <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></a>
         {!isPlatformAdmin && <button className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></button>}

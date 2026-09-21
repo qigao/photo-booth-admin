@@ -63,3 +63,13 @@ function decodePathPart(value: string | undefined): string {
     return ''
   }
 }
+
+
+export function internalNavigationPath(href: string, currentHref: string): string | null {
+  const current = new URL(currentHref)
+  const destination = new URL(href, current)
+  if (destination.origin !== current.origin || !['http:', 'https:'].includes(destination.protocol)) return null
+  if (destination.pathname === current.pathname && destination.search === current.search && destination.hash) return null
+  if (destination.pathname !== '/' && routeForPath(destination.pathname) === 'dashboard') return null
+  return `${destination.pathname}${destination.search}${destination.hash}`
+}
