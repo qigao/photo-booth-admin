@@ -586,3 +586,6 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .pricing-plan-fields { border: 0; padding: 0; min-width: 0; display: grid; gap: 16px; }
 .pricing-editor-table input, .pricing-editor-table select { width: 100%; min-width: 90px; }
 .pricing-plan-fields > button { justify-self: start; }
+
+.photo-collection-query { grid-template-columns: minmax(0, 1fr) auto; }
+.photo-collection-query > button { width: auto; }
