@@ -6,7 +6,8 @@ export type LegacyDevice = {
   locationId: string
   locationName: string
   status: string
-  credentialStatus: 'not-issued' | 'active' | 'revoked'
+  credentialStatus: 'not-issued' | 'active' | 'revoked' | 'pending' | 'error'
+  syncError?: string
   lastSeen?: string
   lifecycleState: string
   fieldQR?: string
@@ -136,8 +137,10 @@ export function normalizeDeviceDataResponse(value: unknown): DeviceDataPage {
 
 function credentialStatus(value: RecordValue): LegacyDevice['credentialStatus'] {
   const raw = text(value.credentialStatus || value.credential_status || value.mqtt_sync_status || (isRecord(value.mqtt) ? value.mqtt.sync_status : ''))
+  if (raw === 'error') return 'error'
+  if (raw === 'pending') return 'pending'
   if (raw === 'revoked' || raw === 'disabled') return 'revoked'
-  if (raw === 'active' || raw === 'synced' || (isRecord(value.mqtt) && value.mqtt.enabled === true)) return 'active'
+  if (raw === 'active' || raw === 'synced') return 'active'
   return 'not-issued'
 }
 
@@ -188,6 +191,7 @@ function normalizeDevice(value: unknown): LegacyDevice | null {
     locationName,
     status,
     credentialStatus: credentialStatus(value),
+    ...(isRecord(value.mqtt) && text(value.mqtt.last_sync_error) ? { syncError: text(value.mqtt.last_sync_error) } : {}),
     ...(lastSeen ? { lastSeen } : {}),
     lifecycleState: text(value.lifecycleState || value.lifecycle_state) || (status === 'inactive' ? 'disabled' : 'active'),
     ...(text(value.field_qr || value.fieldQR) ? { fieldQR: text(value.field_qr || value.fieldQR) } : {}),

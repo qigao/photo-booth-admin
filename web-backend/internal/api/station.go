@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -508,7 +509,8 @@ func ListStations(c *gin.Context) {
 		}
 		items = append(items, item)
 	}
-	c.JSON(http.StatusOK, gin.H{"stations": items, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
+	storageSyncEnabled, _ := strconv.ParseBool(os.Getenv("RUSTFS_ADMIN_SYNC_ENABLED"))
+	c.JSON(http.StatusOK, gin.H{"storage_sync_enabled": storageSyncEnabled, "stations": items, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // GetStation returns one station belonging to the current scope.

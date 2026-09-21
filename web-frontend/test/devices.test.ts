@@ -92,3 +92,14 @@ test('normalizes scoped device MQTT history without exposing malformed payloads'
   assert.deepEqual(result.records[0]?.payload, { amount_minor: 1200 })
   assert.deepEqual({ total: result.total, page: result.page, pageSize: result.pageSize }, { total: 4, page: 2, pageSize: 2 })
 })
+
+
+test('enabled credentials do not conceal pending or failed synchronization', () => {
+  const devices = normalizeLegacyDevicesResponse({ stations: [
+    { id: 'pending', name: 'Pending', mqtt: { enabled: true, sync_status: 'pending' } },
+    { id: 'error', name: 'Failed', mqtt: { enabled: true, sync_status: 'error', last_sync_error: 'RustFS unavailable' } },
+    { id: 'unknown', name: 'Unknown', mqtt: { enabled: true } },
+  ] })
+  assert.deepEqual(devices.map(device => device.credentialStatus), ['pending', 'error', 'not-issued'])
+  assert.equal(devices[1].syncError, 'RustFS unavailable')
+})
