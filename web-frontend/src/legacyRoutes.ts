@@ -28,6 +28,8 @@ const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   audit: ['super_admin'],
   'field-bindings': ['admin', 'super_admin'],
   permissions: ['admin', 'super_admin'],
+  'mqtt-activity': ['admin', 'super_admin'],
+  events: ['admin', 'super_admin'],
 }
 
 const item = (key: string, path: string, capability = key): LegacyNavigationItem => {
@@ -57,6 +59,8 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('audit', '/audit'),
   item('field-bindings', '/field-bindings'),
   item('permissions', '/permissions'),
+  item('mqtt-activity', '/mqtt/activity'),
+  item('events', '/events'),
 ]
 
 export function legacyNavigationForRole(role: string | undefined): LegacyNavigationItem[] {
@@ -87,9 +91,9 @@ function navigationKeyForPath(pathname: string): string {
   if (pathname === '/images' || pathname.startsWith('/images/')) return 'photos'
   if (pathname === '/users' || pathname.startsWith('/users/')) return 'members'
   if (pathname === '/settings' || pathname.startsWith('/settings/')) return 'configuration'
-  if (pathname === '/events' || pathname.startsWith('/events/')) return 'operations'
+  if (pathname === '/events' || pathname.startsWith('/events/')) return 'events'
   if (pathname === '/permissions' || pathname.startsWith('/permissions/')) return 'permissions'
-  if (pathname === '/mqtt/activity' || pathname.startsWith('/mqtt/activity/')) return 'devices'
+  if (pathname === '/mqtt/activity' || pathname.startsWith('/mqtt/activity/')) return 'mqtt-activity'
   if (pathname === '/devices' || pathname.startsWith('/devices/')) return 'devices'
 
   const canonicalItem = legacyNavigation.find(item => pathname === item.path || (item.path !== '/' && pathname.startsWith(`${item.path}/`)))

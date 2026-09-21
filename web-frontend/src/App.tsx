@@ -353,9 +353,9 @@ export function App() {
 
       {route === 'device-lifecycle' && <DeviceLifecyclePage client={client} deviceId={lifecycleDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(lifecycleDeviceId)}`)} />}
 
-      {route === 'mqtt-activity' && <MQTTActivityPage client={client} canRead={stationRoles.has(user?.role ?? '')} />}
+      {route === 'mqtt-activity' && <MQTTActivityPage client={client} canRead={user?.role === 'admin'} />}
 
-      {route === 'events' && <MQTTActivityPage client={client} canRead={stationRoles.has(user?.role ?? '')} title="事件中心" />}
+      {route === 'events' && <MQTTActivityPage client={client} canRead={user?.role === 'admin'} title="事件分析" analysis />}
 
       {route === 'audit' && <AuditPage client={client} canRead={user?.role === 'super_admin'} />}
 

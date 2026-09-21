@@ -1,4 +1,4 @@
-export type LegacyCapabilityGroup = '设备运行' | '订单交付' | '客户成员' | '配置财务' | '平台功能'
+export type LegacyCapabilityGroup = '设备运行' | '订单交付' | '客户成员' | '配置财务' | '平台功能' | '消息事件'
 
 export type LegacyCapability = {
   key: string
@@ -16,13 +16,13 @@ export const legacyCapabilities: readonly LegacyCapability[] = [
   { key: 'devices', label: '设备管理', group: '设备运行', sourceRoute: '/devices', apiOwner: 'go-backend' },
   { key: 'locations', label: '位置管理', group: '设备运行', sourceRoute: '/locations', apiOwner: 'go-backend' },
   { key: 'device-lifecycle', label: '设备生命周期', group: '设备运行', sourceRoute: '/devices/:id/lifecycle', apiOwner: 'go-backend' },
-  { key: 'mqtt-activity', label: 'MQTT 活动', group: '设备运行', sourceRoute: '/mqtt/activity', apiOwner: 'go-backend' },
+  { key: 'mqtt-activity', label: '消息记录', group: '消息事件', sourceRoute: '/mqtt/activity', apiOwner: 'go-backend' },
   { key: 'orders', label: '订单管理', group: '订单交付', sourceRoute: '/bookings', apiOwner: 'go-backend' },
   { key: 'customer-print-settings', label: '客户打印', group: '订单交付', sourceRoute: '/devices/:id/print-settings', apiOwner: 'go-backend' },
   { key: 'photo-delivery', label: '照片交付', group: '订单交付', sourceRoute: '/photo-delivery', apiOwner: 'go-backend' },
   { key: 'service', label: '服务中心', group: '客户成员', sourceRoute: '/service', apiOwner: 'go-backend' },
   { key: 'photos', label: '订单照片', group: '订单交付', sourceRoute: '/photos', apiOwner: 'go-backend' },
-  { key: 'events', label: '事件中心', group: '订单交付', sourceRoute: '/events/panel/:kind', apiOwner: 'go-backend' },
+  { key: 'events', label: '事件分析', group: '消息事件', sourceRoute: '/events', apiOwner: 'go-backend' },
   { key: 'operations', label: '运维工单', group: '客户成员', sourceRoute: '/operations', apiOwner: 'go-backend' },
   { key: 'supplies', label: '耗材管理', group: '设备运行', sourceRoute: '/supplies', apiOwner: 'go-backend' },
   { key: 'payment-settings', label: '支付设定', group: '配置财务', sourceRoute: '/payment-settings', apiOwner: 'go-backend' },
