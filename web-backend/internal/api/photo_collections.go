@@ -1,8 +1,10 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -38,7 +40,42 @@ func (h *ImageHandler) ListPhotoCollections(c *gin.Context) {
 	if station := strings.TrimSpace(c.Query("device_id")); station != "" {
 		query = query.Where("station_id = ?", station)
 	}
-	page, size := boundedPageQuery(c, 20, 100)
+
+	stations := operationTenantQuery(c, database.DB.Model(&models.Station{}))
+	if name := strings.TrimSpace(c.Query("name")); name != "" {
+		stations = stations.Where("name LIKE ?", "%"+name+"%")
+	}
+	if location := strings.TrimSpace(c.Query("location")); location != "" {
+		stations = stations.Where("location LIKE ?", "%"+location+"%")
+	}
+	if c.Query("name") != "" || c.Query("location") != "" {
+		query = query.Where("station_id IN (?)", stations.Select("id"))
+	}
+	var from, to time.Time
+	for _, bound := range []struct {
+		name  string
+		value *time.Time
+	}{{"from", &from}, {"to", &to}} {
+		if raw := c.Query(bound.name); raw != "" {
+			parsed, err := time.Parse(time.RFC3339, raw)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid photo collection time range"})
+				return
+			}
+			*bound.value = parsed
+		}
+	}
+	if !from.IsZero() && !to.IsZero() && !from.Before(to) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Start time must precede end time"})
+		return
+	}
+	if !from.IsZero() {
+		query = query.Where("created_at >= ?", from)
+	}
+	if !to.IsZero() {
+		query = query.Where("created_at < ?", to)
+	}
+	page, size := boundedPageQuery(c, 10, 100)
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count photo collections"})
@@ -61,7 +98,32 @@ func (h *ImageHandler) ListPhotoCollections(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load photo upload state"})
 			return
 		}
-		collections = append(collections, gin.H{"id": session.OrderID, "device_id": session.StationID, "created_at": session.CreatedAt, "photo_count": counts.Photos, "thumbnail_count": counts.Thumbnails, "original_count": counts.Originals})
+
+		var station models.Station
+		err = database.DB.Where("id = ? AND tenant_id = ?", session.StationID, session.TenantID).First(&station).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load photo device"})
+			return
+		}
+		var cover models.Image
+		err = database.DB.Where("tenant_id = ? AND thumbnail_storage_key <> '' AND id IN (?)", session.TenantID, database.DB.Model(&models.CameraPhoto{}).Select("id").Where("order_id = ? AND deleted = ?", session.OrderID, false)).Order("created_at, id").First(&cover).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load photo preview"})
+			return
+		}
+		preview := ""
+		if cover.ThumbnailStorageKey != "" {
+			if h.storage == nil {
+				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Photo storage unavailable"})
+				return
+			}
+			preview, err = h.storage.GeneratePresignedGetURL(c.Request.Context(), cover.ThumbnailStorageKey)
+			if err != nil {
+				c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to authorize photo preview"})
+				return
+			}
+		}
+		collections = append(collections, gin.H{"id": session.OrderID, "device_id": session.StationID, "device_name": station.Name, "location": station.Location, "preview_url": preview, "created_at": session.CreatedAt, "photo_count": counts.Photos, "thumbnail_count": counts.Thumbnails, "original_count": counts.Originals})
 	}
 	c.JSON(http.StatusOK, gin.H{"collections": collections, "total": total, "page": page, "page_size": size})
 }

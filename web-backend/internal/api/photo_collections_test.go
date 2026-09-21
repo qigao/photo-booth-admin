@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -15,7 +17,7 @@ import (
 func TestPhotoCollectionsScopeAndUploadReadiness(t *testing.T) {
 	db, err := database.NewTestConnection()
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.CameraUploadSession{}, &models.CameraPhoto{}, &models.Image{}))
+	require.NoError(t, db.AutoMigrate(&models.CameraUploadSession{}, &models.CameraPhoto{}, &models.Image{}, &models.Station{}))
 	previous := database.DB
 	database.DB = db
 	t.Cleanup(func() { database.DB = previous; sqlDB, _ := db.DB(); _ = sqlDB.Close() })
@@ -69,6 +71,27 @@ func TestPhotoCollectionsScopeAndUploadReadiness(t *testing.T) {
 		photo = body["images"].([]any)[0].(map[string]any)
 		require.NotEmpty(t, photo["url"])
 		require.Equal(t, true, photo["original_ready"])
+	})
+
+	t.Run("filters and latest ten collections", func(t *testing.T) {
+		require.NoError(t, db.Create(&models.Station{ID: "east-station", TenantID: "east", Name: "Lobby camera", Location: "First floor"}).Error)
+		for i := 0; i < 12; i++ {
+			require.NoError(t, db.Create(&models.CameraUploadSession{OrderID: fmt.Sprintf("recent-%02d", i), TenantID: "east", StationID: "east-station", ClientID: "trident", CreatedAt: time.Date(2026, 1, i+1, 12, 0, 0, 0, time.UTC)}).Error)
+		}
+		code, body := request("admin", "east", "/collections?name=Lobby&location=First&from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z")
+		require.Equal(t, 200, code)
+		require.EqualValues(t, 12, body["total"])
+		require.Len(t, body["collections"], 10)
+		first := body["collections"].([]any)[0].(map[string]any)
+		require.Equal(t, "recent-11", first["id"])
+		require.Equal(t, "Lobby camera", first["device_name"])
+		code, body = request("admin", "east", "/collections?location=Other")
+		require.Equal(t, 200, code)
+		require.EqualValues(t, 0, body["total"])
+		for _, path := range []string{"/collections?from=invalid", "/collections?from=2026-02-01T00:00:00Z&to=2026-01-01T00:00:00Z"} {
+			code, _ = request("admin", "east", path)
+			require.Equal(t, 400, code)
+		}
 	})
 	t.Run("signing failures are explicit", func(t *testing.T) {
 		storage.PresignedGetErr = errors.New("storage unavailable")

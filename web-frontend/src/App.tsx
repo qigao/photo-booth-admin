@@ -319,7 +319,7 @@ export function App() {
       {error && <div className="notice" role="alert">{error}</div>}
       <AdminPageHeader title={pageTitle} description={isPlatformAdmin ? `你好，${displayUsername || '超级管理员'}。当前范围：${selectedOperatorName}；未选择单个运营商时默认汇总全部运营商数据。` : `你好，${displayUsername || '管理员'}。查看并处理当前运营商工作区的${pageTitle}任务。`} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} onRefresh={() => void loadSession()} refreshing={loading} />
 
-      {['images', 'photos'].includes(route) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
+      {(route === 'images' || (route === 'photos' && user?.role === 'user')) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} canRequestRefund={canRequestRefund} canReviewRefund={canReviewRefund} currentUserId={user?.id ?? ''} isPlatformAdmin={user?.role === 'super_admin'} orderId={orderDetailId || undefined} onOpen={(id, scope?: OrderListScope) => { const query = createOrderScopeQuery(scope ?? {}); navigate(`/bookings/${encodeURIComponent(id)}${query ? `?${query}` : ''}`) }} onBack={(scope?: OrderListScope) => { const query = createOrderScopeQuery(scope ?? {}); navigate(`/bookings${query ? `?${query}` : ''}`) }} />}
 
@@ -327,7 +327,7 @@ export function App() {
 
       {route === 'service' && <ServicePage client={client} canRead={canReadService} canManage={canManageService} isPlatformAdmin={user?.role === 'super_admin'} onOpenTicket={(ticketId, operatorId) => navigate(`/operations?ticket=${encodeURIComponent(ticketId)}${operatorId ? `&operator_id=${encodeURIComponent(operatorId)}` : ''}`)} />}
 
-      {route === 'photo-delivery' && <PhotoDeliveryPage key={selectedOperatorId} client={client} canRead={canReadPhotoDelivery} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {(route === 'photo-delivery' || (route === 'photos' && user?.role !== 'user')) && <PhotoDeliveryPage key={selectedOperatorId} client={client} canRead={canReadPhotoDelivery} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'supplies' && <SuppliesPage client={client} canRead={canReadSupplies} canManage={canManageSupplies} isPlatformAdmin={user?.role === 'super_admin'} deviceId={supplyDeviceId || undefined} />}
 

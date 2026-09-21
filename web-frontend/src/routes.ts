@@ -23,7 +23,7 @@ export function routeForPath(path: string): AppRoute {
   }
   if (path === '/locations' || path.startsWith('/locations/')) return 'locations'
   if (path === '/mqtt/activity' || path.startsWith('/mqtt/activity/')) return 'mqtt-activity'
-  if (path === '/photo-delivery' || path.startsWith('/photo-delivery/')) return 'photo-delivery'
+  if (path === '/photo-delivery' || path.startsWith('/photo-delivery/')) return 'photos'
   if (path === '/photos' || path.startsWith('/photos/')) return 'photos'
   if (path === '/images' || path.startsWith('/images/')) return 'images'
   if (path === '/orders' || path.startsWith('/orders/') || path === '/bookings' || path.startsWith('/bookings/')) return 'orders'

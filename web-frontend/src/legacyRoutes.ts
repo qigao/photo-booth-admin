@@ -53,7 +53,6 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('operations', '/operations'),
   item('devices', '/devices'),
   item('locations', '/locations'),
-  item('photo-delivery', '/photo-delivery'),
   item('photos', '/photos'),
   item('members', '/members'),
   item('platform', '/platform'),
@@ -90,6 +89,7 @@ export function pathAllowedForRole(path: string, role: string | undefined): bool
 function navigationKeyForPath(pathname: string): string {
   if (pathname === '/dealer' || pathname.startsWith('/dealer/')) return 'dashboard'
   if (pathname === '/orders' || pathname.startsWith('/orders/') || pathname === '/bookings' || pathname.startsWith('/bookings/')) return 'orders'
+  if (pathname === '/photo-delivery' || pathname.startsWith('/photo-delivery/')) return 'photo-delivery'
   if (pathname === '/images' || pathname.startsWith('/images/')) return 'photos'
   if (pathname === '/users' || pathname.startsWith('/users/')) return 'members'
   if (pathname === '/settings' || pathname.startsWith('/settings/')) return 'configuration'

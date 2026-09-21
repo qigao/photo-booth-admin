@@ -1,4 +1,4 @@
-export type PhotoCollection = { id: string; deviceId: string; createdAt: string; photoCount: number; thumbnailCount: number; originalCount: number }
+export type PhotoCollection = { id: string; deviceId: string; deviceName: string; location: string; previewUrl: string; createdAt: string; photoCount: number; thumbnailCount: number; originalCount: number }
 export type CollectionPhoto = { id: string; title: string; thumbnailUrl: string; url: string; originalReady: boolean }
 const record = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
 const text = (value: unknown): string => typeof value === 'string' ? value : ''
@@ -7,7 +7,7 @@ export function normalizePhotoCollections(payload: unknown): { collections: Phot
  const root = record(payload)
  return { total: count(root.total), collections: (Array.isArray(root.collections) ? root.collections : []).flatMap(value => {
   const item = record(value); const id = text(item.id)
-  return id ? [{ id, deviceId: text(item.device_id), createdAt: text(item.created_at), photoCount: count(item.photo_count), thumbnailCount: count(item.thumbnail_count), originalCount: count(item.original_count) }] : []
+  return id ? [{ id, deviceId: text(item.device_id), deviceName: text(item.device_name), location: text(item.location), previewUrl: text(item.preview_url), createdAt: text(item.created_at), photoCount: count(item.photo_count), thumbnailCount: count(item.thumbnail_count), originalCount: count(item.original_count) }] : []
  }) }
 }
 export function normalizeCollectionPhotos(payload: unknown): { images: CollectionPhoto[]; total: number } {
