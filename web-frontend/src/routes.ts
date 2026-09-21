@@ -1,7 +1,7 @@
 export type AppRoute =
   | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration' | 'payment-settings'
   | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data'
-  | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
+  | 'device-models' | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
   | 'customer-print-settings' | 'images' | 'users' | 'settings' | 'mqtt-activity'
 
 export function routeForPath(path: string): AppRoute {
@@ -14,6 +14,7 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/service' || path.startsWith('/service/')) return 'service'
   if (path === '/supplies' || path.startsWith('/supplies/')) return 'supplies'
   if (path === '/operations' || path.startsWith('/operations/')) return 'operations'
+  if (path === '/device-models') return 'device-models'
   if (path === '/devices' || path.startsWith('/devices/')) {
     if (path.includes('/print-settings')) return 'customer-print-settings'
     if (path.includes('/lifecycle')) return 'device-lifecycle'

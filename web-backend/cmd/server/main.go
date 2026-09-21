@@ -698,6 +698,8 @@ func main() {
 				admin.POST("/configuration/deployments/:id/rollback", api.RoleMiddleware("admin", "super_admin"), api.RollbackConfigurationDeployment)
 
 				// Station management
+				admin.GET("/device-models", api.ListDeviceModels)
+				admin.PUT("/device-models/:code", api.SaveDeviceModel)
 				admin.GET("/stations", api.ListStations)
 				admin.GET("/stations/:id", api.GetStation)
 				admin.GET("/stations/:id/data", api.GetStationData)
