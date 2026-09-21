@@ -573,3 +573,12 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 
 .action-button-content { align-items: center; display: inline-flex; gap: 6px; justify-content: center; white-space: nowrap; }
 .action-button-content svg { flex: 0 0 16px; }
+
+.mqtt-query-fields { border: 0; padding: 0; margin: 0 0 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
+.mqtt-query-fields label { display: grid; gap: 6px; min-width: 0; }
+.message-distribution { list-style: none; padding: 0; display: grid; gap: 12px; }
+.message-distribution li { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(60px, 2fr) auto; align-items: center; gap: 12px; }
+.message-distribution-label { overflow-wrap: anywhere; }
+.message-distribution-track { background: #eee8de; height: 12px; border-radius: 4px; overflow: hidden; }
+.message-distribution-track > span { display: block; height: 100%; background: #2f5d50; }
+.message-distribution strong { font-variant-numeric: tabular-nums; }
