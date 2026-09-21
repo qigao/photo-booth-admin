@@ -77,7 +77,7 @@ export function AlertBar({ client, canRead, isPlatformAdmin, refreshVersion, onN
   return <div className="alert-bar">
     <ActionButton ref={alertModal.triggerRef} type="button" className="status-dock-button alert-bar-trigger" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); void load() }}>
       <span className="alert-bar-icon" aria-hidden="true">!</span>
-      <span>告警通知</span>
+      <span>告警</span>
       {data.unread_notifications > 0 && <span className="alert-bar-count" aria-label={`${data.unread_notifications} 条未读通知`}>{data.unread_notifications > 99 ? '99+' : data.unread_notifications}</span>}
     </ActionButton>
     {open && <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setOpen(false) }}>

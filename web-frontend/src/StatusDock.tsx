@@ -34,7 +34,7 @@ export function StatusDock({ connected, messages, children }: StatusDockProps) {
     </span>
     <div className="status-dock-actions">
       <ActionButton type="button" className="status-dock-button" aria-haspopup="dialog" aria-expanded={view === 'messages'} aria-label={`实时消息，${messages.length} 条`} onClick={event => open('messages', event.currentTarget)}>
-        <span className="status-dock-button-icon" aria-hidden="true">↗</span><span>实时消息</span><span className="status-dock-count" aria-hidden="true">{messages.length}</span>
+        <span className="status-dock-button-icon" aria-hidden="true">↗</span><span>消息</span><span className="status-dock-count" aria-hidden="true">{messages.length}</span>
       </ActionButton>
       <ActionButton type="button" className={`status-dock-button${exceptions.length > 0 ? ' has-exceptions' : ''}`} aria-haspopup="dialog" aria-expanded={view === 'exceptions'} aria-label={`异常，${exceptions.length} 条`} onClick={event => open('exceptions', event.currentTarget)}>
         <span className="status-dock-button-icon" aria-hidden="true">!</span><span>异常</span><span className="status-dock-count" aria-hidden="true">{exceptions.length}</span>
