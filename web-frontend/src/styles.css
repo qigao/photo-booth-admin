@@ -589,3 +589,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 
 .photo-collection-query { grid-template-columns: minmax(0, 1fr) auto; }
 .photo-collection-query > button { width: auto; }
+
+.permissions-matrix { min-width: 520px; }
+.permissions-matrix .permission-cell { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.permissions-matrix .permission-cell label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

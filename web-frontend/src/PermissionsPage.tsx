@@ -30,5 +30,18 @@ export function PermissionsPage({ client, isPlatformAdmin }: { client: ApiClient
     finally { setSaving(false) }
   }
   if (isPlatformAdmin && !operatorId) return <section className="page-panel"><h2>权限管理</h2><p>请先在左侧选择一个运营商。</p></section>
-  return <section className="page-panel" aria-busy={loading || saving}><div className="page-heading"><div><h2>权限管理</h2><p className="page-description">按角色设置读取和管理权限。</p></div><ActionButton type="button" className="primary-button" disabled={loading || saving || items.length === 0} onClick={() => void save()}>保存</ActionButton></div>{error && <p role="alert" className="inline-error">{error}</p>}{saved && <p role="status">权限已保存。</p>}<section className='detail-card'><h3>权限矩阵</h3>{loading ? <div className='settings-skeleton skeleton' /> : <div className='table-scroll'><table className='legacy-table'><caption className='sr-only'>角色权限矩阵</caption><thead><tr><th>角色</th>{resources.map(resource => <th key={resource}>{resourceLabels[resource] || resource}<small>读取 / 管理</small></th>)}</tr></thead><tbody>{roles.map(role => <tr key={role}><th scope='row'>{roleLabels[role] || role}</th>{resources.map(resource => { const item = itemAt(role, resource); return <td key={resource}>{item && <div className='permission-cell'><label><input type='checkbox' disabled={saving} checked={item.can_read} onChange={() => toggle(role, resource, false)} />读取</label><label><input type='checkbox' disabled={saving} checked={item.can_manage} onChange={() => toggle(role, resource, true)} />管理</label></div>}</td>})}</tr>)}</tbody></table></div>}</section></section>
+  return <section className="page-panel" aria-busy={loading || saving}><div className="page-heading"><div><h2>权限管理</h2><p className="page-description">按角色设置读取和管理权限。</p></div><ActionButton type="button" className="primary-button" disabled={loading || saving || items.length === 0} onClick={() => void save()}>保存</ActionButton></div>{error && <p role="alert" className="inline-error">{error}</p>}{saved && <p role="status">权限已保存。</p>}<section className='detail-card'><h3>权限矩阵</h3>{loading ? <div className='settings-skeleton skeleton' /> : <div className='table-scroll'><table className='legacy-table permissions-matrix'>
+        <caption className='sr-only'>角色权限矩阵</caption>
+        <thead><tr><th scope='col'>功能</th>{roles.map(role => <th scope='col' key={role}>{roleLabels[role] || role}</th>)}</tr></thead>
+        <tbody>{resources.map(resource => <tr key={resource}>
+          <th scope='row'>{resourceLabels[resource] || resource}</th>
+          {roles.map(role => {
+            const item = itemAt(role, resource)
+            return <td key={role}>{item && <div className='permission-cell'>
+              <label><input type='checkbox' aria-label={`${roleLabels[role] || role} · ${resourceLabels[resource] || resource} · 读取`} disabled={saving} checked={item.can_read} onChange={() => toggle(role, resource, false)} />读取</label>
+              <label><input type='checkbox' aria-label={`${roleLabels[role] || role} · ${resourceLabels[resource] || resource} · 管理`} disabled={saving} checked={item.can_manage} onChange={() => toggle(role, resource, true)} />管理</label>
+            </div>}</td>
+          })}
+        </tr>)}</tbody>
+      </table></div>}</section></section>
 }
