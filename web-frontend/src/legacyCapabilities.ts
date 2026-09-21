@@ -19,7 +19,7 @@ export const legacyCapabilities: readonly LegacyCapability[] = [
   { key: 'mqtt-activity', label: '消息记录', group: '消息事件', sourceRoute: '/mqtt/activity', apiOwner: 'go-backend' },
   { key: 'orders', label: '订单管理', group: '订单交付', sourceRoute: '/bookings', apiOwner: 'go-backend' },
   { key: 'customer-print-settings', label: '客户打印', group: '订单交付', sourceRoute: '/devices/:id/print-settings', apiOwner: 'go-backend' },
-  { key: 'photo-delivery', label: '照片交付', group: '订单交付', sourceRoute: '/photo-delivery', apiOwner: 'go-backend' },
+  { key: 'photo-delivery', label: '照片集合', group: '订单交付', sourceRoute: '/photo-delivery', apiOwner: 'go-backend' },
   { key: 'service', label: '服务中心', group: '客户成员', sourceRoute: '/service', apiOwner: 'go-backend' },
   { key: 'photos', label: '订单照片', group: '订单交付', sourceRoute: '/photos', apiOwner: 'go-backend' },
   { key: 'events', label: '事件分析', group: '消息事件', sourceRoute: '/events', apiOwner: 'go-backend' },

@@ -251,7 +251,6 @@ export function App() {
   const canReadService = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canManageService = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadPhotoDelivery = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canManagePhotoDelivery = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadSupplies = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canManageSupplies = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadUsers = ['admin', 'super_admin'].includes(user?.role ?? '')
@@ -328,7 +327,7 @@ export function App() {
 
       {route === 'service' && <ServicePage client={client} canRead={canReadService} canManage={canManageService} isPlatformAdmin={user?.role === 'super_admin'} onOpenTicket={(ticketId, operatorId) => navigate(`/operations?ticket=${encodeURIComponent(ticketId)}${operatorId ? `&operator_id=${encodeURIComponent(operatorId)}` : ''}`)} />}
 
-      {route === 'photo-delivery' && <PhotoDeliveryPage client={client} canRead={canReadPhotoDelivery} canManage={canManagePhotoDelivery} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'photo-delivery' && <PhotoDeliveryPage key={selectedOperatorId} client={client} canRead={canReadPhotoDelivery} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'supplies' && <SuppliesPage client={client} canRead={canReadSupplies} canManage={canManageSupplies} isPlatformAdmin={user?.role === 'super_admin'} deviceId={supplyDeviceId || undefined} />}
 

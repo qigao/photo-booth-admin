@@ -20,11 +20,10 @@ test('photo delivery does not expose retention policy controlled by object stora
   const markup = renderToStaticMarkup(createElement(PhotoDeliveryPage, {
     client: client as never,
     canRead: true,
-    canManage: true,
     isPlatformAdmin: false,
   }))
 
-  assert.doesNotMatch(markup, /保留策略|保留期限|挂起保护|清理照片/)
+  assert.doesNotMatch(markup, /访问码|领取码|保留策略|保留期限|挂起保护|清理照片/)
   assert.doesNotMatch(markup, /photo-delivery\/policy|\/hold|\/cleanup/)
 })
 
