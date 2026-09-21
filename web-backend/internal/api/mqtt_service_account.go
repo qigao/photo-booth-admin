@@ -17,6 +17,8 @@ import (
 )
 
 type mqttDeviceACLTemplateSettings struct {
+	StationTemplate   string `json:"station_template"`
+	PrinterTemplate   string `json:"printer_template"`
 	Template          string `json:"template"`
 	Source            string `json:"source"`
 	PendingPrincipals int64  `json:"pending_principals"`
@@ -279,7 +281,9 @@ func currentMQTTDeviceACLTemplateSettings() (mqttDeviceACLTemplateSettings, erro
 	if err != nil {
 		return mqttDeviceACLTemplateSettings{}, err
 	}
+	station, printer := mqttsync.EffectiveDeviceACLTemplates()
 	return mqttDeviceACLTemplateSettings{
+		StationTemplate: station, PrinterTemplate: printer,
 		Template:          database.GetConfigValue(mqttsync.DeviceACLTemplateConfigKey),
 		Source:            mqttsync.DeviceACLTemplateSource(),
 		PendingPrincipals: pending,

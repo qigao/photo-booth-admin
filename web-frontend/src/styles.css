@@ -603,3 +603,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .storage-settings-form fieldset > .checkbox-row, .storage-settings-form fieldset > p { grid-column: 1 / -1; }
 .storage-settings-form fieldset > p { margin: 0; }
 @media (max-width: 640px) { .storage-settings-form > fieldset { grid-template-columns: 1fr; } }
+
+.acl-template-editor, .acl-template-details pre { font-family: ui-monospace, monospace; font-size: .82rem; }
+.acl-template-details { margin-block: 18px; }
+.acl-template-details pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f8f5ef; padding: 14px; border-radius: 8px; }

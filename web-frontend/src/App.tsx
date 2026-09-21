@@ -1,3 +1,4 @@
+import { ACLSettingsPage } from './ACLSettingsPage'
 import { StorageSettingsPage } from './StorageSettingsPage'
 import { DeviceModelsPage } from './DeviceModelsPage'
 import { ActionButton } from './ActionButton'
@@ -364,6 +365,7 @@ export function App() {
       {route === 'field-bindings' && <FieldWechatBindingsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'alert-rules' && <AlertRulesPage key={selectedOperatorId} client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'acl-settings' && <ACLSettingsPage client={client} />}
       {route === 'storage-settings' && <StorageSettingsPage client={client} />}
       {route === 'device-models' && <DeviceModelsPage client={client} canManage={user?.role === 'super_admin'} />}
       {route === 'permissions' && <PermissionsPage key={selectedOperatorId} client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
@@ -389,7 +391,7 @@ export function App() {
       </WorkspaceTabPanel>
       </>}
 
-      {!['storage-settings', 'device-models', 'login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['acl-settings', 'storage-settings', 'device-models', 'login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
         </main>
         {user && <StatusDock connected={connected} messages={state.messages}><AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} refreshVersion={notificationRefreshVersion} onNavigate={navigate} /></StatusDock>}

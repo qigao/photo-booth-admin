@@ -125,6 +125,12 @@ func TestMQTTDeviceACLTemplateSuperAdminAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, getW.Code)
 	require.Contains(t, getW.Body.String(), `"source":"super_admin"`)
 	require.Contains(t, getW.Body.String(), `"pending_principals":2`)
+	var visible struct {
+		Settings mqttDeviceACLTemplateSettings `json:"acl_template"`
+	}
+	require.NoError(t, json.Unmarshal(getW.Body.Bytes(), &visible))
+	require.Equal(t, templateText, visible.Settings.StationTemplate)
+	require.Equal(t, templateText, visible.Settings.PrinterTemplate)
 
 	clearBody, err := json.Marshal(map[string]string{"template": ""})
 	require.NoError(t, err)
