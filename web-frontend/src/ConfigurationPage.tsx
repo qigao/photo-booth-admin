@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { useOperatorScope } from './OperatorScopeContext'
 import { PaymentConfigsPage } from './PaymentConfigsPage'
-import { configurationText, createConfigurationDraftPayload, createConfigurationPublishPayload, normalizeConfigurationReport, type ConfigurationDraft, type ConfigurationReport, type ConfigurationSource } from './configuration'
+import { configurationText, createConfigurationDraftPayload, createConfigurationPublishPayload, normalizeConfigurationReport, type ConfigurationDraft, type ConfigurationReport } from './configuration'
 import { useModalDialog } from './useModalDialog'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
 import { Pagination } from './PaginationControl'
@@ -18,7 +18,7 @@ function formatJSON(value: unknown): string { return JSON.stringify(value, null,
 
 export function ConfigurationPage({ client, canManage, isPlatformAdmin }: ConfigurationPageProps) {
   const [activeTab, setActiveTab] = useState<ConfigurationWorkspaceTab>('drafts')
-  const [source, setSource] = useState<ConfigurationSource>('device')
+  const source = 'device'
   const { operatorId } = useOperatorScope()
   const [report, setReport] = useState<ConfigurationReport | null>(null)
   const [pages, setPages] = useState({ drafts: 1, deployments: 1, versions: 1 })
@@ -100,7 +100,7 @@ export function ConfigurationPage({ client, canManage, isPlatformAdmin }: Config
       <WorkspaceTabs id="configuration-workspace" label="配置工作区" tabs={tabs} active={activeTab} onChange={setActiveTab} />
       {activeTab === 'payments' ? <WorkspaceTabPanel id="configuration-workspace" tab="payments" label="支付与定价" active><PaymentConfigsPage client={client} canManage={canManage} isPlatformAdmin={isPlatformAdmin} /></WorkspaceTabPanel> : <section className="page-panel configuration-page" aria-labelledby="configuration-title" aria-busy={loading || saving}>
       <header className="page-heading"><div><p className="eyebrow">VERSIONED CONFIGURATION</p><h2 id="configuration-title">{activeTab === 'drafts' ? '配置草稿' : activeTab === 'deployments' ? '设备下发' : '版本记录'}</h2><p className="page-description">{activeTab === 'drafts' ? '先保存草稿并预览影响，再发布不可变版本。' : activeTab === 'deployments' ? '发送命令不等于设备已生效；以设备上行的 applied 事件为准。' : '查看已发布的不可变配置版本和作用域。'}</p></div>{activeTab === 'drafts' && <button ref={draftModal.triggerRef} className="primary-button" type="button" onClick={openNew}>新建草稿</button>}</header>
-      <div className="configuration-toolbar"><div className="source-switcher" role="group" aria-label="配置来源"><button className={source === 'device' ? 'selected' : ''} type="button" aria-pressed={source === 'device'} onClick={() => { setSource('device'); setPreview(null) }}>实体设备</button><button className={source === 'simulation' ? 'selected' : ''} type="button" aria-pressed={source === 'simulation'} onClick={() => { setSource('simulation'); setPreview(null) }}>模拟设备</button></div>
+      <div className="configuration-toolbar">
       </div>
       {error && <p className="inline-error" role="alert">{error}</p>}{saved && <p className="save-status" role="status">草稿已保存。</p>}
       {isPlatformAdmin && !operatorId ? <p className="empty-state">请先在左上角选择一个运营商，再管理其配置。</p> : !report && loading ? <div className="operator-table-skeleton skeleton" aria-label="正在加载配置发布记录" /> : report && <>
