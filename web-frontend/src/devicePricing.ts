@@ -1,10 +1,5 @@
 import type { PricePlan, PriceRule } from './settings'
 
-export function devicePricePlanId(deviceId: string): string {
-  if (!deviceId.trim()) throw new Error('请选择设备')
-  return `device/${encodeURIComponent(deviceId)}`
-}
-
 export function buildDevicePriceRule(price: number, rules: PriceRule['discount_rules'], mode: string, unit: number): PriceRule {
   if (!Number.isFinite(price) || price <= 0) throw new Error('单价必须大于 0')
   const quantities = new Set<number>()
@@ -25,7 +20,8 @@ export function updateDevicePricePlan(previous: PricePlan | undefined, currency:
   return { note: previous?.note || name, currencies: { ...previous?.currencies, [currency]: rule } }
 }
 
-export function devicePricingCommand(deviceId: string) {
+export function devicePricingCommand(planId: string) {
+  if (!planId.trim()) throw new Error('请选择预定义方案')
   // Existing saved-plan resolution and v3 encoding consume these separate adapter fields.
-  return { type: 'config_update', payload: { config_scope: 'pricing', scope: 'pricing', active_plan: devicePricePlanId(deviceId) } }
+  return { type: 'config_update', payload: { config_scope: 'pricing', scope: 'pricing', active_plan: planId } }
 }

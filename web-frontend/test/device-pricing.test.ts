@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildDevicePriceRule, devicePricePlanId, devicePricingCommand, updateDevicePricePlan } from '../src/devicePricing'
+import { buildDevicePriceRule, devicePricingCommand, updateDevicePricePlan } from '../src/devicePricing'
 
-test('device pricing uses independent plan identities and the MQTT dispatch contract', () => {
-  assert.notEqual(devicePricePlanId('booth/a'), devicePricePlanId('booth%2Fa'))
-  assert.deepEqual(devicePricingCommand('booth-1'), { type: 'config_update', payload: { config_scope: 'pricing', scope: 'pricing', active_plan: 'device/booth-1' } })
+test('dispatch selects a predefined plan using the MQTT contract', () => {
+  assert.throws(() => devicePricingCommand(''))
+  assert.deepEqual(devicePricingCommand('standard'), { type: 'config_update', payload: { config_scope: 'pricing', scope: 'pricing', active_plan: 'standard' } })
 })
 
 test('quantity discounts are sorted and include the undiscounted first quantity', () => {

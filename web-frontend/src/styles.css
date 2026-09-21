@@ -582,3 +582,7 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .message-distribution-track { background: #eee8de; height: 12px; border-radius: 4px; overflow: hidden; }
 .message-distribution-track > span { display: block; height: 100%; background: #2f5d50; }
 .message-distribution strong { font-variant-numeric: tabular-nums; }
+
+.pricing-plan-fields { border: 0; padding: 0; min-width: 0; display: grid; gap: 16px; }
+.pricing-editor-table input, .pricing-editor-table select { width: 100%; min-width: 90px; }
+.pricing-plan-dialog { width: min(900px, calc(100vw - 32px)); }
