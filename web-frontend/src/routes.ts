@@ -1,5 +1,5 @@
 export type AppRoute =
-  | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration'
+  | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration' | 'payment-settings'
   | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data'
   | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions'
   | 'customer-print-settings' | 'images' | 'users' | 'settings' | 'mqtt-activity'
@@ -8,6 +8,7 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/login' || path.startsWith('/login/')) return 'login'
   if (path === '/dealer' || path.startsWith('/dealer/')) return 'dealer'
   if (path === '/settlements' || path.startsWith('/settlements/')) return 'settlements'
+  if (path === '/payment-settings' || path.startsWith('/payment-settings/')) return 'payment-settings'
   if (path === '/configuration' || path.startsWith('/configuration/')) return 'configuration'
   if (path === '/service' || path.startsWith('/service/')) return 'service'
   if (path === '/supplies' || path.startsWith('/supplies/')) return 'supplies'

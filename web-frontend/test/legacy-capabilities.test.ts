@@ -44,7 +44,7 @@ test('legacy capabilities retain the source route and API ownership', () => {
 test('legacy navigation keeps the product order and canonical paths', () => {
   assert.deepEqual(
     legacyNavigation.map(item => item.path),
-    ['/', '/analytics', '/settlements', '/bookings', '/configuration', '/service', '/supplies', '/operations', '/devices', '/locations', '/photo-delivery', '/photos', '/members', '/platform', '/audit', '/field-bindings'],
+    ['/', '/analytics', '/settlements', '/bookings', '/configuration', '/payment-settings', '/service', '/supplies', '/operations', '/devices', '/locations', '/photo-delivery', '/photos', '/members', '/platform', '/audit', '/field-bindings', '/permissions'],
   )
 })
 
@@ -67,6 +67,14 @@ test('role home paths lead every account to useful work', () => {
 
 test('direct routes use the same role boundary as navigation', () => {
   assert.equal(pathAllowedForRole('/configuration', 'accountant'), false)
+  for (const role of ['admin', 'super_admin']) {
+    assert.equal(pathAllowedForRole('/payment-settings', role), true)
+    assert.equal(legacyNavigationForRole(role).find(item => item.path === '/payment-settings')?.label, '支付设定')
+  }
+  for (const role of ['accountant', 'user', 'printer_store', '']) {
+    assert.equal(pathAllowedForRole('/payment-settings', role), false)
+    assert.equal(legacyNavigationForRole(role).some(item => item.path === '/payment-settings'), false)
+  }
   assert.equal(pathAllowedForRole('/settlements', 'accountant'), true)
   assert.equal(pathAllowedForRole('/bookings/order-1', 'user'), true)
   assert.equal(pathAllowedForRole('/', 'user'), false)

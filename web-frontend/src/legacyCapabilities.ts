@@ -25,6 +25,7 @@ export const legacyCapabilities: readonly LegacyCapability[] = [
   { key: 'events', label: '事件中心', group: '订单与交付', sourceRoute: '/events/panel/:kind', apiOwner: 'go-backend' },
   { key: 'operations', label: '运维工单', group: '客户与成员', sourceRoute: '/operations', apiOwner: 'go-backend' },
   { key: 'supplies', label: '耗材', group: '设备与运行', sourceRoute: '/supplies', apiOwner: 'go-backend' },
+  { key: 'payment-settings', label: '支付设定', group: '配置与财务', sourceRoute: '/payment-settings', apiOwner: 'go-backend' },
   { key: 'configuration', label: '配置发布', group: '配置与财务', sourceRoute: '/configuration', apiOwner: 'go-backend' },
   { key: 'settlements', label: '结算', group: '配置与财务', sourceRoute: '/settlements', apiOwner: 'go-backend' },
   { key: 'members', label: '成员', group: '客户与成员', sourceRoute: '/members', apiOwner: 'go-backend' },

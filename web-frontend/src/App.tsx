@@ -28,6 +28,7 @@ import { userRole, usernameFromStoredIdentifier } from './users'
 import { OperatorsPage } from './OperatorsPage'
 import { LocationsPage, StationMap } from './LocationsPage'
 import { SettlementsPage } from './SettlementsPage'
+import { PaymentConfigsPage } from './PaymentConfigsPage'
 import { ConfigurationPage } from './ConfigurationPage'
 import { AlertBar } from './AlertBar'
 import { AdminPageHeader } from './AdminPageHeader'
@@ -327,6 +328,8 @@ export function App() {
 
       {route === 'settings' && <SettingsPage client={client} canRead={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 
+      {route === 'payment-settings' && <PaymentConfigsPage client={client} canManage={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
+
       {route === 'configuration' && <ConfigurationPage client={client} canManage={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} isPlatformAdmin={user?.role === 'super_admin'} />}
@@ -368,7 +371,7 @@ export function App() {
       </WorkspaceTabPanel>
       </>}
 
-      {!['login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
         </main>
         {user && <StatusDock connected={connected} messages={state.messages}><AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} refreshVersion={notificationRefreshVersion} onNavigate={navigate} /></StatusDock>}
