@@ -41,6 +41,7 @@ import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { OperatorScopeProvider } from './OperatorScopeContext'
 import { SidebarAccountPanel } from './SidebarAccountPanel'
 import { FieldWechatBindingsPage } from './FieldWechatBindingsPage'
+import { AlertRulesPage } from './AlertRulesPage'
 import { PermissionsPage } from './PermissionsPage'
 import { browserLoginError, createBrowserApiClient, loginPathFor, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
@@ -361,7 +362,8 @@ export function App() {
 
       {route === 'field-bindings' && <FieldWechatBindingsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
 
-      {route === 'permissions' && <PermissionsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'alert-rules' && <AlertRulesPage key={selectedOperatorId} client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'permissions' && <PermissionsPage key={selectedOperatorId} client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
 
@@ -384,7 +386,7 @@ export function App() {
       </WorkspaceTabPanel>
       </>}
 
-      {!['login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
 
         </main>
         {user && <StatusDock connected={connected} messages={state.messages}><AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} refreshVersion={notificationRefreshVersion} onNavigate={navigate} /></StatusDock>}

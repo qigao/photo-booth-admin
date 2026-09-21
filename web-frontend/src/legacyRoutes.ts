@@ -28,6 +28,7 @@ const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   audit: ['super_admin'],
   'field-bindings': ['admin', 'super_admin'],
   permissions: ['admin', 'super_admin'],
+  'alert-rules': ['admin', 'super_admin'],
   'mqtt-activity': ['admin', 'super_admin'],
   events: ['admin', 'super_admin'],
 }
@@ -59,6 +60,7 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('audit', '/audit'),
   item('field-bindings', '/field-bindings'),
   item('permissions', '/permissions'),
+  item('alert-rules', '/alert-rules'),
   item('mqtt-activity', '/mqtt/activity'),
   item('events', '/events'),
 ]

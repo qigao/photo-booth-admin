@@ -1,7 +1,7 @@
 export type AppRoute =
   | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration' | 'payment-settings'
   | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data'
-  | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions'
+  | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
   | 'customer-print-settings' | 'images' | 'users' | 'settings' | 'mqtt-activity'
 
 export function routeForPath(path: string): AppRoute {
@@ -31,6 +31,7 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/platform' || path.startsWith('/platform/')) return 'platform'
   if (path === '/audit' || path.startsWith('/audit/')) return 'audit'
   if (path === '/field-bindings' || path.startsWith('/field-bindings/')) return 'field-bindings'
+  if (path === '/alert-rules' || path.startsWith('/alert-rules/')) return 'alert-rules'
   if (path === '/permissions' || path.startsWith('/permissions/')) return 'permissions'
   if (path === '/events' || path.startsWith('/events/')) return 'events'
   if (path === '/users' || path.startsWith('/users/')) return 'users'
