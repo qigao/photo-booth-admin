@@ -42,8 +42,7 @@ type MQTTService struct {
 }
 
 const (
-	defaultMQTTBroker     = "mqtts://mqtt.dev.my-photo.xyz:8883"
-	defaultMQTTMessageTTL = 10 * time.Minute
+	defaultMQTTBroker = "mqtts://mqtt.dev.my-photo.xyz:8883"
 )
 
 type mqttSubscription struct {
@@ -272,8 +271,7 @@ func (s *MQTTService) PublishContext(ctx context.Context, topic string, payload 
 	if err != nil {
 		return classifyPublishError(err)
 	}
-	data, err = withDefaultMessageExpiry(data, time.Now())
-	if err != nil {
+	if _, err := mqttprotocol.Decode(data); err != nil {
 		return classifyPublishError(err)
 	}
 
@@ -290,32 +288,6 @@ func (s *MQTTService) PublishContext(ctx context.Context, topic string, payload 
 		observability.LogEvent("mqtt.trace_failed", map[string]any{"direction": "outbound", "topic": topic, "error": err.Error()})
 	}
 	return nil
-}
-
-func withDefaultMessageExpiry(data []byte, now time.Time) ([]byte, error) {
-	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return nil, fmt.Errorf("decode MQTT message envelope: %w", err)
-	}
-	if envelope == nil {
-		return nil, fmt.Errorf("MQTT message envelope must be a JSON object")
-	}
-	if _, exists := envelope["expires_at"]; exists {
-		if err := validateInboundMessageExpiry(data, now); err != nil {
-			return nil, fmt.Errorf("MQTT message cannot be published: %w", err)
-		}
-		return data, nil
-	}
-	expiresAt, err := json.Marshal(now.Add(defaultMQTTMessageTTL).Unix())
-	if err != nil {
-		return nil, fmt.Errorf("encode MQTT message expiry: %w", err)
-	}
-	envelope["expires_at"] = expiresAt
-	encoded, err := json.Marshal(envelope)
-	if err != nil {
-		return nil, fmt.Errorf("encode MQTT message envelope: %w", err)
-	}
-	return encoded, nil
 }
 
 func validateInboundMessageExpiry(data []byte, now time.Time) error {

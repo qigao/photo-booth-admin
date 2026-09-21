@@ -328,6 +328,19 @@ func TestSyncPrincipalPersistsGeneratedCredentialBeforeACLFailure(t *testing.T) 
 	require.Equal(t, 1, credentialGenerations)
 	observationMu.Unlock()
 
+	rustfsStatus := http.StatusServiceUnavailable
+	rustfsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(rustfsStatus)
+	}))
+	t.Cleanup(rustfsServer.Close)
+	t.Setenv("RUSTFS_ADMIN_SYNC_ENABLED", "true")
+	t.Setenv("RUSTFS_ADMIN_ENDPOINT", rustfsServer.URL)
+	t.Setenv("RUSTFS_ADMIN_ACCESS_KEY", "backend-admin")
+	t.Setenv("RUSTFS_ADMIN_SECRET_KEY", "backend-secret")
+	require.EqualError(t, SyncPrincipal(context.Background(), db, &stored), "RustFS add-canned-policy: HTTP 503")
+	require.Equal(t, models.MQTTPrincipalSyncError, stored.SyncStatus)
+	require.Equal(t, generatedToken, stored.Password)
+	rustfsStatus = http.StatusOK
 	require.NoError(t, SyncPrincipal(context.Background(), db, &stored))
 	require.Equal(t, generatedToken, stored.Password)
 	require.Equal(t, models.MQTTPrincipalSyncSynced, stored.SyncStatus)

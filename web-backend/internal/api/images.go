@@ -687,6 +687,18 @@ func (h *ImageHandler) hydrateImageAccessURLs(c *gin.Context, images ...*models.
 		if img.ThumbnailURL == "" {
 			img.ThumbnailURL = img.URL
 		}
+		img.OriginalReady = img.StorageKey != "" || (img.ThumbnailStorageKey == "" && img.URL != "")
+		if img.ThumbnailStorageKey != "" {
+			thumbnailURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), img.ThumbnailStorageKey)
+			if err != nil {
+				img.ThumbnailURL = ""
+			} else {
+				img.ThumbnailURL = thumbnailURL
+			}
+			if img.StorageKey == "" {
+				img.URL = img.ThumbnailURL
+			}
+		}
 	}
 }
 
@@ -1070,7 +1082,10 @@ func (h *ImageHandler) DeleteImage(c *gin.Context) {
 
 	if hardDelete {
 		// 1. Delete from storage
-		_ = h.storage.Delete(c.Request.Context(), img.StorageKey)
+		if err := deleteImageObjects(c.Request.Context(), h.storage, img); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to delete image objects"})
+			return
+		}
 
 		// 2. Permanent delete from database
 		if err := database.DB.Unscoped().Delete(&img).Error; err != nil {
@@ -1475,7 +1490,10 @@ func (h *ImageHandler) BatchDeleteImages(c *gin.Context) {
 
 	if hardDelete {
 		for _, img := range images {
-			_ = h.storage.Delete(c.Request.Context(), img.StorageKey)
+			if err := deleteImageObjects(c.Request.Context(), h.storage, img); err != nil {
+				c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to delete image objects"})
+				return
+			}
 		}
 		if err := TenantDB(c).Unscoped().Delete(&images).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to permanently delete images"})

@@ -25,10 +25,12 @@ type Image struct {
 	Title       *string `gorm:"type:text" json:"title"`
 	Description *string `gorm:"type:text" json:"description"`
 	URL         string  `gorm:"not null" json:"url"`
-	// Compatibility mirror of URL. New storage semantics use the original object only.
-	ThumbnailURL string `gorm:"not null" json:"thumbnail_url"`
-	StorageKey   string `gorm:"not null" json:"storage_key"`
-	Placeholder  string `gorm:"type:text" json:"placeholder"`
+	// Legacy images mirror URL; Camera images have a separate thumbnail object.
+	ThumbnailURL        string `gorm:"not null" json:"thumbnail_url"`
+	StorageKey          string `gorm:"not null" json:"storage_key"`
+	ThumbnailStorageKey string `gorm:"not null;default:''" json:"-"`
+	OriginalReady       bool   `gorm:"-" json:"original_ready"`
+	Placeholder         string `gorm:"type:text" json:"placeholder"`
 
 	// Metadata
 	Width  int    `gorm:"not null" json:"width"`
@@ -62,7 +64,7 @@ func (i *Image) SyncDisplayURL() {
 	if i == nil {
 		return
 	}
-	if i.URL != "" {
+	if i.URL != "" && i.ThumbnailStorageKey == "" {
 		i.ThumbnailURL = i.URL
 	}
 }

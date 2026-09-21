@@ -2480,7 +2480,7 @@ func TestCreateDevicePaymentQRCodeBuildsRoutableDummyURL(t *testing.T) {
 	)
 
 	assert.NoError(t, err)
-	assert.Equal(t, "https://api.dev.my-photo.xyz/payments/payment-dummy-route/simulate", url)
+	assert.Equal(t, "https://api.dev.my-photo.xyz/payments/payment-dummy-route/status", url)
 }
 
 func TestCreateDevicePaymentQRCodeAppliesRuntimeNotifyURLBeforeProviderCall(t *testing.T) {
@@ -2713,31 +2713,6 @@ func TestUpdatePaymentConfigAllowsSuperAdminRequestedTenant(t *testing.T) {
 	assert.NoError(t, decryptPaymentConfigForRuntime(&updated))
 	assert.Equal(t, "ali-private-b", updated.PrivateKey)
 	assert.Equal(t, "ali-public-b", updated.PublicKey)
-}
-
-func TestSimulatePaymentSuccessRejectsAccountant(t *testing.T) {
-	r, handler, cleanup := setupPaymentTestRouter()
-	defer cleanup()
-
-	r.POST("/api/payments/:id/simulate-success", func(c *gin.Context) {
-		c.Set("user_id", "acct-1")
-		c.Set("user_role", "accountant")
-		c.Set("tenant_id", "tenant-a")
-		handler.SimulatePaymentSuccess(c)
-	})
-
-	assert.NoError(t, database.DB.Create(&models.Payment{
-		ID:       "payment-simulate-accountant-1",
-		TenantID: "tenant-a",
-		Provider: "wechat",
-		Status:   "pending",
-	}).Error)
-
-	req := httptest.NewRequest(http.MethodPost, "/api/payments/payment-simulate-accountant-1/simulate-success", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusForbidden, w.Code)
 }
 
 func TestCreateAuthLoginURLIgnoresForeignTenantForNonSuperAdmins(t *testing.T) {

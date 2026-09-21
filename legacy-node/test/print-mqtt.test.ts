@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { PlatformStore } from '../src/store.js';
 import { createApp } from '../src/app.js';
 import { attachRuntime } from '../src/devices/runtime.js';
-import { startSimulator } from '../src/simulator.js';
+import { startSimulator } from './fixtures/simulator.js';
 
 test('MQTT partial attempt debits actual supplies and successful refund does not restore paper',{timeout:15000},async()=>{
  const store=new PlatformStore(':memory:'),ws=store.createWorkspace('Print MQTT');

@@ -2,7 +2,6 @@ import type { PrintEnvelope } from '../print-jobs.js';
 import { eventSnapshot } from '../event-center.js';
 import { validatePublicOrigin } from '../deployment.js';
 import { EventEmitter } from 'node:events';
-import type { SimulationService } from './simulation.js';
 import type { Server, IncomingMessage } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { Transform, Duplex } from 'node:stream';
@@ -36,13 +35,12 @@ class PacketLimit extends Transform {
   }
 }
 
-export async function attachRuntime(server: Server, store: PlatformStore, options: { publicOrigin?: string; tickMs?: number; simulation?: SimulationService } = {}) {
+export async function attachRuntime(server: Server, store: PlatformStore, options: { publicOrigin?: string; tickMs?: number } = {}) {
   validatePublicOrigin(options.publicOrigin);
   const broker = await Aedes.createBroker({ connectTimeout: 5000, drainTimeout: 1000, queueLimit: 10, maxClientsIdLength: 64 });
   const mqtt = new WebSocketServer({ noServer: true, maxPayload: 8192, perMessageDeflate: false });
   const live = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const identities = new WeakMap<Client, Device>();
-  const simulationIds = new WeakMap<Client, string>();
   const active = new Map<string, Client>();
   const browsers = new Map<WebSocket, { token: string; deviceId: string; workspaceId: string; signature?: string; sentAt?: number }>();
   let stopping = false;
@@ -59,17 +57,14 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const identity = identities.get(client);
     if (!identity) return null;
     const device = store.devices.get(identity.workspaceId, identity.id);
-    const leaseId = simulationIds.get(client);
-    if (leaseId) return device && options.simulation?.authorized(device.id, leaseId) ? device : null;
     return device?.credentialStatus === 'active' && device.credentialVersion === identity.credentialVersion ? device : null;
   };
-  store.configuration.setSimulationAuthorizer(deviceId=>{const client=active.get(deviceId);return !!client && simulationIds.has(client) && !!current(client);});
   broker.preConnect = (client, packet, done) => {
     let valid = packet.clean === true && packet.clientId === packet.username && typeof packet.keepalive === 'number' && packet.keepalive > 0 && packet.keepalive <= 30;
     if (packet.will) {
       try {
         const event = parseEvent(JSON.parse(packet.will.payload.toString()));
-        const device = (store.devices.authenticate(packet.username ?? '', packet.password?.toString() ?? '') ?? options.simulation?.authenticate(packet.username ?? '', packet.password?.toString() ?? '')?.device);
+        const device = store.devices.authenticate(packet.username ?? '', packet.password?.toString() ?? '');
         valid &&= !!device && packet.will.topic === `${prefix(device)}/events` && !packet.will.retain && event.type === 'offline';
       } catch { valid = false; }
     }
@@ -77,9 +72,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   };
   broker.authenticate = (client, username, password, done) => {
     const allowed = store.consumeLimit(`mqtt-auth:${username ?? ''}`, 30, 60_000);
-    const simulated = allowed ? options.simulation?.authenticate(username ?? '', password?.toString() ?? '') : null;
-    const device = allowed ? (simulated?.device ?? store.devices.authenticate(username ?? '', password?.toString() ?? '')) : null;
-    if (simulated) simulationIds.set(client, simulated.leaseId);
+    const device = allowed ? store.devices.authenticate(username ?? '', password?.toString() ?? '') : null;
     if (device && client.id === device.id) identities.set(client, device);
     done(null, !!device && client.id === device.id);
   };
@@ -94,7 +87,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
       const value = parseEvent(JSON.parse(packet.payload.toString()));
       // The legacy CLI identifies itself with reserved sim-* firmware. Keep its
       // data out of device-reported analytics even when it uses a provisioned credential.
-      const simulated = simulationIds.has(client) || store.analytics.isDemo(device.id) || (value.type === 'heartbeat' ? value.firmware.startsWith('sim-') : device.firmwareVersion?.startsWith('sim-'));
+      const simulated = store.analytics.isDemo(device.id) || (value.type === 'heartbeat' ? value.firmware.startsWith('sim-') : device.firmwareVersion?.startsWith('sim-'));
       if(!brokerHealthy){brokerHealthy=true;store.operations.observeRuntime(true);}
       const applied = store.telemetry.ingest(device, value, Date.now(), simulated ? 'simulation' : 'device');
       store.telemetry.received(device, value, applied);
@@ -105,7 +98,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     const device = current(client);
     done(null, device && subscription.topic === `${prefix(device)}/commands` && subscription.qos <= 1 ? subscription : null);
   };
-  const configurationSource=(client:Client,device:Device):'device'|'simulation'=>simulationIds.has(client)||store.analytics.isDemo(device.id)||device.firmwareVersion?.startsWith('sim-')?'simulation':'device';
+  const configurationSource=(client:Client,device:Device):'device'|'simulation'=>store.analytics.isDemo(device.id)||device.firmwareVersion?.startsWith('sim-')?'simulation':'device';
   broker.authorizeForward = (client, packet) => {
     const device = current(client);
     if (!device || packet.topic !== `${prefix(device)}/commands` || packet.retain) return null;
@@ -133,7 +126,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
       else {
         if(!command.orderId || !device.capabilities.includes(command.type))return null;
         const order=store.orders.get(command.workspaceId,command.orderId);
-        if(order.deviceId!==device.id || order.locationId!==device.locationId || (order.source==='simulation')!==simulationIds.has(client) || !store.can({...author,workspaceId:command.workspaceId},'order.manage',order.locationId))return null;
+        if(order.deviceId!==device.id || order.locationId!==device.locationId || (order.source==='simulation')!==!store.can({...author,workspaceId:command.workspaceId},'order.manage',order.locationId))return null;
       }
       store.telemetry.forwarded(device, command);
       return packet;
@@ -196,7 +189,7 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
       if(!command.orderId || !device.capabilities.includes(command.type))return;
       let order;
       try { order=store.orders.get(command.workspaceId,command.orderId); } catch { return; }
-      if(order.deviceId!==device.id || order.locationId!==device.locationId || (order.source==='simulation')!==simulationIds.has(client) || !store.can({...author,workspaceId:command.workspaceId},'order.manage',order.locationId))return;
+      if(order.deviceId!==device.id || order.locationId!==device.locationId || (order.source==='simulation')!==!store.can({...author,workspaceId:command.workspaceId},'order.manage',order.locationId))return;
     }
     const body: Record<string, unknown> = { v: 1, type: command.type, id: command.id, expiresAt: command.expiresAt };
     if(command.orderId) { body.orderId=command.orderId; body.reason=command.reason; }
@@ -245,20 +238,17 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
   };
   const changed = (workspaceId: string) => {
     evaluateOperations();
-    options.simulation?.reauthorize();
     for (const [socket, identity] of browsers) if (identity.workspaceId === workspaceId) snapshot(socket);
   };
   store.telemetry.on('change', changed);
   store.devices.on('change', changed);
-  const membershipChanged=({workspaceId}:{workspaceId:string})=>{options.simulation?.reauthorize();changed(workspaceId);};
+  const membershipChanged=({workspaceId}:{workspaceId:string})=>{changed(workspaceId);};
   store.memberships.on('change',membershipChanged);
   const credentialChanged = (deviceId: string) => {
-    options.simulation?.invalidate(deviceId);
     const client = active.get(deviceId);
-    if (client && !current(client)) { client.close(); if (simulationIds.has(client)) void options.simulation?.stopInternal(deviceId); }
+    if (client && !current(client)) { client.close(); }
   };
   store.devices.on('credential', credentialChanged);
-  options.simulation?.on('credential', credentialChanged);
   const upgrade = (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     const reject = (status: number) => {
       // HTTP relinquishes the upgraded socket; rejected requests never reach ws's error handler.
@@ -329,10 +319,8 @@ export async function attachRuntime(server: Server, store: PlatformStore, option
     brokerHealthy=false;
     stopping = true; clearInterval(timer); server.off('upgrade', upgrade);
     try {
-      try { store.operations.observeRuntime(false); }
-      finally { await options.simulation?.close(); }
+      store.operations.observeRuntime(false);
     } finally {
-    options.simulation?.off('credential', credentialChanged);
     store.configuration.setSimulationAuthorizer(()=>false);
     store.memberships.off('change',membershipChanged);
     store.telemetry.off('change', changed); store.devices.off('change', changed); store.telemetry.off('command', dispatch); store.devices.off('credential', credentialChanged);

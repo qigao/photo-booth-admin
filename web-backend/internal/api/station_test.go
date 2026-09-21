@@ -731,10 +731,8 @@ func TestStationCommandTypeAllowlistCoversTridentCommands(t *testing.T) {
 		"stop_app",
 		"restart_app",
 		"status_app",
-		"package_sync",
 		"print",
 		"config_update",
-		"photo_templates.sync",
 		"photo_templates.delete",
 		"screensaver.list",
 		"screensaver.delete",
@@ -747,6 +745,7 @@ func TestStationCommandTypeAllowlistCoversTridentCommands(t *testing.T) {
 	}
 
 	for _, removed := range []string{
+		"package_sync", "photo_templates.sync",
 		"start", "stop", "restart", "reboot_app", "status", "process", "upgrade",
 		"command", "photo_templates.list", "photo_templates.enable", "photo_templates.disable",
 	} {

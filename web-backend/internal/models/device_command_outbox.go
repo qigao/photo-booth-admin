@@ -9,6 +9,8 @@ import (
 )
 
 const (
+	DeviceCommandOutboxUncertain = "uncertain"
+
 	DeviceCommandOutboxPending = "pending"
 	DeviceCommandOutboxSent    = "sent"
 	DeviceCommandOutboxApplied = "applied"

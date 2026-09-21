@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { SimulatorPrint } from '../src/simulator-print.js';
+import { SimulatorPrint } from './fixtures/simulator-print.js';
 
 test('device caches one partial physical outcome and replays it for execute and query',()=>{
  const db=new DatabaseSync(':memory:');try{

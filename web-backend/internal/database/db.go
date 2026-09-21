@@ -148,6 +148,8 @@ func Migrate() error {
 		&models.StorageAsset{},
 		&models.ShareLink{},
 		&models.Image{},
+		&models.CameraUploadSession{},
+		&models.CameraPhoto{},
 		&models.Tag{},
 		&models.Album{},
 		&models.MediaPackage{},
@@ -248,6 +250,11 @@ func Migrate() error {
 		return err
 	}
 
+	if !DB.Migrator().HasColumn(&models.Image{}, "thumbnail_storage_key") {
+		if err := DB.Migrator().AddColumn(&models.Image{}, "ThumbnailStorageKey"); err != nil {
+			return fmt.Errorf("failed to add images.thumbnail_storage_key: %w", err)
+		}
+	}
 	if !DB.Migrator().HasColumn(&models.Image{}, "visibility_scope") {
 		if err := DB.Migrator().AddColumn(&models.Image{}, "VisibilityScope"); err != nil {
 			return fmt.Errorf("failed to add images.visibility_scope: %w", err)

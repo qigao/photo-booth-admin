@@ -38,6 +38,7 @@ func setupStationRuntimeTestDB(t *testing.T) {
 		&models.SystemConfig{},
 		&models.MQTTPrincipal{},
 		&models.DeviceCommandOutbox{},
+		&models.PaymentLog{},
 	))
 	assert.NoError(t, deviceoutbox.Configure(db, func(context.Context, string, []byte) error { return nil }, deviceoutbox.Options{
 		MaxPendingCommands: 100,
@@ -91,7 +92,7 @@ func TestProcessStationStatusEventUpdatesPrintRecordsFromOrderLifecycle(t *testi
 		Status:           "queued",
 	}).Error)
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-a/trident/event",
 		[]byte(`{
 			"schema":"picimpact.device.v2",
@@ -126,7 +127,7 @@ func TestProcessStationStatusEventResolvesServiceTopicByClientID(t *testing.T) {
 		ID: "station-a", Name: "Station A", TenantID: "tenant-a", Status: "offline",
 	}).Error)
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-a/trident/event",
 		[]byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"station.status","status":"online"}`),
 	)
@@ -157,7 +158,7 @@ func TestProcessStationStatusEventRejectsCrossStationOrderLifecycle(t *testing.T
 		StoreID: "store-a", PrinterDeviceID: &printerDeviceID, ImageID: "image-a", Status: "queued",
 	}).Error)
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-a/trident/event",
 		[]byte(`{
 			"schema":"picimpact.device.v2","kind":"event","category":"order.delivery","event_type":"order.completed",
@@ -199,7 +200,7 @@ func TestProcessStationStatusEventDoesNotAcceptDevicePaymentAsAuthoritative(t *t
 		Status:   "pending",
 	}).Error)
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-a/camera/event",
 		[]byte(`{
 			"schema":"picimpact.device.v2",
@@ -238,20 +239,13 @@ func TestProcessAndAckStationEventDoesNotACKWhenDomainProcessingFails(t *testing
 
 	err := processAndAckStationEvent(
 		"booth/service/camera-a/camera/event",
-		[]byte(`{
-			"schema":"picimpact.device.v2",
-			"kind":"event",
-			"event_id":"order-invalid:event",
-			"ack_required":true,
-			"event_type":"order.add_request",
-			"data":{"order_id":"order-invalid","amount":0}
-		}`),
+		[]byte(`{"version":3,"id":"bad-order","kind":"command","name":"order.create","time":1780000000,"expires_at":4102444800,"data":{}}`),
 	)
 	assert.Error(t, err)
 	assert.Empty(t, published)
 
 	var record models.DeviceRecord
-	assert.NoError(t, database.DB.First(&record, "event_id = ?", "order-invalid:event").Error)
+	assert.NoError(t, database.DB.First(&record, "event_id = ?", "bad-order").Error)
 }
 
 func TestProcessStationStatusEventRejectsUnsupportedSchema(t *testing.T) {
@@ -260,12 +254,12 @@ func TestProcessStationStatusEventRejectsUnsupportedSchema(t *testing.T) {
 		ID: "station-a", Name: "Station A", TenantID: "tenant-a", Status: "online",
 	}).Error)
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-a/trident/event",
 		[]byte(`{"schema":"unsupported.device.v1","kind":"event","event_type":"device.command.applied"}`),
 	)
 
-	assert.ErrorContains(t, err, "unsupported device runtime schema")
+	assert.ErrorContains(t, err, "unsupported internal runtime schema")
 }
 
 func TestProcessStationStatusEventRejectsRootTypeAlias(t *testing.T) {
@@ -274,7 +268,7 @@ func TestProcessStationStatusEventRejectsRootTypeAlias(t *testing.T) {
 		ID: "station-a", Name: "Station A", TenantID: "tenant-a", Status: "online",
 	}).Error)
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-a/camera/event",
 		[]byte(`{"schema":"picimpact.device.v2","kind":"event","type":"order.add_request"}`),
 	)
@@ -301,7 +295,7 @@ func TestProcessStationStatusEventClosesCanonicalStationCommandByCausation(t *te
 	})
 	assert.NoError(t, err)
 
-	err = processStationStatusEvent(
+	err = processRuntimeSnapshot(
 		"booth/service/station-a/trident/event",
 		[]byte(`{
 			"schema":"picimpact.device.v2","kind":"event","event_type":"device.command.applied",
@@ -338,7 +332,7 @@ func TestProcessStationStatusEventStoresRejectedCommandAsFailed(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	err = processStationStatusEvent(
+	err = processRuntimeSnapshot(
 		"booth/service/station-a/trident/event",
 		[]byte(`{
 			"schema":"picimpact.device.v2","kind":"event","event_type":"device.command.rejected",
@@ -369,7 +363,7 @@ func TestProcessStationStatusEventDoesNotPromoteProcessErrorToStationError(t *te
 		Status:   "online",
 	}).Error)
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-a/trident/event",
 		[]byte(`{
 			"schema":"picimpact.device.v2",
@@ -420,7 +414,7 @@ func TestProcessStationStatusEventOrderAddRequestCreatesOrderAndPublishesReady(t
 		"data":{"order_id":"order-device-1","amount":5.0,"photo_count":2,"currency":"CNY"}
 	}`
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-a/camera/event", []byte(payload))
 	assert.NoError(t, err)
 
@@ -455,7 +449,7 @@ func TestProcessStationStatusEventOrderAddRequestCreatesOrderAndPublishesReady(t
 	}
 
 	// Idempotent re-delivery: same event must not create duplicate order/payment
-	err = processStationStatusEvent(
+	err = processRuntimeSnapshot(
 		"booth/service/station-a/camera/event", []byte(payload))
 	assert.NoError(t, err)
 	var orderCount, paymentCount, outboxCount int64
@@ -491,7 +485,7 @@ func TestExistingOrderRetryBackfillsDummyPaymentQRCode(t *testing.T) {
 		return "https://pay.example/" + provider + "/" + paymentID, nil
 	}
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-a/camera/event",
 		[]byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"order.add_request","data":{"order_id":"order-dummy-retry","amount":8,"currency":"CNY"}}`),
 	)
@@ -531,7 +525,7 @@ func TestProcessStationStatusEventPaymentAppliedClosesMatchingDeviceCommand(t *t
 		"operation_id":"payment:payment-a","correlation_id":"order-a",
 		"causation_id":"payment:payment-a:success","aggregate_id":"order-a"
 	}`
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/station-a/camera/event", []byte(applied)))
 
 	var outbox models.DeviceCommandOutbox
@@ -541,7 +535,7 @@ func TestProcessStationStatusEventPaymentAppliedClosesMatchingDeviceCommand(t *t
 	assert.NotNil(t, outbox.AppliedAt)
 
 	// Exactly the same result event is an idempotent replay.
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/station-a/camera/event", []byte(applied)))
 }
 
@@ -566,7 +560,7 @@ func TestProcessStationStatusEventPaymentFailureClosesMatchingDeviceCommand(t *t
 		"operation_id":"payment:payment-a","correlation_id":"order-a",
 		"causation_id":"payment:payment-a:failed","aggregate_id":"order-a"
 	}`
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/station-a/camera/event", []byte(rejected)))
 
 	var outbox models.DeviceCommandOutbox
@@ -596,14 +590,14 @@ func TestProcessStationStatusEventOrderReadyAppliedClosesMatchingDeviceCommand(t
 		"operation_id":"order-a:checkout","correlation_id":"order-a",
 		"causation_id":"order:order-a:ready","aggregate_id":"order-a","order_id":"order-a"
 	}`
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/station-a/camera/event", []byte(applied)))
 
 	var outbox models.DeviceCommandOutbox
 	assert.NoError(t, database.DB.First(&outbox, "message_id = ?", "order:order-a:ready").Error)
 	assert.Equal(t, models.DeviceCommandOutboxApplied, outbox.Status)
 	assert.Equal(t, "order:order-a:ready:order.ready.applied", outbox.ResultMessageID)
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/station-a/camera/event", []byte(applied)))
 }
 
@@ -622,7 +616,7 @@ func TestProcessStationStatusEventPaymentAppliedRejectsWrongDeviceOwner(t *testi
 	})
 	assert.NoError(t, err)
 
-	err = processStationStatusEvent(
+	err = processRuntimeSnapshot(
 		"booth/service/station-a/camera/event",
 		[]byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"payment.complete.applied","message_id":"result-other","causation_id":"payment:payment-other:success"}`))
 	assert.ErrorContains(t, err, "owner")
@@ -653,13 +647,13 @@ func TestOrderReadyCanonicalEnvelopeIsStableAcrossReplay(t *testing.T) {
 		"operation_id":"order-a:checkout","correlation_id":"order-a","aggregate_id":"order-a",
 		"data":{"order_id":"order-a","amount":12.5,"currency":"CNY","photo_count":1}
 	}`)
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/station-a/camera/event", payload))
 	var first models.DeviceCommandOutbox
 	assert.NoError(t, database.DB.First(&first, "message_id = ?", "order:order-a:ready").Error)
 	firstPayload := append([]byte(nil), first.PayloadJSON...)
 
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/station-a/camera/event", payload))
 	var count int64
 	assert.NoError(t, database.DB.Model(&models.DeviceCommandOutbox{}).
@@ -716,7 +710,7 @@ func TestProcessStationStatusEventOrderAddRequestUsesMergedFieldsAndStationOwner
 		"payload":{"currency":"CNY"},
 		"data":{"order_id":"order-fields-1","amount":7.5,"photo_count":2}
 	}`
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/mqtt-station-record-42/camera/event", []byte(payload)))
 
 	var order models.PrintOrder
@@ -758,12 +752,7 @@ func TestProcessAndAckOrderAddRequestUsesClientIDForEnvelopeAndStationIDForPersi
 	var published []publishedDeviceRecordACK
 	stubDeviceRecordACKPublisher(t, &published, 0)
 
-	const payload = `{
-		"schema":"picimpact.device.v2","kind":"event","event_type":"order.add_request",
-		"event_id":"payment-order-add-1","ack_required":true,
-		"subject":{"station_id":"client-payment"},
-		"data":{"order_id":"order-payment-1","amount":9.5,"currency":"CNY","photo_count":2}
-	}`
+	const payload = `{"version": 3, "id": "payment-order-add-1", "kind": "command", "name": "order.create", "time": 1780000000, "expires_at": 4102444800, "data": {"order_id": "order-payment-1", "amount": 9.5, "currency": "CNY", "photo_count": 2}}`
 	assert.NoError(t, processAndAckStationEvent(
 		"booth/service/client-payment/camera/event", []byte(payload)))
 
@@ -780,7 +769,7 @@ func TestProcessAndAckOrderAddRequestUsesClientIDForEnvelopeAndStationIDForPersi
 	assert.Equal(t, "station-payment", record.DeviceID)
 	require.Len(t, published, 1)
 	require.Equal(t, "booth/groups/great-wall/devices/client-payment/camera/command", published[0].topic)
-	require.Equal(t, "accepted", published[0].payload.Status)
+	require.Equal(t, "ack", published[0].payload.Kind)
 }
 
 func TestOrderAddRequestAutomaticallyCompletesDummyPayment(t *testing.T) {
@@ -817,7 +806,7 @@ func TestOrderAddRequestAutomaticallyCompletesDummyPayment(t *testing.T) {
 		"message_id":"dummy-auto-add-1","operation_id":"dummy-auto-checkout-1",
 		"data":{"order_id":"order-dummy-auto-1","amount":9.5,"currency":"CNY","photo_count":2}
 	}`
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/client-dummy-auto/camera/event", []byte(payload)))
 	assert.NoError(t, autoCompleteDummyDevicePayments("order-dummy-auto-1", "tenant-a"))
 
@@ -889,7 +878,7 @@ func TestOrderAddRequestSkipsEmptyReadyWhenDummyQRCodeIsUnavailable(t *testing.T
 		return "", nil
 	}
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/client-dummy-empty/camera/event",
 		[]byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"order.add_request","data":{"order_id":"order-dummy-empty-1","amount":9.5,"currency":"CNY"}}`),
 	)
@@ -938,7 +927,7 @@ func TestOrderAddRequestKeepsRealQRCodeWhenDummyQRCodeIsUnavailable(t *testing.T
 		return "", nil
 	}
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/client-alipay-dummy/camera/event",
 		[]byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"order.add_request","data":{"order_id":"order-alipay-dummy-1","amount":9.5,"currency":"CNY"}}`),
 	)
@@ -975,7 +964,7 @@ func TestProcessStationStatusEventOrderAddRequestRejectsExistingOrderFromAnother
 		ID: "order-owned-a", DeviceID: "station-a", TenantID: "tenant-a", Status: "created", TotalAmount: 8,
 	}).Error)
 
-	err := processStationStatusEvent(
+	err := processRuntimeSnapshot(
 		"booth/service/station-b/camera/event",
 		[]byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"order.add_request","message_id":"wrong-owner-request","data":{"order_id":"order-owned-a","amount":8,"currency":"CNY"}}`))
 	assert.ErrorContains(t, err, "owner")
@@ -1022,7 +1011,7 @@ func TestOrderAddRequestPublishesOnePaymentLinkPerConfiguredChannel(t *testing.T
 		"event_type":"order.add_request",
 		"data":{"order_id":"order-multi-1","amount":12.5,"photo_count":3,"currency":"CNY"}
 	}`
-	assert.NoError(t, processStationStatusEvent(
+	assert.NoError(t, processRuntimeSnapshot(
 		"booth/service/station-multi/camera/event", []byte(payload)))
 
 	var payments []models.Payment

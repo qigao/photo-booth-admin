@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { PlatformStore } from '../src/store.js';
 import { createApp } from '../src/app.js';
 
-test('order operations render scoped modals and enforce refund separation, CSRF and simulation boundary', async () => {
+test('order operations render scoped modals and enforce refund separation, CSRF and removed simulation endpoints', async () => {
   const store = new PlatformStore(':memory:');
   const workspace = store.createWorkspace('Dealer');
   const owner = store.createUser({email:'owner@test.com',passwordHash:'unused',workspaceId:workspace.id,role:'admin'});
@@ -39,10 +39,12 @@ test('order operations render scoped modals and enforce refund separation, CSRF 
     response = await request(`/orders/operations/${simulated}`);
     assert.equal(response.status,200); const html = await response.text();
     assert.match(html,/<dialog id="order-review"/); assert.match(html,/Recorded order/); assert.doesNotMatch(html,/Simulate payment confirmation/);
-    assert.equal((await request(`/orders/operations/${real}/simulate-payment`,{requestKey:randomUUID()})).status,409);
+    assert.equal((await request(`/orders/operations/${real}/simulate-payment`,{requestKey:randomUUID()})).status,404);
     assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID(),_csrf:'invalid'})).status,403);
-    assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID()},true)).status,403);
-    assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID()})).status,303);
+    assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID()},true)).status,404);
+    assert.equal((await request(`/orders/operations/${simulated}/simulate-payment`,{requestKey:randomUUID()})).status,404);
+    assert.equal(store.workflows.summary(workspace.id,simulated).confirmedAmountMinor,0);
+    store.workflows.simulatePayment(owner,simulated,{requestKey:randomUUID()});
     assert.match(await (await request(`/orders/operations/${simulated}`)).text(),/Set print quantity/);
     const receipt=store.workflows.summary(workspace.id,simulated).channelPayments[0]!;
     const receiptHtml=await(await request(`/orders/operations/${simulated}`)).text();
@@ -64,7 +66,8 @@ test('order operations render scoped modals and enforce refund separation, CSRF 
     response = await request(`/orders/operations/${simulated}`,undefined,true);
     assert.equal(response.status,200); assert.match(await response.text(),/Review refund/);
     assert.equal((await request(`/orders/operations/${simulated}/approve`,{refundId:refund.id,reason:'Checked'},true)).status,303);
-    assert.equal((await request(`/orders/operations/${simulated}/simulate-refund`,{refundId:refund.id,result:'success'})).status,303);
+    assert.equal((await request(`/orders/operations/${simulated}/simulate-refund`,{refundId:refund.id,result:'success'})).status,404);
+    store.workflows.processSimulatedRefund(owner,refund.id,'success');
     assert.equal(store.workflows.summary(workspace.id,simulated).refunds.find(row=>row.id===refund.id)!.status,'succeeded');
     const completed=store.workflows.summary(workspace.id,simulated).refunds.find(row=>row.id===refund.id)!;
     assert.ok((await(await request(`/orders/operations/${simulated}`)).text()).includes(completed.providerReference!));
@@ -97,7 +100,8 @@ test('order operations expose explicit early-refund acknowledgement and one comp
     assert.match(await (await request(`/orders/operations/${orderId}`,undefined,true)).text(),/acknowledge the unresolved print risk/);
     assert.equal((await request(`/orders/operations/${orderId}/approve`,{refundId:refund.id,reason:'Reviewed'},true)).status,409);
     assert.equal((await request(`/orders/operations/${orderId}/approve`,{refundId:refund.id,reason:'Reviewed early risk',acceptEarly:'yes'},true)).status,303);
-    assert.equal((await request(`/orders/operations/${orderId}/simulate-refund`,{refundId:refund.id,result:'success'})).status,303);
+    assert.equal((await request(`/orders/operations/${orderId}/simulate-refund`,{refundId:refund.id,result:'success'})).status,404);
+    store.workflows.processSimulatedRefund(owner,refund.id,'success');
     const original = store.printJobs.summary(workspace.id,orderId)!.attempts[0]!;
     store.telemetry.ingest(device,{v:1,id:randomUUID(),type:'fulfillment',orderId,operationId:original.id,stage:'print',status:'failed',sequence:1,occurredAt:now+10,message:'Jam',printedCopies:1,wastedCopies:1},now+10,'simulation');
     html = await (await request(`/orders/operations/${orderId}`)).text(); assert.match(html,/Request compensation print/);

@@ -120,7 +120,7 @@ test('real MQTT over WS authenticates devices, enforces ACL and executes diagnos
 
 
 test('simulator reports failure, duplicate events, timeout and reconnect against the real broker', { timeout: 15000 }, async () => {
-  const module = await import('../src/simulator.js').catch(() => null);
+  const module = await import('./fixtures/simulator.js').catch(() => null);
   assert.ok(module?.startSimulator, 'credential-driven simulator must exist');
   const { attachRuntime } = await import('../src/devices/runtime.js');
   const store = new PlatformStore(':memory:');

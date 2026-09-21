@@ -709,6 +709,14 @@ func (h *CustomerHandler) Photo(c *gin.Context) {
 		return
 	}
 	key := strings.TrimSpace(order.Items[index].Image.StorageKey)
+	variant := c.DefaultQuery("variant", "pic")
+	if variant != "pic" && variant != "thumbnail" {
+		customerError(c, http.StatusBadRequest, "invalid_variant", "Invalid photo variant")
+		return
+	}
+	if variant == "thumbnail" && order.Items[index].Image.ThumbnailStorageKey != "" {
+		key = order.Items[index].Image.ThumbnailStorageKey
+	}
 	if key == "" {
 		customerError(c, http.StatusNotFound, "not_found", "Photo unavailable")
 		return
@@ -878,8 +886,12 @@ func (h *CustomerHandler) customerAlbum(association models.CustomerAlbum) (gin.H
 		return nil, err
 	}
 	photoIndices := make([]int, 0, len(order.Items))
+	originalsReady := len(order.Items) > 0
 	for index, item := range order.Items {
-		if strings.TrimSpace(item.Image.StorageKey) != "" {
+		if strings.TrimSpace(item.Image.StorageKey) == "" {
+			originalsReady = false
+		}
+		if strings.TrimSpace(item.Image.StorageKey) != "" || item.Image.ThumbnailStorageKey != "" {
 			photoIndices = append(photoIndices, index)
 		}
 	}
@@ -923,7 +935,7 @@ func (h *CustomerHandler) customerAlbum(association models.CustomerAlbum) (gin.H
 		"availablePhotos": len(photoIndices),
 		"photoCount":      len(order.Items),
 		"paid":            paid,
-		"ready":           paid && len(photoIndices) == len(order.Items) && order.Status != "cancelled",
+		"ready":           paid && originalsReady && order.Status != "cancelled",
 		"mode":            mode,
 		"copies":          copies,
 		"paymentStatus":   paymentStatus,

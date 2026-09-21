@@ -24,7 +24,6 @@ import { installMemberRoutes } from './member-routes.js';
 import { installPlatformRoutes } from './platform-routes.js';
 import { configuredPhotoSigner, configuredPhotoReader, configuredPhotoDeleter, type PhotoSigner, type PhotoReader, type PhotoDeleter } from './order-photos.js';
 import { RegistryError } from './devices/types.js';
-import type { SimulationService } from './devices/simulation.js';
 import express from 'express';
 import type { ErrorRequestHandler } from 'express';
 import { join } from 'node:path';
@@ -35,9 +34,9 @@ import { installAuth, currentUser } from './auth.js';
 import { legacyRoot, root } from './paths.js';
 import { installDeviceRoutes } from './devices/routes.js';
 
-export interface AppOptions { miniappAuth?:MiniappAuth; store: PlatformStore; health?:HealthMonitor; secureCookies?: boolean; publicOrigin?: string; simulation?: SimulationService; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
+export interface AppOptions { miniappAuth?:MiniappAuth; store: PlatformStore; health?:HealthMonitor; secureCookies?: boolean; publicOrigin?: string; photoSigner?: PhotoSigner; photoReader?: PhotoReader; photoDeleter?: PhotoDeleter; }
 
-export function createApp({ store, health, miniappAuth=configuredMiniappAuth(), secureCookies = false, publicOrigin, simulation, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
+export function createApp({ store, health, miniappAuth=configuredMiniappAuth(), secureCookies = false, publicOrigin, photoSigner = configuredPhotoSigner(), photoReader = configuredPhotoReader(), photoDeleter = configuredPhotoDeleter() }: AppOptions) {
   validatePublicOrigin(publicOrigin, secureCookies);
   if (photoReader) photoReader = sharePhotoReads(photoReader);
   const app = express();
@@ -87,9 +86,9 @@ export function createApp({ store, health, miniappAuth=configuredMiniappAuth(), 
     if(separator<1)throw new RegistryError(401,'Device authentication required');
     const id=decoded.slice(0,separator),password=decoded.slice(separator+1);
     if(!store.consumeLimit(`device-material-auth:${id}`,60,60000))throw new RegistryError(429,'Please try again later');
-    const lease=simulation?.authenticate(id,password),device=lease?.device??store.devices.authenticate(id,password);
+    const device=store.devices.authenticate(id,password);
     if(!device)throw new RegistryError(401,'Device authentication required');
-    return {device,source:lease||store.analytics.isDemo(device.id)||device.firmwareVersion?.startsWith('sim-')?'simulation':'device'};
+    return {device,source:store.analytics.isDemo(device.id)||device.firmwareVersion?.startsWith('sim-')?'simulation':'device'};
   });
   installAuth(app, store, { secureCookies, publicOrigin });
   installPrintSettingsRoutes(app,store);
@@ -134,7 +133,7 @@ export function createApp({ store, health, miniappAuth=configuredMiniappAuth(), 
   installConfigurationRoutes(app, store);
   installSuppliesRoutes(app, store);
   installDeviceLifecycleRoutes(app, store);
-  installDeviceRoutes(app, store, simulation);
+  installDeviceRoutes(app, store);
   app.get(['/analytics', '/analytics/data'], requirePermission(store,'analytics.read'), (req, res, next) => {
     try {
       const report = store.analytics.report(currentUser(res).workspaceId, {...req.query,source:req.query.source??'device'}, Date.now(), store.scope(currentUser(res),'analytics.read'));
@@ -172,7 +171,7 @@ export function createApp({ store, health, miniappAuth=configuredMiniappAuth(), 
   app.get('/mqtt/activity', requirePermission(store,'mqtt.read'), (_req, res) => res.json({ entries: store.telemetry.traffic(currentUser(res).workspaceId).filter(entry => { const d=store.devices.get(currentUser(res).workspaceId,entry.deviceId); return d && store.can(currentUser(res),'mqtt.read',d.locationId) && (!['order','payment','refund'].includes(entry.type) || store.can(currentUser(res),'analytics.read',d.locationId)); }) }));
   installOperationsRoutes(app, store);
   installSettlementRoutes(app, store);
-  installWorkflowRoutes(app, store, simulation);
+  installWorkflowRoutes(app, store);
   installOrderRoutes(app, store, photoSigner, photoReader, photoDeleter,thumbnails,deleting);
   app.get('/', (_req,res)=> {
     const workspaceId=currentUser(res).workspaceId;

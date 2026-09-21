@@ -128,20 +128,17 @@ func TestMigratedAdminEndToEndFlow(t *testing.T) {
 	}, time.Second, 10*time.Millisecond)
 
 	resultEvent := map[string]any{
-		"schema": "picimpact.device.v2", "kind": "event", "event_id": "result-event-1",
-		"event_type": "device.command.applied", "message_id": "result-message-1",
-		"operation_id": command.OperationID, "correlation_id": command.CorrelationID,
-		"causation_id": command.MessageID, "aggregate_id": command.AggregateID,
-		"generation": command.Generation, "aggregate_sequence": command.AggregateSequence,
-		"data": map[string]any{"result": "success"},
+		"version": 3, "id": "result-event-1", "kind": "result", "name": "app.status", "time": 1780000000,
+		"reply_to": command.MessageID, "trace_id": command.CorrelationID, "data": map[string]any{"status": "succeeded"},
 	}
+
 	resultBytes, err := json.Marshal(resultEvent)
 	require.NoError(t, err)
 	var publishedRecordACKs []publishedDeviceRecordACK
 	stubDeviceRecordACKPublisher(t, &publishedRecordACKs, 0)
 	require.NoError(t, processAndAckStationEvent("booth/service/station-a/trident/event", resultBytes))
 	require.Len(t, publishedRecordACKs, 1)
-	require.Equal(t, "result-event-1", publishedRecordACKs[0].payload.EventID)
+	require.Equal(t, "result-event-1", publishedRecordACKs[0].payload.ReplyTo)
 	BroadcastDeviceRuntimeToRealtime("booth/service/station-a/trident/event", resultBytes)
 	resultMessage := readMigrationWebsocketMessage(t, connection)
 	require.Equal(t, "device.runtime", resultMessage["type"])

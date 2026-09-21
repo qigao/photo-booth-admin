@@ -147,7 +147,7 @@ func photoDeliveryCollection(db *gorm.DB, order models.PrintOrder, claim *models
 	}
 	availablePhotos := 0
 	for index, item := range order.Items {
-		if !deletedPhotos[index] && strings.TrimSpace(item.Image.StorageKey) != "" && retention.Status != "deleted" && retention.Status != "pending" {
+		if !deletedPhotos[index] && (strings.TrimSpace(item.Image.StorageKey) != "" || item.Image.ThumbnailStorageKey != "") && retention.Status != "deleted" && retention.Status != "pending" {
 			availablePhotos++
 		}
 	}
@@ -449,6 +449,9 @@ func CleanupPhotoDeliveryCollection(c *gin.Context) {
 		for index, item := range order.Items {
 			key := strings.TrimSpace(item.Image.StorageKey)
 			if key == "" {
+				key = item.Image.ThumbnailStorageKey
+			}
+			if key == "" {
 				continue
 			}
 			tombstone := models.PhotoDeletion{TenantID: order.TenantID, OrderID: order.ID, PhotoIndex: index, ImageID: item.ImageID, StorageKey: key, Status: models.PhotoDeletionPending, ActorID: actorID, RequestedAt: now}
@@ -476,7 +479,12 @@ func CleanupPhotoDeliveryCollection(c *gin.Context) {
 	}
 	failed := 0
 	for _, tombstone := range tombstones {
-		if photoDeliveryStorage == nil || photoDeliveryStorage.Delete(c.Request.Context(), tombstone.StorageKey) != nil {
+		var image models.Image
+		if err := database.DB.Unscoped().First(&image, "id = ?", tombstone.ImageID).Error; err != nil {
+			failed++
+			continue
+		}
+		if deleteImageObjects(c.Request.Context(), photoDeliveryStorage, image) != nil {
 			failed++
 			continue
 		}

@@ -10,6 +10,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
+	"github.com/besscroft/picimpact/backend/internal/services/rustfsadmin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
@@ -159,6 +160,11 @@ func SyncPrincipal(ctx context.Context, db *gorm.DB, principal *models.MQTTPrinc
 		}
 		return refreshPrincipal(db, principal)
 	}
+	if err := syncRustFSPrincipal(ctx, principal, false); err != nil {
+		syncErr := markPrincipalSyncError(db, principal.ID, err)
+		_ = refreshPrincipal(db, principal)
+		return syncErr
+	}
 	if err := markPrincipalSynced(db, principal.ID, principal.Password); err != nil {
 		return err
 	}
@@ -254,7 +260,25 @@ func SyncDelete(ctx context.Context, db *gorm.DB, principal *models.MQTTPrincipa
 	if err := client.DeletePrincipal(ctx, principal); err != nil {
 		return markPrincipalSyncError(db, principal.ID, err)
 	}
+	if err := syncRustFSPrincipal(ctx, principal, true); err != nil {
+		return markPrincipalSyncError(db, principal.ID, err)
+	}
 	return nil
+}
+
+func syncRustFSPrincipal(ctx context.Context, principal *models.MQTTPrincipal, remove bool) error {
+	client, err := rustfsadmin.FromEnv(mqttprotocol.DomainID())
+	if err != nil || client == nil {
+		return err
+	}
+	if remove {
+		return client.Delete(ctx, principal.Username)
+	}
+	clientID, err := ClientIDForPrincipal(principal)
+	if err != nil {
+		return err
+	}
+	return client.Sync(ctx, principal.Username, principal.Password, clientID, principal.Enabled)
 }
 
 func hydratePrincipalScopeForDelete(db *gorm.DB, principal *models.MQTTPrincipal) error {

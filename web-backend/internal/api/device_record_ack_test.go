@@ -7,12 +7,13 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/stretchr/testify/require"
 )
 
 type publishedDeviceRecordACK struct {
 	topic   string
-	payload deviceRecordAck
+	payload mqttprotocol.Envelope
 }
 
 func setupDeviceRecordAckTestDB(t *testing.T) {
@@ -54,7 +55,7 @@ func stubDeviceRecordACKPublisher(t *testing.T, published *[]publishedDeviceReco
 		if errOnCall > 0 && calls == errOnCall {
 			return errors.New("mqtt publish failed")
 		}
-		ack, ok := payload.(deviceRecordAck)
+		ack, ok := payload.(mqttprotocol.Envelope)
 		require.True(t, ok)
 		*published = append(*published, publishedDeviceRecordACK{
 			topic:   topic,
@@ -74,15 +75,7 @@ func TestHandleDeviceRecordMessageStoresCameraRecordAndPublishesPaymentACK(t *te
 
 	err := handleDeviceRecordMessage(
 		"booth/service/camera-a/camera/event",
-		[]byte(`{
-			"schema":"picimpact.device.v2",
-			"kind":"event",
-			"category":"camera.user",
-			"event_type":"checkout_start",
-			"event_id":"camera-a:checkout_start:1780000000:7f2c",
-			"ack_required":true,
-			"data":{"session_id":"sess-a"}
-		}`),
+		[]byte(`{"version":3,"id":"camera-a:checkout_start:1780000000:7f2c","kind":"action","name":"checkout.start","time":1780000000,"data":{"session_id":"sess-a","category":"camera.user"}}`),
 	)
 	require.NoError(t, err)
 
@@ -95,17 +88,17 @@ func TestHandleDeviceRecordMessageStoresCameraRecordAndPublishesPaymentACK(t *te
 	require.Equal(t, "tenant-a", record.TenantID)
 	require.Equal(t, "camera-a", record.DeviceID)
 	require.Equal(t, "camera.user", record.Category)
-	require.Equal(t, "checkout_start", record.EventType)
+	require.Equal(t, "checkout.start", record.EventType)
 	require.True(t, record.AckRequired)
 	require.Equal(t, "booth/groups/great-wall/devices/camera-a/camera/command", record.AckTopic)
 
 	require.Len(t, published, 1)
 	require.Equal(t, "booth/groups/great-wall/devices/camera-a/camera/command", published[0].topic)
-	require.Equal(t, "picimpact.record.v1", published[0].payload.Schema)
-	require.Equal(t, "record.ack", published[0].payload.Kind)
-	require.Equal(t, "camera-a:checkout_start:1780000000:7f2c", published[0].payload.EventID)
-	require.Equal(t, "accepted", published[0].payload.Status)
-	require.Equal(t, record.ID, published[0].payload.ServerRecordID)
+	require.Equal(t, 3, published[0].payload.Version)
+	require.Equal(t, "ack", published[0].payload.Kind)
+	require.Equal(t, "camera-a:checkout_start:1780000000:7f2c", published[0].payload.ReplyTo)
+	require.NotEmpty(t, published[0].payload.ID)
+	require.Equal(t, record.ID, published[0].payload.Data["server_record_id"])
 }
 
 func TestHandleDeviceRecordMessageEnforcesACKForCriticalEvents(t *testing.T) {
@@ -119,7 +112,7 @@ func TestHandleDeviceRecordMessageEnforcesACKForCriticalEvents(t *testing.T) {
 		{eventType: "print.completed", wantACK: true},
 		{eventType: "device.command.rejected", wantACK: true},
 		{eventType: "camera.fault", wantACK: true},
-		{eventType: "station.status", wantACK: false},
+		{eventType: "station.status", wantACK: true},
 	}
 	for index, test := range tests {
 		t.Run(test.eventType, func(t *testing.T) {
@@ -128,7 +121,7 @@ func TestHandleDeviceRecordMessageEnforcesACKForCriticalEvents(t *testing.T) {
 			stubDeviceRecordACKPublisher(t, &published, 0)
 			eventID := fmt.Sprintf("event-critical-%d", index)
 			payload := []byte(fmt.Sprintf(
-				`{"schema":"picimpact.device.v2","kind":"event","event_type":%q,"event_id":%q}`,
+				`{"version":3,"kind":"event","name":%q,"id":%q,"time":1780000000,"data":{}}`,
 				test.eventType, eventID,
 			))
 
@@ -138,7 +131,7 @@ func TestHandleDeviceRecordMessageEnforcesACKForCriticalEvents(t *testing.T) {
 			require.Equal(t, test.wantACK, record.AckRequired)
 			if test.wantACK {
 				require.Len(t, published, 1)
-				require.Equal(t, eventID, published[0].payload.EventID)
+				require.Equal(t, eventID, published[0].payload.ReplyTo)
 			} else {
 				require.Empty(t, published)
 			}
@@ -160,11 +153,7 @@ func TestHandleDeviceRecordMessageAcceptsClientIDWhenOwnerIDDiffers(t *testing.T
 
 	err := handleDeviceRecordMessage(
 		"booth/service/client-a/camera/event",
-		[]byte(`{
-			"schema":"picimpact.device.v2","kind":"event","event_type":"checkout_start",
-			"event_id":"service-event-a","ack_required":true,
-			"subject":{"station_id":"client-a"}
-		}`),
+		[]byte(`{"version":3,"id":"service-event-a","kind":"action","name":"checkout.start","time":1780000000,"data":{"subject":{"station_id":"client-a"}}}`),
 	)
 	require.NoError(t, err)
 
@@ -183,14 +172,7 @@ func TestHandleDeviceRecordMessageDuplicateEventIDDoesNotInsertAgainButACKs(t *t
 	var published []publishedDeviceRecordACK
 	stubDeviceRecordACKPublisher(t, &published, 0)
 
-	payload := []byte(`{
-		"schema":"picimpact.device.v2",
-		"kind":"event",
-		"category":"camera.user",
-		"event_type":"checkout_start",
-		"event_id":"event-duplicate",
-		"ack_required":true
-	}`)
+	payload := []byte(`{"version":3,"id":"event-duplicate","kind":"action","name":"checkout.start","time":1780000000,"data":{"category":"camera.user"}}`)
 
 	require.NoError(t, handleDeviceRecordMessage("booth/service/camera-a/camera/event", payload))
 	require.NoError(t, handleDeviceRecordMessage("booth/service/camera-a/camera/event", payload))
@@ -199,7 +181,7 @@ func TestHandleDeviceRecordMessageDuplicateEventIDDoesNotInsertAgainButACKs(t *t
 	require.NoError(t, database.DB.Model(&models.DeviceRecord{}).Where("event_id = ?", "event-duplicate").Count(&count).Error)
 	require.Equal(t, int64(1), count)
 	require.Len(t, published, 2)
-	require.Equal(t, published[0].payload.ServerRecordID, published[1].payload.ServerRecordID)
+	require.Equal(t, published[0].payload.Data["server_record_id"], published[1].payload.Data["server_record_id"])
 }
 
 func TestHandleDeviceRecordMessageRejectsConflictingReplayWithoutSecondACK(t *testing.T) {
@@ -210,17 +192,14 @@ func TestHandleDeviceRecordMessageRejectsConflictingReplayWithoutSecondACK(t *te
 		secondPayload []byte
 	}{
 		{
-			name:        "different payload",
-			secondTopic: "booth/service/camera-a/camera/event",
-			secondPayload: []byte(`{
-				"schema":"picimpact.device.v2","kind":"event","event_type":"camera.error","event_id":"event-conflict",
-				"ack_required":true
-			}`),
+			name:          "different payload",
+			secondTopic:   "booth/service/camera-a/camera/event",
+			secondPayload: []byte(`{"version":3,"id":"event-conflict","kind":"event","name":"camera.error","time":1780000000,"data":{}}`),
 		},
 		{
 			name:          "different device",
 			secondTopic:   "booth/service/trident-a/trident/event",
-			secondPayload: []byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"camera.event","event_id":"event-conflict","ack_required":true}`),
+			secondPayload: []byte(`{"version":3,"id":"event-conflict","kind":"event","name":"camera.event","time":1780000000,"data":{}}`),
 		},
 		{
 			name: "different tenant",
@@ -237,7 +216,7 @@ func TestHandleDeviceRecordMessageRejectsConflictingReplayWithoutSecondACK(t *te
 				}).Error)
 			},
 			secondTopic:   "booth/service/camera-b/camera/event",
-			secondPayload: []byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"camera.event","event_id":"event-conflict","ack_required":true}`),
+			secondPayload: []byte(`{"version":3,"id":"event-conflict","kind":"event","name":"camera.event","time":1780000000,"data":{}}`),
 		},
 	}
 
@@ -250,7 +229,7 @@ func TestHandleDeviceRecordMessageRejectsConflictingReplayWithoutSecondACK(t *te
 			var published []publishedDeviceRecordACK
 			stubDeviceRecordACKPublisher(t, &published, 0)
 
-			firstPayload := []byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"camera.event","event_id":"event-conflict","ack_required":true}`)
+			firstPayload := []byte(`{"version":3,"id":"event-conflict","kind":"event","name":"camera.event","time":1780000000,"data":{}}`)
 			require.NoError(t, handleDeviceRecordMessage(
 				"booth/service/camera-a/camera/event", firstPayload))
 
@@ -272,14 +251,7 @@ func TestHandleDeviceRecordMessageACKPublishFailureAllowsDuplicateRetryACK(t *te
 	var published []publishedDeviceRecordACK
 	stubDeviceRecordACKPublisher(t, &published, 1)
 
-	payload := []byte(`{
-		"schema":"picimpact.device.v2",
-		"kind":"event",
-		"category":"camera.user",
-		"event_type":"checkout_start",
-		"event_id":"event-ack-lost",
-		"ack_required":true
-	}`)
+	payload := []byte(`{"version":3,"id":"event-ack-lost","kind":"action","name":"checkout.start","time":1780000000,"data":{"category":"camera.user"}}`)
 
 	require.Error(t, handleDeviceRecordMessage("booth/service/camera-a/camera/event", payload))
 	require.NoError(t, handleDeviceRecordMessage("booth/service/camera-a/camera/event", payload))
@@ -298,9 +270,9 @@ func TestHandleDeviceRecordMessageRejectsMissingEventID(t *testing.T) {
 
 	err := handleDeviceRecordMessage(
 		"booth/service/camera-a/camera/event",
-		[]byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"camera.event","ack_required":true}`),
+		[]byte(`{"version":3,"id":"","kind":"event","name":"camera.event","time":1780000000,"data":{}}`),
 	)
-	require.ErrorContains(t, err, "event_id must be a non-empty string")
+	require.Error(t, err)
 
 	var count int64
 	require.NoError(t, database.DB.Model(&models.DeviceRecord{}).Count(&count).Error)
@@ -315,21 +287,13 @@ func TestHandleDeviceRecordMessageRoutesTridentACKToCommandTopic(t *testing.T) {
 
 	err := handleDeviceRecordMessage(
 		"booth/service/trident-a/trident/event",
-		[]byte(`{
-			"schema":"picimpact.device.v2",
-			"kind":"event",
-			"category":"order.delivery",
-			"event_type":"order.completed",
-			"event_id":"order-a:order.completed:station_status:booth/groups/great-wall/devices/trident-a/process",
-			"ack_required":true,
-			"data":{"order_id":"order-a"}
-		}`),
+		[]byte(`{"version":3,"id":"order-a:order.completed:station_status:booth/groups/great-wall/devices/trident-a/process","kind":"event","name":"order.completed","time":1780000000,"data":{"order_id":"order-a","category":"order.delivery"}}`),
 	)
 	require.NoError(t, err)
 
 	require.Len(t, published, 1)
 	require.Equal(t, "booth/groups/great-wall/devices/trident-a/trident/command", published[0].topic)
-	require.Equal(t, "order-a:order.completed:station_status:booth/groups/great-wall/devices/trident-a/process", published[0].payload.EventID)
+	require.Equal(t, "order-a:order.completed:station_status:booth/groups/great-wall/devices/trident-a/process", published[0].payload.ReplyTo)
 }
 
 func TestHandleDeviceRecordMessageRejectsPayloadIdentityMismatch(t *testing.T) {
@@ -339,14 +303,7 @@ func TestHandleDeviceRecordMessageRejectsPayloadIdentityMismatch(t *testing.T) {
 
 	err := handleDeviceRecordMessage(
 		"booth/service/camera-a/camera/event",
-		[]byte(`{
-			"schema":"picimpact.device.v2",
-			"kind":"event",
-			"event_type":"camera.event",
-			"event_id":"event-mismatch",
-			"ack_required":true,
-			"subject":{"station_id":"camera-b"}
-		}`),
+		[]byte(`{"version":3,"id":"event-mismatch","kind":"event","name":"camera.event","time":1780000000,"data":{"subject":{"station_id":"camera-b"}}}`),
 	)
 	require.Error(t, err)
 
@@ -371,7 +328,7 @@ func TestHandleDeviceRecordMessageRejectsLegacyNestedEventShape(t *testing.T) {
 			"payload":{"details":{"event":"checkout_start"}}
 		}`),
 	)
-	require.ErrorContains(t, err, "canonical device event envelope is required")
+	require.ErrorContains(t, err, "unknown field")
 
 	var count int64
 	require.NoError(t, database.DB.Model(&models.DeviceRecord{}).Count(&count).Error)
@@ -386,15 +343,9 @@ func TestHandleDeviceRecordMessageRejectsNonStringEventID(t *testing.T) {
 
 	err := handleDeviceRecordMessage(
 		"booth/service/camera-a/camera/event",
-		[]byte(`{
-			"schema":"picimpact.device.v2",
-			"kind":"event",
-			"event_type":"camera.event",
-			"event_id":42,
-			"ack_required":true
-		}`),
+		[]byte(`{"version":3,"id":42,"kind":"event","name":"camera.event","time":1780000000,"data":{}}`),
 	)
-	require.ErrorContains(t, err, "event_id must be a non-empty string")
+	require.Error(t, err)
 
 	var count int64
 	require.NoError(t, database.DB.Model(&models.DeviceRecord{}).Count(&count).Error)

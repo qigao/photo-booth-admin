@@ -45,13 +45,35 @@ func testOutboxMessage(messageID string) Message {
 		DeviceID:          "station-a",
 		Topic:             "booth/groups/great-wall/devices/station-a/camera/command",
 		Kind:              "payment_update",
-		PayloadJSON:       []byte(`{"schema":"picimpact.payment.v1","message_id":"` + messageID + `"}`),
+		PayloadJSON:       []byte(`{"schema":"picimpact.station.command.v1","kind":"command","type":"print","message_id":"` + messageID + `","correlation_id":"order-a","payload":{"order_id":"order-a"}}`),
 		CorrelationID:     "order-a",
 		CausationID:       "provider:alipay:txn-a",
 		AggregateID:       "payment-a",
 		Generation:        "payment-v1",
 		AggregateSequence: 1,
 	}
+}
+
+func TestPrintResendsStablePayloadUntilApplicationResult(t *testing.T) {
+	service := newOutboxTestDB(t)
+	var published [][]byte
+	service.publish = func(_ context.Context, _ string, payload []byte) error {
+		published = append(published, append([]byte(nil), payload...))
+		return nil
+	}
+	message := testOutboxMessage("print-retry")
+	message.Kind = "print"
+	_, err := service.Enqueue(nil, message)
+	require.NoError(t, err)
+	require.NoError(t, service.FlushPending(context.Background(), 10))
+	require.Len(t, published, 1)
+	require.NoError(t, service.db.Model(&models.DeviceCommandOutbox{}).Where("message_id=?", message.MessageID).Update("sent_at", time.Now().Add(-time.Hour)).Error)
+	require.NoError(t, service.FlushPending(context.Background(), 10))
+	require.Len(t, published, 2)
+	require.Equal(t, published[0], published[1])
+	require.NoError(t, service.markApplied(service.db, message.MessageID, "result-1"))
+	require.NoError(t, service.FlushPending(context.Background(), 10))
+	require.Len(t, published, 2)
 }
 
 func TestEnqueueRejectsMissingOperationIdentity(t *testing.T) {

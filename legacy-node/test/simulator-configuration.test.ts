@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import { SimulatorConfiguration } from '../src/simulator-configuration.js';
+import { SimulatorConfiguration } from './fixtures/simulator-configuration.js';
 const config={currency:'CNY',packages:[{id:'standard',name:'Standard',priceMinor:2500,copies:1}],timezone:'Asia/Shanghai',weeklyHours:Array(7).fill({start:0,end:1440}),captureCountdownSeconds:3,printEnabled:true};
 test('simulator configuration persists CAS, duplicate receipts and rollback across reconnect',()=>{
  const db=new DatabaseSync(':memory:');const sim=new SimulatorConfiguration(db,'workspace','device');const now=Date.now();

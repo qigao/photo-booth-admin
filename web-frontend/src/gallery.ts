@@ -5,6 +5,7 @@ export type GalleryImage = {
   title?: string
   url: string
   thumbnail_url: string
+  original_ready?: boolean
   format?: string
   size?: number
   created_at?: string
@@ -34,6 +35,7 @@ export function normalizeImagesResponse(payload: unknown): GalleryImage[] {
       title,
       url,
       thumbnail_url: typeof value.thumbnail_url === 'string' && value.thumbnail_url.trim() ? value.thumbnail_url.trim() : url,
+      ...(typeof value.original_ready === 'boolean' ? { original_ready: value.original_ready } : {}),
       ...(typeof value.format === 'string' ? { format: value.format } : {}),
       ...(typeof value.size === 'number' ? { size: value.size } : {}),
       ...(typeof value.created_at === 'string' ? { created_at: value.created_at } : {}),

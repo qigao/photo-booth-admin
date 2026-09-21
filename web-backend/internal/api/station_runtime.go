@@ -19,6 +19,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/rules"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -78,13 +79,21 @@ func processAndAckStationEvent(topic string, payload []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := processStationStatusEvent(topic, payload); err != nil {
+	event, err := decodeRuntimeV3(topic, payload)
+	if err != nil {
+		return err
+	}
+	view, err := marshalRuntimeView(event)
+	if err != nil {
+		return err
+	}
+	if err := processRuntimeSnapshot(topic, view); err != nil {
 		return err
 	}
 	return publishProcessedDeviceRecordACK(record, shouldAck)
 }
 
-func processStationStatusEvent(topic string, payload []byte) error {
+func processRuntimeSnapshot(topic string, payload []byte) error {
 	if database.DB == nil {
 		return errors.New("application database is not initialized")
 	}
@@ -99,13 +108,17 @@ func processStationStatusEvent(topic string, payload []byte) error {
 
 	var event stationStatusPayload
 	if err := json.Unmarshal(payload, &event); err != nil {
-		return fmt.Errorf("invalid device runtime payload: %w", err)
+		return err
 	}
 	if event.Schema != "picimpact.device.v2" {
-		return fmt.Errorf("unsupported device runtime schema %q", event.Schema)
+		return errors.New("unsupported internal runtime schema")
 	}
-	if event.Kind != "event" || strings.TrimSpace(event.EventType) == "" {
-		return errors.New("canonical device runtime event kind and event_type are required")
+	if event.Kind != "event" || event.EventType == "" {
+		return errors.New("internal event_type required")
+	}
+	if parsedTopic.Suffix == mqttprotocol.SuffixTridentEvent &&
+		(event.EventType == "photo.prepare" || event.EventType == "photo.thumbnail_uploaded" || event.EventType == "photo.original_uploaded") {
+		return handleCameraPhotoEvent(owner, event)
 	}
 
 	if parsedTopic.Suffix == mqttprotocol.SuffixCameraEvent &&
@@ -116,6 +129,7 @@ func processStationStatusEvent(topic string, payload []byte) error {
 	}
 
 	status, details := normalizeDeviceRuntimePayload(event)
+
 	if parsedTopic.Suffix == mqttprotocol.SuffixCameraEvent {
 		eventType := strings.ToLower(detailString(details, "event_type"))
 		switch eventType {
@@ -137,6 +151,23 @@ func processStationStatusEvent(topic string, payload []byte) error {
 	}
 	if parsedTopic.Suffix == mqttprotocol.SuffixTridentEvent {
 		eventType := strings.ToLower(detailString(details, "event_type"))
+		if detailString(details, "command_type") == "print.fulfillment.requested" && strings.HasPrefix(eventType, "device.command.") {
+			status := detailString(details, "result")
+			if status == "accepted" {
+				return MarkPrintFulfillmentDispatched(database.DB, detailString(details, "causation_id"))
+			}
+			outcome := "print.invoke.rejected"
+			if status == "succeeded" {
+				outcome = "print.invoke.accepted"
+			}
+			if status == "uncertain" {
+				outcome = "print.invoke.uncertain"
+			}
+			details["event_type"] = outcome
+			details["v3_result_status"] = status
+			return reconcilePrintFulfillmentReport(owner, details)
+		}
+
 		if strings.HasPrefix(eventType, "device.command.") {
 			if event.Schema != "picimpact.device.v2" || event.Kind != "event" {
 				return errors.New("canonical device command fact requires picimpact.device.v2 event envelope")
@@ -284,8 +315,10 @@ func reconcileStationCommandApplication(owner resourcescope.DeviceOwner, eventTy
 		dispatchStatus = "syncing"
 	case "device.command.applied":
 		dispatchStatus = "applied"
-	case "device.command.rejected", "device.command.uncertain":
+	case "device.command.rejected", "device.command.failed":
 		dispatchStatus = "failed"
+	case "device.command.uncertain":
+		dispatchStatus = "uncertain"
 	default:
 		return fmt.Errorf("unsupported device command fact %q", eventType)
 	}
@@ -303,10 +336,27 @@ func reconcileStationCommandApplication(owner resourcescope.DeviceOwner, eventTy
 			command.AggregateSequence != sequence {
 			return fmt.Errorf("station command result identity mismatch for command %q", commandMessageID)
 		}
+		if eventType == "device.command.accepted" && (command.Status == models.DeviceCommandOutboxApplied || command.Status == models.DeviceCommandOutboxFailed || command.Status == models.DeviceCommandOutboxUncertain) {
+			return nil
+		}
+		// Expiry is an uncertainty boundary, not evidence of printer failure.
+		// Preserve late device evidence for operators without reopening dispatch.
+		if command.Kind == "print" && command.Status == models.DeviceCommandOutboxFailed &&
+			command.LastError == deviceoutbox.CommandExpiredError {
+			if command.ResultMessageID != "" && command.ResultMessageID != resultMessageID {
+				return errors.New("conflicting late print result")
+			}
+			return tx.Model(&command).Updates(map[string]interface{}{
+				"result_message_id": resultMessageID, "result_json": datatypes.JSON(resultJSON),
+			}).Error
+		}
 		if eventType != "device.command.accepted" {
 			terminalStatus := models.DeviceCommandOutboxApplied
 			if dispatchStatus == "failed" {
 				terminalStatus = models.DeviceCommandOutboxFailed
+			}
+			if dispatchStatus == "uncertain" {
+				terminalStatus = models.DeviceCommandOutboxUncertain
 			}
 			if err := deviceoutbox.RecordResultTx(
 				tx, commandMessageID, resultMessageID, terminalStatus, resultJSON,
@@ -620,6 +670,9 @@ func handleDeviceOrderAddRequest(owner resourcescope.DeviceOwner, event stationS
 		if existing.DeviceID != owner.OwnerID {
 			return fmt.Errorf("device order owner mismatch: order=%s source=%s", existing.DeviceID, owner.OwnerID)
 		}
+		if err := validateCameraOrderReplay(database.DB, existing, details); err != nil {
+			return err
+		}
 		err := database.DB.Transaction(func(tx *gorm.DB) error {
 			qrCodes, err := backfillDeviceOrderDummyQRCodesTx(tx, orderID, owner.TenantID, existing.TotalAmount, currency)
 			if err != nil {
@@ -699,6 +752,9 @@ func handleDeviceOrderAddRequest(owner resourcescope.DeviceOwner, event stationS
 		}
 		if err := tx.Create(&order).Error; err != nil {
 			return fmt.Errorf("create device order: %w", err)
+		}
+		if err := attachCameraOrderPhotos(tx, owner, orderID, details); err != nil {
+			return err
 		}
 		for index := range payments {
 			if err := tx.Create(&payments[index]).Error; err != nil {

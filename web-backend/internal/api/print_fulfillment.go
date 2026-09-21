@@ -199,13 +199,13 @@ func reconcilePrintFulfillmentReport(owner resourcescope.DeviceOwner, details ma
 		}
 		if fulfillment.Status == models.PrintFulfillmentCompleted || fulfillment.Status == models.PrintFulfillmentFailed {
 			if fulfillment.Status == nextStatus && fulfillment.ResultMessageID == resultMessageID {
-				return deviceoutbox.MarkAppliedTx(tx, commandMessageID, resultMessageID)
+				return recordFulfillmentCommandResult(tx, commandMessageID, resultMessageID, details)
 			}
 			return fmt.Errorf("stale terminal print fulfillment result for command %q", commandMessageID)
 		}
 		if fulfillment.Status == models.PrintFulfillmentUncertain && nextStatus != models.PrintFulfillmentCompleted {
 			if nextStatus == models.PrintFulfillmentUncertain && fulfillment.ResultMessageID == resultMessageID {
-				return deviceoutbox.MarkAppliedTx(tx, commandMessageID, resultMessageID)
+				return recordFulfillmentCommandResult(tx, commandMessageID, resultMessageID, details)
 			}
 			return fmt.Errorf("uncertain print fulfillment requires authoritative completion or operator resolution")
 		}
@@ -244,7 +244,7 @@ func reconcilePrintFulfillmentReport(owner resourcescope.DeviceOwner, details ma
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return fmt.Errorf("load print compensation result: %w", err)
 		}
-		if err := deviceoutbox.MarkAppliedTx(tx, commandMessageID, resultMessageID); err != nil {
+		if err := recordFulfillmentCommandResult(tx, commandMessageID, resultMessageID, details); err != nil {
 			return err
 		}
 
@@ -392,7 +392,10 @@ func MarkPrintFulfillmentFailed(tx *gorm.DB, messageID, reason string) error {
 	now := time.Now()
 	var fulfillment models.PrintFulfillment
 	if err := tx.Where("command_message_id = ?", messageID).First(&fulfillment).Error; err != nil {
-		return fmt.Errorf("load print fulfillment failure target: %w", err)
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("load print fulfillment failure target: %w", err)
+		}
+		return nil // Direct station print status remains in the command outbox.
 	}
 	result := tx.Model(&models.PrintFulfillment{}).
 		Where("command_message_id = ? AND status IN ?", messageID, []string{
@@ -415,4 +418,26 @@ func MarkPrintFulfillmentFailed(tx *gorm.DB, messageID, reason string) error {
 		}
 	}
 	return nil
+}
+
+// The v3 adapter preserves the execution outcome instead of treating every
+// fulfillment report as a successful command. Internal historical callers retain
+// their existing application acknowledgement semantics.
+func recordFulfillmentCommandResult(tx *gorm.DB, commandID, resultID string, details map[string]interface{}) error {
+	status := detailString(details, "v3_result_status")
+	if status == "" {
+		return deviceoutbox.MarkAppliedTx(tx, commandID, resultID)
+	}
+	terminal := models.DeviceCommandOutboxFailed
+	if status == "succeeded" {
+		terminal = models.DeviceCommandOutboxApplied
+	}
+	if status == "uncertain" {
+		terminal = models.DeviceCommandOutboxUncertain
+	}
+	raw, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+	return deviceoutbox.RecordResultTx(tx, commandID, resultID, terminal, raw, detailString(details, "error"))
 }

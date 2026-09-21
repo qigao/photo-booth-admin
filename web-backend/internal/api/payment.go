@@ -111,7 +111,7 @@ var createDevicePaymentQRCode = func(provider string, config *models.PaymentConf
 		return svc.CreatePaypalNative(ctx, config, orderID, amount, title)
 	case paymentProviderDummy:
 		// API 独立域名会在反代边界补 /api 前缀；公开 URL 不应重复携带该前缀。
-		return devicePaymentPublicBase() + "/payments/" + orderID + "/simulate", nil
+		return devicePaymentPublicBase() + "/payments/" + orderID + "/status", nil
 	default:
 		return "", fmt.Errorf("unsupported payment provider %q", provider)
 	}
@@ -937,13 +937,15 @@ func applyPaymentStatusUpdate(
 		RawData:   rawBody,
 		Status:    "webhook_" + status,
 	}
-	database.DB.Create(&paymentLog)
 
 	if paymentRec.Status == status {
 		confirmationTime := time.Now()
 		var realtimePayload map[string]interface{}
 		shouldNotify := true
 		if err := database.DB.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Create(&paymentLog).Error; err != nil {
+				return err
+			}
 			if status == "success" && paymentRec.ConfirmedAt == nil {
 				if err := tx.Model(&models.Payment{}).Where("id = ? AND confirmed_at IS NULL", paymentRec.ID).Update("confirmed_at", confirmationTime).Error; err != nil {
 					return err
@@ -979,6 +981,13 @@ func applyPaymentStatusUpdate(
 	}
 
 	tx := database.DB.Begin()
+	if tx.Error != nil {
+		return false, tx.Error
+	}
+	if err := tx.Create(&paymentLog).Error; err != nil {
+		tx.Rollback()
+		return false, err
+	}
 	now := time.Now()
 
 	updates := map[string]interface{}{
@@ -1086,7 +1095,7 @@ func settleSuccessfulOrderPayment(
 ) (bool, error) {
 	var order models.PrintOrder
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Select("id", "tenant_id", "payment_id", "status", "user_id").
+		Select("id", "tenant_id", "payment_id", "status", "user_id", "device_id").
 		Where("id = ? AND tenant_id = ?", orderID, tenantID).
 		First(&order).Error; err != nil {
 		return false, err
@@ -1168,6 +1177,9 @@ func settleSuccessfulOrderPayment(
 				}
 			}
 		}
+	}
+	if err := enqueuePaidStationPrint(tx, order, paymentRec.ID); err != nil {
+		return false, err
 	}
 	return true, nil
 }
@@ -1293,76 +1305,6 @@ func (h *PaymentHandler) CheckPaymentStatus(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, res)
-}
-
-func (h *PaymentHandler) SimulatePaymentSuccess(c *gin.Context) {
-	if os.Getenv("GIN_MODE") == "release" {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
-		return
-	}
-	switch c.GetString("user_role") {
-	case "accountant":
-		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
-		return
-	}
-
-	paymentID := c.Param("id")
-	var paymentRec models.Payment
-	if err := database.DB.Where("id = ?", paymentID).First(&paymentRec).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Payment not found"})
-		return
-	}
-
-	if _, ok := authorizePaymentAccess(c, &paymentRec); !ok {
-		return
-	}
-
-	payerSubject := ""
-	if paymentRec.OrderID == "" {
-		payerSubject = "simulated_" + paymentRec.ID
-	}
-
-	if err := h.handlePaymentStatusUpdate(
-		c,
-		&paymentRec,
-		paymentRec.Provider,
-		"success",
-		`{"simulated":true}`,
-		"",
-		"",
-		payerSubject,
-		"",
-	); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to simulate payment success"})
-		return
-	}
-
-	c.String(http.StatusOK, "success")
-}
-
-// SimulateDummyPayment marks a dummy (模拟预付) payment as success so the kiosk
-// order.add_request -> order.ready flow can be exercised end-to-end without a
-// real gateway. It is intentionally public and only affects dummy-provider
-// payments (simulation only).
-func (h *PaymentHandler) SimulateDummyPayment(c *gin.Context) {
-	paymentID := c.Param("id")
-	var paymentRec models.Payment
-	if err := database.DB.Where("id = ?", paymentID).First(&paymentRec).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Payment not found"})
-		return
-	}
-	if !isDummyPaymentProvider(paymentRec.Provider) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
-		return
-	}
-	if err := h.handlePaymentStatusUpdate(
-		c, &paymentRec, paymentRec.Provider, "success",
-		`{"simulated":true}`, "", "", "simulated_"+paymentRec.ID, "",
-	); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to simulate payment success"})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"payment_id": paymentRec.ID, "status": "success", "simulated": true})
 }
 
 func (h *PaymentHandler) RefundPayment(c *gin.Context) {

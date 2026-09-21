@@ -8,18 +8,10 @@ Alpine AJAX 0.12.7 is served locally before Alpine. New window requests use its 
 
 /events uses browser-native WebSocket and the existing ws server. The backend consumes authenticated MQTT events, persists them, then sends sanitized scoped snapshots (not broker credentials or raw payloads). It checks Origin and session on upgrade, reevaluates permissions on updates, limits sockets and backpressure, and sends a 15-second keepalive snapshot. The client reconnects with bounded jitter/backoff; access changes clear open message windows. Financial MQTT entries additionally require analytics.read. Operations notices reuse the existing notification store. Latest message windows are bounded to 100 entries.
 
-## Background demonstration process
+## Historical simulation records
 
-The server owns an optional supervised background simulator. It is not started from the business UI. Configure the server process with:
-
-```
-FRAME_DATA_SOURCE=simulation
-FRAME_SIMULATOR_ACTOR=an-existing-authorized-account@example.test
-FRAME_SIMULATOR_DEVICES=explicit-test-device-id,another-test-device-id
-```
-
-Only listed unprovisioned test devices with device.simulate permission are eligible; no physical credentials are replaced. The daemon renews expired MQTT leases, sends heartbeats, creates an order each minute and periodic partial refunds. Orders have zero photos until actual objects are supplied; it never invents S3 links or charges a provider. Shutdown stops and awaits connecting clients. Without simulator configuration it is off; ordinary reports default to device/channel records. Use a demonstration deployment/database for daemon mode. Source classifications remain persisted and isolated even though business controls no longer show source selectors or simulator controls. Explicit historical/API source filters remain for compatibility.
+The background device simulator and its environment switches have been removed. Runtime MQTT authentication uses provisioned device credentials. Historical simulation records retain their source classification and remain queryable. MQTT peer fixtures live under `legacy-node/test/fixtures` and are not shipped in the server build.
 
 ## Verification
 
-Run npm run build, npm test and npm run test:browser (FRAME_BROWSER_CHANNEL=chrome for installed Chrome). Tests cover MQTT daemon-to-WebSocket forwarding, origin/session rejection, workspace/location/financial isolation and revocation, default source values accepted by settlement/operations domains, and actual browser AJAX/dialog/late-response behavior. Desktop/mobile Overview screenshots were inspected.
+Run npm run build, npm test and npm run test:browser (FRAME_BROWSER_CHANNEL=chrome for installed Chrome). Tests cover MQTT-to-WebSocket forwarding, origin/session rejection, workspace/location/financial isolation and revocation, default source values accepted by settlement/operations domains, and actual browser AJAX/dialog/late-response behavior. Desktop/mobile Overview screenshots were inspected.

@@ -107,12 +107,13 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
   const runtimeData = isRecord(runtimePayload.data) ? runtimePayload.data : {}
   const nestedPayload = isRecord(runtimePayload.payload) ? runtimePayload.payload : {}
   const category = firstString(runtimePayload.category, runtimeData.category, nestedPayload.category)
-  const eventType = firstString(runtimePayload.event_type, runtimePayload.eventType, runtimeData.event_type, runtimeData.eventType, nestedPayload.event_type, nestedPayload.eventType)
-  const status = firstString(runtimePayload.status, runtimeData.status, nestedPayload.status)
-  const message = firstString(input.payload.message, runtimePayload.message, runtimeData.message, nestedPayload.message)
+  const eventType = firstString(runtimePayload.name, runtimePayload.event_type, runtimePayload.eventType, runtimeData.event_type, runtimeData.eventType, nestedPayload.event_type, nestedPayload.eventType)
+  const status = firstString(runtimePayload.status, runtimeData.device_status, runtimeData.status, nestedPayload.status)
+  const runtimeError = isRecord(runtimePayload.error) ? runtimePayload.error : {}
+  const message = firstString(input.payload.message, runtimeError.message, runtimePayload.message, runtimeData.message, nestedPayload.message)
   const parsedAt = Date.parse(seenAt)
   return {
-    id: `device.runtime:${deviceId}:${kind}:${seenAt}`,
+    id: `device.runtime:${deviceId}:${stringField(runtimePayload.id) ?? `${kind}:${seenAt}`}`,
     type,
     operatorId,
     deviceId,

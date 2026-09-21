@@ -1,5 +1,7 @@
 # Isolated MQTT load rehearsal
 
+> Simulation runtime retired: device simulator services, manual payment/refund simulation endpoints and demo CLIs have been removed. The descriptions below of those paths are historical. Go dummy automatic payment remains supported; test-only fixtures and historical records are retained.
+
 Run from the repository with Node and installed dependencies:
 
 ```

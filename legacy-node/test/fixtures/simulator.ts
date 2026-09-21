@@ -4,9 +4,7 @@ import { connect } from 'mqtt';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { root } from './paths.js';
+import { dirname } from 'node:path';
 
 type Mode = 'success' | 'failure' | 'timeout' | 'duplicate';
 interface SimulatorOptions {
@@ -110,19 +108,4 @@ export async function startSimulator(options: SimulatorOptions) {
       closed = true; clearInterval(timer);clearInterval(transactions); await client.endAsync(true); cache.close();
     },
   };
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const scenario = process.env.FRAME_SIM_MODE ?? 'success';
-  if (!['success', 'failure', 'timeout', 'duplicate', 'offline', 'reconnect'].includes(scenario)) throw new Error('Invalid FRAME_SIM_MODE');
-  const simulator = await startSimulator({
-    url: process.env.FRAME_MQTT_URL ?? 'ws://127.0.0.1:3000/mqtt',
-    deviceId: process.env.FRAME_DEVICE_ID ?? '', workspaceId: process.env.FRAME_WORKSPACE_ID ?? '',
-    credential: process.env.FRAME_DEVICE_CREDENTIAL ?? '', stateFile: process.env.FRAME_SIM_STATE ?? join(root, 'data/simulator.sqlite'),
-    mode: scenario === 'offline' || scenario === 'reconnect' ? 'success' : scenario as Mode,
-  });
-  console.log(`Device simulator running (${scenario}); no physical hardware is controlled.`);
-  if (scenario === 'offline') setTimeout(() => void simulator.close(), 2000);
-  if (scenario === 'reconnect') setTimeout(() => simulator.disconnect(), 2000);
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void simulator.close());
 }

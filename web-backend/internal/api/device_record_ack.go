@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -17,14 +18,6 @@ import (
 )
 
 type deviceRecordPayload map[string]interface{}
-
-type deviceRecordAck struct {
-	Schema         string `json:"schema"`
-	Kind           string `json:"kind"`
-	EventID        string `json:"event_id"`
-	Status         string `json:"status"`
-	ServerRecordID string `json:"server_record_id,omitempty"`
-}
 
 var publishDeviceRecordACK = func(topic string, payload interface{}) error {
 	if messaging.GlobalMQTT == nil {
@@ -52,13 +45,7 @@ func publishProcessedDeviceRecordACK(record *models.DeviceRecord, shouldAck bool
 	if ackTopic == "" {
 		return errors.New("device record ACK topic was not resolved from its region/group/device path")
 	}
-	return publishDeviceRecordACK(ackTopic, deviceRecordAck{
-		Schema:         "picimpact.record.v1",
-		Kind:           "record.ack",
-		EventID:        record.EventID,
-		Status:         models.DeviceRecordStatusAccepted,
-		ServerRecordID: record.ID,
-	})
+	return publishDeviceRecordACK(ackTopic, mqttprotocol.Envelope{Version: 3, Kind: "ack", ID: "ack:" + record.ID, ReplyTo: record.EventID, Time: record.CreatedAt.Unix(), Data: map[string]interface{}{"server_record_id": record.ID}})
 }
 
 func processDeviceRecordMessage(topic string, payload []byte) (*models.DeviceRecord, bool, error) {
@@ -74,31 +61,24 @@ func processDeviceRecordMessage(topic string, payload []byte) (*models.DeviceRec
 		return nil, false, nil
 	}
 
-	body, err := decodeDeviceRecordPayload(payload)
-	if err != nil {
-		return nil, false, fmt.Errorf("invalid device record payload: %w", err)
-	}
-
-	eventIDValue, eventIDExists := body["event_id"]
-	eventID, eventIDIsString := eventIDValue.(string)
-	eventID = strings.TrimSpace(eventID)
-	if !eventIDExists || !eventIDIsString || eventID == "" {
-		return nil, false, errors.New("canonical device event event_id must be a non-empty string")
-	}
-	if deviceRecordString(body, "schema") != "picimpact.device.v2" ||
-		deviceRecordString(body, "kind") != "event" ||
-		deviceRecordString(body, "event_type") == "" {
-		return nil, false, errors.New("canonical device event envelope is required")
-	}
-	if err := validateDeviceRecordIdentity(parsedTopic, body); err != nil {
-		return nil, false, err
-	}
-
-	ackRequired, err := deviceRecordBool(body, "ack_required")
+	wire, err := mqttprotocol.Decode(payload)
 	if err != nil {
 		return nil, false, err
 	}
-	ackRequired = ackRequired || deviceEventRequiresACK(deviceRecordString(body, "event_type"))
+	if wire.Kind == "ack" {
+		return nil, false, errors.New("unexpected device ACK")
+	}
+	if wire.Kind == "command" && wire.ExpiresAt <= time.Now().Unix() {
+		return nil, false, errors.New("device command expired")
+	}
+	body := runtimeRecordView(wire)
+	eventID := wire.ID
+	if subject, ok := wire.Data["subject"].(map[string]interface{}); ok {
+		if station, ok := subject["station_id"].(string); ok && station != "" && station != parsedTopic.DeviceName {
+			return nil, false, errors.New("device subject mismatch")
+		}
+	}
+	ackRequired := wire.Kind != "telemetry"
 	ackTopic := ""
 	if ackRequired {
 		ackTopic = deviceRecordAckTopic(parsedTopic, body)
@@ -155,55 +135,6 @@ func processDeviceRecordMessage(topic string, payload []byte) (*models.DeviceRec
 	return &existing, ackRequired || existing.AckRequired, nil
 }
 
-func deviceEventRequiresACK(eventType string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(eventType))
-	for _, prefix := range []string{
-		"order.", "order_",
-		"payment.", "payment_",
-		"refund.", "refund_",
-		"print.", "print_",
-		"device.command.", "device_command_",
-	} {
-		if strings.HasPrefix(normalized, prefix) {
-			return true
-		}
-	}
-	for _, part := range strings.FieldsFunc(normalized, func(r rune) bool {
-		return r == '.' || r == '_' || r == '-' || r == '/'
-	}) {
-		switch part {
-		case "fault", "error", "failed", "offline", "rejected", "uncertain":
-			return true
-		}
-	}
-	return false
-}
-
-func decodeDeviceRecordPayload(payload []byte) (deviceRecordPayload, error) {
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-
-	var body deviceRecordPayload
-	if err := decoder.Decode(&body); err != nil {
-		return nil, err
-	}
-	if body == nil {
-		return nil, errors.New("payload must be a JSON object")
-	}
-	return body, nil
-}
-
-func validateDeviceRecordIdentity(topic mqttprotocol.DeviceTopic, body deviceRecordPayload) error {
-	subject, ok := body["subject"].(map[string]interface{})
-	if !ok {
-		return nil
-	}
-	if stationID := deviceRecordString(subject, "station_id"); stationID != "" && stationID != topic.DeviceName {
-		return fmt.Errorf("device record device mismatch: topic=%s payload=%s", topic.DeviceName, stationID)
-	}
-	return nil
-}
-
 func deviceRecordAckTopic(topic mqttprotocol.DeviceTopic, _ deviceRecordPayload) string {
 	if topic.Suffix == mqttprotocol.SuffixCameraEvent {
 		return mqttprotocol.DeviceCameraCommandTopic(topic.GroupID, topic.DeviceName)
@@ -221,16 +152,4 @@ func deviceRecordString(values map[string]interface{}, key string) string {
 		return ""
 	}
 	return strings.TrimSpace(typed)
-}
-
-func deviceRecordBool(values map[string]interface{}, key string) (bool, error) {
-	value, exists := values[key]
-	if !exists || value == nil {
-		return false, nil
-	}
-	typed, ok := value.(bool)
-	if !ok {
-		return false, fmt.Errorf("canonical device event %s must be a boolean", key)
-	}
-	return typed, nil
 }

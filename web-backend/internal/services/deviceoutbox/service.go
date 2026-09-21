@@ -12,17 +12,19 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/metrics"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
 const (
-	DefaultMaxPendingCommands = 10000
-	DefaultFlushBatchSize     = 100
-	DefaultTTL                = 10 * time.Minute
-	DefaultFlushTimeout       = 10 * time.Second
-	DefaultFlushInterval      = time.Second
-	CommandExpiredError       = "device command expired before application result"
+	DefaultMaxPendingCommands       = 10000
+	DefaultFlushBatchSize           = 100
+	DefaultTTL                      = 10 * time.Minute
+	DefaultFlushTimeout             = 10 * time.Second
+	DefaultFlushInterval            = time.Second
+	DefaultApplicationRetryInterval = 30 * time.Second
+	CommandExpiredError             = "device command expired before application result"
 )
 
 type PublishFunc func(ctx context.Context, topic string, payload []byte) error
@@ -34,10 +36,11 @@ type retryableNetworkError interface {
 }
 
 type Options struct {
-	MaxPendingCommands int
-	TTL                time.Duration
-	OnSent             SentObserver
-	OnFailed           FailedObserver
+	ApplicationRetryInterval time.Duration
+	MaxPendingCommands       int
+	TTL                      time.Duration
+	OnSent                   SentObserver
+	OnFailed                 FailedObserver
 }
 
 type Message struct {
@@ -83,6 +86,9 @@ func New(db *gorm.DB, publish PublishFunc, options Options) (*Service, error) {
 	}
 	if options.MaxPendingCommands <= 0 {
 		options.MaxPendingCommands = DefaultMaxPendingCommands
+	}
+	if options.ApplicationRetryInterval <= 0 {
+		options.ApplicationRetryInterval = DefaultApplicationRetryInterval
 	}
 	if options.TTL <= 0 {
 		options.TTL = DefaultTTL
@@ -301,6 +307,20 @@ func (s *Service) FlushPending(ctx context.Context, limit int) error {
 		return err
 	}
 	flushErr := s.finalizePublishedCommands(ctx, cutoff, limit)
+	var retryIDs []string
+	if err := s.db.WithContext(ctx).Model(&models.DeviceCommandOutbox{}).
+		Where("status = ? AND kind IN ? AND sent_at <= ? AND expires_at > ?",
+			models.DeviceCommandOutboxSent, []string{"print"}, cutoff.Add(-s.options.ApplicationRetryInterval), cutoff).
+		Order("sent_at ASC").Limit(limit).Pluck("id", &retryIDs).Error; err != nil {
+		return errors.Join(flushErr, fmt.Errorf("load unconfirmed print commands: %w", err))
+	}
+	if len(retryIDs) != 0 {
+		if err := s.db.WithContext(ctx).Model(&models.DeviceCommandOutbox{}).
+			Where("id IN ? AND status = ?", retryIDs, models.DeviceCommandOutboxSent).
+			Updates(map[string]interface{}{"status": models.DeviceCommandOutboxPending, "sent_at": nil}).Error; err != nil {
+			return errors.Join(flushErr, fmt.Errorf("schedule unconfirmed print commands: %w", err))
+		}
+	}
 
 	var records []models.DeviceCommandOutbox
 	if err := s.db.WithContext(ctx).
@@ -318,7 +338,7 @@ func (s *Service) FlushPending(ctx context.Context, limit int) error {
 			}
 			continue
 		}
-		payload, err := payloadWithExpiry(record.PayloadJSON, record.ExpiresAt)
+		payload, err := mqttprotocol.EncodeOutbound(record.PayloadJSON, record.CreatedAt, record.ExpiresAt)
 		if err == nil {
 			err = s.publish(ctx, record.Topic, payload)
 		}
@@ -468,26 +488,6 @@ func isRetryableNetworkError(err error) bool {
 	return errors.As(err, &classified) && classified.RetryableNetwork()
 }
 
-func payloadWithExpiry(payloadJSON []byte, expiresAt time.Time) ([]byte, error) {
-	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal(payloadJSON, &envelope); err != nil {
-		return nil, fmt.Errorf("decode device command envelope: %w", err)
-	}
-	if envelope == nil {
-		return nil, errors.New("device command envelope must be a JSON object")
-	}
-	expiryJSON, err := json.Marshal(expiresAt.Unix())
-	if err != nil {
-		return nil, fmt.Errorf("encode device command expiry: %w", err)
-	}
-	envelope["expires_at"] = expiryJSON
-	encoded, err := json.Marshal(envelope)
-	if err != nil {
-		return nil, fmt.Errorf("encode device command envelope: %w", err)
-	}
-	return encoded, nil
-}
-
 func (s *Service) MarkApplied(messageID, resultMessageID string) error {
 	return s.markApplied(s.db, messageID, resultMessageID)
 }
@@ -503,7 +503,7 @@ func (s *Service) recordResult(db *gorm.DB, messageID, resultMessageID, status s
 	if messageID == "" || resultMessageID == "" {
 		return errors.New("message_id and result_message_id are required")
 	}
-	if status != models.DeviceCommandOutboxApplied && status != models.DeviceCommandOutboxFailed {
+	if status != models.DeviceCommandOutboxApplied && status != models.DeviceCommandOutboxFailed && status != models.DeviceCommandOutboxUncertain {
 		return fmt.Errorf("unsupported device command terminal status %q", status)
 	}
 	if len(resultJSON) == 0 || !json.Valid(resultJSON) {
@@ -514,7 +514,7 @@ func (s *Service) recordResult(db *gorm.DB, messageID, resultMessageID, status s
 	if err := db.First(&record, "message_id = ?", messageID).Error; err != nil {
 		return fmt.Errorf("load device command for result: %w", err)
 	}
-	if record.Status == models.DeviceCommandOutboxApplied || record.Status == models.DeviceCommandOutboxFailed {
+	if record.Status == models.DeviceCommandOutboxApplied || record.Status == models.DeviceCommandOutboxFailed || record.Status == models.DeviceCommandOutboxUncertain {
 		if sameTerminalResult(record, resultMessageID, status, resultJSON, lastError) {
 			return nil
 		}

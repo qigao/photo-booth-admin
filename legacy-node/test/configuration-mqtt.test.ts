@@ -1,5 +1,4 @@
-import { SimulationService } from '../src/devices/simulation.js';
-import { startSimulator } from '../src/simulator.js';
+import { startSimulator } from './fixtures/simulator.js';
 import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -62,21 +61,4 @@ test('simulator MQTT applies rollback and never revives an expired offline deplo
   sim=await startSimulator(options);await eventually(()=>store.devices.get(ws.id,device.id)!.connectionState==='online');
   assert.equal(state(offline.deployments[0].id).status,'expired');assert.equal(store.devices.get(ws.id,device.id)!.configVersion,first.version.id);
  }finally{await sim.close();await runtime.close();await new Promise<void>(r=>server.close(()=>r()));store.close();rmSync(dir,{recursive:true,force:true});}
-});
-
-
-test('UI ephemeral simulation can apply configuration and restart with explicit observed-version retry',async()=>{
- const store=new PlatformStore(':memory:'),ws=store.createWorkspace('UI simulator'),actor=store.createUser({email:'ui-config@test.com',passwordHash:'test',workspaceId:ws.id,role:'admin'});
- const location=store.devices.addLocation(actor,{name:'Shop'}),device=store.devices.register(actor,{name:'UI simulator',serial:'UI-CONFIG',model:'Mini',locationId:location.id});
- const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');const simulation=new SimulationService(store,()=>`ws://127.0.0.1:${(server.address() as AddressInfo).port}/mqtt`);const runtime=await attachRuntime(server,store,{tickMs:20,simulation});
- const publish=()=>{const draft=store.configuration.saveDraft(actor,{locationId:null,source:'simulation',config,reason:'UI simulation'});return store.configuration.publish(actor,draft.id,draft.revision,store.configuration.preview(actor,draft.id).expectedVersionId);};
- const state=(id:string)=>store.configuration.report(actor,null,'simulation').deployments.find(d=>d.id===id)!;
- try{
-  await simulation.start(actor,device.id,'success');await eventually(()=>store.devices.get(ws.id,device.id)!.configCapabilities.length===2);
-  assert.equal(store.devices.get(ws.id,device.id)!.credentialStatus,'not-issued');
-  const first=publish();await eventually(()=>state(first.deployments[0].id).status==='applied');
-  await simulation.stop(actor,device.id);await simulation.start(actor,device.id,'success');await eventually(()=>store.devices.get(ws.id,device.id)!.configVersion==='1'&&store.devices.get(ws.id,device.id)!.connectionState==='online');
-  const retry=store.configuration.retry(actor,first.deployments[0].id);await eventually(()=>state(retry.id).status==='applied');assert.equal(retry.expectedVersionId,'1');
-  await simulation.stop(actor,device.id);const next=publish();assert.equal(store.configuration.command(device,'simulation',next.deployments[0].id),null);
- }finally{await runtime.close();await new Promise<void>(r=>server.close(()=>r()));store.close();}
 });

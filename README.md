@@ -139,15 +139,15 @@ Locations and Overview share Leaflet maps and fleet status cards. Overview is re
 
 Left-click the location map for contextual address/device actions. The editor opens on demand; save/delete updates the map in place. Empty locations can be deleted after their devices are moved or deleted. Deleting a device revokes its credential and preserves diagnostic/audit history.
 
-Analytics: open `/analytics` for ECharts revenue/device/reliability comparisons. Generate the explicitly simulated 45-day dataset with `npm run analytics:demo -- <admin-email>`. [Data contract and calculation boundaries](docs/analytics.md).
+Analytics: open `/analytics` for ECharts revenue/device/reliability comparisons. [Data contract and calculation boundaries](docs/analytics.md).
 
 ## Machine orders and photos
 
-Bookings now displays MQTT machine orders; Order photos replaces the illustrative Booth models page. See [order protocol, RustFS configuration and simulation](docs/orders.md). Legacy bookings remain stored but are not shown as orders.
+Bookings now displays MQTT machine orders; Order photos replaces the illustrative Booth models page. See [order protocol and RustFS configuration](docs/orders.md). Legacy bookings remain stored but are not shown as orders.
 
 See [deployment acceptance](docs/deployment.md) for canonical HTTPS origin configuration, proxy limitations and the remaining external verification gates.
 
-Use the [isolated MQTT load rehearsal](docs/pilot-load.md) to generate parameterized simulation and recovery evidence (`npm run pilot:load -- ...`).
+MQTT load/recovery fixtures are test-only. Run `npm run pilot:acceptance` for isolated regression coverage.
 
 Run the [integrated dealer pilot suite](docs/pilot-acceptance.md) with `npm run pilot:acceptance` for isolated role, refund, reconciliation and recovery evidence.
 

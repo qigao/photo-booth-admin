@@ -1,4 +1,3 @@
-import type { SimulationService } from './devices/simulation.js';
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
 import { currentUser } from './auth.js';
@@ -10,7 +9,7 @@ import type { WorkflowSummary } from './order-workflows.js';
 import {workflowActionEligibility, refundSafetyBlock} from './order-action-eligibility.js';
 import {orderNextStep} from './order-next-step.js';
 
-function responsibilityLocals(store: PlatformStore, actor: User, selected: WorkflowSummary | null, simulation?: SimulationService) {
+function responsibilityLocals(store: PlatformStore, actor: User, selected: WorkflowSummary | null) {
   if (!selected) return { responsibility: null, responsibilityCandidates: [], assignmentDraft: null, actorLabels: {}, commands: [], actionEligibility: {}, nextStep: null };
   const id = selected.orderId, responsibility = store.orderResponsibility.view(actor, id);
   const commands = store.telemetry.commands(actor.workspaceId, selected.deviceId).filter(command=>command.orderId===id);
@@ -22,7 +21,7 @@ function responsibilityLocals(store: PlatformStore, actor: User, selected: Workf
     ...(selected.print?.attempts.map(attempt=>attempt.actorId)??[]),
     ...responsibility.history.flatMap(event=>[event.actorId,event.assigneeId,event.previousAssigneeId]),
   ].filter((id):id is string=>typeof id==='string');
-  const actionEligibility=workflowActionEligibility(store,actor,selected,simulation?.status(selected.deviceId).running===true);
+  const actionEligibility=workflowActionEligibility(store,actor,selected,false);
   const refundBlockedReason=refundSafetyBlock(store,actor,id);
   const nextStep=orderNextStep({summary:selected,actorId:actor.id,actions:actionEligibility,refundBlockedReason});
   return { actionEligibility, nextStep, responsibility, responsibilityCandidates: store.can(actor, 'order.manage', selected.locationId) ? store.orderResponsibility.candidates(actor, id) : [], assignmentDraft: null,
@@ -46,7 +45,7 @@ function queueQuery(query: Record<string, unknown>): string {
   return value ? `?${value}` : '';
 }
 
-export function installWorkflowRoutes(app: Express, store: PlatformStore, simulation?: SimulationService): void {
+export function installWorkflowRoutes(app: Express, store: PlatformStore): void {
   app.get(['/orders/operations', '/orders/operations/:orderId'], requirePermission(store, 'order.read'), (req, res, next) => {
     try {
       const actor = currentUser(res), scope = store.scope(actor, 'order.read');
@@ -55,7 +54,7 @@ export function installWorkflowRoutes(app: Express, store: PlatformStore, simula
       const selected = id ? store.workflows.summary(actor.workspaceId, id) : null;
       const filters = queueFilters(req.query);
       const result = store.workflows.list(actor.workspaceId, filters, scope);
-      res.render('orders/operations', { ...responsibilityLocals(store, actor, selected, simulation), result, selected, selectors: store.workflows.selectors(actor.workspaceId, scope), filters: req.query, filterQuery: queueQuery(req.query), requestKey: randomUUID(), error: null, device: selected ? store.devices.get(actor.workspaceId, selected.deviceId) : null });
+      res.render('orders/operations', { ...responsibilityLocals(store, actor, selected), result, selected, selectors: store.workflows.selectors(actor.workspaceId, scope), filters: req.query, filterQuery: queueQuery(req.query), requestKey: randomUUID(), error: null, device: selected ? store.devices.get(actor.workspaceId, selected.deviceId) : null });
     } catch (error) {
       if (error instanceof RegistryError) res.status(error.status).send(error.message);
       else next(error);
@@ -68,7 +67,7 @@ export function installWorkflowRoutes(app: Express, store: PlatformStore, simula
       store.orders.get(actor.workspaceId, id, store.scope(actor, 'order.read'));
       const summary = store.workflows.summary(actor.workspaceId, id);
       const refundId = typeof req.body.refundId === 'string' ? req.body.refundId : '';
-      if (['approve', 'reject', 'simulate-refund', 'compensate'].includes(String(req.params.action)) && !summary.refunds.some(refund => refund.id === refundId)) throw new RegistryError(404, 'Refund not found');
+      if (['approve', 'reject', 'compensate'].includes(String(req.params.action)) && !summary.refunds.some(refund => refund.id === refundId)) throw new RegistryError(404, 'Refund not found');
       switch (req.params.action) {
         case 'assign':
           store.orderResponsibility.assign(actor, id, {
@@ -81,17 +80,13 @@ export function installWorkflowRoutes(app: Express, store: PlatformStore, simula
         case 'print-remaining':
           store.printJobs.retry(actor,id,req.body.requestKey,req.body.reason);break;
         case 'retry-upload': case 'reprint':
-          store.telemetry.fulfillmentCommand(actor, id, req.params.action, req.body.requestKey, req.body.reason, Date.now(), simulation?.status(summary.deviceId).running === true); break;
+          store.telemetry.fulfillmentCommand(actor, id, req.params.action, req.body.requestKey, req.body.reason); break;
         case 'request-refund':
           store.workflows.requestRefund(actor, id, { requestKey: req.body.requestKey, amountMinor: Number(req.body.amountMinor), reason: req.body.reason }); break;
         case 'request-early-refund':
           store.workflows.requestRefund(actor, id, { requestKey: req.body.requestKey, amountMinor: Number(req.body.amountMinor), reason: req.body.reason, early: true }); break;
         case 'approve': case 'reject':
           store.workflows.approveRefund(actor, refundId, req.params.action === 'approve', req.body.reason, { acceptEarly: req.body.acceptEarly === 'yes' }); break;
-        case 'simulate-payment':
-          store.workflows.simulatePayment(actor, id, { requestKey: req.body.requestKey }); break;
-        case 'simulate-refund':
-          store.workflows.processSimulatedRefund(actor, refundId, req.body.result); break;
         case 'compensate':
           store.printJobs.createCompensation(actor, id, refundId, req.body.requestKey, req.body.reason); break;
         default: throw new RegistryError(404, 'Operation not found');
@@ -113,7 +108,7 @@ export function installWorkflowRoutes(app: Express, store: PlatformStore, simula
             result = store.workflows.list(actor.workspaceId, queueFilters(filters), scope);
           }
           res.status(error.status).render('orders/operations', {
-            ...responsibilityLocals(store, actor, selected, simulation),
+            ...responsibilityLocals(store, actor, selected),
             assignmentDraft: req.params.action === 'assign' ? {
               assigneeId: typeof req.body.assigneeId === 'string' ? req.body.assigneeId.slice(0,200) : '',
               reason: typeof req.body.reason === 'string' ? req.body.reason.slice(0,500) : '',

@@ -248,6 +248,18 @@ func TestCustomerClaimListsAlbumAndSignsOnlyAssociatedPhotos(t *testing.T) {
 	r.ServeHTTP(photoResponse, photoRequest)
 	require.Equal(t, http.StatusOK, photoResponse.Code)
 	require.Contains(t, photoResponse.Body.String(), "https://cdn.example.test/images/customer.jpg")
+	require.NoError(t, db.Model(&image).Updates(map[string]any{"storage_key": "", "thumbnail_storage_key": "images/thumbnail.jpg"}).Error)
+	thumbnailResponse := httptest.NewRecorder()
+	thumbnailRequest := httptest.NewRequest(http.MethodGet, "/api/customer/albums/"+order.ID+"/photos/0?variant=thumbnail", nil)
+	thumbnailRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(thumbnailResponse, thumbnailRequest)
+	require.Equal(t, http.StatusOK, thumbnailResponse.Code)
+	require.Contains(t, thumbnailResponse.Body.String(), "https://cdn.example.test/images/thumbnail.jpg")
+	originalResponse := httptest.NewRecorder()
+	originalRequest := httptest.NewRequest(http.MethodGet, "/api/customer/albums/"+order.ID+"/photos/0?variant=pic", nil)
+	originalRequest.Header.Set("Authorization", "Bearer "+session.Token)
+	r.ServeHTTP(originalResponse, originalRequest)
+	require.Equal(t, http.StatusNotFound, originalResponse.Code)
 }
 
 func TestCustomerPaymentProcessorPublishesReferencePaymentUpdate(t *testing.T) {
@@ -256,6 +268,7 @@ func TestCustomerPaymentProcessorPublishesReferencePaymentUpdate(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
 		&models.Tenant{}, &models.User{}, &models.Station{}, &models.MQTTPrincipal{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentLog{}, &models.CustomerAccount{}, &models.CustomerPlatformIdentity{}, &models.CustomerSession{}, &models.CustomerAlbum{}, &models.CustomerPaymentRequest{}, &models.DeviceCommandOutbox{},
+		&models.PrintOrderItem{},
 	))
 	originalDB := database.DB
 	database.DB = db

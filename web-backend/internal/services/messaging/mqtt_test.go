@@ -2,7 +2,6 @@ package messaging
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -161,23 +160,6 @@ func TestPublishContextClassifiesDisconnectedClientAsNetworkFailure(t *testing.T
 	require.True(t, err.(interface{ RetryableNetwork() bool }).RetryableNetwork())
 }
 
-func TestWithDefaultMessageExpiryAddsTenMinuteAbsoluteTTL(t *testing.T) {
-	data, err := withDefaultMessageExpiry([]byte(`{"kind":"record.ack"}`), time.Unix(1_000, 0))
-	require.NoError(t, err)
-	var payload map[string]interface{}
-	require.NoError(t, json.Unmarshal(data, &payload))
-	require.Equal(t, float64(1_600), payload["expires_at"])
-}
-
-func TestWithDefaultMessageExpiryPreservesOutboxExpiry(t *testing.T) {
-	data, err := withDefaultMessageExpiry(
-		[]byte(`{"kind":"command","expires_at":1200}`), time.Unix(1_000, 0))
-	require.NoError(t, err)
-	var payload map[string]interface{}
-	require.NoError(t, json.Unmarshal(data, &payload))
-	require.Equal(t, float64(1_200), payload["expires_at"])
-}
-
 func TestValidateInboundMessageExpiryRejectsExpiredAndMalformedMessages(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	require.ErrorContains(t, validateInboundMessageExpiry([]byte(`{"expires_at":999}`), now), "expired")
@@ -238,7 +220,7 @@ func TestPublishContextPropagatesContextToTraceDatabase(t *testing.T) {
 
 	require.NoError(t, service.PublishContext(ctx,
 		mqttprotocol.DeviceCameraCommandTopic("great-wall", "device-a"),
-		map[string]string{"kind": "command"},
+		mqttprotocol.Envelope{Version: 3, ID: "ack-1", Kind: "ack", ReplyTo: "event-1", Time: 1780000000, Data: map[string]interface{}{}},
 	))
 	require.Equal(t, traceContextValue, observed)
 }

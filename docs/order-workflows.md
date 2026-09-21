@@ -1,5 +1,7 @@
 # 订单异常与退款流程（#41）
 
+> Simulation runtime retired: device simulator services, manual payment/refund simulation endpoints and demo CLIs have been removed. The descriptions below of those paths are historical. Go dummy automatic payment remains supported; test-only fixtures and historical records are retained.
+
 > **Legacy rollback runtime only.** The MQTT examples in this historical
 > document use the old Node topic shape. New clients and devices must use the
 > canonical Go contract in

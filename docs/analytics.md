@@ -4,7 +4,7 @@ Open **Analytics** in the shared sidebar. ECharts is pinned to 6.1.0 and served 
 
 ## Simulated data
 
-Run `npm run analytics:demo -- admin@example.com` with an existing administrator email. This creates an explicitly synthetic venue and three demo devices, then adds 45 days of varied CNY payments, partial refunds, online spans and fault spans. Repeating it does not duplicate payments or refunds. Synthetic history is generated directly and clearly marked; it is not presented as real MQTT traffic or hardware observations. Demo coverage is workspace-scoped. Demo devices never enter device-reported analysis, even if later provisioned.
+The demo-data generator has been removed. Existing synthetic history remains labeled and queryable; new analytics use device-reported data.
 
 The default source is Simulation, matching the requested demonstration. The existing backend MQTT simulator uses temporary simulation identities; the legacy CLI uses reserved `sim-*` firmware and is conservatively classified as simulated. A non-sim heartbeat clears the legacy marker, but cannot override a managed simulation identity or demo-device classification. Source labels do not replace payment-provider verification.
 

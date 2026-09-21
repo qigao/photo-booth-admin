@@ -131,3 +131,13 @@ test('keeps client-side realtime parsing errors in the bounded exception stream'
   assert.equal(state.messages.length, 1)
   assert.equal(state.messages[0]?.type, 'client.error')
 })
+
+test('v3 command outcomes retain uncertainty and stable identity in realtime', () => {
+ const input = { type: 'device.runtime', payload: { tenant_id: 'tenant-a', device_id: 'station-a', kind: 'trident/event', seen_at: '2026-09-21T00:00:00Z', payload: {version: 3, id: 'result-1', kind: 'result', name: 'print.submit', reply_to: 'command-1', time: 1789950000, data: {status: 'uncertain'}, error: {code: 'uncertain', message: '请核对打印队列'}}}}
+ const event = normalizeRealtimeEvent(input)
+ assert.ok(event)
+ assert.equal(event.eventType, 'print.submit')
+ assert.equal(event.status, 'uncertain')
+ assert.equal(event.message, '请核对打印队列')
+ assert.equal(normalizeRealtimeEvent({...input, payload: {...input.payload, seen_at: '2026-09-21T00:01:00Z'}})?.id, event.id)
+})

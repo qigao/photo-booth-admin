@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { runPilotLoad } from '../src/pilot-load.js';
+import { runPilotLoad } from './fixtures/pilot-load.js';
 
 test('isolated MQTT rehearsal persists exact simulated orders after reconnect/replay and verified restore', {timeout:30000}, async () => {
   const root=await mkdtemp(join(tmpdir(),'frame-pilot-'));
@@ -49,7 +49,7 @@ test('pilot CLI requires explicit workload and writes a simulation report only o
   const root=await mkdtemp(join(tmpdir(),'frame-pilot-cli-'));
   try {
     const directory=join(root,'run');
-    const args=['--import','tsx','legacy-node/src/pilot-load-cli.ts'];
+    const args=['--import','tsx','legacy-node/test/fixtures/pilot-load-cli.ts'];
     const invalid=spawnSync(process.execPath,[...args,directory,'4','8'],{encoding:'utf8',timeout:10000});
     assert.equal(invalid.status,1);
     await assert.rejects(readFile(join(directory,'report.json')));
@@ -65,7 +65,7 @@ test('shutdown persistence failure releases runtime and never publishes a succes
   const root=await mkdtemp(join(tmpdir(),'frame-pilot-shutdown-'));
   try {
     const script=`
-      import {runPilotLoad} from './legacy-node/src/pilot-load.ts';
+      import {runPilotLoad} from './legacy-node/test/fixtures/pilot-load.ts';
       import {OperationsStore} from './legacy-node/src/operations.ts';
       import {existsSync} from 'node:fs';
       import {join} from 'node:path';

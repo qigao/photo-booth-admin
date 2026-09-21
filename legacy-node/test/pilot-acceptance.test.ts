@@ -130,8 +130,10 @@ test('two-dealer pilot covers direct accounts, every role, MQTT replay, separate
       assert.equal(exceptions.status,200);const exceptionsHtml=await exceptions.text();
       assert.ok(exceptionsHtml.includes(selected.orderId));assert.ok(!exceptionsHtml.includes(records[0][1].orderId));assert.ok(!exceptionsHtml.includes(records[1][0].orderId));
       assert.equal((await request(owner.session,orderPath+'/simulate-payment',{requestKey:'pilot-payment',_csrf:'invalid'})).status,403);
-      assert.equal((await request(manager.session,orderPath+'/simulate-payment',{requestKey:'pilot-payment'})).status,303);
-      assert.equal((await request(manager.session,orderPath+'/simulate-payment',{requestKey:'pilot-payment'})).status,303);
+      assert.equal((await request(manager.session,orderPath+'/simulate-payment',{requestKey:'pilot-payment'})).status,404);
+      store.workflows.simulatePayment(manager.user,selected.orderId,{requestKey:'pilot-payment'});
+      assert.equal((await request(manager.session,orderPath+'/simulate-payment',{requestKey:'pilot-payment'})).status,404);
+      store.workflows.simulatePayment(manager.user,selected.orderId,{requestKey:'pilot-payment'});
       assert.equal((await request(owner.session,orderPath+'/request-refund',{requestKey:'pilot-refund',amountMinor:'1000',reason:'Pilot missing print'})).status,303);
       refundId=store.workflows.summary(owner.user.workspaceId,selected.orderId).refunds[0].id;
       assert.equal((await request(owner.session,orderPath+'/approve',{refundId,reason:'Self approval'})).status,409);
@@ -140,7 +142,8 @@ test('two-dealer pilot covers direct accounts, every role, MQTT replay, separate
       assert.equal((await request(owner.session,`/members/${approver.user.id}`,{operation:'add-grant',role:'finance',scope:'locations',locationId:shops[0][0].id})).status,303);
       assert.equal((await request(approver.session,`/orders/operations/${records[0][1].orderId}`)).status,404);
       assert.equal((await request(approver.session,orderPath+'/approve',{refundId,reason:'Independent pilot review'})).status,303);
-      assert.equal((await request(manager.session,orderPath+'/simulate-refund',{refundId,result:'success'})).status,303);
+      assert.equal((await request(manager.session,orderPath+'/simulate-refund',{refundId,result:'success'})).status,404);
+      store.workflows.processSimulatedRefund(manager.user,refundId,'success');
       const summary=store.workflows.summary(owner.user.workspaceId,selected.orderId);
       assert.equal(summary.confirmedAmountMinor,2500);assert.equal(summary.refunds[0].status,'succeeded');assert.equal(summary.refunds.length,1);
       assert.deepEqual(reconcile().rows.map(row=>row.type),['missing_rule']);

@@ -20,7 +20,7 @@ The browser must not retrieve MQTT passwords for status. It reads the backend's 
 
 1. Start the app with `npm start` and sign in as an administrator.
 2. Create a location and register a device. Issue its credential and copy the device ID, workspace ID and one-time secret.
-3. In another terminal set environment variables `FRAME_DEVICE_ID`, `FRAME_WORKSPACE_ID`, and `FRAME_DEVICE_CREDENTIAL` to those values. Set `FRAME_MQTT_URL` to `ws://127.0.0.1:3000/mqtt`, then run `npm run device:simulate`.
+3. Configure the physical device with the provisioned device ID, workspace ID and credential. Runtime simulator commands have been removed; automated MQTT peers are test-only fixtures.
 
 The simulator receives credentials through environment variables. Its diagnostic receipt cache is `data/simulator.sqlite` (override `FRAME_SIM_STATE`); it stores command IDs/results, never credentials. Do not put credentials in source or URLs.
 

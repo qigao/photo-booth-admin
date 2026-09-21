@@ -23,6 +23,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/messageretention"
 	"github.com/besscroft/picimpact/backend/internal/services/messaging"
 	"github.com/besscroft/picimpact/backend/internal/services/metrics"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/besscroft/picimpact/backend/internal/services/payment"
 	"github.com/besscroft/picimpact/backend/internal/services/storage"
@@ -58,7 +59,22 @@ func initializeApplicationData(appDSN string) error {
 	return nil
 }
 
-func initializeLocalStorage() storage.Storage {
+func initializeStorage() storage.Storage {
+	if strings.TrimSpace(os.Getenv("STORAGE_DRIVER")) == "s3" {
+		storageSvc, err := storage.NewS3Storage(storage.S3Config{
+			Endpoint: os.Getenv("S3_ENDPOINT"), Region: mqttprotocol.DomainID(),
+			AccessKey: os.Getenv("S3_ACCESS_KEY"), SecretKey: os.Getenv("S3_SECRET_KEY"),
+			Bucket: os.Getenv("S3_BUCKET"), Timeout: 30 * time.Second,
+			GetTTL: storage.PresignedGetTTL(), PutTTL: storage.PresignedPutTTL(),
+		})
+		if err != nil {
+			log.Fatal("Failed to initialize S3 storage: ", err)
+		}
+		return storageSvc
+	}
+	if driver := strings.TrimSpace(os.Getenv("STORAGE_DRIVER")); driver != "" && driver != "local" {
+		log.Fatal("Unsupported STORAGE_DRIVER")
+	}
 	basePath := strings.TrimSpace(os.Getenv("CONTENT_PATH"))
 	if basePath == "" {
 		basePath = "./content"
@@ -399,7 +415,7 @@ func main() {
 		log.Fatal("Invalid message retention configuration: ", err)
 	}
 	go runMessageRetention(retentionOptions)
-	storageSvc := initializeLocalStorage()
+	storageSvc := initializeStorage()
 
 	// Initialize Image service
 	imageProcessor := image.NewProcessor()
@@ -890,8 +906,6 @@ func main() {
 			payments.HEAD("/webhook/paypal", paymentHandler.PaypalWebhookProbe)
 			payments.POST("/webhook/paypal", paymentHandler.PaypalWebhook)
 			payments.POST("/:id/paypal/capture", paymentHandler.CapturePaypalPayment)
-			payments.POST("/:id/simulate-success", api.AuthMiddleware(), api.RoleMiddleware("user", "admin", "printer_store"), paymentHandler.SimulatePaymentSuccess)
-			payments.GET("/:id/simulate", paymentHandler.SimulateDummyPayment)
 			payments.POST("/:id/close", api.AuthMiddleware(), api.RoleMiddleware("user", "admin"), paymentHandler.ClosePayment)
 			payments.POST("/:id/refund", api.AuthMiddleware(), api.RoleMiddleware("admin"), paymentHandler.RefundPayment)
 			payments.GET("/:id/refund-status", api.AuthMiddleware(), paymentHandler.CheckRefundStatus)

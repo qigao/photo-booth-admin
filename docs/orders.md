@@ -55,7 +55,7 @@ Implementation follows [AWS SDK presigning](https://docs.aws.amazon.com/AWSJavaS
 
 ## Simulation and verification
 
-With the local broker running, `npm run orders:simulate -- admin@example.com` provisions a dedicated demo machine and sends three repeatable order snapshots over MQTT, including late photo completion. Open `/bookings?source=simulation` or `/photos?source=simulation`. The command generates photo references; it does not grant upload permission or upload objects. Six labeled SVG demo objects were separately uploaded under those order-owned paths in the configured bucket for this integration check.
+The order simulation CLI has been removed. MQTT order and photo replay scenarios are covered by test-only fixtures. Existing historical simulation collections are preserved.
 
 Automated coverage includes MQTT ingestion, payment dedupe, conflicting/late photo snapshots, malformed keys, tenant isolation, modal navigation, photo-only CSV, pagination, persistence and path-style signing. Live checks confirmed signed download 200, unsigned photo access 403, scoped credential writes 403 and foreign-prefix reads 403. Browser visual/keyboard verification remains pending because no browser is connected.
 

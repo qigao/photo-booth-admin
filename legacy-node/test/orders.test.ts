@@ -104,13 +104,6 @@ test('RustFS signing uses configured HTTPS path-style endpoint and 60-second exp
  }finally{for(const [k,v] of Object.entries(old)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
 });
 
-test('order demo rejects remote plaintext MQTT before database or credential changes',async()=>{
- const directory=await mkdtemp(join(tmpdir(),'order-cli-'));const file=join(directory,'never-created.sqlite');
- try {
-  const result=spawnSync(process.execPath,['--import','tsx','legacy-node/src/order-demo.ts','admin@example.com'],{encoding:'utf8',env:{...process.env,FRAME_DATABASE:file,FRAME_MQTT_URL:'ws://example.com/mqtt'}});
-  assert.notEqual(result.status,0);assert.match(result.stderr,/Use WSS/);assert.equal(existsSync(file),false);
- }finally{await rm(directory,{recursive:true,force:true});}
-});
 
 test('gallery previews and deletion enforce roles, confirmation and durable replay-safe state',async()=>{
  const {store,actor,device,event,key}=setup();store.telemetry.ingest(device,{...event,photos:[key('1'),key('2')]});

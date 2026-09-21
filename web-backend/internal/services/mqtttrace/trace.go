@@ -94,6 +94,18 @@ func enrichTraceFromPayload(trace *models.DeviceTopicTrace, payload []byte) {
 		return
 	}
 
+	if body["version"] == float64(3) {
+		trace.Schema = "mqtt.v3"
+		trace.MessageKind = firstStringField(body, "name", "kind")
+		trace.CorrelationID = stringField(body, "trace_id")
+		trace.OperationID = stringField(body, "id")
+		if data, ok := body["data"].(map[string]interface{}); ok {
+			trace.PackageID = stringField(data, "package_id")
+			trace.OrderID = stringField(data, "order_id")
+			trace.JobID = stringField(data, "job_id")
+		}
+		return
+	}
 	trace.Schema = stringField(body, "schema")
 	trace.MessageKind = firstStringField(body, "type", "event_type", "kind")
 	trace.Source = stringField(body, "source")

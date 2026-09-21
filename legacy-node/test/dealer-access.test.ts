@@ -6,7 +6,6 @@ import { createApp } from '../src/app.js';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 import { attachRuntime } from '../src/devices/runtime.js';
-import { SimulationService } from '../src/devices/simulation.js';
 
 test('HTTP location grants restrict fleet, direct access, mutations and immediate revocation', async () => {
   const store = new PlatformStore(':memory:');
@@ -92,22 +91,6 @@ test('session workspace switching requires an active membership and does not reu
   }finally{store.close();}
 });
 
-test('revoking simulation permission stops the backend lease immediately', {timeout:6000}, async()=>{
-  const store=new PlatformStore(':memory:');const w=store.createWorkspace('Simulator dealer');
-  const owner=store.createUser({email:'sim-owner@test.com',passwordHash:'unused',workspaceId:w.id,role:'admin'});
-  const staff=store.createUser({email:'sim-staff@test.com',passwordHash:'unused',workspaceId:w.id,role:'viewer'});
-  const site=store.devices.addLocation(owner,{name:'Shop'});
-  const device=store.devices.register(owner,{name:'Sim booth',serial:'LEASE-REVOKE',model:'Mini',locationId:site.id});
-  store.memberships.setMember(owner,staff.id,'operations',[site.id]);
-  const server=createApp({store}).listen(0,'127.0.0.1');await once(server,'listening');
-  const simulation=new SimulationService(store,()=>`ws://127.0.0.1:${(server.address() as AddressInfo).port}/mqtt`);
-  const runtime=await attachRuntime(server,store,{simulation,tickMs:20});
-  try{
-    await simulation.start(staff,device.id,'success');assert.equal(simulation.status(device.id).running,true);
-    store.memberships.setMember(owner,staff.id,'viewer',[site.id]);
-    assert.equal(simulation.status(device.id).running,false,'permission change stops simulation without waiting for lease expiry');
-  }finally{await runtime.close();await new Promise<void>(resolve=>server.close(()=>resolve()));store.close();}
-});
 
 test('member administration requires owner permission and CSRF, and edits roles in a modal', async () => {
   const store=new PlatformStore(':memory:');

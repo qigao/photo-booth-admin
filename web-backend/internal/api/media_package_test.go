@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
@@ -556,76 +557,6 @@ func buildMediaPackagePreviewZip(t *testing.T) []byte {
 	return zipBuffer.Bytes()
 }
 
-func TestPublishMediaPackageCreatesDispatchAndPresignedDownloadURL(t *testing.T) {
-	r, handler, _, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/:id/publish", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.PublishMediaPackage)
-
-	assert.NoError(t, database.DB.Create(&models.Station{
-		ID:       "station-a",
-		Name:     "Station A",
-		TenantID: tenantID,
-	}).Error)
-	assert.NoError(t, database.DB.Create(&models.MediaPackage{
-		ID:              "pkg-a",
-		Name:            "Bundle A",
-		Version:         "v1",
-		Status:          "ready",
-		ZipStorageKey:   "beijing/great-wall/package/bundle-a.zip",
-		ZipURL:          "https://cdn.example.com/beijing/great-wall/package/bundle-a.zip",
-		ZipSize:         4096,
-		SHA256:          "deadbeef",
-		PreviewCount:    1,
-		CreatedByUserID: "admin-a",
-		TenantID:        tenantID,
-		Manifest:        []byte(`{"kind":"campaign","dispatch":{"target":"camera","service_name":"retro-camera","windows":{"start_commands":["start \"\" \"C:/Retro/Retro.exe\""]}}}`),
-		PreviewItems:    []byte(`[{"thumbnail_url":"https://cdn.example.com/thumb-a.jpg"}]`),
-	}).Error)
-
-	originalPublish := publishStationCommand
-	defer func() { publishStationCommand = originalPublish }()
-
-	var publishedTenantID, publishedNodeID string
-	var publishedPayload devicecommand.Envelope
-	publishStationCommand = func(targetTenantID, nodeID string, envelope devicecommand.Envelope) error {
-		publishedTenantID = targetTenantID
-		publishedNodeID = nodeID
-		publishedPayload = envelope
-		return nil
-	}
-
-	reqBody := bytes.NewBufferString(`{"station_ids":["station-a"]}`)
-	req, _ := http.NewRequest("POST", "/api/media-packages/pkg-a/publish", reqBody)
-	req.Header.Set("Content-Type", "application/json")
-	req.Host = "ops.example.com"
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, tenantID, publishedTenantID)
-	assert.Equal(t, "station-a", publishedNodeID)
-	assert.Equal(t, "package_sync", publishedPayload.Type)
-	payloadBody := publishedPayload.Payload
-	if assert.NotNil(t, payloadBody) {
-		assert.NotEmpty(t, publishedPayload.OperationID)
-		assert.Equal(t, "pkg-a", payloadBody["package_id"])
-		assert.Equal(t, "station-a", payloadBody["station_id"])
-		assert.Equal(t, "bundle-a.zip", payloadBody["file_name"])
-		assert.Equal(t, "camera", payloadBody["target"])
-		assert.Equal(t, "retro-camera", payloadBody["service_name"])
-		_, hasWindows := payloadBody["windows"]
-		assert.True(t, hasWindows)
-		downloadURL, _ := payloadBody["download_url"].(string)
-		assert.Equal(t, "http://mock.com/presigned-get/beijing/great-wall/package/bundle-a.zip", downloadURL)
-	}
-
-	var dispatch models.MediaPackageDispatch
-	assert.NoError(t, database.DB.First(&dispatch, "media_package_id = ? AND station_id = ?", "pkg-a", "station-a").Error)
-	assert.Equal(t, "sent", dispatch.Status)
-	assert.NotContains(t, string(dispatch.CommandPayload), `"id":"`)
-	assert.Contains(t, string(dispatch.CommandPayload), `"target":"camera"`)
-	assert.Contains(t, string(dispatch.CommandPayload), `"download_url":"http://mock.com/presigned-get/beijing/great-wall/package/bundle-a.zip"`)
-}
-
 func TestBuildMediaResourceDispatchPayloadFailsWhenDownloadURLCannotBeSigned(t *testing.T) {
 	handler := NewMediaPackageHandler(&MockStorage{PresignedGetErr: errors.New("rustfs unavailable")})
 	pkg := &models.MediaPackage{
@@ -640,227 +571,6 @@ func TestBuildMediaResourceDispatchPayloadFailsWhenDownloadURLCannotBeSigned(t *
 
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "create package download URL")
-}
-
-func TestPublishScreensaverPackageTargetsScreensaverProtocol(t *testing.T) {
-	r, handler, _, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/:id/publish", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.PublishMediaPackage)
-
-	assert.NoError(t, database.DB.Create(&models.Station{
-		ID:       "station-a",
-		Name:     "Station A",
-		TenantID: tenantID,
-	}).Error)
-	assert.NoError(t, database.DB.Create(&models.MediaPackage{
-		ID:              "pkg-screen",
-		Name:            "Lobby Screen",
-		Version:         "v1",
-		Status:          "ready",
-		ZipStorageKey:   "beijing/great-wall/screensaver/pkg-screen.zip",
-		ZipURL:          "https://cdn.example.com/beijing/great-wall/screensaver/pkg-screen.zip",
-		ZipSize:         1024,
-		SHA256:          "feedface",
-		CreatedByUserID: "admin-a",
-		TenantID:        tenantID,
-		Manifest:        []byte(`{"kind":"screen","target":"screensaver","screensaver_root":"seasonal"}`),
-		PreviewItems:    []byte(`[]`),
-	}).Error)
-
-	originalPublish := publishStationCommand
-	defer func() { publishStationCommand = originalPublish }()
-
-	var publishedPayload devicecommand.Envelope
-	publishStationCommand = func(targetTenantID, nodeID string, envelope devicecommand.Envelope) error {
-		publishedPayload = envelope
-		return nil
-	}
-
-	reqBody := bytes.NewBufferString(`{"station_ids":["station-a"]}`)
-	req, _ := http.NewRequest("POST", "/api/media-packages/pkg-screen/publish", reqBody)
-	req.Header.Set("Content-Type", "application/json")
-	req.Host = "ops.example.com"
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, "package_sync", publishedPayload.Type)
-	payloadBody := publishedPayload.Payload
-	if assert.NotNil(t, payloadBody) {
-		assert.Equal(t, "screensaver", payloadBody["target"])
-		assert.Equal(t, "screensaver", payloadBody["resource_type"])
-		assert.Equal(t, "seasonal", payloadBody["screensaver_root"])
-		downloadURL, _ := payloadBody["download_url"].(string)
-		assert.Equal(t, "http://mock.com/presigned-get/beijing/great-wall/screensaver/pkg-screen.zip", downloadURL)
-	}
-}
-
-func TestPublishBackgroundPackageTargetsBackgroundZipProtocol(t *testing.T) {
-	r, handler, _, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/:id/publish", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.PublishMediaPackage)
-
-	assert.NoError(t, database.DB.Create(&models.Station{
-		ID:       "station-a",
-		Name:     "Station A",
-		TenantID: tenantID,
-	}).Error)
-	assert.NoError(t, database.DB.Create(&models.MediaPackage{
-		ID:              "pkg-background",
-		Name:            "Lobby Background",
-		Version:         "v1",
-		Status:          "ready",
-		ZipStorageKey:   "beijing/great-wall/background/lobby-background.zip",
-		ZipURL:          "https://cdn.example.com/beijing/great-wall/background/lobby-background.zip",
-		ZipSize:         2048,
-		SHA256:          "beadface",
-		CreatedByUserID: "admin-a",
-		TenantID:        tenantID,
-		Manifest:        []byte(`{"kind":"background_image","dispatch":{"background_root":"seasonal"}}`),
-		PreviewItems:    []byte(`[]`),
-	}).Error)
-
-	originalPublish := publishStationCommand
-	defer func() { publishStationCommand = originalPublish }()
-
-	var publishedPayload devicecommand.Envelope
-	publishStationCommand = func(targetTenantID, nodeID string, envelope devicecommand.Envelope) error {
-		publishedPayload = envelope
-		return nil
-	}
-
-	reqBody := bytes.NewBufferString(`{"station_ids":["station-a"]}`)
-	req, _ := http.NewRequest("POST", "/api/media-packages/pkg-background/publish", reqBody)
-	req.Header.Set("Content-Type", "application/json")
-	req.Host = "ops.example.com"
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusOK, w.Code)
-	payloadBody := publishedPayload.Payload
-	if assert.NotNil(t, payloadBody) {
-		assert.Equal(t, "camera", payloadBody["target"])
-		assert.Equal(t, "background", payloadBody["resource_type"])
-		assert.Equal(t, "seasonal", payloadBody["background_root"])
-		assert.Equal(t, "lobby-background.zip", payloadBody["package_name"])
-		assert.Equal(t, "lobby-background.zip", payloadBody["file_name"])
-		downloadURL, _ := payloadBody["download_url"].(string)
-		assert.Equal(t, "http://mock.com/presigned-get/beijing/great-wall/background/lobby-background.zip", downloadURL)
-	}
-}
-
-func TestPublishTemplatePackageCreatesPhotoTemplateCommandAndS3DownloadURL(t *testing.T) {
-	t.Setenv("WEBAUTHN_RP_ID", "161.97.65.129")
-	t.Setenv("PORT", "8081")
-
-	r, handler, _, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/:id/publish", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.PublishMediaPackage)
-
-	assert.NoError(t, database.DB.Create(&models.Station{
-		ID:       "station-a",
-		Name:     "Station A",
-		TenantID: tenantID,
-	}).Error)
-	assert.NoError(t, database.DB.Create(&models.MediaPackage{
-		ID:              "pkg-template",
-		Name:            "Template Bundle",
-		Version:         "v1",
-		Status:          "ready",
-		ZipStorageKey:   "beijing/great-wall/photo/template.zip",
-		ZipURL:          "https://cdn.example.com/beijing/great-wall/photo/template.zip",
-		ZipSize:         2048,
-		SHA256:          "beadfeed",
-		CreatedByUserID: "admin-a",
-		TenantID:        tenantID,
-		Manifest:        []byte(`{"kind":"template-package","source":"snap"}`),
-		PreviewItems:    []byte(`[]`),
-	}).Error)
-
-	originalPublish := publishStationCommand
-	defer func() { publishStationCommand = originalPublish }()
-
-	var publishedPayload devicecommand.Envelope
-	publishStationCommand = func(targetTenantID, nodeID string, envelope devicecommand.Envelope) error {
-		publishedPayload = envelope
-		return nil
-	}
-
-	reqBody := bytes.NewBufferString(`{"station_ids":["station-a"]}`)
-	req, _ := http.NewRequest("POST", "/api/media-packages/pkg-template/publish", reqBody)
-	req.Header.Set("Content-Type", "application/json")
-	req.Host = "localhost:8081"
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, "photo_templates.sync", publishedPayload.Type)
-	payloadBody := publishedPayload.Payload
-	if assert.NotNil(t, payloadBody) {
-		assert.Equal(t, "photo_templates", payloadBody["resource_type"])
-		assert.Equal(t, "pkg-template", payloadBody["template_id"])
-		downloadURL, _ := payloadBody["download_url"].(string)
-		assert.Equal(t, "http://mock.com/presigned-get/beijing/great-wall/photo/template.zip", downloadURL)
-	}
-
-	var dispatch models.MediaPackageDispatch
-	assert.NoError(t, database.DB.First(&dispatch, "media_package_id = ? AND station_id = ?", "pkg-template", "station-a").Error)
-	assert.Equal(t, "sent", dispatch.Status)
-	assert.NotContains(t, string(dispatch.CommandPayload), `"type":"photo_templates.sync"`)
-	assert.Contains(t, string(dispatch.CommandPayload), `"resource_type":"photo_templates"`)
-	assert.Contains(t, string(dispatch.CommandPayload), `"download_url":"http://mock.com/presigned-get/beijing/great-wall/photo/template.zip"`)
-}
-
-func TestPublishMediaPackageToAllStations(t *testing.T) {
-	r, handler, _, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/:id/publish", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.PublishMediaPackage)
-
-	assert.NoError(t, database.DB.Create(&models.Station{
-		ID:       "station-a",
-		Name:     "Station A",
-		TenantID: tenantID,
-	}).Error)
-	assert.NoError(t, database.DB.Create(&models.Station{
-		ID:       "station-b",
-		Name:     "Station B",
-		TenantID: tenantID,
-	}).Error)
-	assert.NoError(t, database.DB.Create(&models.MediaPackage{
-		ID:              "pkg-a",
-		Name:            "Bundle A",
-		Version:         "v1",
-		Status:          "ready",
-		ZipStorageKey:   "beijing/great-wall/package/bundle-a.zip",
-		ZipURL:          "https://cdn.example.com/beijing/great-wall/package/bundle-a.zip",
-		CreatedByUserID: "admin-a",
-		TenantID:        tenantID,
-		Manifest:        []byte(`{"dispatch":{"target":"image_mcp"}}`),
-		PreviewItems:    []byte(`[]`),
-	}).Error)
-
-	originalPublish := publishStationCommand
-	defer func() { publishStationCommand = originalPublish }()
-
-	var publishedStations []string
-	publishStationCommand = func(targetTenantID, nodeID string, envelope devicecommand.Envelope) error {
-		publishedStations = append(publishedStations, nodeID)
-		return nil
-	}
-
-	reqBody := bytes.NewBufferString(`{"all_stations":true}`)
-	req, _ := http.NewRequest("POST", "/api/media-packages/pkg-a/publish", reqBody)
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.ElementsMatch(t, []string{"station-a", "station-b"}, publishedStations)
-
-	var dispatches []models.MediaPackageDispatch
-	assert.NoError(t, database.DB.Where("media_package_id = ?", "pkg-a").Order("station_id ASC").Find(&dispatches).Error)
-	if assert.Len(t, dispatches, 2) {
-		assert.Equal(t, "station-a", dispatches[0].StationID)
-		assert.Equal(t, "station-b", dispatches[1].StationID)
-		assert.Equal(t, "sent", dispatches[0].Status)
-		assert.Equal(t, "sent", dispatches[1].Status)
-	}
 }
 
 func TestPublishMediaPackageRequiresTargets(t *testing.T) {
@@ -1181,58 +891,6 @@ func TestTenantAdminCannotUpdateGlobalPackage(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusNotFound, w.Code)
-}
-
-func TestTenantAdminPublishesGlobalPackageToOwnTenantStations(t *testing.T) {
-	r, handler, _, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/:id/publish", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.PublishMediaPackage)
-
-	assert.NoError(t, database.DB.Create(&models.Station{
-		ID:       "station-a",
-		Name:     "Station A",
-		TenantID: tenantID,
-	}).Error)
-	assert.NoError(t, database.DB.Create(&models.MediaPackage{
-		ID:              "pkg-global",
-		Name:            "Global Package",
-		Version:         "v2",
-		Status:          "ready",
-		VisibilityScope: "global",
-		ZipStorageKey:   "packages/global/global.zip",
-		ZipURL:          "https://cdn.example.com/packages/global/global.zip",
-		CreatedByUserID: "root-user",
-		TenantID:        "tenant-a",
-		Manifest:        []byte(`{"layout":"global-campaign"}`),
-		PreviewItems:    []byte(`[]`),
-	}).Error)
-
-	originalPublish := publishStationCommand
-	defer func() { publishStationCommand = originalPublish }()
-
-	var publishedTenantID string
-	var publishedPayload devicecommand.Envelope
-	publishStationCommand = func(targetTenantID, nodeID string, envelope devicecommand.Envelope) error {
-		publishedTenantID = targetTenantID
-		publishedPayload = envelope
-		return nil
-	}
-
-	reqBody := bytes.NewBufferString(`{"station_ids":["station-a"]}`)
-	req, _ := http.NewRequest("POST", "/api/media-packages/pkg-global/publish", reqBody)
-	req.Header.Set("Content-Type", "application/json")
-	req.Host = "ops.example.com"
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, tenantID, publishedTenantID)
-
-	payloadBody := publishedPayload.Payload
-	if assert.NotNil(t, payloadBody) {
-		assert.Equal(t, "global", payloadBody["visibility_scope"])
-		assert.Equal(t, tenantID, payloadBody["tenant_id"])
-		assert.Equal(t, "tenant-a", payloadBody["package_tenant_id"])
-	}
 }
 
 func TestTenantAdminListsOnlyOwnDispatches(t *testing.T) {
@@ -1620,4 +1278,26 @@ func TestTenantAdminCannotPublishForeignTenantPackage(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestPublishRemovedSyncPackagesDoesNotSendCommands(t *testing.T) {
+	for _, kind := range []string{"campaign", "screensaver", "background", "photo_templates"} {
+		t.Run(kind, func(t *testing.T) {
+			r, h, _, tenant := setupMediaPackageTestRouter(t)
+			r.POST("/api/media-packages/:id/publish", withMediaPackageActor(tenant, "admin-a", "admin"), h.PublishMediaPackage)
+			require.NoError(t, database.DB.Create(&models.Station{ID: "station-v3", Name: "station", TenantID: tenant}).Error)
+			require.NoError(t, database.DB.Create(&models.MediaPackage{ID: "package-v3", Name: "package", Status: "ready", Version: "1", TenantID: tenant, ZipStorageKey: "beijing/great-wall/package/bundle.zip", Manifest: []byte(`{"kind":"` + kind + `"}`), PreviewItems: []byte(`[]`)}).Error)
+			previous := publishStationCommand
+			called := false
+			publishStationCommand = func(string, string, devicecommand.Envelope) error { called = true; return nil }
+			t.Cleanup(func() { publishStationCommand = previous })
+			req := httptest.NewRequest(http.MethodPost, "/api/media-packages/package-v3/publish", strings.NewReader(`{"station_ids":["station-v3"]}`))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, http.StatusBadGateway, w.Code, w.Body.String())
+			require.False(t, called)
+			require.Contains(t, w.Body.String(), "unsupported station command")
+		})
+	}
 }

@@ -6,10 +6,10 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { connectAsync, type MqttClient } from 'mqtt';
-import { PlatformStore } from './store.js';
-import { attachRuntime } from './devices/runtime.js';
-import { RegistryError } from './devices/types.js';
-import { backupDatabase, restoreDatabase } from './recovery.js';
+import { PlatformStore } from '../../src/store.js';
+import { attachRuntime } from '../../src/devices/runtime.js';
+import { RegistryError } from '../../src/devices/types.js';
+import { backupDatabase, restoreDatabase } from '../../src/recovery.js';
 
 export interface PilotLoadOptions { directory:string; devices:number; orders:number; ratePerSecond:number }
 export interface PilotLoadReport {

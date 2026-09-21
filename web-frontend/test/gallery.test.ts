@@ -2,6 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { galleryPaginationQuery, normalizeAlbumsPage, normalizeAlbumsResponse, normalizeImagesPage, normalizeImagesResponse, resolveMediaUrl } from '../src/gallery'
 
+test('keeps thumbnail and original readiness separate for progressive camera uploads', () => {
+  const images = normalizeImagesResponse({ images: [{ id: 'camera-1', url: 'https://s3.example/thumbnail.jpg', thumbnail_url: 'https://s3.example/thumbnail.jpg', original_ready: false }] })
+  assert.equal(images[0].original_ready, false)
+  assert.equal(images[0].thumbnail_url, 'https://s3.example/thumbnail.jpg')
+})
+
 test('normalizes Go gallery responses and keeps only displayable images', () => {
   assert.deepEqual(normalizeImagesResponse({ images: [
     { id: 'image-1', title: null, url: '/api/media/a.jpg', thumbnail_url: '', format: 'jpg', size: 1024 },
