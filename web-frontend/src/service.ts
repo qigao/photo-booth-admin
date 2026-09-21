@@ -55,10 +55,6 @@ export type ServiceTicketTarget = { kind: 'device' | 'request'; id: string; sour
 export type ServiceLocation = { id: string; name: string }
 export type ServiceResponse = { source: string; locations: ServiceLocation[]; devices: ServiceDevice[]; device_total: number; requests: ServiceRequest[]; total: number; warranty_history: ServiceWarranty[] }
 
-export function isServiceHelpPath(path: string): boolean {
-  return path.split('?')[0] === '/service/help'
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }

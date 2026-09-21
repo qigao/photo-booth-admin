@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createServiceTicketLinkPayload, isServiceHelpPath, normalizeServiceResponse, serviceRequestStatusLabel, serviceTicketHref, serviceWarrantyLabel } from '../src/service'
+import { createServiceTicketLinkPayload, normalizeServiceResponse, serviceRequestStatusLabel, serviceTicketHref, serviceWarrantyLabel } from '../src/service'
 
 test('normalizes service records and preserves warranty revisions', () => {
   const result = normalizeServiceResponse({
@@ -29,8 +29,3 @@ test('builds an operations deep link for an existing service ticket', () => {
   assert.equal(serviceTicketHref(' ticket-2 '), '/operations?ticket=ticket-2')
 })
 
-test('recognizes the legacy service help path separately from service records', () => {
-  assert.equal(isServiceHelpPath('/service/help'), true)
-  assert.equal(isServiceHelpPath('/service/help?source=simulation'), true)
-  assert.equal(isServiceHelpPath('/service'), false)
-})

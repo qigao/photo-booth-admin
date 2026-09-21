@@ -1,7 +1,7 @@
 import { ActionButton } from './ActionButton'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
-import { createServiceTicketLinkPayload, isServiceHelpPath, normalizeServiceResponse, serviceRequestStatusLabel, serviceTicketHref, serviceWarrantyLabel, type ServiceDevice, type ServiceRequest, type ServiceResponse } from './service'
+import { createServiceTicketLinkPayload, normalizeServiceResponse, serviceRequestStatusLabel, serviceTicketHref, serviceWarrantyLabel, type ServiceDevice, type ServiceRequest, type ServiceResponse } from './service'
 import { useOperatorScope } from './OperatorScopeContext'
 import { useModalDialog } from './useModalDialog'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
@@ -16,8 +16,6 @@ const actionLabels: Record<string, string> = { confirm: '确认申请', reject: 
 function date(value: string): string { return value ? new Date(value).toLocaleString() : '时间未知' }
 
 export function ServicePage({ client, canRead, canManage, isPlatformAdmin, onOpenTicket }: ServicePageProps) {
-  const helpPath = isServiceHelpPath(window.location.pathname + window.location.search)
-  const helpSource = 'device'
   const [data, setData] = useState<ServiceResponse>(emptyData)
   const { operatorId } = useOperatorScope()
   const source = 'device'
@@ -55,10 +53,9 @@ export function ServicePage({ client, canRead, canManage, isPlatformAdmin, onOpe
 
   const scopeQuery = isPlatformAdmin && operatorId ? `?tenant_id=${encodeURIComponent(operatorId)}` : ''
   const withScope = (path: string): string => `${path}${scopeQuery}`
-  const operatorLinkSuffix = isPlatformAdmin && operatorId ? `&operator_id=${encodeURIComponent(operatorId)}` : ''
 
   const load = () => {
-    if (!canRead || helpPath) { setLoading(false); return }
+    if (!canRead) { setLoading(false); return }
     setLoading(true); setError('')
     const params = new URLSearchParams({ source })
     if (location) params.set('location_id', location)
@@ -68,7 +65,7 @@ export function ServicePage({ client, canRead, canManage, isPlatformAdmin, onOpe
     client.get<unknown>(`/api/v1/operator/service?${params}`).then(response => setData(normalizeServiceResponse(response))).catch(cause => setError(cause instanceof ApiError ? cause.message : '服务记录暂不可用，请稍后重试')).finally(() => setLoading(false))
   }
 
-  useEffect(() => { load() }, [canRead, client, helpPath, isPlatformAdmin, location, operatorId, source, pages, pageSizes])
+  useEffect(() => { load() }, [canRead, client, isPlatformAdmin, location, operatorId, source, pages, pageSizes])
   const locations = useMemo(() => data.locations.slice().sort((a, b) => a.name.localeCompare(b.name)), [data.locations])
   const openWarranty = (device: ServiceDevice) => {
     setWarrantyDevice(device)
@@ -132,18 +129,8 @@ export function ServicePage({ client, canRead, canManage, isPlatformAdmin, onOpe
 
   if (!canRead) return <section className="page-panel" aria-labelledby="service-title"><div className="section-heading"><div><p className="eyebrow">SERVICE CENTER</p><h2 id="service-title">服务中心</h2></div></div><p className="empty-state">当前角色没有服务中心查看权限。</p></section>
 
-  if (helpPath) return <section className="page-panel service-help" aria-labelledby="service-help-title">
-    <header className="page-heading"><div><p className="eyebrow">DEALER SERVICE</p><h2 id="service-help-title">服务中心使用说明</h2><p className="page-description">记录服务信息和补给历史，但不改变维修工单状态机。</p></div></header>
-    <p><a className="secondary-button" href={`/service?source=${helpSource}${operatorLinkSuffix}`}>返回服务记录</a></p>
-    <article className="detail-card"><h3>保修与联系人</h3><p>打开设备并选择“更新保修记录”，填写包含首尾日期的 UTC 日历、服务联系人和本次修改原因。没有保修记录时显示为未知；日期来自运营团队，不代表厂商验证。</p><p>每次更新都会保留之前的 revision，并保存设备和位置身份。设备转移后，接收方不会看到原运营商的私有联系人信息。</p></article>
-    <article className="detail-card"><h3>创建补给申请</h3><ol><li>选择收货位置和设备型号；从设备服务记录开始时，会同时绑定设备和当前 custody。</li><li>分别填写纸张张数和色带打印次数，至少一个数量大于零。它们是库存单位，不是包或卷。</li><li>填写申请原因并提交。来源、型号、数量和收货位置会固定在申请上；设备移动不会改写原申请位置。</li></ol><p>服务中心只记录团队操作，不会自动下供应商订单、扣款或联系外部人员。</p></article>
-    <article className="detail-card"><h3>确认、发货与收货</h3><ol><li>已提交：确认、拒绝或取消。</li><li>已确认：记录发货及物流/运单参考号，或取消。</li><li>已发货：使用收货参考号确认完整收货；库存只在原申请位置入账一次。</li></ol><p><strong>不支持部分收货。</strong>数量不符或货物损坏时保持“已发货”，并关联已有运维工单处理差异。</p><p>已收货、已拒绝和已取消是终态；已收货申请不能取消。</p></article>
-    <article className="detail-card"><h3>关联维修工单</h3><p>设备详情和补给申请都可以选择已有的匹配工单。关联只记录服务目标、revision 和 custody，不会复制第二套维修状态；打开原工单即可查看或修改其状态、备注和历史。</p><p>候选工单必须匹配运营商、来源、位置、设备和当前 custody。设备转移后，不能仅凭相同设备 ID 关联旧 custody 的工单。</p></article>
-    <article className="detail-card"><h3>权限与安全重试</h3><p>读取需要对应位置的服务权限，修改需要服务管理权限；工单关联还需要工单访问权限。每次提交都会重新检查权限、revision 和 custody，过期 revision 会被拒绝。</p><p>如果同一条记录已被其他人修改，请刷新服务页后再提交。</p></article>
-  </section>
-
   return <section className="page-panel service-page" aria-labelledby="service-title" aria-busy={loading || saving}>
-    <header className="page-heading"><div><p className="eyebrow">SERVICE CENTER</p><h2 id="service-title">服务中心</h2><p className="page-description">记录设备保修、服务联系人和耗材补给申请。</p></div><div className="page-intro-actions"><a className="secondary-button" href={`/service/help?source=${source}${operatorLinkSuffix}`}>服务说明</a><ActionButton type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</ActionButton>{canManage && <ActionButton ref={requestModal.triggerRef} type="button" className="primary-button" onClick={() => setRequestOpen(true)} disabled={isPlatformAdmin && !operatorId} title={isPlatformAdmin && !operatorId ? '请先在左上角选择一个运营商' : undefined}>新建补给申请</ActionButton>}</div></header>
+    <header className="page-heading"><div><p className="eyebrow">SERVICE CENTER</p><h2 id="service-title">服务中心</h2><p className="page-description">记录设备保修、服务联系人和耗材补给申请。</p></div><div className="page-intro-actions"><ActionButton type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</ActionButton>{canManage && <ActionButton ref={requestModal.triggerRef} type="button" className="primary-button" onClick={() => setRequestOpen(true)} disabled={isPlatformAdmin && !operatorId} title={isPlatformAdmin && !operatorId ? '请先在左上角选择一个运营商' : undefined}>新建补给申请</ActionButton>}</div></header>
     {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}
     <div className="service-toolbar"><label htmlFor="service-location">位置<select id="service-location" value={location} onChange={event => setLocation(event.target.value)}><option value="">全部可见位置</option>{locations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label></div>
     {loading ? <div className="order-card skeleton" aria-label="正在加载服务记录" /> : <>
