@@ -2,19 +2,21 @@ import { useEffect, useState } from 'react'
 import type { ApiClient } from './api'
 import { ActionButton } from './ActionButton'
 import { useModalDialog } from './useModalDialog'
+// The legacy tenant path reads and writes one platform-wide setting.
+const endpoint = '/api/v1/tenant/storage-settings'
 type Settings = {enabled:boolean;endpoint:string;access_key:string;secret_configured:boolean;timeout_seconds:number;region:string}
 export function StorageSettingsPage({client}: {client:ApiClient}) {
  const [settings,setSettings]=useState<Settings>({enabled:false,endpoint:'',access_key:'',secret_configured:false,timeout_seconds:10,region:''})
  const [secret,setSecret]=useState(''),[loading,setLoading]=useState(true),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirm,setConfirm]=useState(false)
  const modal=useModalDialog(confirm,()=>{if(!busy)setConfirm(false)})
- useEffect(()=>{let active=true;client.get<Settings>('/api/v1/operator/storage-settings').then(value=>{if(active){setSettings(value);setReady(true)}}).catch(cause=>{if(active)setError(cause instanceof Error?cause.message:'读取设置失败')}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[client])
+ useEffect(()=>{let active=true;client.get<Settings>(endpoint).then(value=>{if(active){setSettings(value);setReady(true)}}).catch(cause=>{if(active)setError(cause instanceof Error?cause.message:'读取设置失败')}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[client])
  const change=(patch:Partial<Settings>)=>{setSettings(current=>({...current,...patch}));setDirty(true);setNotice('')}
  const run=async(action:'save'|'check'|'sync')=>{
   setBusy(true);setError('');setNotice('')
   try {
-   if(action==='save') {const value=await client.put<Settings>('/api/v1/operator/storage-settings',{enabled:settings.enabled,endpoint:settings.endpoint,access_key:settings.access_key,secret_key:secret,timeout_seconds:settings.timeout_seconds});setSettings(value);setSecret('');setDirty(false);setNotice('存储设置已保存，后续设备账号同步立即使用新配置。')}
-   else if(action==='check'){await client.post('/api/v1/operator/storage-settings/check',{});setNotice('RustFS 管理接口连接检查通过。')}
-   else {const result=await client.post<{synced:number;total:number}>('/api/v1/operator/storage-settings/sync',{});setNotice(`账号同步完成：${result.synced} / ${result.total} 台设备。`);setConfirm(false)}
+   if(action==='save') {const value=await client.put<Settings>(endpoint,{enabled:settings.enabled,endpoint:settings.endpoint,access_key:settings.access_key,secret_key:secret,timeout_seconds:settings.timeout_seconds});setSettings(value);setSecret('');setDirty(false);setNotice('存储设置已保存，后续设备账号同步立即使用新配置。')}
+   else if(action==='check'){await client.post(`${endpoint}/check`,{});setNotice('RustFS 管理接口连接检查通过。')}
+   else {const result=await client.post<{synced:number;total:number}>(`${endpoint}/sync`,{});setNotice(`账号同步完成：${result.synced} / ${result.total} 台设备。`);setConfirm(false)}
   }catch(cause){setError(cause instanceof Error?cause.message:'操作失败')}
   finally{setBusy(false)}
  }

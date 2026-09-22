@@ -285,6 +285,7 @@ export function App() {
   const orderDetailId = route === 'orders' ? nestedOrderId(window.location.pathname) : ''
   const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
   const pageTitle = currentNavigation?.label ?? legacyCapability(route)?.label ?? '管理后台'
+  const sharedPlatformSettings = route === 'acl-settings' || route === 'storage-settings'
   if (!user && (loading || route === 'login')) {
     return <LoginPage
       apiBaseUrl={apiBaseUrl}
@@ -320,7 +321,7 @@ export function App() {
         </header>
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
-      <AdminPageHeader title={pageTitle} description={isPlatformAdmin ? `你好，${displayUsername || '超级管理员'}。当前范围：${selectedOperatorName}；未选择单个运营商时默认汇总全部运营商数据。` : `你好，${displayUsername || '管理员'}。查看并处理当前运营商工作区的${pageTitle}任务。`} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} onRefresh={() => void loadSession()} refreshing={loading} />
+      <AdminPageHeader title={pageTitle} description={sharedPlatformSettings ? '平台共享配置，由超级管理员统一维护，适用于全部运营商；切换运营商不会改变此配置。' : isPlatformAdmin ? `你好，${displayUsername || '超级管理员'}。当前范围：${selectedOperatorName}；未选择单个运营商时默认汇总全部运营商数据。` : `你好，${displayUsername || '管理员'}。查看并处理当前运营商工作区的${pageTitle}任务。`} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} onRefresh={() => void loadSession()} refreshing={loading} />
 
       {(route === 'images' || (route === 'photos' && user?.role === 'user')) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 

@@ -697,10 +697,11 @@ func main() {
 				admin.POST("/configuration/deployments/:id/retry", api.RoleMiddleware("admin", "super_admin"), api.RetryConfigurationDeployment)
 				admin.POST("/configuration/deployments/:id/rollback", api.RoleMiddleware("admin", "super_admin"), api.RollbackConfigurationDeployment)
 
-				admin.GET("/storage-settings", api.GetStorageSettings)
-				admin.PUT("/storage-settings", api.SaveStorageSettings)
-				admin.POST("/storage-settings/check", api.CheckStorageSettings)
-				admin.POST("/storage-settings/sync", api.SyncStorageAccounts)
+				// The existing tenant path remains an alias for one platform-wide RustFS configuration.
+				admin.GET("/storage-settings", api.SuperAdminMiddleware(), api.GetStorageSettings)
+				admin.PUT("/storage-settings", api.SuperAdminMiddleware(), api.SaveStorageSettings)
+				admin.POST("/storage-settings/check", api.SuperAdminMiddleware(), api.CheckStorageSettings)
+				admin.POST("/storage-settings/sync", api.SuperAdminMiddleware(), api.SyncStorageAccounts)
 				// Station management
 				admin.GET("/device-models", api.ListDeviceModels)
 				admin.PUT("/device-models/:code", api.SaveDeviceModel)
