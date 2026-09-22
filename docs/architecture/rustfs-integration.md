@@ -38,7 +38,8 @@ sequenceDiagram
     API->>F: 确认 MQTT 凭据及 ACL
     F-->>DB: 持久化同一 token
     API->>R: PUT add-canned-policy
-    API->>R: PUT add-user（username/token/policy/status）
+    API->>R: PUT add-user（username/token/status）
+    API->>R: PUT set-user-or-group-policy（绑定策略）
     alt 两侧成功
         API->>DB: synced
     else 任一步失败

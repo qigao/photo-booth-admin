@@ -20,19 +20,28 @@ func TestSyncUsesNativeAPIAndExactMQTTCredential(t *testing.T) {
 		require.Contains(t, r.Header.Get("Authorization"), "/booth/s3/aws4_request")
 		require.Contains(t, r.Header.Get("Authorization"), "Credential=backend-admin/")
 		require.NotEmpty(t, r.Header.Get("X-Amz-Content-Sha256"))
-		var body map[string]any
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 		switch r.URL.Path {
 		case adminPrefix + "add-canned-policy":
+			var body map[string]any
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 			require.Equal(t, "photo-upload-client-a", r.URL.Query().Get("name"))
 			data, _ := json.Marshal(body)
 			require.Contains(t, string(data), "arn:aws:s3:::ord-*/client-a/*")
 			require.NotContains(t, string(data), "s3:GetObject")
 		case adminPrefix + "add-user":
+			var body map[string]any
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 			require.Equal(t, "camera-a", r.URL.Query().Get("accessKey"))
 			require.Equal(t, token, body["secretKey"])
-			require.Equal(t, "photo-upload-client-a", body["policy"])
+			require.NotContains(t, body, "policy")
 			require.Equal(t, "enabled", body["status"])
+		case adminPrefix + "set-user-or-group-policy":
+			var body any
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			require.Nil(t, body)
+			require.Equal(t, "false", r.URL.Query().Get("isGroup"))
+			require.Equal(t, "photo-upload-client-a", r.URL.Query().Get("policyName"))
+			require.Equal(t, "camera-a", r.URL.Query().Get("userOrGroup"))
 		default:
 			t.Errorf("unexpected operation %s", r.URL.Path)
 		}
@@ -41,7 +50,24 @@ func TestSyncUsesNativeAPIAndExactMQTTCredential(t *testing.T) {
 	client, err := New(Config{server.URL, "booth", "backend-admin", "backend-secret", time.Second})
 	require.NoError(t, err)
 	require.NoError(t, client.Sync(context.Background(), "camera-a", token, "client-a", true))
-	require.Equal(t, []string{adminPrefix + "add-canned-policy", adminPrefix + "add-user"}, operations)
+	require.Equal(t, []string{adminPrefix + "add-canned-policy", adminPrefix + "add-user", adminPrefix + "set-user-or-group-policy"}, operations)
+}
+
+func TestSyncReportsPolicyAttachmentFailure(t *testing.T) {
+	var operations []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		operations = append(operations, r.URL.Path)
+		if r.URL.Path == adminPrefix+"set-user-or-group-policy" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("secret token backend-secret"))
+		}
+	}))
+	defer server.Close()
+	client, err := New(Config{server.URL, "booth", "backend-admin", "backend-secret", time.Second})
+	require.NoError(t, err)
+	err = client.Sync(context.Background(), "camera", "token", "client", true)
+	require.EqualError(t, err, "RustFS set-user-or-group-policy: HTTP 403")
+	require.Equal(t, []string{adminPrefix + "add-canned-policy", adminPrefix + "add-user", adminPrefix + "set-user-or-group-policy"}, operations)
 }
 
 func TestSyncStopsOnPolicyFailureWithoutLeakingResponse(t *testing.T) {
@@ -83,7 +109,7 @@ func TestDisableDeleteAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	require.Error(t, client.Sync(ctx, "camera", "token", "client", true))
-	require.Equal(t, 3, calls)
+	require.Equal(t, 4, calls)
 }
 
 func TestEnvironmentRequiresCompleteConfiguration(t *testing.T) {
