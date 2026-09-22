@@ -7,21 +7,22 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/besscroft/picimpact/backend/internal/services/devicecommand"
 	"github.com/stretchr/testify/require"
 )
 
 type sharedMQTTFixture struct {
 	Valid struct {
-		CameraEventTopic    string          `json:"camera_event_topic"`
-		TridentEventTopic   string          `json:"trident_event_topic"`
-		CameraCommandTopic  string          `json:"camera_command_topic"`
-		TridentCommandTopic string          `json:"trident_command_topic"`
-		CameraEvent         json.RawMessage `json:"camera_event"`
-		TridentEvent        json.RawMessage `json:"trident_event"`
-		StationCommand      json.RawMessage `json:"station_command"`
+		CameraEventTopic    string            `json:"camera_event_topic"`
+		TridentEventTopic   string            `json:"trident_event_topic"`
+		CameraCommandTopic  string            `json:"camera_command_topic"`
+		TridentCommandTopic string            `json:"trident_command_topic"`
+		CameraEvent         json.RawMessage   `json:"camera_event"`
+		TridentEvent        json.RawMessage   `json:"trident_event"`
+		StationCommand      json.RawMessage   `json:"station_command"`
+		Envelopes           []json.RawMessage `json:"envelopes"`
 	} `json:"valid"`
-	Expired struct {
+	InvalidEnvelopes []json.RawMessage `json:"invalid_envelopes"`
+	Expired          struct {
 		Message json.RawMessage `json:"message"`
 	} `json:"expired"`
 	InvalidTopics      []string `json:"invalid_topics"`
@@ -58,14 +59,16 @@ func TestSharedMQTTFixtureMatchesGoTopicAndEnvelopeContracts(t *testing.T) {
 		require.Equal(t, "demo-domain", parsed.DomainID)
 	}
 
-	var command devicecommand.Envelope
-	require.NoError(t, json.Unmarshal(fixture.Valid.StationCommand, &command))
-	require.NoError(t, devicecommand.Validate(command))
-	for _, payload := range []json.RawMessage{fixture.Valid.CameraEvent, fixture.Valid.TridentEvent} {
-		var envelope map[string]any
-		require.NoError(t, json.Unmarshal(payload, &envelope))
-		require.Equal(t, "picimpact.device.v2", envelope["schema"])
-		require.Equal(t, "event", envelope["kind"])
+	for _, payload := range append([]json.RawMessage{
+		fixture.Valid.CameraEvent, fixture.Valid.TridentEvent, fixture.Valid.StationCommand,
+	}, fixture.Valid.Envelopes...) {
+		envelope, err := Decode(payload)
+		require.NoError(t, err, string(payload))
+		require.Equal(t, Version, envelope.Version)
+	}
+	for _, payload := range fixture.InvalidEnvelopes {
+		_, err := Decode(payload)
+		require.Error(t, err, string(payload))
 	}
 
 	for _, topic := range fixture.InvalidTopics {

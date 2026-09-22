@@ -12,6 +12,113 @@ export type MQTTTrace = {
 
 export type MQTTTraceResponse = { traces: MQTTTrace[]; total: number; page: number; pageSize: number }
 
+export type MQTTV3Kind = 'action' | 'command' | 'result' | 'event' | 'telemetry' | 'ack'
+export type MQTTV3ResultStatus = 'accepted' | 'succeeded' | 'rejected' | 'failed' | 'uncertain'
+export type MQTTV3Envelope = {
+  version: 3
+  id: string
+  kind: MQTTV3Kind
+  name?: string
+  time: number
+  reply_to?: string
+  trace_id?: string
+  expires_at?: number
+  data: Record<string, unknown>
+  error?: { code: string; message: string }
+}
+
+const maxIdentityBytes = 512
+const maxMessageBytes = 1024 * 1024
+const envelopeFields = new Set(['version', 'id', 'kind', 'name', 'time', 'reply_to', 'trace_id', 'expires_at', 'data', 'error'])
+const kinds = new Set<MQTTV3Kind>(['action', 'command', 'result', 'event', 'telemetry', 'ack'])
+const namesByKind: Record<Exclude<MQTTV3Kind, 'ack'>, ReadonlySet<string>> = {
+  action: new Set(['photo.capture', 'photo.select', 'photo.deselect', 'checkout.start']),
+  command: new Set(['order.create', 'app.start', 'app.stop', 'app.restart', 'app.status', 'print.submit', 'print.fulfill', 'pricing.update', 'photo_templates.delete', 'screensaver.list', 'screensaver.delete', 'background.list', 'background.delete']),
+  result: new Set(['order.create', 'app.start', 'app.stop', 'app.restart', 'app.status', 'print.submit', 'print.fulfill', 'pricing.update', 'photo_templates.delete', 'screensaver.list', 'screensaver.delete', 'background.list', 'background.delete']),
+  event: new Set(['session.started', 'session.timed_out', 'photo.captured', 'order.ready_applied', 'payment.applied', 'payment.failure_applied', 'payment.pending', 'payment.completed', 'payment.failed', 'payment.refunded', 'photo.prepare', 'photo.thumbnail_uploaded', 'photo.original_uploaded', 'print.completed', 'print.failed', 'station.status', 'worker.error', 'command.parse_failed', 'app.started', 'app.stopping', 'camera.event', 'device.status']),
+  telemetry: new Set(['device.heartbeat', 'payment.observed', 'ui.transition']),
+}
+const canonicalNamePattern = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/
+const resultStatuses = new Set<MQTTV3ResultStatus>(['accepted', 'succeeded', 'rejected', 'failed', 'uncertain'])
+const failureStatuses = new Set<MQTTV3ResultStatus>(['rejected', 'failed', 'uncertain'])
+
+function byteLength(value: string): number {
+  return new TextEncoder().encode(value).byteLength
+}
+
+function identity(value: unknown): value is string {
+  return typeof value === 'string' && /[^ \t\r\n]/.test(value) && byteLength(value) <= maxIdentityBytes
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function requiredDataString(data: Record<string, unknown>, field: string): boolean {
+  return identity(data[field])
+}
+
+function nonBlankStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(identity)
+}
+
+function validKnownData(envelope: Pick<MQTTV3Envelope, 'kind' | 'name' | 'data'>): boolean {
+  if (envelope.kind === 'command' && envelope.name === 'order.create') {
+    const photoCount = envelope.data.photo_count
+    if (!requiredDataString(envelope.data, 'order_id') || !requiredDataString(envelope.data, 'currency') ||
+        typeof envelope.data.amount !== 'number' || !Number.isFinite(envelope.data.amount) || envelope.data.amount <= 0 ||
+        typeof photoCount !== 'number' || !Number.isInteger(photoCount) || photoCount <= 0) return false
+    if ('photo_ids' in envelope.data &&
+        (!nonBlankStringArray(envelope.data.photo_ids) || envelope.data.photo_ids.length !== photoCount)) return false
+  }
+  if (envelope.kind === 'command' && envelope.name === 'print.submit') {
+    if (!requiredDataString(envelope.data, 'order_id') || !nonBlankStringArray(envelope.data.image_ids) || envelope.data.image_ids.length === 0) return false
+  }
+  return true
+}
+
+export function parseMQTTV3Envelope(input: unknown): MQTTV3Envelope | null {
+  let value: unknown = input
+  if (typeof input === 'string') {
+    if (byteLength(input) > maxMessageBytes) return null
+    try { value = JSON.parse(input) } catch { return null }
+  }
+  if (!isObject(value)) return null
+  let serialized: string
+  try { serialized = JSON.stringify(value) } catch { return null }
+  if (byteLength(serialized) > maxMessageBytes ||
+      Object.keys(value).some(field => !envelopeFields.has(field))) return null
+  if (value.version !== 3 || !identity(value.id) || !kinds.has(value.kind as MQTTV3Kind) ||
+      typeof value.time !== 'number' || !Number.isSafeInteger(value.time) || value.time <= 0 || !isObject(value.data)) return null
+
+  const kind = value.kind as MQTTV3Kind
+  if (kind === 'ack') {
+    if ('name' in value) return null
+  } else if (!identity(value.name) || !canonicalNamePattern.test(value.name) || !namesByKind[kind].has(value.name)) {
+    return null
+  }
+  if (kind === 'result' || kind === 'ack') {
+    if (!identity(value.reply_to)) return null
+  } else if ('reply_to' in value) return null
+  if ('trace_id' in value && !identity(value.trace_id)) return null
+  if (kind === 'command' && !('expires_at' in value)) return null
+  if ('expires_at' in value &&
+      (typeof value.expires_at !== 'number' || !Number.isSafeInteger(value.expires_at) || value.expires_at <= value.time)) return null
+
+  let failure = false
+  if (kind === 'result') {
+    if (!identity(value.data.status) || !resultStatuses.has(value.data.status as MQTTV3ResultStatus)) return null
+    failure = failureStatuses.has(value.data.status as MQTTV3ResultStatus)
+  }
+  if (failure) {
+    if (!isObject(value.error) || Object.keys(value.error).some(field => field !== 'code' && field !== 'message') ||
+        !identity(value.error.code) || typeof value.error.message !== 'string' || !/[^ \t\r\n]/.test(value.error.message)) return null
+  } else if ('error' in value) return null
+
+  const envelope = value as MQTTV3Envelope
+  return validKnownData(envelope) ? envelope : null
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }

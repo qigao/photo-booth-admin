@@ -106,12 +106,12 @@ func TestHandleDeviceRecordMessageEnforcesACKForCriticalEvents(t *testing.T) {
 		eventType string
 		wantACK   bool
 	}{
-		{eventType: "order.completed", wantACK: true},
+		{eventType: "photo.prepare", wantACK: true},
 		{eventType: "payment.applied", wantACK: true},
-		{eventType: "refund.completed", wantACK: true},
+		{eventType: "payment.failure_applied", wantACK: true},
 		{eventType: "print.completed", wantACK: true},
-		{eventType: "device.command.rejected", wantACK: true},
-		{eventType: "camera.fault", wantACK: true},
+		{eventType: "worker.error", wantACK: true},
+		{eventType: "camera.event", wantACK: true},
 		{eventType: "station.status", wantACK: true},
 	}
 	for index, test := range tests {
@@ -194,7 +194,7 @@ func TestHandleDeviceRecordMessageRejectsConflictingReplayWithoutSecondACK(t *te
 		{
 			name:          "different payload",
 			secondTopic:   "booth/service/camera-a/camera/event",
-			secondPayload: []byte(`{"version":3,"id":"event-conflict","kind":"event","name":"camera.error","time":1780000000,"data":{}}`),
+			secondPayload: []byte(`{"version":3,"id":"event-conflict","kind":"event","name":"worker.error","time":1780000000,"data":{}}`),
 		},
 		{
 			name:          "different device",
@@ -287,13 +287,13 @@ func TestHandleDeviceRecordMessageRoutesTridentACKToCommandTopic(t *testing.T) {
 
 	err := handleDeviceRecordMessage(
 		"booth/service/trident-a/trident/event",
-		[]byte(`{"version":3,"id":"order-a:order.completed:station_status:booth/groups/great-wall/devices/trident-a/process","kind":"event","name":"order.completed","time":1780000000,"data":{"order_id":"order-a","category":"order.delivery"}}`),
+		[]byte(`{"version":3,"id":"order-a:photo.prepare:station_status:booth/groups/great-wall/devices/trident-a/process","kind":"event","name":"photo.prepare","time":1780000000,"data":{"order_id":"order-a","category":"order.delivery"}}`),
 	)
 	require.NoError(t, err)
 
 	require.Len(t, published, 1)
 	require.Equal(t, "booth/groups/great-wall/devices/trident-a/trident/command", published[0].topic)
-	require.Equal(t, "order-a:order.completed:station_status:booth/groups/great-wall/devices/trident-a/process", published[0].payload.ReplyTo)
+	require.Equal(t, "order-a:photo.prepare:station_status:booth/groups/great-wall/devices/trident-a/process", published[0].payload.ReplyTo)
 }
 
 func TestHandleDeviceRecordMessageRejectsPayloadIdentityMismatch(t *testing.T) {

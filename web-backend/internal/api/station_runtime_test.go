@@ -239,7 +239,7 @@ func TestProcessAndAckStationEventDoesNotACKWhenDomainProcessingFails(t *testing
 
 	err := processAndAckStationEvent(
 		"booth/service/camera-a/camera/event",
-		[]byte(`{"version":3,"id":"bad-order","kind":"command","name":"order.create","time":1780000000,"expires_at":4102444800,"data":{}}`),
+		[]byte(`{"version":3,"id":"bad-order","kind":"command","name":"order.create","time":1780000000,"expires_at":4102444800,"data":{"order_id":"order-a","amount":1,"currency":"CNY","photo_count":1,"photo_ids":["photo-a"]}}`),
 	)
 	assert.Error(t, err)
 	assert.Empty(t, published)
