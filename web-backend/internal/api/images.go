@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -254,6 +255,14 @@ func (h *ImageHandler) hydrateImageAccessURLs(c *gin.Context, images ...*models.
 }
 
 func (h *ImageHandler) GetImageViewURL(c *gin.Context) {
+	h.imageAccessURL(c, false)
+}
+
+func (h *ImageHandler) GetImageDownloadURL(c *gin.Context) {
+	h.imageAccessURL(c, true)
+}
+
+func (h *ImageHandler) imageAccessURL(c *gin.Context, download bool) {
 	if !requireTenantGalleryReadAccess(c) {
 		return
 	}
@@ -268,19 +277,47 @@ func (h *ImageHandler) GetImageViewURL(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Image not found"})
 		return
 	}
-	if strings.TrimSpace(img.StorageKey) == "" {
+	storageKey := strings.TrimSpace(img.StorageKey)
+	variant := strings.TrimSpace(c.Query("variant"))
+	if variant != "" && variant != "original" && variant != "thumbnail" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid image variant"})
+		return
+	}
+	if variant == "thumbnail" {
+		if download {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Thumbnail downloads are unsupported"})
+			return
+		}
+		if strings.TrimSpace(img.ThumbnailStorageKey) != "" {
+			storageKey = img.ThumbnailStorageKey
+		}
+	}
+	if storageKey == "" {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Image storage object not found"})
 		return
 	}
 
-	viewURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), img.StorageKey)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create image view URL"})
+	var accessURL string
+	var err error
+	if download {
+		signer, ok := h.storage.(interface {
+			GeneratePresignedAttachmentGetURL(context.Context, string) (string, error)
+		})
+		if !ok {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Image download signing is unavailable"})
+			return
+		}
+		accessURL, err = signer.GeneratePresignedAttachmentGetURL(c.Request.Context(), storageKey)
+	} else {
+		accessURL, err = h.storage.GeneratePresignedGetURL(c.Request.Context(), storageKey)
+	}
+	if err != nil || strings.TrimSpace(accessURL) == "" {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create image access URL"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"url":         viewURL,
-		"storage_key": img.StorageKey,
+		"url":         accessURL,
+		"storage_key": storageKey,
 		"expires_in":  storage.ExpiresInSeconds(storage.PresignedGetTTL()),
 	})
 }

@@ -162,6 +162,9 @@ h2 { font-size: clamp(1.3rem, 2vw, 1.8rem); letter-spacing: -.03em; }
 .image-meta { display: grid; gap: 5px; padding: 12px 14px 14px; }
 .image-meta strong { overflow-wrap: anywhere; }
 .image-meta span { color: #81867f; font-size: .78rem; }
+.image-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.image-actions button { min-height: 40px; }
+.gallery-preview-image { background: #f1ece3; display: block; max-height: calc(100dvh - 240px); object-fit: contain; width: 100%; }
 .order-toolbar { align-items: center; display: flex; gap: 10px; margin-bottom: 20px; }
 .order-toolbar label { color: #5f675f; font-size: .88rem; }
 .order-toolbar select { background: #fff; border: 1px solid #d6cfc1; border-radius: var(--control-radius); color: #26322f; font: inherit; min-height: var(--control-height); padding: var(--control-padding-y) var(--control-padding-x); font-size: var(--control-font-size); line-height: 1.4; }

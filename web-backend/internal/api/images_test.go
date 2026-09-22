@@ -71,6 +71,13 @@ func (m *MockStorage) GeneratePresignedGetURL(ctx context.Context, key string) (
 	return "http://mock.com/presigned-get/" + key, nil
 }
 
+func (m *MockStorage) GeneratePresignedAttachmentGetURL(_ context.Context, key string) (string, error) {
+	if m.PresignedGetErr != nil {
+		return "", m.PresignedGetErr
+	}
+	return "http://mock.com/presigned-attachment/" + key, nil
+}
+
 func setupTestRouter() (*gin.Engine, *ImageHandler) {
 	gin.SetMode(gin.TestMode)
 	r := gin.Default()
@@ -425,6 +432,70 @@ func TestGetImageViewURLReturnsPresignedURL(t *testing.T) {
 	assert.Equal(t, "http://mock.com/presigned-get/users/test-user/original/private.jpg", resp.URL)
 	assert.Equal(t, "users/test-user/original/private.jpg", resp.StorageKey)
 	assert.Equal(t, 1800, resp.ExpiresIn)
+}
+
+func TestGetImageDownloadURLSignsRustFSAttachmentWithoutStreaming(t *testing.T) {
+	r, h := setupTestRouter()
+	r.GET("/api/images/:id/download-url", h.GetImageDownloadURL)
+	assert.NoError(t, database.DB.Create(&models.Image{
+		ID: "private-image-download", UserID: "test-user", TenantID: "test-tenant",
+		StorageKey: "users/test-user/original/private.jpg",
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/images/private-image-download/download-url", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
+	var response struct {
+		URL string `json:"url"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, "http://mock.com/presigned-attachment/users/test-user/original/private.jpg", response.URL)
+
+	assert.NoError(t, database.DB.Create(&models.Image{
+		ID: "foreign-image-download", UserID: "other-user", TenantID: "other-tenant",
+		StorageKey: "users/other-user/original/foreign.jpg",
+	}).Error)
+	foreignReq := httptest.NewRequest(http.MethodGet, "/api/images/foreign-image-download/download-url", nil)
+	foreignW := httptest.NewRecorder()
+	r.ServeHTTP(foreignW, foreignReq)
+	assert.Equal(t, http.StatusNotFound, foreignW.Code)
+
+	h.storage.(*MockStorage).PresignedGetErr = fmt.Errorf("signing unavailable")
+	failureReq := httptest.NewRequest(http.MethodGet, "/api/images/private-image-download/download-url", nil)
+	failureW := httptest.NewRecorder()
+	r.ServeHTTP(failureW, failureReq)
+	assert.Equal(t, http.StatusBadGateway, failureW.Code)
+}
+
+func TestGetImageViewURLSignsThumbnailBeforeOriginalIsReady(t *testing.T) {
+	r, h := setupTestRouter()
+	r.GET("/api/images/:id/view-url", h.GetImageViewURL)
+	assert.NoError(t, database.DB.Create(&models.Image{
+		ID: "thumbnail-only-image", UserID: "test-user", TenantID: "test-tenant",
+		ThumbnailStorageKey: "s3://ord-session/client/photo/thumbnail.jpg",
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/images/thumbnail-only-image/view-url?variant=thumbnail", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+	var response struct {
+		URL string `json:"url"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, "http://mock.com/presigned-get/s3://ord-session/client/photo/thumbnail.jpg", response.URL)
+
+	originalReq := httptest.NewRequest(http.MethodGet, "/api/images/thumbnail-only-image/view-url", nil)
+	originalW := httptest.NewRecorder()
+	r.ServeHTTP(originalW, originalReq)
+	assert.Equal(t, http.StatusNotFound, originalW.Code)
+
+	invalidReq := httptest.NewRequest(http.MethodGet, "/api/images/thumbnail-only-image/view-url?variant=unknown", nil)
+	invalidW := httptest.NewRecorder()
+	r.ServeHTTP(invalidW, invalidReq)
+	assert.Equal(t, http.StatusBadRequest, invalidW.Code)
 }
 
 func TestGetImageAllowsSharedAlbumImageRead(t *testing.T) {

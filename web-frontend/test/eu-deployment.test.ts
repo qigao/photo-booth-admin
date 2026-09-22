@@ -9,7 +9,9 @@ const euEnvExample = readFileSync(new URL('../../deploy/eu/.env.example', import
 test('EU SPA build uses a relative same-origin API gateway for embedded browsers', () => {
   assert.match(euCompose, /VITE_API_BASE_URL:\s*\/gateway/)
   assert.match(euCompose, /VITE_WS_BASE_URL:\s*wss:\/\/\$\{ADMIN_DOMAIN\}\/gateway/)
-  assert.match(euCompose, /CONTENT_URL:\s*https:\/\/\$\{ADMIN_DOMAIN\}\/gateway\/v1\/media/)
+  assert.doesNotMatch(euCompose, /CONTENT_(?:URL|PATH):/)
+  assert.match(euEnvExample, /^STORAGE_DRIVER=s3$/m)
+  assert.match(euEnvExample, /^S3_ENDPOINT=https:\/\//m)
 })
 
 test('EU admin edge rewrites same-origin gateway API and websocket paths to the Go backend', () => {

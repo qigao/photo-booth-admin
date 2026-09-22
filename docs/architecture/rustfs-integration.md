@@ -56,6 +56,8 @@ RustFS 账号只允许 `s3:PutObject` 到 `ord-*/<client_id>/*`。不授予全�
 
 已有图库和客户相册接口依赖 `storage.Storage`，选择 S3 后直接返回 S3 预签名链接，Web 和小程序不持有 S3 secret。Trident 生成独立缩略图，后端分别签发 thumbnail 和 pic 链接。旧图库没有独立缩略图时维持原来的原图展示。
 
+Web 相册列表使用签名缩略图地址直接向 RustFS 加载图片。点击预览时请求 `GET /api/v1/images/:id/view-url`（仅有缩略图时加 `?variant=thumbnail`），点击下载原图时请求 `GET /api/v1/images/:id/download-url`；后者签名 `Content-Disposition: attachment`。两条接口先校验图库读取权限，只返回短期 URL，浏览器直接向 RustFS 发 GET，Go 不接收或转发图片正文。
+
 image-mcp 保存每张生成原图并在返回通知前写入本地 TurboDB 任务库。Trident 独立 worker 生成缩略图，再顺序执行 prepare → 缩略图 PUT → 缩略图登记 → 原图 PUT → 原图登记；每阶段持久化，断线与重启后继续。CameraUploadSession 占用订单 ID，CameraPhoto 保存不可变对象清单；Image 的 ThumbnailStorageKey/StorageKey 仅在 S3 HEAD 核验后填充。
 
 控制面复用 device-v2 `event` 和既有处理后 `record.ack`，不另建 HTTP 上传入口。三个事件为 `photo.prepare`、`photo.thumbnail_uploaded`、`photo.original_uploaded`；data 包含 order_id/photo_id/extension。photo_id 是本地原图文件名去掉扩展名；key 由后端和 Retro 同一规则确定：`<client_id>/<photo_id>/thumbnail.jpg` 与 `<client_id>/<photo_id>/pic<extension>`。客户端不能提交任意其他租户 key。

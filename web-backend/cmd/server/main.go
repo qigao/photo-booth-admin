@@ -727,6 +727,7 @@ func main() {
 			images.GET("", api.RoleMiddleware("user", "admin"), imageHandler.ListImages)
 			images.POST("/batch-delete", api.RoleMiddleware("admin"), imageHandler.BatchDeleteImages)
 			images.GET("/:id/view-url", api.RoleMiddleware("user", "admin"), imageHandler.GetImageViewURL)
+			images.GET("/:id/download-url", api.RoleMiddleware("user", "admin"), imageHandler.GetImageDownloadURL)
 			images.GET("/:id", api.RoleMiddleware("user", "admin"), imageHandler.GetImage)
 			images.PUT("/:id", api.RoleMiddleware("admin"), imageHandler.UpdateImage)
 			images.DELETE("/:id", api.RoleMiddleware("admin"), imageHandler.DeleteImage)
