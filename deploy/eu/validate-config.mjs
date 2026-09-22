@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const DOMAIN_KEYS = ['ADMIN_DOMAIN', 'API_DOMAIN', 'PUBLIC_BASE_DOMAIN', 'FLOWIE_CONTROL_HOSTNAME']
 const URL_KEYS = ['FLOWIE_CONTROL_URL', 'FLOWIE_MANAGEMENT_RPC_URL', 'S3_ENDPOINT']
-const PORT_KEYS = ['POSTGRES_PORT', 'FLOWIE_CONTROL_PORT', 'FLOWIE_MQTT_PORT']
+const PORT_KEYS = ['POSTGRES_PORT', 'FLOWIE_CONTROL_PORT', 'FLOWIE_MQTT_PORT', 'MQTT_TLS_PORT']
 const REQUIRED_KEYS = [
   'ADMIN_DOMAIN',
   'API_DOMAIN',
@@ -31,6 +31,7 @@ const REQUIRED_KEYS = [
   'FLOWIE_CONTROL_HOSTNAME',
   'FLOWIE_CONTROL_PORT',
   'FLOWIE_MQTT_PORT',
+  'MQTT_TLS_PORT',
   'FLOWIE_CONTROL_URL',
   'FLOWIE_MANAGEMENT_RPC_URL',
   'FLOWIE_MANAGEMENT_PRINCIPAL',
@@ -145,6 +146,10 @@ export function validateConfig(values) {
     if (!/^\d+$/.test(values[key]) || Number(values[key]) < 1 || Number(values[key]) > 65535) {
       throw new ConfigError(`${key} must be an integer from 1 through 65535`)
     }
+  }
+  const occupiedPorts = [80, 443, 4173, 4174, 4175, ...['POSTGRES_PORT', 'FLOWIE_CONTROL_PORT', 'FLOWIE_MQTT_PORT'].map((key) => Number(values[key]))]
+  if (occupiedPorts.includes(Number(values.MQTT_TLS_PORT))) {
+    throw new ConfigError('MQTT_TLS_PORT must not overlap an existing EU service port')
   }
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(values.POSTGRES_DB)) throw new ConfigError('POSTGRES_DB must be a PostgreSQL identifier')
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(values.POSTGRES_USER)) throw new ConfigError('POSTGRES_USER must be a PostgreSQL identifier')

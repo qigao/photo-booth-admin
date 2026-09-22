@@ -5,7 +5,7 @@ map $http_upgrade $connection_upgrade {
 
 server {
   listen 80;
-  server_name $ADMIN_DOMAIN $API_DOMAIN;
+  server_name $ADMIN_DOMAIN $API_DOMAIN $FLOWIE_CONTROL_HOSTNAME;
 
   location ^~ /.well-known/acme-challenge/ {
     root /var/www/certbot;
@@ -146,4 +146,16 @@ server {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
   }
+}
+
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name $FLOWIE_CONTROL_HOSTNAME;
+
+  ssl_certificate /etc/letsencrypt/live/$ADMIN_DOMAIN/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/$ADMIN_DOMAIN/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+
+  return 404;
 }

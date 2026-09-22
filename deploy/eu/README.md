@@ -2,15 +2,18 @@
 
 This directory is the single Git-managed Compose deployment for the EU host.
 It owns PostgreSQL, Flowie, the Go backend, web frontend, protected miniapp
-artifacts, and one HTTPS edge on ports 80/443:
+artifacts, and one TLS edge on ports 80/443/8883:
 
 | Public origin | Container target |
 | --- | --- |
 | `https://admin.dev.my-photo.xyz` | static `web-frontend` SPA, same-origin `/gateway/v1` API + WebSocket proxy, and protected `/mini-artifacts/` downloads |
 | `https://api.dev.my-photo.xyz` | Go `web-backend` API and `/api/v1/ws` |
+| `mqtts://mqtt.dev.my-photo.xyz:8883` | Native MQTT TLS, proxied to Flowie's loopback TCP listener |
 
 PostgreSQL, Flowie, the backend, frontend and mini artifacts bind only host
-loopback ports. The edge is the only public listener. The mini container builds
+loopback ports. The edge is the only public listener. Nginx stream terminates
+device MQTT TLS on 8883 and forwards to `127.0.0.1:${FLOWIE_MQTT_PORT}`; the
+Go backend continues to use Flowie's private listener. The mini container builds
 both native targets and serves them at `127.0.0.1:4174`; the edge makes those
 files remotely retrievable only through an authenticated administrator session.
 It does not run or publish either native platform application.
@@ -39,8 +42,8 @@ addressable public API for miniapp and non-browser integrations.
    The data account also needs permission to create `ord-*` buckets and
    read/write/delete their objects for Trident uploads. Do not reuse the
    RustFS IAM manager credential for the data account.
-4. Confirm both DNS names already resolve to this host and that ports 80 and
-   443 are unused.
+4. Confirm all three DNS names already resolve to this host and that ports 80,
+   443 and 8883 are unused. Do not expose Flowie's plain TCP port.
 
 ```sh
 cd /root/dev/incoming/photo-booth-admin
@@ -58,8 +61,8 @@ created; all persistent runtime credentials remain server-side.
 
 ## Obtain the first certificate
 
-Bring up the HTTP-only ACME listener, request one certificate with both DNS
-names as SANs, then replace it with the HTTPS edge. `certbot` writes only to
+Bring up the HTTP-only ACME listener, request one certificate with all three DNS
+names as SANs, then replace it with the TLS edge. `certbot` writes only to
 the named Docker volume; private keys never enter Git.
 
 ```sh
@@ -72,7 +75,7 @@ docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
   --profile renew run --rm --entrypoint certbot certbot certonly --webroot \
   -w /var/www/certbot --email "$(sed -n 's/^ACME_EMAIL=//p' deploy/eu/.env)" \
   --agree-tos --no-eff-email --cert-name admin.dev.my-photo.xyz \
-  -d admin.dev.my-photo.xyz -d api.dev.my-photo.xyz
+  -d admin.dev.my-photo.xyz -d api.dev.my-photo.xyz -d mqtt.dev.my-photo.xyz
 
 docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
   --profile bootstrap down
@@ -126,6 +129,27 @@ projects. Start the unified stack immediately afterward so PostgreSQL and
 Flowie initialize under one Compose owner.
 
 ## Verify and update
+
+For an existing EU installation, first extend the current certificate to cover
+`mqtt.dev.my-photo.xyz` while the current HTTP edge serves ACME challenges:
+
+```sh
+docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
+  --profile renew run --rm --entrypoint certbot certbot certonly --webroot \
+  -w /var/www/certbot --email "$(sed -n 's/^ACME_EMAIL=//p' deploy/eu/.env)" \
+  --agree-tos --no-eff-email --non-interactive --expand \
+  --cert-name admin.dev.my-photo.xyz \
+  -d admin.dev.my-photo.xyz -d api.dev.my-photo.xyz -d mqtt.dev.my-photo.xyz
+```
+
+Then validate the Compose model and recreate only `edge`. A successful TLS
+handshake must present a certificate valid for the MQTT hostname, and an
+authenticated device must connect and subscribe using its station-scoped ACL.
+Opening 8883 expands the public attack surface; Flowie's ACL and credential
+checks remain mandatory. Neither Flowie's plain TCP port nor its control API
+is published by this change. The certificate expansion is additive; if the
+new listener fails, revert the edge configuration commit and recreate `edge`
+while leaving the certificate and backend data intact.
 
 ```sh
 curl --fail --location https://admin.dev.my-photo.xyz/edge-health

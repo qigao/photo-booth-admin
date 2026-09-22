@@ -40,6 +40,7 @@ FLOWIE_DATA_DIR=/srv/frame-admin/flowie
 FLOWIE_CONTROL_HOSTNAME=flowie.frame.local
 FLOWIE_CONTROL_PORT=8443
 FLOWIE_MQTT_PORT=18883
+MQTT_TLS_PORT=8883
 FLOWIE_CONTROL_URL=https://flowie.frame.local
 FLOWIE_MANAGEMENT_RPC_URL=https://flowie.frame.local/rpc
 FLOWIE_MANAGEMENT_PRINCIPAL=frame-admin
@@ -179,6 +180,22 @@ test('EU deployment config rejects invalid private service ports and weak Postgr
     (error: any) => {
       assert.equal(error.code, 1)
       assert.match(error.stderr, /FLOWIE_MQTT_PORT/i)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('MQTT_TLS_PORT=8883', 'MQTT_TLS_PORT=18883')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /MQTT_TLS_PORT/i)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('MQTT_TLS_PORT=8883', 'MQTT_TLS_PORT=8443')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /MQTT_TLS_PORT/i)
       return true
     },
   )
