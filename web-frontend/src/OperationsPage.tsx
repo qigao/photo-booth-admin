@@ -162,8 +162,17 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, in
     if (!file || !ticketDetail) return
     setSaving(true); setError(''); setNotice('')
     try {
-      const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] ?? ''); reader.onerror = () => reject(new Error('read failed')); reader.readAsDataURL(file) })
-      await client.post(`/api/v1/operator/operations/tickets/${encodeURIComponent(ticketDetail.id)}/attachments`, { name: file.name, data })
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+      const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+      const ticketPath = `/api/v1/operator/operations/tickets/${encodeURIComponent(ticketDetail.id)}/attachments`
+      const session = await client.post<{attachment: OperationAttachment; upload_url?: string; content_type?: string}>(ticketPath, {
+        name: file.name, mime: file.type, size: file.size, sha256,
+      })
+      if (session.upload_url) {
+        const uploaded = await fetch(session.upload_url, { method: 'PUT', headers: { 'Content-Type': session.content_type || file.type }, body: file })
+        if (!uploaded.ok) throw new Error('RustFS upload failed')
+        await client.post(`${ticketPath}/${encodeURIComponent(session.attachment.id)}/complete`, {})
+      }
       setNotice('工单附件已上传。'); await openTicket(ticketDetail.id); load()
     } catch (cause) { setError(cause instanceof ApiError ? cause.message : '工单附件上传失败，请稍后重试'); setSaving(false) } finally { event.target.value = '' }
   }
@@ -171,10 +180,9 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, in
   const downloadAttachment = async (attachment: OperationAttachment) => {
     setSaving(true); setError('')
     try {
-      const blob = await client.getBlob(`/api/v1/operator/operations/attachments/${encodeURIComponent(attachment.id)}`)
-      const url = URL.createObjectURL(blob)
+      const { url } = await client.get<{url: string}>(`/api/v1/operator/operations/attachments/${encodeURIComponent(attachment.id)}`)
       const link = document.createElement('a')
-      link.href = url; link.download = attachment.name; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url)
+      link.href = url; link.download = attachment.name; document.body.appendChild(link); link.click(); link.remove()
     } catch (cause) { setError(cause instanceof ApiError ? cause.message : '工单附件下载失败，请稍后重试') } finally { setSaving(false) }
   }
 

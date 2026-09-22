@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -215,32 +214,15 @@ func (h *ShareLinkHandler) serveSharedImage(c *gin.Context, link *models.ShareLi
 		return
 	}
 
-	updates := map[string]any{
-		"access_count": gorm.Expr("access_count + 1"),
+	presignedURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), image.StorageKey)
+	if err != nil || strings.TrimSpace(presignedURL) == "" {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create shared download URL"})
+		return
 	}
+	updates := map[string]any{"access_count": gorm.Expr("access_count + 1")}
 	if err := database.DB.Model(&models.ShareLink{}).Where("id = ?", link.ID).Updates(updates).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to record share access"})
 		return
 	}
-
-	if presignedURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), image.StorageKey); err == nil && strings.TrimSpace(presignedURL) != "" {
-		c.Redirect(http.StatusFound, presignedURL)
-		return
-	}
-
-	reader, err := h.storage.Get(c.Request.Context(), image.StorageKey)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Shared object not found"})
-		return
-	}
-	defer reader.Close()
-
-	payload, err := io.ReadAll(reader)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read shared object"})
-		return
-	}
-
-	contentType := http.DetectContentType(payload)
-	c.Data(http.StatusOK, contentType, payload)
+	c.Redirect(http.StatusFound, presignedURL)
 }

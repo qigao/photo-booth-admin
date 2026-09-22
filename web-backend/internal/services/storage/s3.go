@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -27,6 +26,23 @@ type S3Storage struct {
 	client  *s3.Client
 	presign *s3.PresignClient
 	config  S3Config
+}
+
+type ObjectInfo struct {
+	Size        int64
+	ContentType string
+}
+
+func (s *S3Storage) Stat(ctx context.Context, value string) (ObjectInfo, error) {
+	bucket, key, err := s.object(value)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	output, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &bucket, Key: &key})
+	if err != nil || output.ContentLength == nil || output.ContentType == nil {
+		return ObjectInfo{}, errors.New("S3 object inspection failed")
+	}
+	return ObjectInfo{Size: *output.ContentLength, ContentType: *output.ContentType}, nil
 }
 
 // EnsureOrderBucket is called only after the authenticated station has reserved
@@ -100,31 +116,6 @@ func (s *S3Storage) object(value string) (string, string, error) {
 	return bucket, key, nil
 }
 
-func (s *S3Storage) Upload(ctx context.Context, value string, reader io.Reader, size int64, contentType string) (string, error) {
-	bucket, key, err := s.object(value)
-	if err != nil {
-		return "", err
-	}
-	if reader == nil || size < 0 {
-		return "", errors.New("S3 upload requires a reader and nonnegative size")
-	}
-	_, err = s.client.PutObject(ctx, &s3.PutObjectInput{Bucket: &bucket, Key: &key, Body: reader, ContentLength: &size, ContentType: &contentType})
-	if err != nil {
-		return "", errors.New("S3 upload failed")
-	}
-	return s.GetURL(ctx, value)
-}
-func (s *S3Storage) Get(ctx context.Context, value string) (io.ReadCloser, error) {
-	bucket, key, err := s.object(value)
-	if err != nil {
-		return nil, err
-	}
-	output, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &bucket, Key: &key})
-	if err != nil {
-		return nil, errors.New("S3 read failed")
-	}
-	return output.Body, nil
-}
 func (s *S3Storage) Delete(ctx context.Context, value string) error {
 	bucket, key, err := s.object(value)
 	if err != nil {
@@ -147,6 +138,20 @@ func (s *S3Storage) GeneratePresignedGetURL(ctx context.Context, value string) (
 	result, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &bucket, Key: &key}, s3.WithPresignExpires(s.config.GetTTL))
 	if err != nil {
 		return "", errors.New("S3 read signing failed")
+	}
+	return result.URL, nil
+}
+
+func (s *S3Storage) GeneratePresignedAttachmentGetURL(ctx context.Context, value string) (string, error) {
+	bucket, key, err := s.object(value)
+	if err != nil {
+		return "", err
+	}
+	result, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: &bucket, Key: &key, ResponseContentDisposition: aws.String("attachment"),
+	}, s3.WithPresignExpires(s.config.GetTTL))
+	if err != nil {
+		return "", errors.New("S3 attachment signing failed")
 	}
 	return result.URL, nil
 }

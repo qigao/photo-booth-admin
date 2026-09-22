@@ -95,7 +95,7 @@ services:
     image: busybox:1.37.0
     restart: "no"
     user: "0:0"
-    command: ["sh", "-c", "mkdir -p /data/content && chown -R 65532:65532 /data"]
+    command: ["sh", "-c", "mkdir -p /data && chown -R 65532:65532 /data"]
     volumes:
       - backend-data:/data
 
@@ -110,8 +110,6 @@ services:
       - .env
     environment:
       BACKEND_LISTEN_HOST: 127.0.0.1
-      CONTENT_PATH: /data/content
-      CONTENT_URL: https://${ADMIN_DOMAIN}/gateway/v1/media
       PUBLIC_BASE_DOMAIN: ${PUBLIC_BASE_DOMAIN}
       WEBAUTHN_RP_ID: ${ADMIN_DOMAIN}
       WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Frame Admin}

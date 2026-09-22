@@ -258,7 +258,7 @@ func TestTestProviderConnectionAPI(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), "SQLite")
 	})
 
-	t.Run("Storage test supports local path", func(t *testing.T) {
+	t.Run("Storage test rejects local path", func(t *testing.T) {
 		input := map[string]interface{}{
 			"type": "storage",
 			"settings": map[string]string{
@@ -273,7 +273,7 @@ func TestTestProviderConnectionAPI(t *testing.T) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 
-		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
 	t.Run("Non super admins are rejected", func(t *testing.T) {

@@ -4,12 +4,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	stdimage "image"
 	"image/color"
 	"image/png"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -109,9 +110,8 @@ func TestCreateAndListMediaPackages(t *testing.T) {
 	assert.Equal(t, tenantID, createdResp.Package.TenantID)
 	assert.Equal(t, "admin-a", createdResp.Package.CreatedByUserID)
 	assert.Equal(t, 2, createdResp.Package.PreviewCount)
-	assert.NotEmpty(t, createdResp.Package.ThumbnailStorageKey)
-	assert.Equal(t, "http://mock.com/presigned-get/"+createdResp.Package.ThumbnailStorageKey, createdResp.Package.ThumbnailURL)
-	assert.NotEmpty(t, storageSvc.Objects[createdResp.Package.ThumbnailStorageKey])
+	assert.Empty(t, createdResp.Package.ThumbnailStorageKey)
+	assert.Empty(t, createdResp.Package.ThumbnailURL)
 
 	var asset models.StorageAsset
 	assert.NoError(t, database.DB.First(&asset, "source_resource_type = ? AND source_resource_id = ? AND asset_type = ?", "media_package", createdResp.Package.ID, models.StorageAssetTypePackageZip).Error)
@@ -119,10 +119,9 @@ func TestCreateAndListMediaPackages(t *testing.T) {
 	assert.Equal(t, createdResp.Package.ZipStorageKey, asset.StorageKey)
 	assert.Equal(t, tenantID, asset.TenantID)
 
-	var thumbnailAsset models.StorageAsset
-	assert.NoError(t, database.DB.First(&thumbnailAsset, "source_resource_type = ? AND source_resource_id = ? AND asset_type = ?", "media_package", createdResp.Package.ID, models.StorageAssetTypePackageThumbnail).Error)
-	assert.Equal(t, createdResp.Package.ThumbnailStorageKey, thumbnailAsset.StorageKey)
-	assert.Equal(t, "image/jpeg", thumbnailAsset.ContentType)
+	var thumbnailCount int64
+	assert.NoError(t, database.DB.Model(&models.StorageAsset{}).Where("source_resource_type = ? AND source_resource_id = ? AND asset_type = ?", "media_package", createdResp.Package.ID, models.StorageAssetTypePackageThumbnail).Count(&thumbnailCount).Error)
+	assert.Zero(t, thumbnailCount)
 
 	assert.NoError(t, database.DB.Create(&models.MediaPackage{
 		ID:              "pkg-other",
@@ -149,7 +148,7 @@ func TestCreateAndListMediaPackages(t *testing.T) {
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &listResp))
 	if assert.Len(t, listResp.Packages, 1) {
 		assert.Equal(t, createdResp.Package.ID, listResp.Packages[0].ID)
-		assert.Equal(t, "http://mock.com/presigned-get/"+createdResp.Package.ThumbnailStorageKey, listResp.Packages[0].ThumbnailURL)
+		assert.Empty(t, listResp.Packages[0].ThumbnailURL)
 	}
 }
 
@@ -186,203 +185,6 @@ func TestNetworkNodeCanCreateMediaPackage(t *testing.T) {
 	assert.Equal(t, createdResp.Package.ZipStorageKey, asset.StorageKey)
 }
 
-func TestUploadMediaPackageAcceptsScreenKind(t *testing.T) {
-	r, handler, storageSvc, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/upload", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.UploadMediaPackage)
-
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	require.NoError(t, writer.WriteField("name", "Lobby Screensaver"))
-	require.NoError(t, writer.WriteField("version", "2026.05"))
-	require.NoError(t, writer.WriteField("kind", "screen"))
-	require.NoError(t, writer.WriteField("target", "screensaver"))
-	part, err := writer.CreateFormFile("file", "screensaver.zip")
-	require.NoError(t, err)
-	_, err = part.Write(buildMediaPackagePreviewZip(t))
-	require.NoError(t, err)
-	require.NoError(t, writer.Close())
-
-	req, _ := http.NewRequest("POST", "/api/media-packages/upload", body)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	var resp struct {
-		Package models.MediaPackage `json:"package"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-
-	var manifest map[string]interface{}
-	require.NoError(t, json.Unmarshal(resp.Package.Manifest, &manifest))
-	assert.Equal(t, "screen", manifest["kind"])
-	assert.Equal(t, "screensaver", manifest["target"])
-	assert.Equal(t, tenantID, resp.Package.TenantID)
-	assert.Equal(t, "beijing/great-wall/screensaver/"+resp.Package.ID+".zip", resp.Package.ZipStorageKey)
-	assert.NotEmpty(t, storageSvc.Objects[resp.Package.ZipStorageKey])
-}
-
-func TestUploadMediaPackageUsesBackgroundPathForBackgroundKind(t *testing.T) {
-	r, handler, storageSvc, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/upload", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.UploadMediaPackage)
-
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	require.NoError(t, writer.WriteField("name", "Lobby Background"))
-	require.NoError(t, writer.WriteField("version", "2026.05"))
-	require.NoError(t, writer.WriteField("kind", "background"))
-	require.NoError(t, writer.WriteField("target", "camera"))
-	part, err := writer.CreateFormFile("file", "background.zip")
-	require.NoError(t, err)
-	_, err = part.Write(buildMediaPackagePreviewZip(t))
-	require.NoError(t, err)
-	require.NoError(t, writer.Close())
-
-	req, _ := http.NewRequest("POST", "/api/media-packages/upload", body)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	var resp struct {
-		Package models.MediaPackage `json:"package"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-
-	var manifest map[string]interface{}
-	require.NoError(t, json.Unmarshal(resp.Package.Manifest, &manifest))
-	assert.Equal(t, "background", manifest["kind"])
-	assert.Equal(t, "camera", manifest["target"])
-	assert.Equal(t, tenantID, resp.Package.TenantID)
-	assert.Equal(t, "beijing/great-wall/background/"+resp.Package.ID+".zip", resp.Package.ZipStorageKey)
-	assert.NotEmpty(t, storageSvc.Objects[resp.Package.ZipStorageKey])
-}
-
-func TestUploadMediaPackageUsesPackagePathByDefault(t *testing.T) {
-	r, handler, storageSvc, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/upload", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.UploadMediaPackage)
-
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	require.NoError(t, writer.WriteField("name", "Camera App"))
-	require.NoError(t, writer.WriteField("version", "1.0.0"))
-	part, err := writer.CreateFormFile("file", "camera.zip")
-	require.NoError(t, err)
-	_, err = part.Write(buildMediaPackagePreviewZip(t))
-	require.NoError(t, err)
-	require.NoError(t, writer.Close())
-
-	req, _ := http.NewRequest("POST", "/api/media-packages/upload", body)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	var resp struct {
-		Package models.MediaPackage `json:"package"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, tenantID, resp.Package.TenantID)
-	assert.Equal(t, "beijing/great-wall/package/"+resp.Package.ID+".zip", resp.Package.ZipStorageKey)
-	assert.NotEmpty(t, storageSvc.Objects[resp.Package.ZipStorageKey])
-}
-
-func TestUploadMediaPackageUsesPhotoTemplatePathForTemplateKind(t *testing.T) {
-	r, handler, storageSvc, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/upload", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.UploadMediaPackage)
-
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	require.NoError(t, writer.WriteField("name", "Template Pack"))
-	require.NoError(t, writer.WriteField("version", "1.0.0"))
-	require.NoError(t, writer.WriteField("kind", "photo_templates"))
-	part, err := writer.CreateFormFile("file", "template.zip")
-	require.NoError(t, err)
-	_, err = part.Write(buildMediaPackagePreviewZip(t))
-	require.NoError(t, err)
-	require.NoError(t, writer.Close())
-
-	req, _ := http.NewRequest("POST", "/api/media-packages/upload", body)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	var resp struct {
-		Package models.MediaPackage `json:"package"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, tenantID, resp.Package.TenantID)
-	assert.Equal(t, "beijing/great-wall/photo/"+resp.Package.ID+".zip", resp.Package.ZipStorageKey)
-	assert.NotEmpty(t, storageSvc.Objects[resp.Package.ZipStorageKey])
-}
-
-func TestUploadMediaPackageUsesConfigPathForConfigKind(t *testing.T) {
-	r, handler, storageSvc, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/upload", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.UploadMediaPackage)
-
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	require.NoError(t, writer.WriteField("name", "Station Config"))
-	require.NoError(t, writer.WriteField("version", "1.0.0"))
-	require.NoError(t, writer.WriteField("kind", "config"))
-	part, err := writer.CreateFormFile("file", "config.zip")
-	require.NoError(t, err)
-	_, err = part.Write(buildMediaPackagePreviewZip(t))
-	require.NoError(t, err)
-	require.NoError(t, writer.Close())
-
-	req, _ := http.NewRequest("POST", "/api/media-packages/upload", body)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	var resp struct {
-		Package models.MediaPackage `json:"package"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, tenantID, resp.Package.TenantID)
-	assert.Equal(t, "beijing/great-wall/config/"+resp.Package.ID+".zip", resp.Package.ZipStorageKey)
-	assert.NotEmpty(t, storageSvc.Objects[resp.Package.ZipStorageKey])
-}
-
-func TestUploadMediaPackageUsesSetupPackagePathForSetupKind(t *testing.T) {
-	r, handler, storageSvc, tenantID := setupMediaPackageTestRouter(t)
-	r.POST("/api/media-packages/upload", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.UploadMediaPackage)
-
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	require.NoError(t, writer.WriteField("name", "Setup Package"))
-	require.NoError(t, writer.WriteField("version", "1.0.0"))
-	require.NoError(t, writer.WriteField("kind", "setup-package"))
-	require.NoError(t, writer.WriteField("target", "setup"))
-	part, err := writer.CreateFormFile("file", "setup.zip")
-	require.NoError(t, err)
-	_, err = part.Write(buildMediaPackagePreviewZip(t))
-	require.NoError(t, err)
-	require.NoError(t, writer.Close())
-
-	req, _ := http.NewRequest("POST", "/api/media-packages/upload", body)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusCreated, w.Code)
-	var resp struct {
-		Package models.MediaPackage `json:"package"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-
-	var manifest map[string]interface{}
-	require.NoError(t, json.Unmarshal(resp.Package.Manifest, &manifest))
-	assert.Equal(t, "setup", manifest["kind"])
-	assert.Equal(t, "setup", manifest["target"])
-	assert.Equal(t, tenantID, resp.Package.TenantID)
-	assert.Equal(t, "beijing/great-wall/setup-package/"+resp.Package.ID+".zip", resp.Package.ZipStorageKey)
-	assert.NotEmpty(t, storageSvc.Objects[resp.Package.ZipStorageKey])
-}
-
 func TestDirectMediaPackageUploadSessionCompletesFromStorageObject(t *testing.T) {
 	r, handler, storageSvc, tenantID := setupMediaPackageTestRouter(t)
 	r.POST("/api/media-packages/upload-session", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.StartMediaPackageUploadSession)
@@ -401,23 +203,31 @@ func TestDirectMediaPackageUploadSessionCompletesFromStorageObject(t *testing.T)
 	require.Equal(t, http.StatusCreated, startW.Code)
 
 	var startResp struct {
-		AssetID    string `json:"asset_id"`
-		PackageID  string `json:"package_id"`
-		StorageKey string `json:"storage_key"`
-		UploadURL  string `json:"upload_url"`
+		AssetID             string `json:"asset_id"`
+		PackageID           string `json:"package_id"`
+		StorageKey          string `json:"storage_key"`
+		UploadURL           string `json:"upload_url"`
+		ThumbnailStorageKey string `json:"thumbnail_storage_key"`
+		ThumbnailUploadURL  string `json:"thumbnail_upload_url"`
 	}
 	require.NoError(t, json.Unmarshal(startW.Body.Bytes(), &startResp))
 	require.NotEmpty(t, startResp.AssetID)
 	assert.NotEmpty(t, startResp.UploadURL)
+	assert.NotEmpty(t, startResp.ThumbnailUploadURL)
+	assert.Equal(t, "beijing/great-wall/packages/"+startResp.PackageID+"/thumbnail.jpg", startResp.ThumbnailStorageKey)
 	assert.Equal(t, "beijing/great-wall/background/"+startResp.PackageID+".zip", startResp.StorageKey)
 
 	storageSvc.Objects[startResp.StorageKey] = raw
-	completeBody := bytes.NewBufferString(`{
+	storageSvc.Objects[startResp.ThumbnailStorageKey] = []byte("jpeg-thumbnail")
+	digest := sha256.Sum256(raw)
+	completeBody := bytes.NewBufferString(fmt.Sprintf(`{
 		"name":"Lobby Background",
 		"version":"2026.06",
 		"kind":"background",
-		"target":"camera"
-	}`)
+		"target":"camera",
+		"sha256":"%x",
+		"thumbnail_uploaded":true
+	}`, digest))
 	completeReq, _ := http.NewRequest("POST", "/api/media-packages/upload-session/"+startResp.AssetID+"/complete", completeBody)
 	completeReq.Header.Set("Content-Type", "application/json")
 	completeW := httptest.NewRecorder()
@@ -433,6 +243,8 @@ func TestDirectMediaPackageUploadSessionCompletesFromStorageObject(t *testing.T)
 	assert.Equal(t, startResp.AssetID, completeResp.AssetID)
 	assert.Equal(t, startResp.StorageKey, completeResp.Package.ZipStorageKey)
 	assert.Equal(t, int64(len(raw)), completeResp.Package.ZipSize)
+	assert.Equal(t, startResp.ThumbnailStorageKey, completeResp.Package.ThumbnailStorageKey)
+	assert.Equal(t, "http://mock.com/presigned-get/"+startResp.ThumbnailStorageKey, completeResp.Package.ThumbnailURL)
 	assert.NotEmpty(t, completeResp.Package.SHA256)
 
 	var manifest map[string]interface{}
@@ -446,13 +258,17 @@ func TestDirectMediaPackageUploadSessionCompletesFromStorageObject(t *testing.T)
 	assert.Equal(t, models.StorageAssetStatusReady, asset.Status)
 	assert.Equal(t, completeResp.Package.ID, asset.SourceResourceID)
 	assert.Equal(t, models.StorageAssetTypePackageZip, asset.AssetType)
+	var thumbnailAsset models.StorageAsset
+	require.NoError(t, database.DB.First(&thumbnailAsset, "storage_key = ?", startResp.ThumbnailStorageKey).Error)
+	assert.Equal(t, models.StorageAssetTypePackageThumbnail, thumbnailAsset.AssetType)
 
-	retryReq, _ := http.NewRequest("POST", "/api/media-packages/upload-session/"+startResp.AssetID+"/complete", bytes.NewBufferString(`{
+	retryReq, _ := http.NewRequest("POST", "/api/media-packages/upload-session/"+startResp.AssetID+"/complete", bytes.NewBufferString(fmt.Sprintf(`{
 		"name":"Lobby Background",
 		"version":"2026.06",
 		"kind":"background",
-		"target":"camera"
-	}`))
+		"target":"camera",
+		"sha256":"%x"
+	}`, digest)))
 	retryReq.Header.Set("Content-Type", "application/json")
 	retryW := httptest.NewRecorder()
 	r.ServeHTTP(retryW, retryReq)
@@ -489,7 +305,7 @@ func TestDirectMediaPackageUploadRejectsKindMismatch(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, completeW.Code)
 }
 
-func TestPreviewMediaPackageReturnsFirstImageFromZip(t *testing.T) {
+func TestPreviewMediaPackageRequiresPreuploadedRustFSThumbnail(t *testing.T) {
 	r, handler, storageSvc, tenantID := setupMediaPackageTestRouter(t)
 	r.GET("/api/media-packages/:id/preview", withMediaPackageActor(tenantID, "admin-a", "admin"), handler.PreviewMediaPackage)
 
@@ -511,24 +327,22 @@ func TestPreviewMediaPackageReturnsFirstImageFromZip(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, "image/jpeg", w.Header().Get("Content-Type"))
-	assert.NotEmpty(t, w.Body.Bytes())
+	assert.Equal(t, http.StatusNotFound, w.Code)
 
 	var pkg models.MediaPackage
 	assert.NoError(t, database.DB.First(&pkg, "id = ?", "pkg-preview").Error)
-	assert.NotEmpty(t, pkg.ThumbnailStorageKey)
-	assert.Equal(t, "/api/media-packages/pkg-preview/preview", pkg.ThumbnailURL)
-	assert.NotEmpty(t, storageSvc.Objects[pkg.ThumbnailStorageKey])
+	assert.Empty(t, pkg.ThumbnailStorageKey)
+	thumbnailKey := "beijing/great-wall/package/preview-thumbnail.jpg"
+	storageSvc.Objects[thumbnailKey] = []byte("thumbnail-bytes")
+	assert.NoError(t, database.DB.Model(&pkg).Update("thumbnail_storage_key", thumbnailKey).Error)
 
 	delete(storageSvc.Objects, "beijing/great-wall/package/preview.zip")
 	req, _ = http.NewRequest(http.MethodGet, "/api/media-packages/pkg-preview/preview", nil)
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, "image/jpeg", w.Header().Get("Content-Type"))
-	assert.NotEmpty(t, w.Body.Bytes())
+	assert.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, "http://mock.com/presigned-get/"+thumbnailKey, w.Header().Get("Location"))
 }
 
 func buildMediaPackagePreviewZip(t *testing.T) []byte {
@@ -1108,9 +922,13 @@ func TestDownloadMediaPackageRequiresSignedToken(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, []byte("zip-bytes"), w.Body.Bytes())
-	assert.Contains(t, w.Header().Get("Content-Disposition"), "bundle-a.zip")
+	assert.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, "http://mock.com/presigned-get/beijing/great-wall/package/bundle-a.zip", w.Header().Get("Location"))
+	mockStorage.PresignedGetErr = errors.New("RustFS unavailable")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusBadGateway, w.Code)
+	assert.NotContains(t, w.Body.String(), "zip-bytes")
 
 	req, _ = http.NewRequest("GET", "/api/media-packages/pkg-a/download?token=bad-token", nil)
 	w = httptest.NewRecorder()
@@ -1141,10 +959,8 @@ func TestDownloadMediaPackageForAdminUsesScopedPackage(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, []byte("setup-zip"), w.Body.Bytes())
-	assert.Equal(t, "application/zip", w.Header().Get("Content-Type"))
-	assert.Contains(t, w.Header().Get("Content-Disposition"), "setup bundle.zip")
+	assert.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, "http://mock.com/presigned-get/beijing/great-wall/setup-package/setup.zip", w.Header().Get("Location"))
 }
 
 func TestGetMediaPackageAdminDownloadURLUsesScopedPackage(t *testing.T) {

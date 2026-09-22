@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -487,57 +486,17 @@ func DownloadPrintJob(c *gin.Context) {
 
 	storageKey := strings.TrimSpace(job.Image.StorageKey)
 	if storageKey != "" {
-		if presignedURL, err := printJobDownloadStorage.GeneratePresignedGetURL(c.Request.Context(), storageKey); err == nil && strings.TrimSpace(presignedURL) != "" {
-			_ = database.DB.Model(&job).Update("status", "downloading").Error
-			c.Redirect(http.StatusFound, presignedURL)
+		presignedURL, err := printJobDownloadStorage.GeneratePresignedGetURL(c.Request.Context(), storageKey)
+		if err != nil || strings.TrimSpace(presignedURL) == "" {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create print download URL"})
 			return
-		}
-
-		reader, err := printJobDownloadStorage.Get(c.Request.Context(), storageKey)
-		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Print source object not found"})
-			return
-		}
-		defer reader.Close()
-
-		payload, err := io.ReadAll(reader)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read print source object"})
-			return
-		}
-
-		filename := sanitizeDownloadFilename(job.ImageID)
-		if ext := strings.TrimSpace(strings.TrimPrefix(urlPathExt(storageKey), ".")); ext != "" && !strings.HasSuffix(strings.ToLower(filename), "."+strings.ToLower(ext)) {
-			filename += "." + ext
 		}
 		_ = database.DB.Model(&job).Update("status", "downloading").Error
-		c.Header("Cache-Control", "private, no-store")
-		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-		c.Data(http.StatusOK, http.DetectContentType(payload), payload)
+		c.Redirect(http.StatusFound, presignedURL)
 		return
 	}
 
 	c.JSON(http.StatusFailedDependency, gin.H{"error": "Print job is missing a storage key"})
-}
-
-func urlPathExt(value string) string {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return ""
-	}
-	if parsed, err := url.Parse(trimmed); err == nil {
-		return pathExt(parsed.Path)
-	}
-	return pathExt(trimmed)
-}
-
-func pathExt(value string) string {
-	lastSlash := strings.LastIndex(value, "/")
-	lastDot := strings.LastIndex(value, ".")
-	if lastDot == -1 || (lastSlash != -1 && lastDot < lastSlash) {
-		return ""
-	}
-	return value[lastDot:]
 }
 
 func UpdatePrintJobStatus(c *gin.Context) {

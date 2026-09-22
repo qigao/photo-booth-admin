@@ -1,9 +1,8 @@
 package api
 
 import (
-	"bytes"
-	"crypto/sha256"
-	"encoding/base64"
+	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,10 +13,23 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/storage"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+type operationAttachmentObjectStore interface {
+	GeneratePresignedPutURL(context.Context, string, string) (string, error)
+	GeneratePresignedAttachmentGetURL(context.Context, string) (string, error)
+	Stat(context.Context, string) (storage.ObjectInfo, error)
+}
+
+var operationAttachmentStorage operationAttachmentObjectStore
+
+func SetOperationAttachmentStorage(store operationAttachmentObjectStore) {
+	operationAttachmentStorage = store
+}
 
 var operationTransitions = map[string][]string{
 	"open":        {"assigned"},
@@ -739,7 +751,7 @@ func GetOperationTicket(c *gin.Context) {
 	}
 	attachmentPage, attachmentPageSize := boundedNamedPageQuery(c, "attachment", 20, 100)
 	if database.DB.Migrator().HasTable(&models.OperationAttachment{}) {
-		query := database.DB.Model(&models.OperationAttachment{}).Where("tenant_id = ? AND ticket_id = ?", ticket.TenantID, ticket.ID)
+		query := database.DB.Model(&models.OperationAttachment{}).Where("tenant_id = ? AND ticket_id = ? AND status = ?", ticket.TenantID, ticket.ID, "ready")
 		var total int64
 		if err := query.Count(&total).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count operation ticket attachments"})
@@ -793,13 +805,15 @@ func AddOperationTicketAttachment(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !database.DB.Migrator().HasTable(&models.OperationAttachment{}) {
-		c.JSON(http.StatusNotImplemented, gin.H{"error": "Operation attachments are not available"})
+	if operationAttachmentStorage == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "RustFS attachment storage is unavailable"})
 		return
 	}
 	var input struct {
-		Name string `json:"name" binding:"required"`
-		Data string `json:"data" binding:"required"`
+		Name   string `json:"name" binding:"required"`
+		MIME   string `json:"mime" binding:"required"`
+		Size   int64  `json:"size" binding:"required"`
+		SHA256 string `json:"sha256" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid attachment"})
@@ -816,29 +830,42 @@ func AddOperationTicketAttachment(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid attachment name"})
 		return
 	}
-	body, err := base64.StdEncoding.DecodeString(input.Data)
-	if err != nil || len(body) == 0 || len(body) > 2*1024*1024 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid attachment size or encoding"})
-		return
-	}
-	mimeType := ""
-	switch {
-	case len(body) >= 8 && bytes.Equal(body[:8], []byte{137, 80, 78, 71, 13, 10, 26, 10}):
-		mimeType = "image/png"
-	case len(body) >= 3 && bytes.Equal(body[:3], []byte{255, 216, 255}):
-		mimeType = "image/jpeg"
-	case len(body) >= 5 && string(body[:5]) == "%PDF-":
-		mimeType = "application/pdf"
+	switch input.MIME {
+	case "image/png", "image/jpeg", "application/pdf":
 	default:
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported attachment type"})
 		return
 	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(body))
-	var existing models.OperationAttachment
-	if err := database.DB.Where("tenant_id = ? AND ticket_id = ? AND digest = ?", ticket.TenantID, ticket.ID, digest).First(&existing).Error; err == nil {
-		c.JSON(http.StatusOK, existing)
+	if input.Size <= 0 || input.Size > 2*1024*1024 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid attachment size"})
 		return
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	}
+	digest := strings.ToLower(strings.TrimSpace(input.SHA256))
+	digestBytes, err := hex.DecodeString(digest)
+	if err != nil || len(digestBytes) != 32 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid attachment digest"})
+		return
+	}
+	var existing models.OperationAttachment
+	err = database.DB.Where("tenant_id = ? AND ticket_id = ? AND digest = ?", ticket.TenantID, ticket.ID, digest).First(&existing).Error
+	if err == nil {
+		if existing.StorageKey == "" {
+			c.JSON(http.StatusConflict, gin.H{"error": "Legacy attachment requires a separate migration"})
+			return
+		}
+		if existing.Status == "ready" {
+			c.JSON(http.StatusOK, gin.H{"attachment": existing})
+			return
+		}
+		uploadURL, signErr := operationAttachmentStorage.GeneratePresignedPutURL(c.Request.Context(), existing.StorageKey, existing.MIME)
+		if signErr != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create attachment upload URL"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"attachment": existing, "upload_url": uploadURL, "content_type": existing.MIME})
+		return
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to inspect attachments"})
 		return
 	}
@@ -852,40 +879,98 @@ func AddOperationTicketAttachment(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to inspect attachments"})
 		return
 	}
-	if count >= 10 || total+int64(len(body)) > 20*1024*1024 {
+	if count >= 10 || total+input.Size > 20*1024*1024 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Attachment limit exceeded"})
 		return
 	}
-	attachment := models.OperationAttachment{TenantID: ticket.TenantID, TicketID: ticket.ID, Name: name, MIME: mimeType, Size: len(body), Digest: digest, Body: body}
-	err = database.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&attachment).Error; err != nil {
+	attachment := models.OperationAttachment{
+		ID: models.NewID(), TenantID: ticket.TenantID, TicketID: ticket.ID,
+		Name: name, MIME: input.MIME, Size: int(input.Size), Digest: digest,
+		Body: []byte{}, Status: "pending",
+	}
+	attachment.StorageKey = fmt.Sprintf("operators/%s/operations/%s/attachments/%s/%s", ticket.TenantID, ticket.ID, attachment.ID, name)
+	uploadURL, err := operationAttachmentStorage.GeneratePresignedPutURL(c.Request.Context(), attachment.StorageKey, attachment.MIME)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create attachment upload URL"})
+		return
+	}
+	if err := database.DB.Create(&attachment).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save attachment upload session"})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"attachment": attachment, "upload_url": uploadURL, "content_type": attachment.MIME})
+}
+
+func CompleteOperationTicketAttachment(c *gin.Context) {
+	if !canManageOperations(c.GetString("user_role")) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+	ticket, ok := operationTicketForRequest(c)
+	if !ok {
+		return
+	}
+	if operationAttachmentStorage == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "RustFS attachment storage is unavailable"})
+		return
+	}
+	var attachment models.OperationAttachment
+	if err := database.DB.Where("id = ? AND tenant_id = ? AND ticket_id = ?", c.Param("attachment_id"), ticket.TenantID, ticket.ID).First(&attachment).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Attachment upload session not found"})
+		return
+	}
+	if attachment.Status == "ready" {
+		c.JSON(http.StatusOK, attachment)
+		return
+	}
+	if attachment.Status != "pending" || attachment.StorageKey == "" {
+		c.JSON(http.StatusConflict, gin.H{"error": "Invalid attachment upload state"})
+		return
+	}
+	info, err := operationAttachmentStorage.Stat(c.Request.Context(), attachment.StorageKey)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Uploaded attachment object not found"})
+		return
+	}
+	if info.Size != int64(attachment.Size) || info.ContentType != attachment.MIME {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Uploaded attachment metadata does not match session"})
+		return
+	}
+	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&attachment).Update("status", "ready").Error; err != nil {
 			return err
 		}
 		if err := tx.Model(&ticket).Update("updated_at", time.Now()).Error; err != nil {
 			return err
 		}
-		return recordOperationTicketEvent(tx, ticket, c.GetString("user_id"), "attachment_added", name)
-	})
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save ticket attachment"})
+		return recordOperationTicketEvent(tx, ticket, c.GetString("user_id"), "attachment_added", attachment.Name)
+	}); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to finalize attachment"})
 		return
 	}
 	c.JSON(http.StatusCreated, attachment)
 }
 
 func GetOperationAttachment(c *gin.Context) {
-	if !database.DB.Migrator().HasTable(&models.OperationAttachment{}) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Operation attachment not found"})
+	if operationAttachmentStorage == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "RustFS attachment storage is unavailable"})
 		return
 	}
 	var attachment models.OperationAttachment
-	query := operationTenantQuery(c, database.DB.Model(&models.OperationAttachment{})).Where("id = ?", c.Param("id"))
+	query := operationTenantQuery(c, database.DB.Model(&models.OperationAttachment{})).Where("id = ? AND status = ?", c.Param("id"), "ready")
 	if err := query.First(&attachment).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Operation attachment not found"})
 		return
 	}
+	if attachment.StorageKey == "" {
+		c.JSON(http.StatusConflict, gin.H{"error": "Legacy attachment requires a separate migration"})
+		return
+	}
+	downloadURL, err := operationAttachmentStorage.GeneratePresignedAttachmentGetURL(c.Request.Context(), attachment.StorageKey)
+	if err != nil || strings.TrimSpace(downloadURL) == "" {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create attachment download URL"})
+		return
+	}
 	c.Header("Cache-Control", "private, no-store")
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", attachment.Name))
-	c.Data(http.StatusOK, attachment.MIME, attachment.Body)
+	c.JSON(http.StatusOK, gin.H{"url": downloadURL, "file_name": attachment.Name})
 }

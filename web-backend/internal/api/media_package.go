@@ -1,21 +1,13 @@
 package api
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
-	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,7 +19,6 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/resourcescope"
 	"github.com/besscroft/picimpact/backend/internal/services/storage"
 	"github.com/besscroft/picimpact/backend/internal/services/storagekeys"
-	"github.com/disintegration/imaging"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/datatypes"
@@ -53,19 +44,6 @@ type mediaPackageWriteInput struct {
 	PreviewItems  []models.MediaPackagePreviewItem `json:"preview_items"`
 }
 
-type mediaPackageUploadInput struct {
-	TenantID    string  `form:"tenant_id"`
-	Name        string  `form:"name" binding:"required"`
-	Description *string `form:"description"`
-	Version     string  `form:"version"`
-	Kind        string  `form:"kind"`
-	Target      string  `form:"target"`
-	ServiceName string  `form:"service_name"`
-	TargetRoot  string  `form:"target_app_root"`
-	Status      string  `form:"status"`
-	Visibility  string  `form:"visibility_scope"`
-}
-
 type mediaPackageUploadSessionInput struct {
 	TenantID string `json:"tenant_id"`
 	Filename string `json:"filename" binding:"required"`
@@ -74,16 +52,18 @@ type mediaPackageUploadSessionInput struct {
 }
 
 type mediaPackageUploadCompleteInput struct {
-	TenantID    string  `json:"tenant_id"`
-	Name        string  `json:"name" binding:"required"`
-	Description *string `json:"description"`
-	Version     string  `json:"version"`
-	Kind        string  `json:"kind"`
-	Target      string  `json:"target"`
-	ServiceName string  `json:"service_name"`
-	TargetRoot  string  `json:"target_app_root"`
-	Status      string  `json:"status"`
-	Visibility  string  `json:"visibility_scope"`
+	TenantID          string  `json:"tenant_id"`
+	Name              string  `json:"name" binding:"required"`
+	SHA256            string  `json:"sha256" binding:"required"`
+	ThumbnailUploaded bool    `json:"thumbnail_uploaded"`
+	Description       *string `json:"description"`
+	Version           string  `json:"version"`
+	Kind              string  `json:"kind"`
+	Target            string  `json:"target"`
+	ServiceName       string  `json:"service_name"`
+	TargetRoot        string  `json:"target_app_root"`
+	Status            string  `json:"status"`
+	Visibility        string  `json:"visibility_scope"`
 }
 
 type publishMediaPackageInput struct {
@@ -519,115 +499,8 @@ func (h *MediaPackageHandler) CreateMediaPackage(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create media package"})
 		return
 	}
-	_, _, _ = h.refreshPackageThumbnail(c.Request.Context(), &pkg, creatorUserID)
 	if err := database.DB.Preload("CreatedByUser").First(&pkg, "id = ?", pkg.ID).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reload media package"})
-		return
-	}
-	h.hydratePackageThumbnailURL(c.Request.Context(), &pkg)
-
-	c.JSON(http.StatusCreated, gin.H{"package": pkg})
-}
-
-func (h *MediaPackageHandler) UploadMediaPackage(c *gin.Context) {
-	if !h.requireMediaPackageManager(c) {
-		return
-	}
-
-	var input mediaPackageUploadInput
-	if err := c.ShouldBind(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	file, err := c.FormFile("file")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file is required"})
-		return
-	}
-
-	tenantID, ok := h.resolveWritableTenantID(c, input.TenantID)
-	if !ok {
-		return
-	}
-	creatorUserID, err := resolveMediaPackageCreatorUserID(c, tenantID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	opened, err := file.Open()
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "failed to open uploaded package"})
-		return
-	}
-	defer opened.Close()
-	if file.Size <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "uploaded package is empty"})
-		return
-	}
-	packageID := models.NewID()
-	manifestKind := normalizeMediaPackageKind(input.Kind)
-	storageKey, err := mediaPackageUploadStorageKey(tenantID, packageID, manifestKind)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	hash := sha256.New()
-	zipURL, err := h.storage.Upload(c.Request.Context(), storageKey, io.TeeReader(opened, hash), file.Size, "application/zip")
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to upload package to storage"})
-		return
-	}
-	sum := hash.Sum(nil)
-
-	manifest := map[string]interface{}{
-		"kind":        manifestKind,
-		"source":      "admin_upload",
-		"file_name":   file.Filename,
-		"uploaded_at": time.Now().UTC().Format(time.RFC3339),
-	}
-	if target := strings.TrimSpace(input.Target); target != "" {
-		manifest["target"] = target
-	}
-	if serviceName := strings.TrimSpace(input.ServiceName); serviceName != "" {
-		manifest["service_name"] = serviceName
-	}
-	if targetRoot := strings.TrimSpace(input.TargetRoot); targetRoot != "" {
-		manifest["target_app_root"] = targetRoot
-	}
-
-	writeInput := mediaPackageWriteInput{
-		TenantID:      input.TenantID,
-		Name:          input.Name,
-		Description:   input.Description,
-		Version:       input.Version,
-		Status:        input.Status,
-		Visibility:    input.Visibility,
-		ZipStorageKey: storageKey,
-		ZipURL:        zipURL,
-		ZipSize:       file.Size,
-		SHA256:        hex.EncodeToString(sum),
-		Manifest:      manifest,
-	}
-	pkg, err := h.buildMediaPackageModel(c, writeInput, tenantID, packageID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	pkg.CreatedByUserID = creatorUserID
-
-	if err := database.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&pkg).Error; err != nil {
-			return err
-		}
-		return h.upsertPackageZipAsset(tx, &pkg, creatorUserID)
-	}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create media package"})
-		return
-	}
-	_, _, _ = h.refreshPackageThumbnail(c.Request.Context(), &pkg, creatorUserID)
-	if err := database.DB.Preload("CreatedByUser").First(&pkg, "id = ?", pkg.ID).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to reload media package"})
 		return
 	}
 	h.hydratePackageThumbnailURL(c.Request.Context(), &pkg)
@@ -676,6 +549,16 @@ func (h *MediaPackageHandler) StartMediaPackageUploadSession(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create package upload session"})
 		return
 	}
+	thumbnailKey, err := mediaPackageThumbnailStorageKey(tenantID, packageID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	thumbnailUploadURL, err := h.storage.GeneratePresignedPutURL(c.Request.Context(), thumbnailKey, "image/jpeg")
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create package thumbnail upload session"})
+		return
+	}
 
 	asset := models.StorageAsset{
 		TenantID:        tenantID,
@@ -696,12 +579,15 @@ func (h *MediaPackageHandler) StartMediaPackageUploadSession(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, gin.H{
-		"asset_id":     asset.ID,
-		"package_id":   packageID,
-		"storage_key":  storageKey,
-		"upload_url":   uploadURL,
-		"content_type": "application/zip",
-		"expires_in":   storage.ExpiresInSeconds(storage.PresignedPutTTL()),
+		"asset_id":               asset.ID,
+		"package_id":             packageID,
+		"storage_key":            storageKey,
+		"upload_url":             uploadURL,
+		"thumbnail_storage_key":  thumbnailKey,
+		"thumbnail_upload_url":   thumbnailUploadURL,
+		"thumbnail_content_type": "image/jpeg",
+		"content_type":           "application/zip",
+		"expires_in":             storage.ExpiresInSeconds(storage.PresignedPutTTL()),
 	})
 }
 
@@ -750,18 +636,17 @@ func (h *MediaPackageHandler) CompleteMediaPackageUploadSession(c *gin.Context) 
 		return
 	}
 
-	reader, err := h.storage.Get(c.Request.Context(), asset.StorageKey)
+	inspector, ok := h.storage.(storage.ObjectInspector)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Storage object inspection is unavailable"})
+		return
+	}
+	info, err := inspector.Stat(c.Request.Context(), asset.StorageKey)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Uploaded package object not found"})
 		return
 	}
-	defer reader.Close()
-	hash := sha256.New()
-	size, err := io.Copy(hash, reader)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify uploaded package"})
-		return
-	}
+	size := info.Size
 	if size <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "uploaded package is empty"})
 		return
@@ -770,7 +655,30 @@ func (h *MediaPackageHandler) CompleteMediaPackageUploadSession(c *gin.Context) 
 		c.JSON(http.StatusBadRequest, gin.H{"error": "uploaded package size does not match upload session"})
 		return
 	}
-	sum := hex.EncodeToString(hash.Sum(nil))
+	if !strings.EqualFold(strings.TrimSpace(info.ContentType), "application/zip") {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "uploaded package content type must be application/zip"})
+		return
+	}
+	sum := strings.ToLower(strings.TrimSpace(input.SHA256))
+	if digest, err := hex.DecodeString(sum); err != nil || len(digest) != sha256.Size {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "sha256 must be a 64-character hex digest"})
+		return
+	}
+	thumbnailKey := ""
+	thumbnailSize := int64(0)
+	if input.ThumbnailUploaded {
+		thumbnailKey, err = mediaPackageThumbnailStorageKey(tenantID, asset.OwnerID)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		thumbnailInfo, statErr := inspector.Stat(c.Request.Context(), thumbnailKey)
+		if statErr != nil || thumbnailInfo.Size <= 0 || thumbnailInfo.ContentType != "image/jpeg" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Uploaded package thumbnail must be a nonempty JPEG in RustFS"})
+			return
+		}
+		thumbnailSize = thumbnailInfo.Size
+	}
 	manifestKind := normalizeMediaPackageKind(input.Kind)
 	manifest := map[string]interface{}{
 		"kind":        manifestKind,
@@ -810,23 +718,37 @@ func (h *MediaPackageHandler) CompleteMediaPackageUploadSession(c *gin.Context) 
 		return
 	}
 	pkg.CreatedByUserID = creatorUserID
+	pkg.ThumbnailStorageKey = thumbnailKey
 
 	if err := database.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&pkg).Error; err != nil {
 			return err
 		}
-		return tx.Model(&asset).Updates(map[string]interface{}{
+		if err := tx.Model(&asset).Updates(map[string]interface{}{
 			"status":               models.StorageAssetStatusReady,
 			"size_bytes":           size,
 			"sha256":               sum,
 			"source_resource_type": "media_package",
 			"source_resource_id":   pkg.ID,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		if thumbnailKey == "" {
+			return nil
+		}
+		return upsertStorageAsset(tx, models.StorageAsset{
+			TenantID: tenantID, OwnerType: models.StorageAssetOwnerMediaPackage,
+			OwnerID: pkg.ID, AssetType: models.StorageAssetTypePackageThumbnail,
+			Bucket: storageAssetBucket(), StorageKey: thumbnailKey, ContentType: "image/jpeg",
+			SizeBytes: thumbnailSize, Status: models.StorageAssetStatusReady,
+			Visibility:         models.StorageAssetVisibilityPrivate,
+			SourceResourceType: "media_package", SourceResourceID: pkg.ID,
+			CreatedByUserID: creatorUserID,
+		})
 	}); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to finalize package upload"})
 		return
 	}
-	_, _, _ = h.refreshPackageThumbnail(c.Request.Context(), &pkg, creatorUserID)
 	if err := database.DB.Preload("CreatedByUser").First(&pkg, "id = ?", pkg.ID).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to reload media package"})
 		return
@@ -910,9 +832,6 @@ func (h *MediaPackageHandler) UpdateMediaPackage(c *gin.Context) {
 	if err := h.upsertPackageZipAsset(database.DB, existing, c.GetString("user_id")); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update media package asset"})
 		return
-	}
-	if zipChanged || strings.TrimSpace(existing.ThumbnailURL) == "" {
-		_, _, _ = h.refreshPackageThumbnail(c.Request.Context(), existing, c.GetString("user_id"))
 	}
 
 	if err := database.DB.Preload("CreatedByUser").First(existing, "id = ?", existing.ID).Error; err != nil {
@@ -1119,14 +1038,17 @@ func (h *MediaPackageHandler) PreviewMediaPackage(c *gin.Context) {
 		return
 	}
 
-	previewBytes, contentType, err := h.resolvePackageThumbnail(c.Request.Context(), &pkg, c.GetString("user_id"))
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Preview image not found in package zip"})
+	if strings.TrimSpace(pkg.ThumbnailStorageKey) == "" {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Package preview is not stored in RustFS"})
 		return
 	}
-
-	c.Header("Cache-Control", "private, max-age=3600")
-	c.Data(http.StatusOK, contentType, previewBytes)
+	previewURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), pkg.ThumbnailStorageKey)
+	if err != nil || strings.TrimSpace(previewURL) == "" {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create package preview URL"})
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Redirect(http.StatusFound, previewURL)
 }
 
 func (h *MediaPackageHandler) DownloadMediaPackage(c *gin.Context) {
@@ -1159,7 +1081,7 @@ func (h *MediaPackageHandler) DownloadMediaPackage(c *gin.Context) {
 		return
 	}
 
-	h.streamMediaPackageZip(c, &pkg)
+	h.redirectMediaPackageZip(c, &pkg)
 }
 
 func (h *MediaPackageHandler) DownloadMediaPackageForAdmin(c *gin.Context) {
@@ -1178,7 +1100,7 @@ func (h *MediaPackageHandler) DownloadMediaPackageForAdmin(c *gin.Context) {
 		return
 	}
 
-	h.streamMediaPackageZip(c, &pkg)
+	h.redirectMediaPackageZip(c, &pkg)
 }
 
 func (h *MediaPackageHandler) GetMediaPackageAdminDownloadURL(c *gin.Context) {
@@ -1219,22 +1141,18 @@ func (h *MediaPackageHandler) GetMediaPackageAdminDownloadURL(c *gin.Context) {
 	})
 }
 
-func (h *MediaPackageHandler) streamMediaPackageZip(c *gin.Context, pkg *models.MediaPackage) {
-	reader, err := h.storage.Get(c.Request.Context(), pkg.ZipStorageKey)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Package object not found"})
+func (h *MediaPackageHandler) redirectMediaPackageZip(c *gin.Context, pkg *models.MediaPackage) {
+	if strings.TrimSpace(pkg.ZipStorageKey) == "" {
+		c.JSON(http.StatusFailedDependency, gin.H{"error": "Package is missing a storage key"})
 		return
 	}
-	defer reader.Close()
-
-	filename := sanitizeDownloadFilename(pkg.Name)
-	if !strings.HasSuffix(strings.ToLower(filename), ".zip") {
-		filename += ".zip"
+	downloadURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), pkg.ZipStorageKey)
+	if err != nil || strings.TrimSpace(downloadURL) == "" {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create package download URL"})
+		return
 	}
-
 	c.Header("Cache-Control", "private, no-store")
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-	c.DataFromReader(http.StatusOK, pkg.ZipSize, "application/zip", reader, nil)
+	c.Redirect(http.StatusFound, downloadURL)
 }
 
 func (h *MediaPackageHandler) upsertPackageZipAsset(tx *gorm.DB, pkg *models.MediaPackage, actorID string) error {
@@ -1256,111 +1174,6 @@ func (h *MediaPackageHandler) upsertPackageZipAsset(tx *gorm.DB, pkg *models.Med
 		SourceResourceID:   pkg.ID,
 		CreatedByUserID:    actorID,
 	})
-}
-
-func (h *MediaPackageHandler) upsertPackageThumbnailAsset(tx *gorm.DB, pkg *models.MediaPackage, actorID, contentType string, size int64) error {
-	if pkg == nil || strings.TrimSpace(pkg.ThumbnailStorageKey) == "" {
-		return nil
-	}
-	return upsertStorageAsset(tx, models.StorageAsset{
-		TenantID:           pkg.TenantID,
-		OwnerType:          models.StorageAssetOwnerMediaPackage,
-		OwnerID:            pkg.ID,
-		AssetType:          models.StorageAssetTypePackageThumbnail,
-		Bucket:             storageAssetBucket(),
-		StorageKey:         pkg.ThumbnailStorageKey,
-		ContentType:        contentType,
-		SizeBytes:          size,
-		Status:             models.StorageAssetStatusReady,
-		Visibility:         models.StorageAssetVisibilityPrivate,
-		SourceResourceType: "media_package",
-		SourceResourceID:   pkg.ID,
-		CreatedByUserID:    actorID,
-	})
-}
-
-func (h *MediaPackageHandler) resolvePackageThumbnail(ctx context.Context, pkg *models.MediaPackage, actorID string) ([]byte, string, error) {
-	if strings.TrimSpace(pkg.ThumbnailStorageKey) != "" {
-		if data, contentType, err := h.readStoredPackageThumbnail(ctx, pkg.ThumbnailStorageKey); err == nil {
-			return data, contentType, nil
-		}
-	}
-	return h.refreshPackageThumbnail(ctx, pkg, actorID)
-}
-
-func (h *MediaPackageHandler) readStoredPackageThumbnail(ctx context.Context, storageKey string) ([]byte, string, error) {
-	reader, err := h.storage.Get(ctx, storageKey)
-	if err != nil {
-		return nil, "", err
-	}
-	defer reader.Close()
-
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, "", err
-	}
-	if len(data) == 0 {
-		return nil, "", errors.New("stored package thumbnail is empty")
-	}
-
-	contentType := http.DetectContentType(data)
-	if strings.TrimSpace(contentType) == "" || contentType == "application/octet-stream" {
-		contentType = previewContentTypeByName(storageKey)
-	}
-	return data, contentType, nil
-}
-
-func (h *MediaPackageHandler) refreshPackageThumbnail(ctx context.Context, pkg *models.MediaPackage, actorID string) ([]byte, string, error) {
-	if pkg == nil || strings.TrimSpace(pkg.ID) == "" || strings.TrimSpace(pkg.ZipStorageKey) == "" {
-		return nil, "", errors.New("package thumbnail source is incomplete")
-	}
-
-	reader, err := h.storage.Get(ctx, pkg.ZipStorageKey)
-	if err != nil {
-		return nil, "", err
-	}
-	defer reader.Close()
-
-	raw, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, "", err
-	}
-
-	sourceBytes, sourceName, sourceContentType, err := firstPreviewImageFileFromZip(raw)
-	if err != nil {
-		return nil, "", err
-	}
-
-	thumbnailBytes, contentType, ext := buildPackageThumbnail(sourceBytes, sourceName, sourceContentType)
-	thumbnailStorageKey := packageThumbnailStorageKey(pkg.TenantID, pkg.ID, ext)
-	if _, err := h.storage.Upload(
-		ctx,
-		thumbnailStorageKey,
-		bytes.NewReader(thumbnailBytes),
-		int64(len(thumbnailBytes)),
-		contentType,
-	); err != nil {
-		return thumbnailBytes, contentType, nil
-	}
-	thumbnailURL := packagePreviewURL(pkg.ID)
-
-	pkg.ThumbnailStorageKey = thumbnailStorageKey
-	pkg.ThumbnailURL = thumbnailURL
-	if err := database.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.MediaPackage{}).
-			Where("id = ?", pkg.ID).
-			Updates(map[string]interface{}{
-				"thumbnail_storage_key": thumbnailStorageKey,
-				"thumbnail_url":         thumbnailURL,
-			}).Error; err != nil {
-			return err
-		}
-		return h.upsertPackageThumbnailAsset(tx, pkg, actorID, contentType, int64(len(thumbnailBytes)))
-	}); err != nil {
-		return thumbnailBytes, contentType, nil
-	}
-
-	return thumbnailBytes, contentType, nil
 }
 
 func (h *MediaPackageHandler) buildMediaPackageModel(c *gin.Context, input mediaPackageWriteInput, tenantID, existingID string) (models.MediaPackage, error) {
@@ -1432,96 +1245,6 @@ func (h *MediaPackageHandler) buildMediaPackageModel(c *gin.Context, input media
 	}, nil
 }
 
-func firstPreviewImageFromZip(raw []byte) ([]byte, string, error) {
-	content, _, contentType, err := firstPreviewImageFileFromZip(raw)
-	return content, contentType, err
-}
-
-func firstPreviewImageFileFromZip(raw []byte) ([]byte, string, string, error) {
-	archiveReader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
-	if err != nil {
-		return nil, "", "", err
-	}
-
-	for _, file := range archiveReader.File {
-		if file.FileInfo().IsDir() || !isSupportedPreviewImage(file.Name) {
-			continue
-		}
-
-		fileReader, err := file.Open()
-		if err != nil {
-			return nil, "", "", err
-		}
-		content, err := io.ReadAll(fileReader)
-		closeErr := fileReader.Close()
-		if err != nil {
-			return nil, "", "", err
-		}
-		if closeErr != nil {
-			return nil, "", "", closeErr
-		}
-		contentType := http.DetectContentType(content)
-		if strings.TrimSpace(contentType) == "" || contentType == "application/octet-stream" {
-			contentType = previewContentTypeByName(file.Name)
-		}
-		return content, file.Name, contentType, nil
-	}
-
-	return nil, "", "", errors.New("no previewable image found")
-}
-
-func isSupportedPreviewImage(name string) bool {
-	switch strings.ToLower(filepath.Ext(strings.TrimSpace(name))) {
-	case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp":
-		return true
-	default:
-		return false
-	}
-}
-
-func buildPackageThumbnail(source []byte, sourceName, sourceContentType string) ([]byte, string, string) {
-	img, _, err := image.Decode(bytes.NewReader(source))
-	if err != nil {
-		contentType := strings.TrimSpace(sourceContentType)
-		if contentType == "" || contentType == "application/octet-stream" {
-			contentType = http.DetectContentType(source)
-		}
-		if contentType == "" || contentType == "application/octet-stream" {
-			contentType = previewContentTypeByName(sourceName)
-		}
-		return source, contentType, previewExtensionByContentType(contentType, sourceName)
-	}
-
-	thumbnail := imaging.Fit(img, 360, 360, imaging.Lanczos)
-	buffer := bytes.NewBuffer(nil)
-	if err := imaging.Encode(buffer, thumbnail, imaging.JPEG, imaging.JPEGQuality(82)); err != nil {
-		contentType := previewContentTypeByName(sourceName)
-		return source, contentType, previewExtensionByContentType(contentType, sourceName)
-	}
-
-	return buffer.Bytes(), "image/jpeg", ".jpg"
-}
-
-func packageThumbnailStorageKey(tenantID, packageID, ext string) string {
-	extension := strings.ToLower(strings.TrimSpace(ext))
-	if extension == "" || !strings.HasPrefix(extension, ".") {
-		extension = ".jpg"
-	}
-	scope, err := resourcescope.LoadForTenant(database.DB, tenantID)
-	if err != nil {
-		return ""
-	}
-	groupPrefix, err := storagekeys.GroupPrefix(scope.RegionID, scope.GroupID)
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%spackages/%s/thumbnail%s", groupPrefix, strings.TrimSpace(packageID), extension)
-}
-
-func packagePreviewURL(packageID string) string {
-	return "/api/media-packages/" + url.PathEscape(strings.TrimSpace(packageID)) + "/preview"
-}
-
 func (h *MediaPackageHandler) hydratePackageThumbnailURL(ctx context.Context, pkg *models.MediaPackage) {
 	if pkg == nil || strings.TrimSpace(pkg.ID) == "" {
 		return
@@ -1532,46 +1255,7 @@ func (h *MediaPackageHandler) hydratePackageThumbnailURL(ctx context.Context, pk
 			return
 		}
 	}
-	if strings.TrimSpace(pkg.ZipStorageKey) != "" {
-		pkg.ThumbnailURL = packagePreviewURL(pkg.ID)
-	}
-}
-
-func previewExtensionByContentType(contentType, sourceName string) string {
-	switch strings.ToLower(strings.TrimSpace(contentType)) {
-	case "image/jpeg", "image/jpg":
-		return ".jpg"
-	case "image/png":
-		return ".png"
-	case "image/webp":
-		return ".webp"
-	case "image/gif":
-		return ".gif"
-	case "image/bmp":
-		return ".bmp"
-	}
-	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(sourceName)))
-	if ext == "" {
-		return ".jpg"
-	}
-	return ext
-}
-
-func previewContentTypeByName(name string) string {
-	switch strings.ToLower(filepath.Ext(strings.TrimSpace(name))) {
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".png":
-		return "image/png"
-	case ".webp":
-		return "image/webp"
-	case ".gif":
-		return "image/gif"
-	case ".bmp":
-		return "image/bmp"
-	default:
-		return "application/octet-stream"
-	}
+	pkg.ThumbnailURL = ""
 }
 
 func mediaPackageKind(pkg *models.MediaPackage) string {
@@ -1641,6 +1325,18 @@ func mediaPackageUploadStorageKey(tenantID, packageID, kind string) (string, err
 		return "", err
 	}
 	return storagekeys.GroupPackageBundle(scope.RegionID, scope.GroupID, mediaPackageStorageCategory(kind), packageID)
+}
+
+func mediaPackageThumbnailStorageKey(tenantID, packageID string) (string, error) {
+	scope, err := resourcescope.LoadForTenant(database.DB, tenantID)
+	if err != nil {
+		return "", err
+	}
+	prefix, err := storagekeys.GroupPrefix(scope.RegionID, scope.GroupID)
+	if err != nil {
+		return "", err
+	}
+	return prefix + "packages/" + packageID + "/thumbnail.jpg", nil
 }
 
 func mediaPackageStorageKeyCategory(storageKey string) (string, bool) {

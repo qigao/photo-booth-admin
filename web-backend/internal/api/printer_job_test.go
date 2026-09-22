@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -273,6 +274,13 @@ func TestDownloadPrintJobRedirectsToPresignedURLForClaimedDevice(t *testing.T) {
 	var job models.PrintJob
 	assert.NoError(t, database.DB.First(&job, "id = ?", "job-a").Error)
 	assert.Equal(t, "downloading", job.Status)
+	assert.NoError(t, database.DB.Model(&job).Update("status", "claimed").Error)
+	printJobDownloadStorage.(*MockStorage).PresignedGetErr = errors.New("RustFS unavailable")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusBadGateway, w.Code)
+	assert.NoError(t, database.DB.First(&job, "id = ?", "job-a").Error)
+	assert.Equal(t, "claimed", job.Status)
 }
 
 func TestDownloadPrintJobRejectsWrongPrinterBinding(t *testing.T) {
