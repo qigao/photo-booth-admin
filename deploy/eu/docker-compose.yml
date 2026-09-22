@@ -181,6 +181,7 @@ services:
     restart: unless-stopped
     network_mode: host
     entrypoint: ["/bin/sh", "/opt/frame-admin/mqtt-entrypoint.sh"]
+    command: ["nginx", "-g", "daemon off;"]
     depends_on:
       - backend
       - frontend
