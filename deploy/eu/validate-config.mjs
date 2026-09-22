@@ -3,7 +3,7 @@ import { posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const DOMAIN_KEYS = ['ADMIN_DOMAIN', 'API_DOMAIN', 'PUBLIC_BASE_DOMAIN', 'FLOWIE_CONTROL_HOSTNAME']
-const URL_KEYS = ['FLOWIE_CONTROL_URL', 'FLOWIE_MANAGEMENT_RPC_URL']
+const URL_KEYS = ['FLOWIE_CONTROL_URL', 'FLOWIE_MANAGEMENT_RPC_URL', 'S3_ENDPOINT']
 const PORT_KEYS = ['POSTGRES_PORT', 'FLOWIE_CONTROL_PORT', 'FLOWIE_MQTT_PORT']
 const REQUIRED_KEYS = [
   'ADMIN_DOMAIN',
@@ -12,6 +12,11 @@ const REQUIRED_KEYS = [
   'ACME_EMAIL',
   'DATABASE_URL',
   'CONFIG_DATABASE_URL',
+  'STORAGE_DRIVER',
+  'S3_ENDPOINT',
+  'S3_ACCESS_KEY',
+  'S3_SECRET_KEY',
+  'S3_BUCKET',
   'JWT_SECRET',
   'MQTT_BROKER',
   'MQTT_USER',
@@ -41,6 +46,7 @@ const SECRET_KEYS = [
   'FLOWIE_DEFAULT_DOMAIN_PASSWORD',
   'FLOWIE_AUTH_SERVICE_TOKEN',
   'FRAME_BOOTSTRAP_ADMIN_PASSWORD',
+  'S3_SECRET_KEY',
 ]
 
 export class ConfigError extends Error {}
@@ -104,6 +110,7 @@ function ensureUrl(values, key) {
     }
     if (key === 'FLOWIE_CONTROL_URL' && (parsed.pathname !== '/' || parsed.search)) throw new Error('control URL must be an origin')
     if (key === 'FLOWIE_MANAGEMENT_RPC_URL' && (parsed.pathname === '/' || parsed.search)) throw new Error('RPC URL must contain a path')
+    if (key === 'S3_ENDPOINT' && (parsed.pathname !== '/' || parsed.search)) throw new Error('S3 endpoint must be an origin')
   } catch {
     throw new ConfigError(`${key} must be an HTTPS URL with the required path shape and without credentials or fragments`)
   }
@@ -124,6 +131,7 @@ export function validateConfig(values) {
   for (const key of REQUIRED_KEYS) {
     if (!values[key]) throw new ConfigError(`${key} is required`)
   }
+  if (values.STORAGE_DRIVER !== 's3') throw new ConfigError('STORAGE_DRIVER must be s3 for EU photo delivery')
   for (const [key, value] of Object.entries(values)) {
     if (hasPlaceholder(value)) throw new ConfigError(`${key} still contains a placeholder`)
     if (value.includes('\r') || value.includes('\n')) throw new ConfigError(`${key} contains a line break`)
@@ -131,6 +139,8 @@ export function validateConfig(values) {
   for (const key of DOMAIN_KEYS) ensureDomain(values, key)
   if (values.ADMIN_DOMAIN === values.API_DOMAIN) throw new ConfigError('ADMIN_DOMAIN and API_DOMAIN must differ')
   for (const key of URL_KEYS) ensureUrl(values, key)
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(values.S3_BUCKET)) throw new ConfigError('S3_BUCKET must be a valid bucket name')
+  if (values.S3_SECRET_KEY.length < 16) throw new ConfigError('S3_SECRET_KEY must contain at least 16 characters')
   for (const key of PORT_KEYS) {
     if (!/^\d+$/.test(values[key]) || Number(values[key]) < 1 || Number(values[key]) > 65535) {
       throw new ConfigError(`${key} must be an integer from 1 through 65535`)

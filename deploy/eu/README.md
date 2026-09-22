@@ -32,6 +32,10 @@ addressable public API for miniapp and non-browser integrations.
    Flowie/MQTT identities from the intended environment. Set
    `PICIMPACT_DOMAIN` to the business domain provisioned in Flowie. Do not
    invent or reuse credentials from another application.
+   Configure `STORAGE_DRIVER=s3` and the `S3_*` values for the RustFS data
+   account. Create the default gallery bucket before startup; the data account
+   also needs permission to create `ord-*` buckets and read/write/delete their
+   objects for Trident uploads. Do not reuse the RustFS IAM manager credential.
 4. Confirm both DNS names already resolve to this host and that ports 80 and
    443 are unused.
 
