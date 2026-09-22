@@ -78,31 +78,10 @@ func FromSettings(db *gorm.DB, region string) (*Client, error) {
 	return s.Client(region)
 }
 func SaveSettings(db *gorm.DB, region string, s Settings) error {
-	if db == nil {
-		return errors.New("configuration database unavailable")
-	}
-	old, err := LoadSettings(db)
+	var err error
+	s, err = PrepareSettings(db, region, s)
 	if err != nil {
 		return err
-	}
-	s.Endpoint = strings.TrimRight(strings.TrimSpace(s.Endpoint), "/")
-	s.AccessKey = strings.TrimSpace(s.AccessKey)
-	if len(s.Endpoint) > 2048 || len(s.AccessKey) > 255 || len(s.SecretKey) > 4096 {
-		return errors.New("RustFS settings exceed size limits")
-	}
-	if s.SecretKey == "" {
-		if old.SecretKey != "" && (s.Endpoint != strings.TrimRight(old.Endpoint, "/") || s.AccessKey != old.AccessKey) {
-			return errors.New("changing endpoint or access key requires a new secret key")
-		}
-		s.SecretKey = old.SecretKey
-	}
-	if s.Enabled || s.Endpoint != "" || s.AccessKey != "" || s.SecretKey != "" {
-		if _, err = s.Client(region); err != nil {
-			return err
-		}
-	}
-	if s.TimeoutSeconds < 1 || s.TimeoutSeconds > 60 {
-		return errors.New("RustFS timeout must be between 1 and 60 seconds")
 	}
 	s.SecretKey, err = secretbox.EncryptString(s.SecretKey)
 	if err != nil {
@@ -113,6 +92,37 @@ func SaveSettings(db *gorm.DB, region string, s Settings) error {
 		return err
 	}
 	return db.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)}).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "key"}}, DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"})}).Create(&models.SystemConfig{Key: settingsKey, Value: string(payload)}).Error
+}
+
+// PrepareSettings applies the saved-secret rule before external checks or persistence.
+func PrepareSettings(db *gorm.DB, region string, s Settings) (Settings, error) {
+	if db == nil {
+		return Settings{}, errors.New("configuration database unavailable")
+	}
+	old, err := LoadSettings(db)
+	if err != nil {
+		return Settings{}, err
+	}
+	s.Endpoint = strings.TrimRight(strings.TrimSpace(s.Endpoint), "/")
+	s.AccessKey = strings.TrimSpace(s.AccessKey)
+	if len(s.Endpoint) > 2048 || len(s.AccessKey) > 255 || len(s.SecretKey) > 4096 {
+		return Settings{}, errors.New("RustFS settings exceed size limits")
+	}
+	if s.SecretKey == "" {
+		if old.SecretKey != "" && (s.Endpoint != strings.TrimRight(old.Endpoint, "/") || s.AccessKey != old.AccessKey) {
+			return Settings{}, errors.New("changing endpoint or access key requires a new secret key")
+		}
+		s.SecretKey = old.SecretKey
+	}
+	if s.Enabled || s.Endpoint != "" || s.AccessKey != "" || s.SecretKey != "" {
+		if _, err = s.Client(region); err != nil {
+			return Settings{}, err
+		}
+	}
+	if s.TimeoutSeconds < 1 || s.TimeoutSeconds > 60 {
+		return Settings{}, errors.New("RustFS timeout must be between 1 and 60 seconds")
+	}
+	return s, nil
 }
 
 // Check only reads server information and never creates an account or object.

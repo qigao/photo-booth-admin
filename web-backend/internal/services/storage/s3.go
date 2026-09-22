@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 var bucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
@@ -60,6 +61,34 @@ func (s *S3Storage) EnsureOrderBucket(ctx context.Context, bucket string) error 
 		return errors.New("S3 order bucket creation failed")
 	}
 	return nil
+}
+
+// EnsureDefaultBucket creates the configured default bucket only when HeadBucket
+// confirms that it is absent. Authorization and connectivity errors are not
+// interpreted as absence.
+func (s *S3Storage) EnsureDefaultBucket(ctx context.Context) error {
+	bucket := s.config.Bucket
+	_, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &bucket})
+	if err == nil {
+		return nil
+	}
+	var responseErr *smithyhttp.ResponseError
+	if !errors.As(err, &responseErr) || responseErr.HTTPStatusCode() != http.StatusNotFound {
+		return errors.New("S3 default bucket inspection failed: " + err.Error())
+	}
+	_, err = s.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &bucket})
+	if err == nil {
+		return nil
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) && apiErr.ErrorCode() == "BucketAlreadyOwnedByYou" {
+		_, headErr := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &bucket})
+		if headErr == nil {
+			return nil
+		}
+		return errors.New("S3 default bucket inspection after concurrent creation failed: " + headErr.Error())
+	}
+	return errors.New("S3 default bucket creation failed: " + err.Error())
 }
 
 func (s *S3Storage) VerifyPhotoObject(ctx context.Context, value string, maxBytes int64) error {

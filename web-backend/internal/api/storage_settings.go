@@ -1,12 +1,18 @@
 package api
 
 import (
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/besscroft/picimpact/backend/internal/services/rustfsadmin"
+	"github.com/besscroft/picimpact/backend/internal/services/storage"
 	"github.com/gin-gonic/gin"
-	"net/http"
 )
 
 func GetStorageSettings(c *gin.Context) {
@@ -30,8 +36,19 @@ func SaveStorageSettings(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "Invalid storage settings"})
 		return
 	}
-	if err := rustfsadmin.SaveSettings(database.ConfigDB, mqttprotocol.DomainID(), s); err != nil {
+	s, err := rustfsadmin.PrepareSettings(database.ConfigDB, mqttprotocol.DomainID(), s)
+	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	if s.Enabled {
+		if err := ensureGalleryBucket(c, s); err != nil {
+			c.JSON(502, gin.H{"error": err.Error()})
+			return
+		}
+	}
+	if err := rustfsadmin.SaveSettings(database.ConfigDB, mqttprotocol.DomainID(), s); err != nil {
+		c.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
 	GetStorageSettings(c)
@@ -54,7 +71,28 @@ func CheckStorageSettings(c *gin.Context) {
 		c.JSON(502, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(200, gin.H{"message": "RustFS 管理接口连接检查通过"})
+	if err := ensureGalleryBucket(c, s); err != nil {
+		c.JSON(502, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(200, gin.H{"message": "RustFS 管理接口连接检查通过，相册桶已就绪"})
+}
+
+func ensureGalleryBucket(c *gin.Context, s rustfsadmin.Settings) error {
+	bucket := strings.TrimSpace(os.Getenv("S3_BUCKET"))
+	if bucket == "" {
+		return errors.New("S3_BUCKET is required to prepare the default bucket")
+	}
+	store, err := storage.NewS3Storage(storage.S3Config{
+		Endpoint: s.Endpoint, Region: mqttprotocol.DomainID(),
+		AccessKey: s.AccessKey, SecretKey: s.SecretKey, Bucket: bucket,
+		Timeout: time.Duration(s.TimeoutSeconds) * time.Second,
+		GetTTL:  time.Minute, PutTTL: time.Minute,
+	})
+	if err != nil {
+		return err
+	}
+	return store.EnsureDefaultBucket(c.Request.Context())
 }
 func SyncStorageAccounts(c *gin.Context) {
 	if !requireProviderConfigManager(c) {

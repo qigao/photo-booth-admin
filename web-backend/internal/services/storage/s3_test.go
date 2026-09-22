@@ -69,3 +69,47 @@ func TestS3OrderPreparationAndObjectVerification(t *testing.T) {
 	require.Error(t, store.VerifyPhotoObject(context.Background(), "s3://ord-session/client/thumbnail.jpg", 99))
 	require.Error(t, store.VerifyPhotoObject(context.Background(), "s3://ord-session/client/missing.jpg", 100))
 }
+
+func TestEnsureDefaultBucket(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		headStatus int
+		putStatus  int
+		wantPuts   int
+		wantError  bool
+	}{
+		{name: "already exists", headStatus: http.StatusOK},
+		{name: "missing", headStatus: http.StatusNotFound, wantPuts: 1},
+		{name: "head forbidden", headStatus: http.StatusForbidden, wantError: true},
+		{name: "create forbidden", headStatus: http.StatusNotFound, putStatus: http.StatusForbidden, wantPuts: 1, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			puts := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "/gallery", r.URL.Path)
+				require.Contains(t, r.Header.Get("Authorization"), "AWS4-HMAC-SHA256")
+				switch r.Method {
+				case http.MethodHead:
+					w.WriteHeader(tc.headStatus)
+				case http.MethodPut:
+					puts++
+					if tc.putStatus != 0 {
+						w.WriteHeader(tc.putStatus)
+					}
+				default:
+					t.Errorf("unexpected request: %s", r.Method)
+				}
+			}))
+			defer server.Close()
+			store, err := NewS3Storage(S3Config{server.URL, "booth", "manager", "secret", "gallery", time.Second, time.Minute, time.Minute})
+			require.NoError(t, err)
+			err = store.EnsureDefaultBucket(context.Background())
+			if tc.wantError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantPuts, puts)
+		})
+	}
+}
