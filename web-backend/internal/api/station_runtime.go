@@ -628,11 +628,67 @@ func detailFloat(details map[string]interface{}, keys ...string) float64 {
 	return 0
 }
 
-// handleDeviceOrderAddRequest consumes a kiosk "order.add_request" event, creates
-// the PrintOrder and one Payment per enabled payment account, then sends order.ready.
-// Dummy payments are completed through the same payment transition used by
-// provider callbacks so their payment_update follows the durable order.ready.
+var errNoDevicePaymentChannel = errors.New("device order has no available payment channel")
+
+// A checkout command has a durable terminal result, including preparation failures.
+// Dummy completion still uses the same payment transition as provider callbacks.
 func handleDeviceOrderAddRequest(owner resourcescope.DeviceOwner, event stationStatusPayload) error {
+	if database.DB == nil {
+		return errors.New("application database is not initialized")
+	}
+	// A failed command is terminal too. An identical QoS retry must not become a
+	// new successful purchase after the operator changes payment configuration.
+	if event.MessageID != "" && owner.OwnerType == models.MQTTPrincipalOwnerStation {
+		var count int64
+		if err := database.DB.Model(&models.DeviceCommandOutbox{}).Where(
+			"message_id = ? AND tenant_id = ? AND device_id = ?",
+			event.MessageID+":failed", owner.TenantID, owner.OwnerID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count != 0 {
+			requestDeviceCommandFlush()
+			return nil
+		}
+	}
+	err := prepareDeviceOrder(owner, event)
+	if err == nil || event.MessageID == "" || owner.OwnerType != models.MQTTPrincipalOwnerStation {
+		return err
+	}
+	// Payment completion can fail after order.ready was committed. Do not issue
+	// a contradictory order failure in that case; its payment recovery owns it.
+	var readyCount int64
+	if queryErr := database.DB.Model(&models.DeviceCommandOutbox{}).Where(
+		"causation_id = ? AND tenant_id = ? AND device_id = ? AND kind = ?",
+		event.MessageID, owner.TenantID, owner.OwnerID, "order.ready").Count(&readyCount).Error; queryErr != nil {
+		return errors.Join(err, queryErr)
+	}
+	if readyCount != 0 {
+		return err
+	}
+	code, message := "ORDER_CREATE_FAILED", "Unable to prepare checkout. Please try again."
+	if errors.Is(err, errNoDevicePaymentChannel) {
+		code, message = "NO_PAYMENT_CHANNEL", "No payment channel is configured for this station."
+	}
+	_, details := normalizeDeviceRuntimePayload(event)
+	orderID := detailString(details, "order_id", "orderId")
+	if orderID == "" {
+		return err
+	}
+	envelope := buildDeviceOrderReadyEnvelope(orderID, 0, "", nil, event.MessageID, event.MessageID)
+	envelope["message_id"] = event.MessageID + ":failed"
+	envelope["type"] = "order.failed"
+	envelope["payload"] = map[string]interface{}{"order_id": orderID, "status": "failed"}
+	envelope["error"] = map[string]interface{}{"code": code, "message": message}
+	if enqueueErr := database.DB.Transaction(func(tx *gorm.DB) error {
+		return enqueueDeviceOrderResult(tx, owner, envelope)
+	}); enqueueErr != nil {
+		return errors.Join(err, enqueueErr)
+	}
+	requestDeviceCommandFlush()
+	return err
+}
+
+func prepareDeviceOrder(owner resourcescope.DeviceOwner, event stationStatusPayload) error {
 	if database.DB == nil {
 		return errors.New("application database is not initialized")
 	}
@@ -684,11 +740,11 @@ func handleDeviceOrderAddRequest(owner resourcescope.DeviceOwner, event stationS
 					return err
 				}
 				if !hasDummyPayment && existing.Status != "paid" {
-					return errors.New("device order has no available payment channel")
+					return errNoDevicePaymentChannel
 				}
 				return nil
 			}
-			return enqueueDeviceOrderReady(tx, owner, buildDeviceOrderReadyEnvelope(
+			return enqueueDeviceOrderResult(tx, owner, buildDeviceOrderReadyEnvelope(
 				orderID, existing.TotalAmount, currency, qrCodes, causationID, operationID))
 		})
 		if err == nil {
@@ -703,6 +759,7 @@ func handleDeviceOrderAddRequest(owner resourcescope.DeviceOwner, event stationS
 
 	qrCodes := make([]map[string]interface{}, 0, 4)
 	payments := make([]models.Payment, 0, 4)
+	var paymentSetupErrors []error
 	hasDummyPayment := false
 	title := fmt.Sprintf("Station Order %s", orderID)
 	// 所有已配置渠道都出链接（含 dummy 模拟预付）；未配置的渠道跳过。
@@ -710,6 +767,7 @@ func handleDeviceOrderAddRequest(owner resourcescope.DeviceOwner, event stationS
 		configs, err := loadActivePaymentConfigs(owner.TenantID, provider)
 		if err != nil {
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				paymentSetupErrors = append(paymentSetupErrors, fmt.Errorf("load %s payment config: %w", provider, err))
 				log.Printf("device order payment config load failed tenant_id=%s provider=%s err=%v", owner.TenantID, provider, err)
 			}
 			continue
@@ -732,6 +790,7 @@ func handleDeviceOrderAddRequest(owner resourcescope.DeviceOwner, event stationS
 			}
 			qrURL, err := createDevicePaymentQRCode(provider, config, paymentRec.ID, amount, title)
 			if err != nil {
+				paymentSetupErrors = append(paymentSetupErrors, fmt.Errorf("prepare %s payment: %w", provider, err))
 				log.Printf("device order payment QR generation failed tenant_id=%s provider=%s account_id=%s err=%v", owner.TenantID, provider, config.ID, err)
 			} else if strings.TrimSpace(qrURL) != "" {
 				paymentRec.QrURL = strings.TrimSpace(qrURL)
@@ -739,6 +798,7 @@ func handleDeviceOrderAddRequest(owner resourcescope.DeviceOwner, event stationS
 					"provider": provider, "account_id": config.ID, "url": paymentRec.QrURL,
 				})
 			} else {
+				paymentSetupErrors = append(paymentSetupErrors, fmt.Errorf("prepare %s payment returned an empty URL", provider))
 				log.Printf("device order payment QR generation returned empty URL tenant_id=%s provider=%s account_id=%s", owner.TenantID, provider, config.ID)
 			}
 			payments = append(payments, paymentRec)
@@ -763,11 +823,14 @@ func handleDeviceOrderAddRequest(owner resourcescope.DeviceOwner, event stationS
 		}
 		if len(qrCodes) == 0 {
 			if !hasDummyPayment {
-				return errors.New("device order has no available payment channel")
+				if len(paymentSetupErrors) != 0 {
+					return errors.Join(paymentSetupErrors...)
+				}
+				return errNoDevicePaymentChannel
 			}
 			return nil
 		}
-		return enqueueDeviceOrderReady(tx, owner, buildDeviceOrderReadyEnvelope(
+		return enqueueDeviceOrderResult(tx, owner, buildDeviceOrderReadyEnvelope(
 			orderID, amount, currency, qrCodes, causationID, operationID))
 	})
 	if err == nil {
@@ -905,7 +968,7 @@ func buildDeviceOrderReadyEnvelope(orderID string, amount float64, currency stri
 	}
 }
 
-func enqueueDeviceOrderReady(tx *gorm.DB, owner resourcescope.DeviceOwner, envelope map[string]interface{}) error {
+func enqueueDeviceOrderResult(tx *gorm.DB, owner resourcescope.DeviceOwner, envelope map[string]interface{}) error {
 	topic := stationCameraCommandTopic(owner.TenantID, owner.OwnerID)
 	if topic == "" {
 		return errors.New("device order ready topic cannot be resolved")
@@ -917,7 +980,7 @@ func enqueueDeviceOrderReady(tx *gorm.DB, owner resourcescope.DeviceOwner, envel
 	_, err = deviceoutbox.Enqueue(tx, deviceoutbox.Message{
 		MessageID:   detailString(envelope, "message_id"),
 		OperationID: detailString(envelope, "operation_id"), TenantID: owner.TenantID,
-		DeviceID: owner.OwnerID, Topic: topic, Kind: "order.ready", PayloadJSON: payloadJSON,
+		DeviceID: owner.OwnerID, Topic: topic, Kind: detailString(envelope, "type"), PayloadJSON: payloadJSON,
 		CorrelationID: detailString(envelope, "correlation_id"), CausationID: detailString(envelope, "causation_id"),
 		AggregateID: detailString(envelope, "aggregate_id"), Generation: detailString(envelope, "generation"),
 		AggregateSequence: 1,

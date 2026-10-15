@@ -101,6 +101,24 @@ func TestV3DispatchIsStableAndOrderResultReferencesActualRequest(t *testing.T) {
 	require.Equal(t, "actual-command-id", result.ReplyTo)
 	require.Equal(t, "succeeded", result.Data["status"])
 }
+func TestV3OrderFailureCarriesErrorAndActualRequest(t *testing.T) {
+	created := time.Unix(1780000000, 0)
+	raw := []byte(`{"schema":"picimpact.order.v1","type":"order.failed","message_id":"command-1:failed","causation_id":"command-1","payload":{"order_id":"order-1","status":"failed"},"error":{"code":"NO_PAYMENT_CHANNEL","message":"No payment channel is configured for this station."}}`)
+	first, err := EncodeOutbound(raw, created, created.Add(time.Minute))
+	require.NoError(t, err)
+	second, err := EncodeOutbound(raw, created, created.Add(time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, first, second)
+	result, err := Decode(first)
+	require.NoError(t, err)
+	require.Equal(t, "order.create", result.Name)
+	require.Equal(t, "command-1", result.ReplyTo)
+	require.Equal(t, "failed", result.Data["status"])
+	require.Equal(t, "NO_PAYMENT_CHANNEL", result.Error.Code)
+	_, err = EncodeOutbound([]byte(`{"schema":"picimpact.order.v1","type":"order.failed","message_id":"command-1:failed","causation_id":"command-1","payload":{"order_id":"order-1"}}`), created, created.Add(time.Minute))
+	require.Error(t, err)
+}
+
 func TestV3RejectsRemovedCommandsBeforePublish(t *testing.T) {
 	for _, kind := range []string{"package_sync", "photo_templates.sync"} {
 		_, err := EncodeOutbound([]byte(`{"schema":"picimpact.station.command.v1","type":"`+kind+`","message_id":"m","payload":{}}`), time.Unix(1, 0), time.Unix(600, 0))

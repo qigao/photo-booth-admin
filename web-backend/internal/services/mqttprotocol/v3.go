@@ -383,7 +383,15 @@ func EncodeOutbound(payload []byte, created, expiry time.Time) ([]byte, error) {
 		e.Kind = "result"
 		e.Name = "order.create"
 		e.ReplyTo = str("causation_id")
-		data["status"] = "succeeded"
+		if str("type") == "order.failed" {
+			data["status"] = "failed"
+			failure, _ := r["error"].(map[string]interface{})
+			code, _ := failure["code"].(string)
+			message, _ := failure["message"].(string)
+			e.Error = &Error{Code: code, Message: message}
+		} else {
+			data["status"] = "succeeded"
+		}
 	case "picimpact.payment.v1":
 		e.Kind = "event"
 		status, _ := data["status"].(string)

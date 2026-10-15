@@ -10,6 +10,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -772,6 +773,73 @@ func TestProcessAndAckOrderAddRequestUsesClientIDForEnvelopeAndStationIDForPersi
 	require.Equal(t, "ack", published[0].payload.Kind)
 }
 
+func TestOrderCreateFailureIsDurableAndCannotBecomePurchaseOnRedelivery(t *testing.T) {
+	setupStationRuntimeTestDB(t)
+	require.NoError(t, database.DB.AutoMigrate(&models.DeviceRecord{}, &models.PaymentConfig{}))
+	require.NoError(t, database.DB.Create(&models.Station{
+		ID: "station-a", Name: "Station A", TenantID: "tenant-a", Status: "online",
+	}).Error)
+	var published []publishedDeviceRecordACK
+	stubDeviceRecordACKPublisher(t, &published, 0)
+	const payload = `{"version":3,"id":"order:unavailable:create","kind":"command","name":"order.create","time":1780000000,"expires_at":4102444800,"data":{"order_id":"unavailable","amount":9.5,"currency":"CNY","photo_count":2}}`
+	err := processAndAckStationEvent("booth/service/station-a/camera/event", []byte(payload))
+	require.ErrorIs(t, err, errNoDevicePaymentChannel)
+	var outbox models.DeviceCommandOutbox
+	require.NoError(t, database.DB.First(&outbox, "message_id = ?", "order:unavailable:create:failed").Error)
+	require.Equal(t, "order.failed", outbox.Kind)
+	require.Equal(t, "tenant-a", outbox.TenantID)
+	require.Equal(t, "booth/groups/great-wall/devices/station-a/camera/command", outbox.Topic)
+	wire, err := mqttprotocol.EncodeOutbound(outbox.PayloadJSON, outbox.CreatedAt, outbox.CreatedAt.Add(time.Hour))
+	require.NoError(t, err)
+	result, err := mqttprotocol.Decode(wire)
+	require.NoError(t, err)
+	require.Equal(t, "result", result.Kind)
+	require.Equal(t, "order.create", result.Name)
+	require.Equal(t, "order:unavailable:create", result.ReplyTo)
+	require.Equal(t, "failed", result.Data["status"])
+	require.Equal(t, "unavailable", result.Data["order_id"])
+	require.NotNil(t, result.Error)
+	require.Equal(t, "NO_PAYMENT_CHANNEL", result.Error.Code)
+
+	// Enabling a channel later does not change the result of this command.
+	require.NoError(t, database.DB.Create(&models.PaymentConfig{
+		ID: "dummy-after-failure", TenantID: "tenant-a", GatewayType: "dummy",
+		AccountName: "Dummy", IsEnabled: true,
+	}).Error)
+	require.NoError(t, processAndAckStationEvent("booth/service/station-a/camera/event", []byte(payload)))
+	for _, model := range []interface{}{&models.PrintOrder{}, &models.Payment{}} {
+		var count int64
+		require.NoError(t, database.DB.Model(model).Count(&count).Error)
+		require.Zero(t, count)
+	}
+	var count int64
+	require.NoError(t, database.DB.Model(&models.DeviceCommandOutbox{}).Count(&count).Error)
+	require.EqualValues(t, 1, count)
+	require.Len(t, published, 1)
+	require.Equal(t, "ack", published[0].payload.Kind)
+}
+
+func TestOrderCreateFailureDoesNotExposeInternalErrors(t *testing.T) {
+	setupStationRuntimeTestDB(t)
+	require.NoError(t, database.DB.AutoMigrate(&models.DeviceRecord{}, &models.PaymentConfig{}))
+	require.NoError(t, database.DB.Create(&models.Station{
+		ID: "station-a", Name: "Station A", TenantID: "tenant-a", Status: "online",
+	}).Error)
+	// Force a database failure after accepting an otherwise valid command.
+	require.NoError(t, database.DB.Migrator().DropTable(&models.PaymentConfig{}))
+	const payload = `{"version":3,"id":"order:internal:create","kind":"command","name":"order.create","time":1780000000,"expires_at":4102444800,"data":{"order_id":"internal","amount":9.5,"currency":"CNY","photo_count":1}}`
+	require.Error(t, processAndAckStationEvent("booth/service/station-a/camera/event", []byte(payload)))
+	var outbox models.DeviceCommandOutbox
+	require.NoError(t, database.DB.First(&outbox, "message_id = ?", "order:internal:create:failed").Error)
+	wire, err := mqttprotocol.EncodeOutbound(outbox.PayloadJSON, outbox.CreatedAt, outbox.CreatedAt.Add(time.Hour))
+	require.NoError(t, err)
+	result, err := mqttprotocol.Decode(wire)
+	require.NoError(t, err)
+	require.Equal(t, "ORDER_CREATE_FAILED", result.Error.Code)
+	require.Equal(t, "Unable to prepare checkout. Please try again.", result.Error.Message)
+	require.NotContains(t, string(wire), "payment_configs")
+}
+
 func TestOrderAddRequestAutomaticallyCompletesDummyPayment(t *testing.T) {
 	setupStationRuntimeTestDB(t)
 	assert.NoError(t, database.DB.AutoMigrate(
@@ -969,9 +1037,14 @@ func TestProcessStationStatusEventOrderAddRequestRejectsExistingOrderFromAnother
 		[]byte(`{"schema":"picimpact.device.v2","kind":"event","event_type":"order.add_request","message_id":"wrong-owner-request","data":{"order_id":"order-owned-a","amount":8,"currency":"CNY"}}`))
 	assert.ErrorContains(t, err, "owner")
 
-	var outboxCount int64
-	assert.NoError(t, database.DB.Model(&models.DeviceCommandOutbox{}).Count(&outboxCount).Error)
-	assert.Equal(t, int64(0), outboxCount)
+	var outboxes []models.DeviceCommandOutbox
+	require.NoError(t, database.DB.Find(&outboxes).Error)
+	require.Len(t, outboxes, 1)
+	assert.Equal(t, "order.failed", outboxes[0].Kind)
+	assert.Equal(t, "station-b", outboxes[0].DeviceID)
+	assert.Equal(t, "booth/groups/great-wall/devices/station-b/camera/command", outboxes[0].Topic)
+	assert.NotContains(t, string(outboxes[0].PayloadJSON), "station-a")
+	assert.NotContains(t, string(outboxes[0].PayloadJSON), "qr_codes")
 }
 
 func TestOrderAddRequestPublishesOnePaymentLinkPerConfiguredChannel(t *testing.T) {

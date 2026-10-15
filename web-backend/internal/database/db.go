@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/glebarez/sqlite"
@@ -71,7 +72,13 @@ func Open(dsn string) (*gorm.DB, error) {
 	}
 
 	db, err := gorm.Open(dialector, &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Info),
+		Logger: logger.New(log.New(os.Stderr, "", log.LstdFlags), logger.Config{
+			LogLevel:                  logger.Warn,
+			SlowThreshold:             time.Second,
+			IgnoreRecordNotFoundError: true,
+			ParameterizedQueries:      true,
+			Colorful:                  false,
+		}),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to application database: %w", err)

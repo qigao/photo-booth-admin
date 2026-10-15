@@ -436,6 +436,7 @@ func main() {
 	}
 
 	messaging.InitMQTT()
+	defer messaging.GlobalMQTT.Close()
 	go func() {
 		if err := deviceoutbox.RunFlusher(
 			context.Background(), deviceoutbox.DefaultFlushInterval,
@@ -507,8 +508,9 @@ func main() {
 		}
 		storageReady := storageSvc != nil
 		flowieReady := flowieManagementConfigReady()
-		mqttReady := messaging.GlobalMQTT != nil && messaging.GlobalMQTT.IsConnected()
+		mqttReady := messaging.GlobalMQTT.IsReady()
 		status, body := readinessStatusDetailed(databaseReady, storageReady, flowieReady, mqttReady)
+		body["checks"].(gin.H)["mqtt"] = map[string]string{"status": messaging.GlobalMQTT.ReadinessStatus()}
 		c.JSON(status, body)
 	})
 

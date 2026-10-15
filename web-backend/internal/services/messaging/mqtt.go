@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"os"
 	"strings"
 	"sync"
@@ -20,7 +18,6 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/mqtttrace"
 	"github.com/besscroft/picimpact/backend/internal/services/observability"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
-	"github.com/eclipse/paho.mqtt.golang/packets"
 )
 
 type publishError struct {
@@ -33,12 +30,24 @@ func (e publishError) Unwrap() error          { return e.cause }
 func (e publishError) RetryableNetwork() bool { return e.retryableNetwork }
 
 type MQTTService struct {
-	client        mqtt.Client
-	mu            sync.Mutex
-	reconnectMu   sync.Mutex
-	subscriptions []mqttSubscription
-	connected     atomic.Bool
-	reconnecting  atomic.Bool
+	client           mqtt.Client
+	mu               sync.Mutex
+	reconnectMu      sync.Mutex
+	subscriptions    []mqttSubscription
+	connected        atomic.Bool
+	reconnecting     atomic.Bool
+	ready            atomic.Bool
+	closed           atomic.Bool
+	desiredSet       bool
+	subscriptionErr  error
+	appliedTopics    map[string]bool // reconnectMu owns broker subscription progress.
+	recoveryMu       sync.Mutex
+	recoveryContext  context.Context
+	recoveryCancel   context.CancelFunc
+	recoveryWake     chan struct{}
+	recoveryDone     chan struct{}
+	operationTimeout time.Duration
+	retryDelay       time.Duration
 }
 
 const (
@@ -76,13 +85,7 @@ func InitMQTT() {
 	service.client = client
 	GlobalMQTT = service
 
-	token := client.Connect()
-	go func() {
-		if token.Wait() && token.Error() != nil {
-			observability.LogEvent("mqtt.connection_failed", map[string]any{"error": token.Error().Error()})
-			service.startNetworkReconnect(token.Error())
-		}
-	}()
+	service.startNetworkReconnect(mqtt.ErrNotConnected)
 }
 
 func (s *MQTTService) IsConnected() bool {
@@ -96,33 +99,11 @@ func (s *MQTTService) Reconnect() error {
 	if s == nil {
 		return fmt.Errorf("MQTT service unavailable")
 	}
-	s.reconnectMu.Lock()
-	defer s.reconnectMu.Unlock()
-
-	broker := configuredMQTTBroker()
-
-	opts := newMQTTClientOptions(s, broker)
-	nextClient := mqtt.NewClient(opts)
-
-	s.mu.Lock()
-	previousClient := s.client
-	s.connected.Store(false)
-	metrics.SetMQTTConnected(false)
-	s.client = nextClient
-	s.mu.Unlock()
-
-	if previousClient != nil {
-		previousClient.Disconnect(250)
+	err := s.recoverOnce(s.ensureRecoveryWorker(), true)
+	if err != nil {
+		s.startNetworkReconnect(err)
 	}
-
-	token := nextClient.Connect()
-	if !token.WaitTimeout(10 * time.Second) {
-		return fmt.Errorf("MQTT reconnect timed out: %w", context.DeadlineExceeded)
-	}
-	if err := token.Error(); err != nil {
-		return err
-	}
-	return nil
+	return err
 }
 
 func newMQTTClientOptions(service *MQTTService, broker string) *mqtt.ClientOptions {
@@ -140,65 +121,14 @@ func newMQTTClientOptions(service *MQTTService, broker string) *mqtt.ClientOptio
 	opts.SetConnectRetryInterval(5 * time.Second)
 	opts.SetConnectTimeout(5 * time.Second)
 
-	opts.OnConnect = func(c mqtt.Client) {
-		if !service.setConnected(c, true) {
-			return
-		}
-		observability.LogEvent("mqtt.connected", map[string]any{"broker": broker})
-		metrics.SetMQTTConnected(true)
-		if err := service.resubscribeAll(); err != nil {
-			observability.LogEvent("mqtt.resubscribe_failed", map[string]any{"error": err.Error()})
-		}
-		runOnConnectHandlers()
-	}
 	opts.OnConnectionLost = func(c mqtt.Client, err error) {
 		if !service.setConnected(c, false) {
 			return
 		}
 		observability.LogEvent("mqtt.connection_lost", map[string]any{"error": fmt.Sprint(err)})
-		metrics.SetMQTTConnected(false)
-		service.startNetworkReconnect(err)
+		service.startNetworkReconnect(fmt.Errorf("%w: %w", errMQTTConnectionLost, err))
 	}
 	return opts
-}
-
-func (s *MQTTService) startNetworkReconnect(cause error) {
-	classified := classifyPublishError(cause)
-	retryable, ok := classified.(interface{ RetryableNetwork() bool })
-	if !ok || !retryable.RetryableNetwork() {
-		observability.LogEvent("mqtt.reconnect_stopped", map[string]any{"error": fmt.Sprint(cause)})
-		return
-	}
-	if !s.reconnecting.CompareAndSwap(false, true) {
-		return
-	}
-	go func() {
-		defer s.reconnecting.Store(false)
-		delay := 5 * time.Second
-		for {
-			if s.IsConnected() {
-				return
-			}
-			if err := s.Reconnect(); err == nil {
-				return
-			} else {
-				nextClassified := classifyPublishError(err)
-				nextRetryable, nextOK := nextClassified.(interface{ RetryableNetwork() bool })
-				if !nextOK || !nextRetryable.RetryableNetwork() {
-					observability.LogEvent("mqtt.reconnect_stopped", map[string]any{"error": err.Error()})
-					return
-				}
-				observability.LogEvent("mqtt.reconnect_deferred", map[string]any{"error": err.Error()})
-			}
-			time.Sleep(delay)
-			if delay < 30*time.Second {
-				delay *= 2
-				if delay > 30*time.Second {
-					delay = 30 * time.Second
-				}
-			}
-		}
-	}()
 }
 
 func configuredMQTTBroker() string {
@@ -227,8 +157,11 @@ func (s *MQTTService) setConnected(client mqtt.Client, connected bool) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.client != client {
+	if s.client != client || (connected && (s.closed.Load() || !client.IsConnectionOpen())) {
 		return false
+	}
+	if !connected {
+		s.ready.Store(false)
 	}
 	s.connected.Store(connected)
 	metrics.SetMQTTConnected(connected)
@@ -316,14 +249,7 @@ func classifyPublishError(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return err
 	}
-	retryable := errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, io.EOF) ||
-		errors.Is(err, mqtt.ErrNotConnected) ||
-		errors.Is(err, packets.ErrorNetworkError)
-	if !retryable {
-		var networkErr net.Error
-		retryable = errors.As(err, &networkErr) && (networkErr.Timeout() || networkErr.Temporary())
-	}
+	retryable := retryableConnectionError(err)
 	return publishError{cause: err, retryableNetwork: retryable}
 }
 
@@ -362,39 +288,36 @@ func (s *MQTTService) Subscribe(topic string, handler func(string, []byte)) erro
 	if s == nil {
 		return fmt.Errorf("MQTT service unavailable")
 	}
-	if strings.TrimSpace(topic) == "" {
+	topic = strings.TrimSpace(topic)
+	if topic == "" {
 		return fmt.Errorf("MQTT topic is required")
 	}
 	if handler == nil {
 		return fmt.Errorf("MQTT handler is required")
 	}
-
-	wrapped := mqttMessageHandler(handler)
-
+	s.reconnectMu.Lock()
 	s.mu.Lock()
-	s.subscriptions = append(s.subscriptions, mqttSubscription{
-		topic:   topic,
-		qos:     1,
-		handler: wrapped,
-	})
+	next := append([]mqttSubscription(nil), s.subscriptions...)
 	s.mu.Unlock()
-
-	if s.currentClient() == nil || !s.IsConnected() {
-		return nil
-	}
-	if err := s.subscribeRaw(topic, 1, wrapped); err != nil {
-		if isTransientSubscribeError(err) {
-			observability.LogEvent("mqtt.subscribe_deferred", map[string]any{"topic": topic, "error": err.Error()})
-			return nil
+	replaced := false
+	for i := range next {
+		if next[i].topic == topic {
+			next[i].handler = mqttMessageHandler(handler)
+			replaced = true
+			break
 		}
-		return err
 	}
-	return nil
+	if !replaced {
+		next = append(next, mqttSubscription{topic: topic, qos: 1, handler: mqttMessageHandler(handler)})
+	}
+	err := s.replaceDesiredSubscriptions(next)
+	s.reconnectMu.Unlock()
+	s.finishSubscriptionUpdate(err)
+	return err
 }
 
-// ReplaceSubscriptions atomically replaces the backend consumer's desired
-// topic set. The next reconnect uses only this set, and a live client is
-// reconciled immediately.
+// ReplaceSubscriptions retains the desired set even when applying it fails.
+// Only removed topics are unsubscribed; readiness requires every new SUBACK.
 func (s *MQTTService) ReplaceSubscriptions(topics []string, handler func(string, []byte)) error {
 	if s == nil {
 		return fmt.Errorf("MQTT service unavailable")
@@ -402,43 +325,23 @@ func (s *MQTTService) ReplaceSubscriptions(topics []string, handler func(string,
 	if handler == nil {
 		return fmt.Errorf("MQTT handler is required")
 	}
-
-	seen := make(map[string]struct{}, len(topics))
+	seen := make(map[string]bool, len(topics))
 	next := make([]mqttSubscription, 0, len(topics))
 	for _, topic := range topics {
 		topic = strings.TrimSpace(topic)
 		if topic == "" {
 			return fmt.Errorf("MQTT topic is required")
 		}
-		if _, exists := seen[topic]; exists {
-			continue
-		}
-		seen[topic] = struct{}{}
-		next = append(next, mqttSubscription{topic: topic, qos: 1, handler: mqttMessageHandler(handler)})
-	}
-
-	s.mu.Lock()
-	previous := append([]mqttSubscription(nil), s.subscriptions...)
-	s.subscriptions = next
-	client := s.client
-	connected := s.connected.Load()
-	s.mu.Unlock()
-	if client == nil || !connected {
-		return nil
-	}
-
-	previousTopics := make([]string, 0, len(previous))
-	for _, subscription := range previous {
-		previousTopics = append(previousTopics, subscription.topic)
-	}
-	if len(previousTopics) > 0 {
-		token := client.Unsubscribe(previousTopics...)
-		token.Wait()
-		if err := token.Error(); err != nil {
-			return fmt.Errorf("MQTT unsubscribe failed: %w", err)
+		if !seen[topic] {
+			next = append(next, mqttSubscription{topic: topic, qos: 1, handler: mqttMessageHandler(handler)})
+			seen[topic] = true
 		}
 	}
-	return s.resubscribeAll()
+	s.reconnectMu.Lock()
+	err := s.replaceDesiredSubscriptions(next)
+	s.reconnectMu.Unlock()
+	s.finishSubscriptionUpdate(err)
+	return err
 }
 
 func mqttMessageHandler(handler func(string, []byte)) mqtt.MessageHandler {
@@ -455,35 +358,6 @@ func mqttMessageHandler(handler func(string, []byte)) mqtt.MessageHandler {
 		}
 		handler(message.Topic(), payload)
 	}
-}
-
-func (s *MQTTService) resubscribeAll() error {
-	s.mu.Lock()
-	subscriptions := append([]mqttSubscription(nil), s.subscriptions...)
-	s.mu.Unlock()
-
-	var failures []string
-	for _, subscription := range subscriptions {
-		if err := s.subscribeRaw(subscription.topic, subscription.qos, subscription.handler); err != nil {
-			observability.LogEvent("mqtt.resubscribe_failed", map[string]any{"topic": subscription.topic, "error": err.Error()})
-			failures = append(failures, fmt.Sprintf("%s: %v", subscription.topic, err))
-		}
-	}
-	if len(failures) > 0 {
-		return fmt.Errorf("MQTT resubscribe failed for %d topic(s): %s", len(failures), strings.Join(failures, "; "))
-	}
-	return nil
-}
-
-func (s *MQTTService) subscribeRaw(topic string, qos byte, handler mqtt.MessageHandler) error {
-	client := s.currentClient()
-	if client == nil || !s.IsConnected() {
-		return fmt.Errorf("MQTT client not connected")
-	}
-
-	token := client.Subscribe(topic, qos, handler)
-	token.Wait()
-	return token.Error()
 }
 
 func isTransientSubscribeError(err error) bool {

@@ -130,6 +130,94 @@ Flowie initialize under one Compose owner.
 
 ## Verify and update
 
+### Source-based backend updates
+
+The backend MQTT/payment fixes are now part of the Git source tree. Build the
+regular `web-backend/Dockerfile` from that revision rather than copying a local
+binary into the old hotfix image. Keep each image immutable, for example
+`frame-admin-backend:git-<12-character-commit>` with an
+`org.opencontainers.image.revision` label containing the full commit ID.
+
+For the 2026-10-15 source deployment, release evidence and rollback configuration
+are kept under `/root/retro-backend-release-20261015/`. Use the existing base
+Compose file and that directory's `backend-release.compose.yml` together:
+
+```sh
+cd /root/dev/incoming/photo-booth-admin
+docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
+  -f /root/retro-backend-release-20261015/backend-release.compose.yml \
+  up -d --no-deps backend
+curl --fail http://127.0.0.1:8081/health
+curl --fail http://127.0.0.1:8081/ready
+```
+
+The override selects only the backend image, leaving frontend, miniapps, broker,
+database, credentials and persistent volumes unchanged. The base Compose now
+owns backend log rotation. Roll back with the same command and
+`backend-rollback.compose.yml` in place of `backend-release.compose.yml`; do not
+restore a database backup over new orders. Preserve host-local Nginx and Compose
+changes when advancing the Git checkout. The older hotfix image below is retained
+for rollback and is historical evidence, not proof of a new client acceptance run.
+
+### MQTT recovery and bounded logs, 2026-10-15
+
+The earlier backend image was
+`frame-admin-backend:retro-mqtt-20261015-9d6c24870efe`, deployed using
+`/root/retro-mqtt-recovery-20261015T024223Z/backend-hotfix.compose.yml` together
+with the existing base Compose file and `.env`. This supersedes the payment-only
+override below and includes its payment failure fixes. The release directory
+retains the binary/source hashes (including added source files), deployment
+identity, recovery evidence, and a `backend-rollback.compose.yml` selecting the
+previous payment image. Recreate only `backend` with the same base Compose file
+and the selected override; preserve the database and outbox.
+
+Backend logs use Docker `json-file`, `max-size: 20m`, `max-file: 5` (approximately
+100 MB per container). Application SQL logging retains errors and queries slower
+than one second at Warn, suppresses routine SQL, and does not interpolate bound
+parameter values. All backend Go packages passed `go test ./...`.
+
+Three live tests disconnected only the backend's TCP socket to port 18883.
+The same backend PID recovered both required subscriptions each time; readiness
+reported `disconnected`, then `subscribing`, then HTTP 200 after approximately
+3.4, 3.2, and 3.7 seconds. Neither backend nor broker was restarted during these
+tests. Local tests additionally cover real Paho heartbeat timeout, SUBACK 0x80,
+SUBACK/UNSUBACK deadlines, temporary server failure, permanent authentication
+failure, and cancellation while closing.
+
+The subsequent Retro run (`sess-1a13d748618-b471-1d0b`) generated seven photos
+and sent two hand-sourced gallery navigation operations, but did not submit an
+order. The operator reported unusable gestures and repeated character selection.
+The new release's complete Retro payment acceptance is therefore **not passed**;
+the prior successful payment below is historical evidence, not this release's
+end-to-end result. Further work must reconcile gesture delivery and UI/workflow
+state before repeating that acceptance test.
+
+### Retro payment recovery, 2026-10-15
+
+The backend MQTT session was restored and `demo-operator-east` was given one
+enabled, non-production `dummy` account (`56e76120-1b24-4c0c-85a7-89b06bf3f737`).
+The database backup and configuration audit are retained under
+`/root/retro-payment-recovery-20261015T014735Z/`. Disable that account to stop
+simulated payments; do not restore the old full database over subsequent orders.
+
+The earlier payment-only backend image was
+`frame-admin-backend:retro-payment-20261015-7632892a44d4`. Its release directory
+contains the source patch, binary hash, base image identity, and build manifest.
+Compose uses the existing Git-managed deployment plus
+`/root/retro-payment-recovery-20261015T014735Z/backend-hotfix.compose.yml` to
+override only the backend image. The adjacent `backend-rollback.compose.yml`
+selects the previous image; use it with the same base Compose file and `.env`,
+and recreate only `backend` with `up -d --no-deps --no-build --pull never backend`.
+The next regular release must include this source fix and replace the hotfix
+override; running the base Compose file alone would select its older image tag.
+
+The live Retro run created order `ord-sess-1a13d4b4a5d-6b3c-bc8e`: five generated
+photos, one selected item at CNY 8, `order.ready` applied, dummy payment completed
+and applied, then the UI returned to character selection. The payment provider
+was `dummy` and the transaction ID starts with `SIMULATED_`. Voice synchronization
+was confirmed on the client. A print command was committed and sent through the
+normal backend path; physical printing was not verified.
+
 For an existing EU installation, first extend the current certificate to cover
 `mqtt.dev.my-photo.xyz` while the current HTTP edge serves ACME challenges:
 

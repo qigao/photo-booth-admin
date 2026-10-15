@@ -105,6 +105,11 @@ services:
       dockerfile: Dockerfile
     image: frame-admin-backend:${FRAME_ADMIN_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     network_mode: host
     env_file:
       - .env
