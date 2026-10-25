@@ -112,7 +112,7 @@ services:
         max-file: "5"
     network_mode: host
     env_file:
-      - .env
+      - ${FRAME_ADMIN_ENV_FILE:-.env}
     environment:
       BACKEND_LISTEN_HOST: 127.0.0.1
       PUBLIC_BASE_DOMAIN: ${PUBLIC_BASE_DOMAIN}

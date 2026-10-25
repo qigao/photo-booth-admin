@@ -80,7 +80,10 @@ test('Docker Compose resolves the executable EU service model', async (t) => {
     '-f', composeFile,
     'config',
     '--format', 'json',
-  ], { encoding: 'utf8' })
+  ], {
+    encoding: 'utf8',
+    env: { ...process.env, FRAME_ADMIN_ENV_FILE: exampleEnv },
+  })
   const model = JSON.parse(result.stdout)
 
   for (const service of ['postgres', 'flowie', 'backend', 'frontend', 'mini']) {

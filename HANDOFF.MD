@@ -10,3 +10,5 @@
 - A location summary row can represent multiple devices. Never implement its edit action by selecting the first matching device; edit devices from an unambiguous marker or device row.
 - The route components already own their visible page titles and actions. Keep the shell title visually hidden outside overview routes so the UI does not repeat the same heading, while preserving the single page-level `h1` for assistive technology.
 - Treat this admin as an Impeccable “Operate” surface: preserve the warm green identity, use fixed UI type sizes, avoid card-on-card depth and eyebrow labels, and reserve shadows for floating layers.
+- Docker Compose's CLI `--env-file` supplies interpolation values but does not replace a service-level `env_file`. The EU Compose verification must set `FRAME_ADMIN_ENV_FILE` to `.env.example`; production keeps the `.env` default.
+- The miniapp production audit can become stale even when direct package versions do not change. Refresh `miniapp/package-lock.json` with `npm audit fix --package-lock-only` and verify with `npm audit --omit=dev --audit-level=high` before merging.
