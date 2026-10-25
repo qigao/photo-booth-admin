@@ -44,5 +44,5 @@ test('EU miniapp provider environment is templated and passed only through the b
   for (const key of ['FRAME_WECHAT_APP_ID', 'FRAME_WECHAT_APP_SECRET', 'FRAME_ALIPAY_APP_ID', 'FRAME_ALIPAY_PRIVATE_KEY', 'FRAME_ALIPAY_PUBLIC_KEY']) {
     assert.match(euEnvExample, new RegExp(`^${key}=replace-with-`, 'm'))
   }
-  assert.match(euCompose, /backend:[\s\S]*?env_file:\s*- \.env/)
+  assert.match(euCompose, /backend:[\s\S]*?env_file:\s*- \$\{FRAME_ADMIN_ENV_FILE:-\.env\}/)
 })
