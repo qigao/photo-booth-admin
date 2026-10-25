@@ -1,10 +1,9 @@
 import { ActionButton } from './ActionButton'
 import { lazy, Suspense, useEffect, useMemo, useReducer, useState, type MouseEvent } from 'react'
 import { LoginPage } from './LoginPage'
-import { createOrderScopeQuery, type OrderListScope } from './orders'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } from './routes'
-import { createStationCommand, normalizeStationsResponse, stationActivityRecords, stationScopeQuery, stationStatus, type Station } from './stations'
+import { createStationCommand, normalizeStationsResponse, stationActivityRecords, stationStatus, type Station } from './stations'
 import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedForRole, showsDeviceOverviewForRole } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
@@ -14,7 +13,6 @@ import { AdminPageHeader } from './AdminPageHeader'
 import { StatusDock } from './StatusDock'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
 import { Pagination } from './PaginationControl'
-import { normalizeOperatorsResponse, type Operator } from './operators'
 import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { OperatorScopeProvider } from './OperatorScopeContext'
 import { SidebarAccountPanel } from './SidebarAccountPanel'
@@ -26,11 +24,9 @@ const StorageSettingsPage = lazy(() => import('./StorageSettingsPage').then(modu
 const DeviceModelsPage = lazy(() => import('./DeviceModelsPage').then(module => ({ default: module.DeviceModelsPage })))
 const AnalyticsPage = lazy(() => import('./AnalyticsPage').then(module => ({ default: module.AnalyticsPage })))
 const DealerOverviewPage = lazy(() => import('./DealerOverviewPage').then(module => ({ default: module.DealerOverviewPage })))
-const GalleryPage = lazy(() => import('./GalleryPage').then(module => ({ default: module.GalleryPage })))
 const OrdersPage = lazy(() => import('./OrdersPage').then(module => ({ default: module.OrdersPage })))
 const OperationsPage = lazy(() => import('./OperationsPage').then(module => ({ default: module.OperationsPage })))
 const ServicePage = lazy(() => import('./ServicePage').then(module => ({ default: module.ServicePage })))
-const PhotoDeliveryPage = lazy(() => import('./PhotoDeliveryPage').then(module => ({ default: module.PhotoDeliveryPage })))
 const SuppliesPage = lazy(() => import('./SuppliesPage').then(module => ({ default: module.SuppliesPage })))
 const DevicesPage = lazy(() => import('./DevicesPage').then(module => ({ default: module.DevicesPage })))
 const DeviceDetailPage = lazy(() => import('./DeviceDetailPage').then(module => ({ default: module.DeviceDetailPage })))
@@ -54,8 +50,8 @@ const PermissionsPage = lazy(() => import('./PermissionsPage').then(module => ({
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
 const wsBaseUrl = import.meta.env.VITE_WS_BASE_URL || apiBaseUrl.replace(/^http/, 'ws')
 const redirectedLoginError = browserLoginError(window.location.search)
-const analyticsRoles = new Set(['admin', 'accountant', 'super_admin'])
-const stationRoles = new Set(['admin', 'super_admin'])
+const analyticsRoles = new Set(['admin', 'accountant'])
+const stationRoles = new Set(['admin'])
 
 function recentSaleAmount(station: Station): string {
   const totals = station.recentSales ?? []
@@ -75,9 +71,6 @@ type SessionUser = {
 export function App() {
   const [state, dispatch] = useReducer((current: RealtimeState, event: Parameters<typeof reduceRealtime>[1]) => reduceRealtime(current, event), initialRealtimeState)
   const [user, setUser] = useState<SessionUser | null>(null)
-  const [operators, setOperators] = useState<Operator[]>([])
-  const [selectedOperatorId, setSelectedOperatorId] = useState(() => { const query = new URLSearchParams(window.location.search); return query.get('operator_id')?.trim() || query.get('tenant_id')?.trim() || '' })
-  const [operatorLoading, setOperatorLoading] = useState(false)
   const [mapStations, setMapStations] = useState<Station[] | null>(null)
   const [recentSalesStations, setRecentSalesStations] = useState<Station[] | null>(null)
   const [mapStatusPage, setMapStatusPage] = useState(1)
@@ -95,6 +88,7 @@ export function App() {
   const [currentPath, setCurrentPath] = useState(() => `${window.location.pathname}${window.location.search}${window.location.hash}`)
   const route = routeForPath(currentPath)
   const client = useMemo(() => createBrowserApiClient(apiBaseUrl), [])
+  const sessionOperatorId = user?.operator_id?.trim() || user?.tenant_id?.trim() || ''
   const mapActivityRecords = useMemo(() => stationActivityRecords(mapStations ?? [], state.messages), [mapStations, state.messages])
 
   useEffect(() => {
@@ -127,7 +121,7 @@ export function App() {
   }
 
   useEffect(() => {
-    if (!user?.id) {
+    if (!user?.id || user.role === 'super_admin') {
       setConnected(false)
       return
     }
@@ -143,7 +137,7 @@ export function App() {
       socket.onmessage = event => {
         try {
           const normalized = normalizeRealtimeEvent(JSON.parse(event.data) as unknown)
-          const operatorId = user?.role === 'super_admin' ? selectedOperatorId : user?.operator_id ?? user?.tenant_id
+          const operatorId = user?.operator_id ?? user?.tenant_id
           if (normalized && (!operatorId || !normalized.operatorId || normalized.operatorId === operatorId)) {
             dispatch(normalized)
             if (normalized.type === 'operation.notification') {
@@ -159,7 +153,7 @@ export function App() {
     }
     connect()
     return () => { stopped = true; socket?.close() }
-  }, [selectedOperatorId, user?.id, user?.operator_id, user?.role, user?.tenant_id])
+  }, [user?.id, user?.operator_id, user?.role, user?.tenant_id])
 
   const loadSession = async () => {
     try {
@@ -196,26 +190,6 @@ export function App() {
   useEffect(() => { void loadSession() }, [])
 
   useEffect(() => {
-    if (user?.role !== 'super_admin') {
-      setOperators([])
-      setSelectedOperatorId('')
-      return
-    }
-    let cancelled = false
-    setOperatorLoading(true)
-    collectAllPages((page, pageSize) => client.get<unknown>(paginatedPath('/api/v1/operator/distributors', page, pageSize)), normalizeOperatorsResponse).then(values => {
-      if (cancelled) return
-      setOperators(values)
-      setSelectedOperatorId(current => current && values.some(operator => operator.id === current) ? current : '')
-    }).catch(() => {
-      if (!cancelled) setError('运营商列表暂不可用，请稍后重试')
-    }).finally(() => {
-      if (!cancelled) setOperatorLoading(false)
-    })
-    return () => { cancelled = true }
-  }, [client, user?.role])
-
-  useEffect(() => {
     if (!user?.role || !stationRoles.has(user.role)) {
       setMapStations(null)
       setRecentSalesStations(null)
@@ -223,10 +197,9 @@ export function App() {
     }
     let cancelled = false
     setStationError('')
-    const scope = stationScopeQuery(user.role === 'super_admin', selectedOperatorId)
-    const recentScope = scope ? `${scope}&recent_sales_minutes=30` : '?recent_sales_minutes=30'
+    const recentScope = '?recent_sales_minutes=30'
     Promise.all([
-      collectAllPages((page, pageSize) => client.get<unknown>(paginatedPath(`/api/v1/operator/stations${scope}`, page, pageSize)), normalizeStationsResponse),
+      collectAllPages((page, pageSize) => client.get<unknown>(paginatedPath('/api/v1/operator/stations', page, pageSize)), normalizeStationsResponse),
       client.get<unknown>(paginatedPath(`/api/v1/operator/stations${recentScope}`, recentSalesPage, recentSalesPageSize)),
     ]).then(([allMapStations, recentSalesResponse]) => {
       if (cancelled) return
@@ -238,7 +211,7 @@ export function App() {
       if (!cancelled) setStationError('设备列表暂不可用')
     })
     return () => { cancelled = true }
-  }, [client, recentSalesPage, recentSalesPageSize, selectedOperatorId, user?.role])
+  }, [client, recentSalesPage, recentSalesPageSize, user?.role])
 
   const sendStationCommand = async (stationId: string, commandType: string) => {
     const command = createStationCommand(commandType)
@@ -246,38 +219,25 @@ export function App() {
     await client.post(`/api/v1/operator/stations/${encodeURIComponent(stationId)}/command`, command)
   }
 
-  const canReadGallery = ['user', 'admin', 'super_admin'].includes(user?.role ?? '')
-  const canReadOrders = ['user', 'admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
-  const canManageOrders = ['admin', 'super_admin', 'printer_store'].includes(user?.role ?? '')
-  const canRequestRefund = ['user', 'admin', 'super_admin'].includes(user?.role ?? '')
-  const canReviewRefund = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canReadOperations = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canManageOperations = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canReadService = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canManageService = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canReadPhotoDelivery = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canReadSupplies = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canManageSupplies = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canReadUsers = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canReadSettings = ['admin', 'super_admin'].includes(user?.role ?? '')
-  const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
-  const canReadSettlements = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
+  const canReadOrders = ['user', 'admin', 'printer_store'].includes(user?.role ?? '')
+  const canManageOrders = ['admin', 'printer_store'].includes(user?.role ?? '')
+  const canRequestRefund = ['user', 'admin'].includes(user?.role ?? '')
+  const canReviewRefund = user?.role === 'admin'
+  const canReadOperations = user?.role === 'admin'
+  const canManageOperations = user?.role === 'admin'
+  const canReadService = user?.role === 'admin'
+  const canManageService = user?.role === 'admin'
+  const canReadSupplies = user?.role === 'admin'
+  const canManageSupplies = user?.role === 'admin'
+  const canReadUsers = user?.role === 'admin'
+  const canReadSettings = user?.role === 'admin'
+  const canReadAnalytics = ['admin', 'accountant'].includes(user?.role ?? '')
+  const canReadSettlements = ['admin', 'accountant'].includes(user?.role ?? '')
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
   const displayUsername = usernameFromStoredIdentifier(user?.username ?? user?.email ?? '')
   const isPlatformAdmin = user?.role === 'super_admin'
-  const selectedOperatorName = operators.find(operator => operator.id === selectedOperatorId)?.name ?? '全部运营商'
   const workspaceName = displayUsername || 'Frame Admin'
   const workspaceKind = 'Operator workspace'
-  const changeOperatorScope = (operatorId: string) => {
-    setSelectedOperatorId(operatorId)
-    setMapStatusPage(1)
-    setRecentSalesPage(1)
-    const nextURL = new URL(window.location.href)
-    if (operatorId) nextURL.searchParams.set('operator_id', operatorId)
-    else nextURL.searchParams.delete('operator_id')
-    nextURL.searchParams.delete('tenant_id')
-    window.history.replaceState({}, '', `${nextURL.pathname}${nextURL.search}${nextURL.hash}`)
-  }
   const devicePathId = nestedDeviceId(window.location.pathname)
   const printSettingsDeviceId = route === 'customer-print-settings' ? devicePathId : ''
   const deviceDetailId = route === 'devices' ? devicePathId : ''
@@ -305,7 +265,7 @@ export function App() {
     </section>
   }
 
-  return <OperatorScopeProvider operatorId={selectedOperatorId}>
+  return <OperatorScopeProvider operatorId={sessionOperatorId}>
     <a className="skip-link" href="#main-content">跳到主要内容</a>
     <div className="admin-frame" onClick={handleInternalLink}>
       <aside className={`sidebar${navigationOpen ? ' nav-open' : ''}`} aria-label="管理后台导航">
@@ -314,23 +274,19 @@ export function App() {
         <nav id="admin-navigation" className="side-nav" aria-label="主导航">
           {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
         </nav>
-        <SidebarAccountPanel apiBaseUrl={apiBaseUrl} displayUsername={displayUsername} roleLabel={user?.role ? userRole({ role: user.role }) : '访客'} isPlatformAdmin={isPlatformAdmin} operators={operators} selectedOperatorId={selectedOperatorId} operatorLoading={operatorLoading} onOperatorChange={changeOperatorScope} />
+        <SidebarAccountPanel apiBaseUrl={apiBaseUrl} displayUsername={displayUsername} roleLabel={user?.role ? userRole({ role: user.role }) : '访客'} />
       </aside>
       <div className="content-frame">
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
-      <AdminPageHeader title={pageTitle} context={sharedPlatformSettings ? '平台共享' : isPlatformAdmin ? `范围：${selectedOperatorName}` : undefined} titleHidden={!['dashboard', 'dealer'].includes(route)} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} />
+      <AdminPageHeader title={pageTitle} context={sharedPlatformSettings ? '平台共享' : undefined} titleHidden={!['dashboard', 'dealer'].includes(route)} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} />
       <Suspense fallback={<div className="page-panel route-skeleton skeleton" role="status">正在加载页面…</div>}>
 
-      {(route === 'images' || (route === 'photos' && user?.role === 'user')) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
-
-      {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} canRequestRefund={canRequestRefund} canReviewRefund={canReviewRefund} currentUserId={user?.id ?? ''} isPlatformAdmin={user?.role === 'super_admin'} orderId={orderDetailId || undefined} onOpen={(id, scope?: OrderListScope) => { const query = createOrderScopeQuery(scope ?? {}); navigate(`/bookings/${encodeURIComponent(id)}${query ? `?${query}` : ''}`) }} onBack={(scope?: OrderListScope) => { const query = createOrderScopeQuery(scope ?? {}); navigate(`/bookings${query ? `?${query}` : ''}`) }} />}
+      {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} canRequestRefund={canRequestRefund} canReviewRefund={canReviewRefund} currentUserId={user?.id ?? ''} orderId={orderDetailId || undefined} onOpen={id => navigate(`/bookings/${encodeURIComponent(id)}`)} onBack={() => navigate('/bookings')} />}
 
       {route === 'operations' && <OperationsPage client={client} canRead={canReadOperations} canManage={canManageOperations} isPlatformAdmin={user?.role === 'super_admin'} initialTicketId={operationTicketId} />}
 
       {route === 'service' && <ServicePage client={client} canRead={canReadService} canManage={canManageService} isPlatformAdmin={user?.role === 'super_admin'} onOpenTicket={(ticketId, operatorId) => navigate(`/operations?ticket=${encodeURIComponent(ticketId)}${operatorId ? `&operator_id=${encodeURIComponent(operatorId)}` : ''}`)} />}
-
-      {(route === 'photo-delivery' || (route === 'photos' && user?.role !== 'user')) && <PhotoDeliveryPage key={selectedOperatorId} client={client} canRead={canReadPhotoDelivery} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'supplies' && <SuppliesPage client={client} canRead={canReadSupplies} canManage={canManageSupplies} isPlatformAdmin={user?.role === 'super_admin'} deviceId={supplyDeviceId || undefined} />}
 
@@ -364,11 +320,11 @@ export function App() {
 
       {route === 'field-bindings' && <FieldWechatBindingsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
 
-      {route === 'alert-rules' && <AlertRulesPage key={selectedOperatorId} client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'alert-rules' && <AlertRulesPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
       {route === 'acl-settings' && <ACLSettingsPage client={client} />}
       {route === 'storage-settings' && <StorageSettingsPage client={client} />}
       {route === 'device-models' && <DeviceModelsPage client={client} canManage={user?.role === 'super_admin'} />}
-      {route === 'permissions' && <PermissionsPage key={selectedOperatorId} client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'permissions' && <PermissionsPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
 
       {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
 
@@ -391,7 +347,7 @@ export function App() {
       </WorkspaceTabPanel>
       </>}
 
-      {!['acl-settings', 'storage-settings', 'device-models', 'login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['acl-settings', 'storage-settings', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
       </Suspense>
 
         </main>

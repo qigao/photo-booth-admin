@@ -1,3 +1,13 @@
+import type { ApiClient } from './api'
+
+export type PrintOrderItem = {
+  id: string
+  image_id?: string
+  quantity?: number
+  size?: string
+  image?: { id: string; title?: string }
+}
+
 export type PrintOrder = {
   id: string
   status: string
@@ -5,11 +15,10 @@ export type PrintOrder = {
   created_at: string
   shipping_address?: string
   payment?: { currency: string }
-  items: unknown[]
+  items: PrintOrderItem[]
 }
 
 export type OrderListScope = {
-  tenantId?: string
   locationId?: string
   startAt?: string
   endAt?: string
@@ -25,21 +34,15 @@ function queryValue(params: URLSearchParams, key: string): string | undefined {
 export function orderListScopeFromSearch(search: string): OrderListScope {
   const params = new URLSearchParams(search)
   return {
-    tenantId: queryValue(params, 'tenant_id') ?? queryValue(params, 'operator_id'), locationId: queryValue(params, 'location_id'),
+    locationId: queryValue(params, 'location_id'),
     startAt: queryValue(params, 'start_at'), endAt: queryValue(params, 'end_at'),
     currency: queryValue(params, 'currency'), source: queryValue(params, 'source'),
   }
 }
 
-export function createOrderScopeQuery(scope: Pick<OrderListScope, 'tenantId'>): string {
-  const query = new URLSearchParams()
-  if (scope.tenantId?.trim()) query.set('tenant_id', scope.tenantId.trim())
-  return query.toString()
-}
-
 export function createOrderListQuery(input: { page: number; pageSize: number } & OrderListScope): string {
   const query = new URLSearchParams({ page: String(input.page), page_size: String(input.pageSize) })
-  for (const [key, value] of [['tenant_id', input.tenantId], ['location_id', input.locationId], ['start_at', input.startAt], ['end_at', input.endAt], ['currency', input.currency], ['source', input.source]] as const) {
+  for (const [key, value] of [['location_id', input.locationId], ['start_at', input.startAt], ['end_at', input.endAt], ['currency', input.currency], ['source', input.source]] as const) {
     if (value?.trim()) query.set(key, value.trim())
   }
   return query.toString()
@@ -66,6 +69,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
+function normalizeOrderItems(payload: unknown): PrintOrderItem[] {
+  if (!Array.isArray(payload)) return []
+  return payload.flatMap(value => {
+    if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim()) return []
+    const rawImage = isRecord(value.image) ? value.image : undefined
+    const image = rawImage && typeof rawImage.id === 'string' && rawImage.id.trim()
+      ? { id: rawImage.id.trim(), ...(typeof rawImage.title === 'string' && rawImage.title.trim() ? { title: rawImage.title.trim() } : {}) }
+      : undefined
+    return [{
+      id: value.id.trim(),
+      ...(typeof value.image_id === 'string' && value.image_id.trim() ? { image_id: value.image_id.trim() } : {}),
+      ...(typeof value.quantity === 'number' ? { quantity: value.quantity } : {}),
+      ...(typeof value.size === 'string' && value.size.trim() ? { size: value.size.trim() } : {}),
+      ...(image ? { image } : {}),
+    }]
+  })
+}
+
 export function normalizeOrdersResponse(payload: unknown): OrdersResponse {
   if (!isRecord(payload)) return { total: 0, page: 1, pageSize: 20, orders: [] }
   const orders = Array.isArray(payload.orders) ? payload.orders.flatMap(value => {
@@ -78,7 +99,7 @@ export function normalizeOrdersResponse(payload: unknown): OrdersResponse {
       created_at: typeof value.created_at === 'string' ? value.created_at : '',
       ...(typeof value.shipping_address === 'string' ? { shipping_address: value.shipping_address } : {}),
       ...(payment ? { payment } : {}),
-      items: Array.isArray(value.items) ? value.items : [],
+      items: normalizeOrderItems(value.items),
     }]
   }) : []
   return {
@@ -128,7 +149,7 @@ export function normalizeOrderDetail(payload: unknown): PrintOrderDetail | null 
     total_amount: typeof payload.total_amount === 'number' ? payload.total_amount : 0,
     created_at: typeof payload.created_at === 'string' ? payload.created_at : '',
     ...(typeof payload.shipping_address === 'string' ? { shipping_address: payload.shipping_address } : {}),
-    items: Array.isArray(payload.items) ? payload.items : [],
+    items: normalizeOrderItems(payload.items),
     ...(user ? { user } : {}),
     ...(store ? { store } : {}),
     ...(payment ? { payment } : {}),
@@ -144,4 +165,14 @@ export function orderStatus(order: Pick<PrintOrder, 'status'>): string {
     created: '待处理', paid: '已支付', received: '已接单', processing: '处理中',
     printed: '已打印', shipped: '已发货', delivered: '已送达', cancelled: '已取消',
   } as Record<string, string>)[order.status] ?? '未知状态'
+}
+
+export async function getOrderImageViewURL(client: ApiClient, orderId: string, imageId: string): Promise<{ url: string; originalReady: boolean }> {
+  const response = await client.get<{ url?: unknown; original_ready?: unknown }>(`/api/v1/orders/${encodeURIComponent(orderId)}/items/${encodeURIComponent(imageId)}/view-url`)
+  if (typeof response.url !== 'string') throw new Error('图片地址不可用')
+  const value = response.url.trim()
+  let parsed: URL
+  try { parsed = new URL(value) } catch { throw new Error('图片地址无效') }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('图片地址无效')
+  return { url: value, originalReady: response.original_ready !== false }
 }

@@ -868,6 +868,7 @@ func main() {
 		{
 			orders.GET("", api.RoleMiddleware("user", "admin", "printer_store"), api.ListPrintOrders)
 			orders.GET("/stores", api.RoleMiddleware("user", "admin", "accountant"), api.ListPrinterStores)
+			orders.GET("/:id/items/:imageId/view-url", api.RoleMiddleware("user", "admin", "printer_store"), imageHandler.GetOrderImageViewURL)
 			orders.GET("/:id", api.RoleMiddleware("user", "admin", "printer_store"), api.GetPrintOrder)
 			orders.PUT("/:id/status", api.RoleMiddleware("admin", "printer_store"), api.UpdatePrintOrderStatus)
 		}

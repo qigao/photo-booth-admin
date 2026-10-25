@@ -19,8 +19,8 @@ test('permissions and alert rules render separate workspaces', () => {
 
 test('both routes preserve administrator access boundaries', () => {
   for (const path of ['/permissions', '/alert-rules']) {
-    for (const role of ['admin', 'super_admin']) assert.equal(pathAllowedForRole(path, role), true)
-    for (const role of ['user', 'printer_store', 'accountant', '']) assert.equal(pathAllowedForRole(path, role), false)
+    assert.equal(pathAllowedForRole(path, 'admin'), true)
+    for (const role of ['super_admin', 'user', 'printer_store', 'accountant', '']) assert.equal(pathAllowedForRole(path, role), false)
   }
 })
 

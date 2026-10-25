@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createOrderListQuery, createOrderScopeQuery, normalizeOrderDetail, normalizeOrdersResponse, orderListScopeFromSearch, orderStatus, type PrintOrder } from '../src/orders'
+import { createOrderListQuery, getOrderImageViewURL, normalizeOrderDetail, normalizeOrdersResponse, orderListScopeFromSearch, orderStatus, type PrintOrder } from '../src/orders'
 
 test('builds and reads scoped order detail filters', () => {
-  assert.equal(createOrderListQuery({ page: 1, pageSize: 20, tenantId: 'dealer two', locationId: 'shop/2', startAt: '2026-09-12T16:00:00Z', endAt: '2026-09-13T16:00:00Z', currency: 'USD', source: 'channel' }), 'page=1&page_size=20&tenant_id=dealer+two&location_id=shop%2F2&start_at=2026-09-12T16%3A00%3A00Z&end_at=2026-09-13T16%3A00%3A00Z&currency=USD&source=channel')
+  assert.equal(createOrderListQuery({ page: 1, pageSize: 20, locationId: 'shop/2', startAt: '2026-09-12T16:00:00Z', endAt: '2026-09-13T16:00:00Z', currency: 'USD', source: 'channel' }), 'page=1&page_size=20&location_id=shop%2F2&start_at=2026-09-12T16%3A00%3A00Z&end_at=2026-09-13T16%3A00%3A00Z&currency=USD&source=channel')
   assert.deepEqual(orderListScopeFromSearch('?tenant_id=dealer+two&location_id=shop%2F2&start_at=2026-09-12T16%3A00%3A00Z&end_at=2026-09-13T16%3A00%3A00Z&currency=USD&source=channel'), {
-    tenantId: 'dealer two', locationId: 'shop/2', startAt: '2026-09-12T16:00:00Z', endAt: '2026-09-13T16:00:00Z', currency: 'USD', source: 'channel',
+    locationId: 'shop/2', startAt: '2026-09-12T16:00:00Z', endAt: '2026-09-13T16:00:00Z', currency: 'USD', source: 'channel',
   })
 })
 
-test('accepts legacy operator scope and preserves it for order detail navigation', () => {
-  assert.equal(orderListScopeFromSearch('?operator_id=dealer-two').tenantId, 'dealer-two')
-  assert.equal(createOrderScopeQuery({ tenantId: 'dealer-two' }), 'tenant_id=dealer-two')
-  assert.equal(createOrderScopeQuery({}), '')
+test('ignores operator query parameters because order scope comes from login', () => {
+  assert.deepEqual(orderListScopeFromSearch('?operator_id=dealer-two&tenant_id=dealer-two'), {
+    locationId: undefined, startAt: undefined, endAt: undefined, currency: undefined, source: undefined,
+  })
 })
 
 test('normalizes paginated Go orders and preserves server pagination', () => {
@@ -45,6 +45,19 @@ test('normalizes an order detail without exposing actor email fields', () => {
     refund_requests: [], print_compensations: [],
   })
   assert.equal(normalizeOrderDetail({ id: '', status: 'paid' }), null)
+})
+
+test('normalizes order photo metadata and requests an order-scoped preview URL', async () => {
+  const detail = normalizeOrderDetail({
+    id: 'order/1', status: 'paid', total_amount: 12, created_at: '',
+    items: [{ id: 'item-1', image_id: 'image/1', quantity: 2, size: '4x6', image: { id: 'image/1', title: 'Portrait' } }],
+  })
+  assert.deepEqual(detail?.items, [{ id: 'item-1', image_id: 'image/1', quantity: 2, size: '4x6', image: { id: 'image/1', title: 'Portrait' } }])
+
+  let requestedPath = ''
+  const client = { get: async (path: string) => { requestedPath = path; return { url: 'https://objects.example.test/photo.jpg', original_ready: true } } }
+  assert.deepEqual(await getOrderImageViewURL(client as never, 'order/1', 'image/1'), { url: 'https://objects.example.test/photo.jpg', originalReady: true })
+  assert.equal(requestedPath, '/api/v1/orders/order%2F1/items/image%2F1/view-url')
 })
 
 test('normalizes refund safety, print evidence and compensation records', () => {

@@ -5,7 +5,6 @@ import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } f
 test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/'), 'dashboard')
   assert.equal(routeForPath('/login'), 'login')
-  assert.equal(routeForPath('/images'), 'images')
   assert.equal(routeForPath('/orders'), 'orders')
   assert.equal(routeForPath('/users'), 'users')
   assert.equal(routeForPath('/settings'), 'settings')
@@ -19,9 +18,7 @@ test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/mqtt/activity'), 'mqtt-activity')
   assert.equal(routeForPath('/bookings'), 'orders')
   assert.equal(routeForPath('/devices/device-a/print-settings'), 'customer-print-settings')
-  assert.equal(routeForPath('/photo-delivery'), 'photos')
   assert.equal(routeForPath('/service'), 'service')
-  assert.equal(routeForPath('/photos'), 'photos')
   assert.equal(routeForPath('/events/panel/alerts'), 'events')
   assert.equal(routeForPath('/operations'), 'operations')
   assert.equal(routeForPath('/supplies'), 'supplies')
@@ -32,6 +29,9 @@ test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/audit'), 'audit')
   assert.equal(routeForPath('/platform'), 'platform')
   assert.equal(routeForPath('/unknown'), 'dashboard')
+  assert.equal(routeForPath('/photos'), 'dashboard')
+  assert.equal(routeForPath('/photo-delivery'), 'dashboard')
+  assert.equal(routeForPath('/images'), 'dashboard')
 })
 
 test('extracts the device id from nested device pages', () => {
@@ -69,5 +69,6 @@ test('internal links retain filters while external, download endpoints and in-pa
   assert.equal(internalNavigationPath('#main-content', current), null)
   assert.equal(internalNavigationPath('https://external.example/settlements', current), null)
   assert.equal(internalNavigationPath('/gateway/v1/photos/download', current), null)
+  assert.equal(internalNavigationPath('/photos', current), null)
   assert.equal(internalNavigationPath('mailto:support@example.com', current), null)
 })

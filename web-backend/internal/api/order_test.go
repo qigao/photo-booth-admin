@@ -105,6 +105,62 @@ func TestListPrinterStoresRejectsPrinterStoreRole(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 }
 
+func TestOrderImageViewURLUsesOrderAccessBoundary(t *testing.T) {
+	r, cleanup := setupOrderTestRouter()
+	defer cleanup()
+
+	handler := NewImageHandler(&MockStorage{Objects: map[string][]byte{}})
+	r.GET("/api/orders/:id/items/:imageId/view-url", func(c *gin.Context) {
+		c.Set("user_id", c.GetHeader("X-Test-User"))
+		c.Set("user_role", c.GetHeader("X-Test-Role"))
+		c.Set("tenant_id", c.GetHeader("X-Test-Tenant"))
+		handler.GetOrderImageViewURL(c)
+	})
+
+	title := "Order portrait"
+	require.NoError(t, database.DB.Create(&models.Image{ID: "image-a", UserID: "customer-a", TenantID: "tenant-a", Title: &title, URL: "https://legacy.invalid/image-a", StorageKey: "tenant-a/orders/image-a.jpg"}).Error)
+	require.NoError(t, database.DB.Create(&models.PrintOrder{ID: "order-a", UserID: "customer-a", StoreID: "store-a", TenantID: "tenant-a", Status: "paid"}).Error)
+	require.NoError(t, database.DB.Create(&models.PrintOrderItem{ID: "item-a", PrintOrderID: "order-a", ImageID: "image-a", Quantity: 1, Size: "4x6"}).Error)
+
+	tests := []struct {
+		name, role, userID, tenantID string
+		wantStatus                   int
+	}{
+		{name: "tenant admin", role: "admin", userID: "admin-a", tenantID: "tenant-a", wantStatus: http.StatusOK},
+		{name: "assigned printer store", role: "printer_store", userID: "store-a", tenantID: "tenant-a", wantStatus: http.StatusOK},
+		{name: "order owner", role: "user", userID: "customer-a", tenantID: "tenant-a", wantStatus: http.StatusOK},
+		{name: "other printer store", role: "printer_store", userID: "store-b", tenantID: "tenant-a", wantStatus: http.StatusNotFound},
+		{name: "other tenant admin", role: "admin", userID: "admin-b", tenantID: "tenant-b", wantStatus: http.StatusNotFound},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/orders/order-a/items/image-a/view-url", nil)
+			req.Header.Set("X-Test-Role", tc.role)
+			req.Header.Set("X-Test-User", tc.userID)
+			req.Header.Set("X-Test-Tenant", tc.tenantID)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			assert.Equal(t, tc.wantStatus, w.Code)
+			if tc.wantStatus == http.StatusOK {
+				assert.Contains(t, w.Body.String(), `"url":"http://mock.com/presigned-get/tenant-a/orders/image-a.jpg"`)
+				assert.Contains(t, w.Body.String(), `"original_ready":true`)
+			}
+		})
+	}
+
+	require.NoError(t, database.DB.Create(&models.Image{ID: "image-thumbnail", UserID: "customer-a", TenantID: "tenant-a", Title: &title, URL: "", StorageKey: "", ThumbnailStorageKey: "tenant-a/orders/image-thumbnail.jpg"}).Error)
+	require.NoError(t, database.DB.Create(&models.PrintOrderItem{ID: "item-thumbnail", PrintOrderID: "order-a", ImageID: "image-thumbnail", Quantity: 1, Size: "4x6"}).Error)
+	req := httptest.NewRequest(http.MethodGet, "/api/orders/order-a/items/image-thumbnail/view-url", nil)
+	req.Header.Set("X-Test-Role", "admin")
+	req.Header.Set("X-Test-User", "admin-a")
+	req.Header.Set("X-Test-Tenant", "tenant-a")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"url":"http://mock.com/presigned-get/tenant-a/orders/image-thumbnail.jpg"`)
+	assert.Contains(t, w.Body.String(), `"original_ready":false`)
+}
+
 func TestCreatePrintOrderRejectsForeignResources(t *testing.T) {
 	r, cleanup := setupOrderTestRouter()
 	defer cleanup()
