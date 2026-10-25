@@ -18,6 +18,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/besscroft/picimpact/backend/internal/services/resourcescope"
+	"github.com/besscroft/picimpact/backend/internal/services/rustfsadmin"
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -508,7 +509,13 @@ func ListStations(c *gin.Context) {
 		}
 		items = append(items, item)
 	}
-	c.JSON(http.StatusOK, gin.H{"stations": items, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
+	storageSettings, storageErr := rustfsadmin.LoadSettings(database.ConfigDB)
+	if storageErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load storage sync configuration"})
+		return
+	}
+	storageSyncEnabled := storageSettings.Enabled
+	c.JSON(http.StatusOK, gin.H{"storage_sync_enabled": storageSyncEnabled, "stations": items, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 
 // GetStation returns one station belonging to the current scope.

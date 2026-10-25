@@ -1,0 +1,26 @@
+import { useEffect, useState } from 'react'
+import { ApiError, type ApiClient } from './api'
+import { ActionButton } from './ActionButton'
+import { useModalDialog } from './useModalDialog'
+const endpoint = '/api/v1/mqtt/service-account/acl-template'
+type Settings = { template:string;source:string;pending_principals:number;station_template:string;printer_template:string }
+type Preview = {valid:boolean;validation_level:string;summary:{principal_count:number;change_count:number;rule_count:number};remote:{checked:boolean};diagnostics:Array<{code:string;message:string}>;previews:Array<{owner_id:string;owner_type:string;document:string}>}
+export function ACLSettingsPage({client}: {client:ApiClient}) {
+ const [settings,setSettings]=useState<Settings|null>(null),[template,setTemplate]=useState(''),[preview,setPreview]=useState<Preview|null>(null)
+ const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirm,setConfirm]=useState(false)
+ const modal=useModalDialog(confirm,()=>{if(!busy)setConfirm(false)})
+ const dirty=settings!==null && template!==settings.template
+ const accept=(value:Settings)=>{setSettings(value);setTemplate(value.template)}
+ useEffect(()=>{let active=true;client.get<{acl_template:Settings}>(endpoint).then(value=>{if(active)accept(value.acl_template)}).catch(cause=>{if(active)setError(cause instanceof Error?cause.message:'读取模板失败')}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[client])
+ const edit=(value:string)=>{setTemplate(value);setPreview(null);setNotice('');setError('')}
+ const run=async(action:'check'|'save'|'sync')=>{
+  setBusy(true);setError('');setNotice('')
+  try {
+   if(action==='check') {setPreview(null);const value=await client.post<{dry_run:Preview}>(`${endpoint}/dry-run`,{template});setPreview(value.dry_run)}
+   else if(action==='save'){const value=await client.put<{acl_template:Settings}>(endpoint,{template});accept(value.acl_template);setNotice('模板已保存，现有设备权限尚未同步到 Flowie。')}
+   else {const value=await client.post<{result:{synced:number;total:number}}>(`${endpoint}/sync`,{});setConfirm(false);setNotice(`同步完成：${value.result.synced} / ${value.result.total} 台设备。`);const current=await client.get<{acl_template:Settings}>(endpoint);accept(current.acl_template)}
+  }catch(cause){setError(cause instanceof ApiError?[cause.message,cause.details].filter(Boolean).join('：'):cause instanceof Error?cause.message:'操作失败')}
+  finally{setBusy(false)}
+ }
+ return <section className="page-panel" aria-busy={loading||busy}><header className="page-heading"><div><h2>访问规则</h2><p className="page-description">管理设备 MQTT ACL 模板，预检规则后保存并同步到 Flowie。</p></div></header>{error&&!confirm&&<p role="alert" className="inline-error">{error}</p>}{notice&&<p role="status">{notice}</p>}{loading?<p role="status">正在加载模板…</p>:settings&&<><p>模板来源：{({super_admin:'平台配置',environment:'环境配置',built_in:'内置模板'} as Record<string,string>)[settings.source]||settings.source} · 待同步设备：{settings.pending_principals}</p><form className="settings-form compact-form" onSubmit={event=>{event.preventDefault();void run('save')}}><label className="field-wide">自定义 ACL 模板<textarea className="acl-template-editor" rows={12} spellCheck={false} maxLength={32768} disabled={busy} value={template} onChange={event=>edit(event.target.value)} placeholder="留空使用环境配置或内置模板"/></label><p>变量：{'{{.Username}}、{{.ClientID}}、{{.Domain}}、{{.Region}}、{{.Group}}'}。自定义模板用于拍照设备和打印设备。</p><p className="muted">清空并保存会恢复环境配置或内置模板；保存不等于已下发，已有设备需要执行同步。</p><div className="form-actions"><ActionButton className="secondary-button" disabled={busy} type="button" onClick={()=>void run('check')}>预检</ActionButton><ActionButton className="primary-button" disabled={busy||!dirty} type="submit">保存</ActionButton><ActionButton className="secondary-button" disabled={busy||dirty} type="button" onClick={event=>{modal.rememberTrigger(event.currentTarget);setError('');setConfirm(true)}}>同步</ActionButton></div></form><details className="acl-template-details"><summary>当前生效模板</summary><h3>拍照设备</h3><pre>{settings.station_template}</pre><h3>打印设备</h3><pre>{settings.printer_template}</pre></details>{preview&&<section className="detail-card" aria-label="ACL 预检结果"><h3>{preview.valid?'预检通过':'预检未通过'}</h3><p>设备 {preview.summary.principal_count} · 变更 {preview.summary.change_count} · 规则 {preview.summary.rule_count} · {preview.remote.checked?'Flowie 已验证':'仅本地验证'}</p>{preview.diagnostics.map((item,index)=><p key={index} className="inline-error">{item.code}：{item.message}</p>)}{preview.previews.map(item=><details className="acl-template-details" key={`${item.owner_type}/${item.owner_id}`}><summary>{item.owner_id}</summary><pre>{item.document}</pre></details>)}</section>}</>}{confirm&&<div className="dialog-backdrop"><dialog ref={modal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="acl-sync-title"><h3 id="acl-sync-title">同步设备权限</h3><p>将使用已保存的模板，同步所有运营商已启用设备的 MQTT 账号与 ACL；如已启用 RustFS 同步，也会同步上传权限。</p>{error&&<p role="alert" className="inline-error">{error}</p>}<div className="dialog-actions"><ActionButton className="secondary-button" disabled={busy} onClick={()=>setConfirm(false)}>取消</ActionButton><ActionButton className="primary-button" disabled={busy} onClick={()=>void run('sync')}>同步</ActionButton></div></dialog></div>}</section>
+}

@@ -1,4 +1,4 @@
-import { resolveApiUrl } from './api'
+import { resolveApiUrl, type ApiClient } from './api'
 
 export type GalleryImage = {
   id: string
@@ -86,4 +86,15 @@ export function resolveMediaUrl(baseUrl: string, mediaUrl: string): string {
   const value = mediaUrl.trim()
   if (!value || /^[a-z][a-z\d+.-]*:/i.test(value)) return value
   return resolveApiUrl(baseUrl, value)
+}
+
+export async function getGalleryObjectURL(client: ApiClient, imageId: string, kind: 'preview' | 'download', thumbnail = false): Promise<string> {
+  const path = `/api/v1/images/${encodeURIComponent(imageId)}/${kind === 'download' ? 'download-url' : 'view-url'}`
+  const response = await client.get<{ url: unknown }>(thumbnail && kind === 'preview' ? `${path}?variant=thumbnail` : path)
+  if (typeof response.url !== 'string') throw new Error('RustFS 地址不可用')
+  const value = response.url.trim()
+  let parsed: URL
+  try { parsed = new URL(value) } catch { throw new Error('RustFS 地址无效') }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('RustFS 地址无效')
+  return value
 }

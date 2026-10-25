@@ -71,15 +71,17 @@ func (e *OperationTicketEvent) BeforeCreate(tx *gorm.DB) error {
 }
 
 type OperationAttachment struct {
-	ID        string    `gorm:"primaryKey" json:"id"`
-	TenantID  string    `gorm:"not null;index" json:"tenant_id"`
-	TicketID  string    `gorm:"not null;index" json:"ticket_id"`
-	Name      string    `gorm:"not null" json:"name"`
-	MIME      string    `gorm:"not null" json:"mime"`
-	Size      int       `gorm:"not null" json:"size"`
-	Digest    string    `gorm:"not null;index" json:"-"`
-	Body      []byte    `gorm:"not null" json:"-"`
-	CreatedAt time.Time `json:"created_at"`
+	ID         string    `gorm:"primaryKey" json:"id"`
+	TenantID   string    `gorm:"not null;index" json:"tenant_id"`
+	TicketID   string    `gorm:"not null;index" json:"ticket_id"`
+	Name       string    `gorm:"not null" json:"name"`
+	MIME       string    `gorm:"not null" json:"mime"`
+	Size       int       `gorm:"not null" json:"size"`
+	Digest     string    `gorm:"not null;index" json:"-"`
+	Body       []byte    `gorm:"not null" json:"-"`
+	StorageKey string    `gorm:"index" json:"-"`
+	Status     string    `gorm:"index" json:"-"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 func (a *OperationAttachment) BeforeCreate(tx *gorm.DB) error {

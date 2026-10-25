@@ -4,7 +4,7 @@
 
 Go backend 的 `mqttsync.SyncPrincipal` 在 Flowie 创建或确认凭据后调用 RustFS 原生 IAM API。`MQTTPrincipal.Password` 是凭据的唯一事实源：RustFS access key = MQTT username，secret key = MQTT token；不截断、不派生、不另发密码。签名使用 Apache-2.0 的 AWS SDK for Go v2；SDK 类型仅存在于适配层。
 
-配置使用进程环境变量，修改后重启服务。默认保持既有本地存储，明确选择 S3 后，初始化错误直接终止启动，不退回本地。
+配置使用进程环境变量，修改后重启服务。后端只接受 `STORAGE_DRIVER=s3`；缺少 RustFS 配置时启动失败，不退回本地存储。文件字节由客户端与 RustFS 直接传输，后端仅负责鉴权、元数据、签名 URL、对象 HEAD 校验和删除，不上传、下载或转发文件正文。
 
 ```dotenv
 RUSTFS_ADMIN_SYNC_ENABLED=true
@@ -24,7 +24,7 @@ PRESIGNED_PUT_TTL=10m
 
 签名 region 读取现有 MQTT business domain。S3_ENDPOINT 必须能被浏览器和小程序访问；小程序需要配置相应下载/图片域名。生产环境使用 HTTPS。管理凭据需具有 CreatePolicy、CreateUser、DeleteUser 权限；数据服务凭据按部署授予所需存储桶读写权限。服务端凭据不返回给前端。
 
-`S3_BUCKET` 仅是现有图库普通 key 的默认桶，不改变 Camera 的 bucket=order_id 约定。存储适配器同时支持显式 `s3://<order_id>/<key>`。Trident 通过 `photo.prepare` 申请订单桶，由 Go 服务的 S3 凭据执行 CreateBucket；普通图库默认桶由部署配置。数据服务凭据因此需要订单桶 CreateBucket、对象 HEAD/GET/PUT/DELETE 权限。
+`S3_BUCKET` 仅是现有图库普通 key 的默认桶，不改变 Camera 的 bucket=order_id 约定。存储适配器同时支持显式 `s3://<order_id>/<key>`。Trident 通过 `photo.prepare` 申请订单桶，由 Go 服务的 S3 凭据执行 CreateBucket；普通图库默认桶由部署配置。数据服务凭据只需约定范围内的 CreateBucket、HeadObject、DeleteObject 及签名所需权限，文件 PUT/GET 由客户端使用签名 URL 或自身凭据完成。
 
 ## 同步顺序和失败状态
 
@@ -38,7 +38,8 @@ sequenceDiagram
     API->>F: 确认 MQTT 凭据及 ACL
     F-->>DB: 持久化同一 token
     API->>R: PUT add-canned-policy
-    API->>R: PUT add-user（username/token/policy/status）
+    API->>R: PUT add-user（username/token/status）
+    API->>R: PUT set-user-or-group-policy（绑定策略）
     alt 两侧成功
         API->>DB: synced
     else 任一步失败
@@ -54,6 +55,8 @@ RustFS 账号只允许 `s3:PutObject` 到 `ord-*/<client_id>/*`。不授予全�
 ## 图片读取与渐进上传
 
 已有图库和客户相册接口依赖 `storage.Storage`，选择 S3 后直接返回 S3 预签名链接，Web 和小程序不持有 S3 secret。Trident 生成独立缩略图，后端分别签发 thumbnail 和 pic 链接。旧图库没有独立缩略图时维持原来的原图展示。
+
+Web 相册列表使用签名缩略图地址直接向 RustFS 加载图片。点击预览时请求 `GET /api/v1/images/:id/view-url`（仅有缩略图时加 `?variant=thumbnail`），点击下载原图时请求 `GET /api/v1/images/:id/download-url`；后者签名 `Content-Disposition: attachment`。两条接口先校验图库读取权限，只返回短期 URL，浏览器直接向 RustFS 发 GET，Go 不接收或转发图片正文。
 
 image-mcp 保存每张生成原图并在返回通知前写入本地 TurboDB 任务库。Trident 独立 worker 生成缩略图，再顺序执行 prepare → 缩略图 PUT → 缩略图登记 → 原图 PUT → 原图登记；每阶段持久化，断线与重启后继续。CameraUploadSession 占用订单 ID，CameraPhoto 保存不可变对象清单；Image 的 ThumbnailStorageKey/StorageKey 仅在 S3 HEAD 核验后填充。
 
@@ -90,13 +93,15 @@ flowchart LR
 
 Retro 最多保留一个待确认阶段，默认在总 timeout_ms 内重发至多 sync_attempts=3 次，重用完全相同的 JSON（包括 timestamp/sequence），符合 DeviceRecord 的字节相等校验。原图 PUT 仍是单次有界请求；没有断电自动补传或历史扫描。超时可留下远端对象，但未登记对象不会向客户签发地址。停止通知唤醒 ACK 等待；S3 请求按配置超时结束。跨进程消息是 at-least-once + 幂等处理，不宣称 exactly-once。
 
-已存在的本地文件不会自动迁移到 S3；启用 S3 的部署应先明确现存图库迁移计划。本次没有迁移数据，也没有调用真实 RustFS 管理接口。
+本次仅用于测试环境，不迁移现有文件或业务数据。历史仅存在于数据库正文中的工单附件不会被自动转存；这些附件需另行处理，当前文件直读接口会拒绝它们。媒体包上传完成只校验对象大小和 Content-Type，SHA-256 由客户端声明，Go 不会下载对象复算。
+
+媒体包上传会话同时返回 ZIP 与可选 JPEG 缩略图的签名 PUT 地址；客户端直传缩略图后在完成请求中设置 `thumbnail_uploaded=true`。后端 HEAD 验证缩略图并登记，预览接口仅重定向至 RustFS；未上传缩略图的包返回 404，不再解析 ZIP 自动生成。
 
 ## 验证与回滚
 
-本地 HTTP 测试覆盖原生 API、SigV4 请求、完整 MQTT token、权限范围、失败停止、禁用、删除、取消及失败后相同 token 重试。S3 测试覆盖默认桶/订单桶、非 ASCII key、URL 有效期、非法引用和对象 PUT/GET/DELETE。Go API 及启动测试覆盖既有调用点兼容性。
+本地 HTTP 测试覆盖原生 API、SigV4 请求、完整 MQTT token、权限范围、失败停止、禁用、删除、取消及失败后相同 token 重试。S3 测试覆盖默认桶/订单桶、非 ASCII key、URL 有效期、非法引用、HEAD 与签名。Go API 及启动测试覆盖既有调用点兼容性。
 
-配置保持 STORAGE_DRIVER=local 且关闭账号同步可恢复原本的运行路径；这不撤销已创建的远端账号，也不迁移照片。生产联调需另外核对部署的 RustFS API 版本、管理员权限、域名和真实 PUT/GET。
+回滚应用版本不自动迁移或撤销 RustFS 中的对象及账号；后端不支持通过 `STORAGE_DRIVER=local` 回退。生产联调需核对 RustFS API 版本、管理员权限、域名，以及浏览器、Trident 和打印设备的直传/直读能力。
 
 接口依据：[RustFS IAM API](https://docs.rustfs.com/en/security-compliance/iam/policies)、[RustFS Go SDK 指南](https://docs.rustfs.com/en/developer/sdk/go)。
 

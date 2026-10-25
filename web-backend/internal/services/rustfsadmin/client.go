@@ -127,10 +127,16 @@ func (c *Client) Sync(ctx context.Context, username, token, clientID string, ena
 	if err := c.call(ctx, http.MethodPut, "add-canned-policy", url.Values{"name": {policyName}}, policy); err != nil {
 		return err
 	}
-	// Native add-user accepts a named policy in the same request as the credential.
-	return c.call(ctx, http.MethodPut, "add-user", url.Values{"accessKey": {username}}, map[string]string{
-		"secretKey": token, "status": status, "policy": policyName,
-	})
+	if err := c.call(ctx, http.MethodPut, "add-user", url.Values{"accessKey": {username}}, map[string]string{
+		"secretKey": token, "status": status,
+	}); err != nil {
+		return err
+	}
+	// This RustFS deployment does not bind a policy supplied to add-user.
+	// Keep binding explicit so a successful sync also grants the intended scope.
+	return c.call(ctx, http.MethodPut, "set-user-or-group-policy", url.Values{
+		"isGroup": {"false"}, "policyName": {policyName}, "userOrGroup": {username},
+	}, nil)
 }
 
 func (c *Client) Delete(ctx context.Context, username string) error {

@@ -3,10 +3,6 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-	stdimage "image"
-	"image/color"
-	"image/png"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,7 +14,7 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
-	"github.com/besscroft/picimpact/backend/internal/services/image"
+	"github.com/besscroft/picimpact/backend/internal/services/storage"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"gorm.io/gorm"
@@ -27,6 +23,18 @@ import (
 type MockStorage struct {
 	Objects         map[string][]byte
 	PresignedGetErr error
+}
+
+func (m *MockStorage) Stat(_ context.Context, key string) (storage.ObjectInfo, error) {
+	data, ok := m.Objects[key]
+	if !ok {
+		return storage.ObjectInfo{}, fmt.Errorf("object not found")
+	}
+	contentType := "application/zip"
+	if strings.HasSuffix(key, ".jpg") {
+		contentType = "image/jpeg"
+	}
+	return storage.ObjectInfo{Size: int64(len(data)), ContentType: contentType}, nil
 }
 
 func (m *MockStorage) Upload(ctx context.Context, key string, reader io.Reader, size int64, contentType string) (string, error) {
@@ -63,6 +71,13 @@ func (m *MockStorage) GeneratePresignedGetURL(ctx context.Context, key string) (
 	return "http://mock.com/presigned-get/" + key, nil
 }
 
+func (m *MockStorage) GeneratePresignedAttachmentGetURL(_ context.Context, key string) (string, error) {
+	if m.PresignedGetErr != nil {
+		return "", m.PresignedGetErr
+	}
+	return "http://mock.com/presigned-attachment/" + key, nil
+}
+
 func setupTestRouter() (*gin.Engine, *ImageHandler) {
 	gin.SetMode(gin.TestMode)
 	r := gin.Default()
@@ -89,10 +104,7 @@ func setupTestRouter() (*gin.Engine, *ImageHandler) {
 		RegionID: "beijing", GroupID: "great-wall",
 	})
 
-	handler := &ImageHandler{
-		storage:   &MockStorage{Objects: map[string][]byte{}},
-		processor: image.NewProcessor(),
-	}
+	handler := &ImageHandler{storage: &MockStorage{Objects: map[string][]byte{}}}
 
 	// Add dummy auth middleware
 	r.Use(func(c *gin.Context) {
@@ -103,27 +115,6 @@ func setupTestRouter() (*gin.Engine, *ImageHandler) {
 	})
 
 	return r, handler
-}
-
-func testPNG(t *testing.T) []byte {
-	t.Helper()
-	img := stdimage.NewRGBA(stdimage.Rect(0, 0, 2, 2))
-	img.Set(0, 0, color.RGBA{R: 255, A: 255})
-	var buf bytes.Buffer
-	assert.NoError(t, png.Encode(&buf, img))
-	return buf.Bytes()
-}
-
-func multipartImageBody(t *testing.T, fieldName, filename string, data []byte) (*bytes.Buffer, string) {
-	t.Helper()
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	part, err := writer.CreateFormFile(fieldName, filename)
-	assert.NoError(t, err)
-	_, err = part.Write(data)
-	assert.NoError(t, err)
-	assert.NoError(t, writer.Close())
-	return body, writer.FormDataContentType()
 }
 
 func TestTrashAndRestoreAPI(t *testing.T) {
@@ -223,152 +214,6 @@ func TestHardDeleteAPI(t *testing.T) {
 	assert.Equal(t, gorm.ErrRecordNotFound, err)
 }
 
-func TestUploadImageCreatesStorageAssetWithTenantScopedKey(t *testing.T) {
-	r, h := setupTestRouter()
-	r.POST("/api/images/upload", func(c *gin.Context) {
-		c.Set("user_id", "admin-user")
-		c.Set("user_role", "admin")
-		h.UploadImage(c)
-	})
-
-	body, contentType := multipartImageBody(t, "image", "capture.png", testPNG(t))
-	req, _ := http.NewRequest("POST", "/api/images/upload", body)
-	req.Header.Set("Content-Type", contentType)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusCreated, w.Code)
-
-	var resp struct {
-		Image models.Image `json:"image"`
-	}
-	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.True(t, strings.HasPrefix(resp.Image.StorageKey, "beijing/great-wall/users/admin-user/photos/"))
-	assert.Equal(t, "http://mock.com/presigned-get/"+resp.Image.StorageKey, resp.Image.URL)
-
-	var asset models.StorageAsset
-	assert.NoError(t, database.DB.First(&asset, "source_resource_type = ? AND source_resource_id = ?", "image", resp.Image.ID).Error)
-	assert.Equal(t, models.StorageAssetTypePhoto, asset.AssetType)
-	assert.Equal(t, resp.Image.StorageKey, asset.StorageKey)
-	assert.Equal(t, "test-tenant", asset.TenantID)
-	assert.Equal(t, "admin-user", asset.OwnerID)
-}
-
-func TestUploadSessionCompletesIntoImageAndReadyAsset(t *testing.T) {
-	r, h := setupTestRouter()
-	r.POST("/api/storage/uploads", func(c *gin.Context) {
-		c.Set("user_id", "node-user")
-		c.Set("user_role", "network_node")
-		h.StartUploadSession(c)
-	})
-	r.POST("/api/storage/uploads/:id/complete", func(c *gin.Context) {
-		c.Set("user_id", "node-user")
-		c.Set("user_role", "network_node")
-		h.CompleteUploadSession(c)
-	})
-
-	body := bytes.NewBufferString(`{"filename":"capture.png","content_type":"image/png"}`)
-	req, _ := http.NewRequest(http.MethodPost, "/api/storage/uploads", body)
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusCreated, w.Code)
-
-	var sessionResp struct {
-		AssetID    string `json:"asset_id"`
-		ImageID    string `json:"image_id"`
-		StorageKey string `json:"storage_key"`
-		UploadURL  string `json:"upload_url"`
-	}
-	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &sessionResp))
-	assert.NotEmpty(t, sessionResp.AssetID)
-	assert.Contains(t, sessionResp.UploadURL, "/presigned/")
-
-	mockStorage := h.storage.(*MockStorage)
-	mockStorage.Objects[sessionResp.StorageKey] = testPNG(t)
-
-	completeReq, _ := http.NewRequest(http.MethodPost, "/api/storage/uploads/"+sessionResp.AssetID+"/complete", bytes.NewBufferString(`{"title":"Captured"}`))
-	completeReq.Header.Set("Content-Type", "application/json")
-	completeW := httptest.NewRecorder()
-	r.ServeHTTP(completeW, completeReq)
-
-	assert.Equal(t, http.StatusCreated, completeW.Code)
-
-	var completeResp struct {
-		Image   models.Image `json:"image"`
-		AssetID string       `json:"asset_id"`
-	}
-	assert.NoError(t, json.Unmarshal(completeW.Body.Bytes(), &completeResp))
-	assert.Equal(t, sessionResp.AssetID, completeResp.AssetID)
-	assert.Equal(t, "http://mock.com/presigned-get/"+sessionResp.StorageKey, completeResp.Image.URL)
-
-	var asset models.StorageAsset
-	assert.NoError(t, database.DB.First(&asset, "id = ?", sessionResp.AssetID).Error)
-	assert.Equal(t, models.StorageAssetStatusReady, asset.Status)
-	assert.Equal(t, "image", asset.SourceResourceType)
-	assert.Equal(t, completeResp.Image.ID, asset.SourceResourceID)
-}
-
-func TestRegisterUploadedObjectCreatesGalleryImage(t *testing.T) {
-	r, h := setupTestRouter()
-	r.POST("/api/storage/uploads/register", func(c *gin.Context) {
-		c.Set("user_id", "node-user")
-		c.Set("user_role", "network_node")
-		h.RegisterUploadedObject(c)
-	})
-	r.GET("/api/images", func(c *gin.Context) {
-		c.Set("user_id", "admin-user")
-		c.Set("user_role", "admin")
-		h.ListImages(c)
-	})
-
-	assert.NoError(t, database.DB.Create(&models.Station{
-		ID:       "station-a",
-		TenantID: "test-tenant",
-		Name:     "Station A",
-	}).Error)
-
-	storageKey := "beijing/great-wall/station-a/photos/cs-girl/cs26.png"
-	mockStorage := h.storage.(*MockStorage)
-	mockStorage.Objects[storageKey] = testPNG(t)
-
-	reqBody := bytes.NewBufferString(`{"storage_key":"s3://picimpact/` + storageKey + `","title":"Snap Upload"}`)
-	req, _ := http.NewRequest(http.MethodPost, "/api/storage/uploads/register", reqBody)
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusCreated, w.Code)
-
-	var resp struct {
-		Image models.Image `json:"image"`
-	}
-	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, storageKey, resp.Image.StorageKey)
-	assert.Equal(t, "http://mock.com/presigned-get/"+storageKey, resp.Image.URL)
-
-	var asset models.StorageAsset
-	assert.NoError(t, database.DB.First(&asset, "storage_key = ?", storageKey).Error)
-	assert.Equal(t, "picimpact", asset.Bucket)
-	assert.Equal(t, models.StorageAssetOwnerStation, asset.OwnerType)
-	assert.Equal(t, "station-a", asset.OwnerID)
-	assert.Equal(t, models.StorageAssetStatusReady, asset.Status)
-	assert.Equal(t, resp.Image.ID, asset.SourceResourceID)
-
-	listReq, _ := http.NewRequest(http.MethodGet, "/api/images", nil)
-	listW := httptest.NewRecorder()
-	r.ServeHTTP(listW, listReq)
-
-	assert.Equal(t, http.StatusOK, listW.Code)
-	var listResp struct {
-		Images []models.Image `json:"images"`
-	}
-	assert.NoError(t, json.Unmarshal(listW.Body.Bytes(), &listResp))
-	assert.Len(t, listResp.Images, 1)
-	assert.Equal(t, storageKey, listResp.Images[0].StorageKey)
-}
-
 func TestGalleryListsApplyAuthorizedBackendPagination(t *testing.T) {
 	r, h := setupTestRouter()
 	r.GET("/api/images", h.ListImages)
@@ -416,43 +261,6 @@ func TestGalleryListsApplyAuthorizedBackendPagination(t *testing.T) {
 	assert.Equal(t, 2, albumBody.Page)
 	assert.Equal(t, 10, albumBody.PageSize)
 	assert.Equal(t, 2, albumBody.Pages)
-}
-
-func TestRegisterUploadedObjectRejectsForeignTenantKey(t *testing.T) {
-	r, h := setupTestRouter()
-	r.POST("/api/storage/uploads/register", func(c *gin.Context) {
-		c.Set("user_id", "node-user")
-		c.Set("user_role", "network_node")
-		h.RegisterUploadedObject(c)
-	})
-
-	reqBody := bytes.NewBufferString(`{"storage_key":"shanghai/bund/station-a/photos/file.png"}`)
-	req, _ := http.NewRequest(http.MethodPost, "/api/storage/uploads/register", reqBody)
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusForbidden, w.Code)
-}
-
-func TestServeMediaRequiresImageAccess(t *testing.T) {
-	r, h := setupTestRouter()
-	r.GET("/api/media/*key", h.ServeMedia)
-
-	img := models.Image{
-		ID:         "media-owned-by-other-user",
-		UserID:     "other-user",
-		TenantID:   "test-tenant",
-		URL:        "/api/media/users/other-user/original/file.jpg",
-		StorageKey: "users/other-user/original/file.jpg",
-	}
-	database.DB.Create(&img)
-
-	req, _ := http.NewRequest("GET", "/api/media/users/other-user/original/file.jpg", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
 func TestGetAlbumAllowsSharedTenantAlbumsForRegularUsers(t *testing.T) {
@@ -626,6 +434,70 @@ func TestGetImageViewURLReturnsPresignedURL(t *testing.T) {
 	assert.Equal(t, 1800, resp.ExpiresIn)
 }
 
+func TestGetImageDownloadURLSignsRustFSAttachmentWithoutStreaming(t *testing.T) {
+	r, h := setupTestRouter()
+	r.GET("/api/images/:id/download-url", h.GetImageDownloadURL)
+	assert.NoError(t, database.DB.Create(&models.Image{
+		ID: "private-image-download", UserID: "test-user", TenantID: "test-tenant",
+		StorageKey: "users/test-user/original/private.jpg",
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/images/private-image-download/download-url", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "application/json; charset=utf-8", w.Header().Get("Content-Type"))
+	var response struct {
+		URL string `json:"url"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, "http://mock.com/presigned-attachment/users/test-user/original/private.jpg", response.URL)
+
+	assert.NoError(t, database.DB.Create(&models.Image{
+		ID: "foreign-image-download", UserID: "other-user", TenantID: "other-tenant",
+		StorageKey: "users/other-user/original/foreign.jpg",
+	}).Error)
+	foreignReq := httptest.NewRequest(http.MethodGet, "/api/images/foreign-image-download/download-url", nil)
+	foreignW := httptest.NewRecorder()
+	r.ServeHTTP(foreignW, foreignReq)
+	assert.Equal(t, http.StatusNotFound, foreignW.Code)
+
+	h.storage.(*MockStorage).PresignedGetErr = fmt.Errorf("signing unavailable")
+	failureReq := httptest.NewRequest(http.MethodGet, "/api/images/private-image-download/download-url", nil)
+	failureW := httptest.NewRecorder()
+	r.ServeHTTP(failureW, failureReq)
+	assert.Equal(t, http.StatusBadGateway, failureW.Code)
+}
+
+func TestGetImageViewURLSignsThumbnailBeforeOriginalIsReady(t *testing.T) {
+	r, h := setupTestRouter()
+	r.GET("/api/images/:id/view-url", h.GetImageViewURL)
+	assert.NoError(t, database.DB.Create(&models.Image{
+		ID: "thumbnail-only-image", UserID: "test-user", TenantID: "test-tenant",
+		ThumbnailStorageKey: "s3://ord-session/client/photo/thumbnail.jpg",
+	}).Error)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/images/thumbnail-only-image/view-url?variant=thumbnail", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusOK, w.Code)
+	var response struct {
+		URL string `json:"url"`
+	}
+	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, "http://mock.com/presigned-get/s3://ord-session/client/photo/thumbnail.jpg", response.URL)
+
+	originalReq := httptest.NewRequest(http.MethodGet, "/api/images/thumbnail-only-image/view-url", nil)
+	originalW := httptest.NewRecorder()
+	r.ServeHTTP(originalW, originalReq)
+	assert.Equal(t, http.StatusNotFound, originalW.Code)
+
+	invalidReq := httptest.NewRequest(http.MethodGet, "/api/images/thumbnail-only-image/view-url?variant=unknown", nil)
+	invalidW := httptest.NewRecorder()
+	r.ServeHTTP(invalidW, invalidReq)
+	assert.Equal(t, http.StatusBadRequest, invalidW.Code)
+}
+
 func TestGetImageAllowsSharedAlbumImageRead(t *testing.T) {
 	r, h := setupTestRouter()
 	r.GET("/api/images/:id", h.GetImage)
@@ -654,40 +526,6 @@ func TestGetImageAllowsSharedAlbumImageRead(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
-}
-
-func TestServeMediaAllowsSharedAlbumImageRead(t *testing.T) {
-	r, h := setupTestRouter()
-	r.GET("/api/media/*key", h.ServeMedia)
-
-	title := "Shared Photo"
-	img := models.Image{
-		ID:         "shared-image-3",
-		UserID:     "other-user",
-		TenantID:   "test-tenant",
-		Title:      &title,
-		URL:        "/api/media/users/other-user/original/shared-3.jpg",
-		StorageKey: "users/other-user/original/shared-3.jpg",
-	}
-	album := models.Album{
-		ID:       "shared-album-4",
-		Name:     "Shared Album",
-		TenantID: "test-tenant",
-		UserID:   nil,
-	}
-	assert.NoError(t, database.DB.Create(&img).Error)
-	assert.NoError(t, database.DB.Create(&album).Error)
-	assert.NoError(t, database.DB.Model(&album).Association("Images").Append(&img))
-
-	mockStorage := h.storage.(*MockStorage)
-	mockStorage.Objects["users/other-user/original/shared-3.jpg"] = []byte("shared-bytes")
-
-	req, _ := http.NewRequest("GET", "/api/media/users/other-user/original/shared-3.jpg", nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, []byte("shared-bytes"), w.Body.Bytes())
 }
 
 func TestPrinterStoreCannotListAlbums(t *testing.T) {

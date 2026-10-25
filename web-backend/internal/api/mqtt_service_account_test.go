@@ -36,6 +36,7 @@ func setupMQTTServiceAccountConfigRouter(t *testing.T) *gin.Engine {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("user_role", c.GetHeader("X-Test-Role"))
+		c.Set("tenant_id", c.GetHeader("X-Test-Operator"))
 		c.Next()
 	})
 	group := r.Group("/api/mqtt/service-account")
@@ -91,6 +92,7 @@ func TestMQTTDeviceACLTemplateSuperAdminAPI(t *testing.T) {
 	for _, principal := range []models.MQTTPrincipal{
 		{ID: "station-principal", TenantID: "tenant-a", OwnerType: models.MQTTPrincipalOwnerStation, OwnerID: "station-a", Username: "station-a", Enabled: true, SyncStatus: models.MQTTPrincipalSyncSynced},
 		{ID: "printer-principal", TenantID: "tenant-a", OwnerType: models.MQTTPrincipalOwnerPrinter, OwnerID: "printer-a", Username: "printer-a", Enabled: true, SyncStatus: models.MQTTPrincipalSyncSynced},
+		{ID: "other-station-principal", TenantID: "tenant-b", OwnerType: models.MQTTPrincipalOwnerStation, OwnerID: "station-b", Username: "station-b", Enabled: true, SyncStatus: models.MQTTPrincipalSyncSynced},
 		{ID: "user-principal", TenantID: "tenant-a", OwnerType: models.MQTTPrincipalOwnerUser, OwnerID: "user-a", Username: "user-a", Enabled: true, SyncStatus: models.MQTTPrincipalSyncSynced},
 	} {
 		require.NoError(t, database.DB.Create(&principal).Error)
@@ -104,27 +106,37 @@ func TestMQTTDeviceACLTemplateSuperAdminAPI(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPut, "/api/mqtt/service-account/acl-template", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Test-Role", "super_admin")
+	req.Header.Set("X-Test-Operator", "tenant-a")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Equal(t, templateText, database.GetConfigValue(mqttsync.DeviceACLTemplateConfigKey))
 	require.Equal(t, templateText, mqttsync.DeviceACLTemplateOverride())
 
-	var station, printer, user models.MQTTPrincipal
+	var station, printer, otherStation, user models.MQTTPrincipal
 	require.NoError(t, database.DB.First(&station, "id = ?", "station-principal").Error)
 	require.NoError(t, database.DB.First(&printer, "id = ?", "printer-principal").Error)
+	require.NoError(t, database.DB.First(&otherStation, "id = ?", "other-station-principal").Error)
 	require.NoError(t, database.DB.First(&user, "id = ?", "user-principal").Error)
 	require.Equal(t, models.MQTTPrincipalSyncPending, station.SyncStatus)
 	require.Equal(t, models.MQTTPrincipalSyncPending, printer.SyncStatus)
+	require.Equal(t, models.MQTTPrincipalSyncPending, otherStation.SyncStatus)
 	require.Equal(t, models.MQTTPrincipalSyncSynced, user.SyncStatus)
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/mqtt/service-account/acl-template", nil)
 	getReq.Header.Set("X-Test-Role", "super_admin")
+	getReq.Header.Set("X-Test-Operator", "tenant-b")
 	getW := httptest.NewRecorder()
 	r.ServeHTTP(getW, getReq)
 	require.Equal(t, http.StatusOK, getW.Code)
 	require.Contains(t, getW.Body.String(), `"source":"super_admin"`)
-	require.Contains(t, getW.Body.String(), `"pending_principals":2`)
+	require.Contains(t, getW.Body.String(), `"pending_principals":3`)
+	var visible struct {
+		Settings mqttDeviceACLTemplateSettings `json:"acl_template"`
+	}
+	require.NoError(t, json.Unmarshal(getW.Body.Bytes(), &visible))
+	require.Equal(t, templateText, visible.Settings.StationTemplate)
+	require.Equal(t, templateText, visible.Settings.PrinterTemplate)
 
 	clearBody, err := json.Marshal(map[string]string{"template": ""})
 	require.NoError(t, err)

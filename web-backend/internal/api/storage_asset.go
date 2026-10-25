@@ -1,18 +1,16 @@
 package api
 
 import (
+	"os"
+	"strings"
+
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"os"
-	"strings"
 )
 
 func storageAssetBucket() string {
-	if strings.TrimSpace(os.Getenv("STORAGE_DRIVER")) == "s3" {
-		return os.Getenv("S3_BUCKET")
-	}
-	return "local"
+	return strings.TrimSpace(os.Getenv("S3_BUCKET"))
 }
 
 func upsertStorageAsset(tx *gorm.DB, asset models.StorageAsset) error {

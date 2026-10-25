@@ -267,7 +267,7 @@ func SyncDelete(ctx context.Context, db *gorm.DB, principal *models.MQTTPrincipa
 }
 
 func syncRustFSPrincipal(ctx context.Context, principal *models.MQTTPrincipal, remove bool) error {
-	client, err := rustfsadmin.FromEnv(mqttprotocol.DomainID())
+	client, err := rustfsadmin.FromSettings(database.ConfigDB, mqttprotocol.DomainID())
 	if err != nil || client == nil {
 		return err
 	}

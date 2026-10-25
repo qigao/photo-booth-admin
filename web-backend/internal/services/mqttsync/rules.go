@@ -703,3 +703,8 @@ func topicFiltersForPrincipal(principal *models.MQTTPrincipal, domainID string) 
 			principal.OwnerType, principal.OwnerID)
 	}
 }
+
+// EffectiveDeviceACLTemplates exposes the same templates used by device synchronization.
+func EffectiveDeviceACLTemplates() (string, string) {
+	return deviceACLTemplateSource(nil), deviceACLTemplateSource(&models.MQTTPrincipal{PolicyKind: principalPolicyPrinter})
+}

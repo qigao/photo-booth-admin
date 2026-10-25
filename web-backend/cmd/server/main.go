@@ -19,7 +19,6 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/customeridentity"
 	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
 	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
-	"github.com/besscroft/picimpact/backend/internal/services/image"
 	"github.com/besscroft/picimpact/backend/internal/services/messageretention"
 	"github.com/besscroft/picimpact/backend/internal/services/messaging"
 	"github.com/besscroft/picimpact/backend/internal/services/metrics"
@@ -59,33 +58,18 @@ func initializeApplicationData(appDSN string) error {
 	return nil
 }
 
-func initializeStorage() storage.Storage {
-	if strings.TrimSpace(os.Getenv("STORAGE_DRIVER")) == "s3" {
-		storageSvc, err := storage.NewS3Storage(storage.S3Config{
-			Endpoint: os.Getenv("S3_ENDPOINT"), Region: mqttprotocol.DomainID(),
-			AccessKey: os.Getenv("S3_ACCESS_KEY"), SecretKey: os.Getenv("S3_SECRET_KEY"),
-			Bucket: os.Getenv("S3_BUCKET"), Timeout: 30 * time.Second,
-			GetTTL: storage.PresignedGetTTL(), PutTTL: storage.PresignedPutTTL(),
-		})
-		if err != nil {
-			log.Fatal("Failed to initialize S3 storage: ", err)
-		}
-		return storageSvc
+func initializeStorage() *storage.S3Storage {
+	if strings.TrimSpace(os.Getenv("STORAGE_DRIVER")) != "s3" {
+		log.Fatal("STORAGE_DRIVER=s3 is required")
 	}
-	if driver := strings.TrimSpace(os.Getenv("STORAGE_DRIVER")); driver != "" && driver != "local" {
-		log.Fatal("Unsupported STORAGE_DRIVER")
-	}
-	basePath := strings.TrimSpace(os.Getenv("CONTENT_PATH"))
-	if basePath == "" {
-		basePath = "./content"
-	}
-	baseURL := strings.TrimSpace(os.Getenv("CONTENT_URL"))
-	if baseURL == "" {
-		baseURL = "http://localhost:8080/api/media"
-	}
-	storageSvc, err := storage.NewLocalStorage(basePath, baseURL)
+	storageSvc, err := storage.NewS3Storage(storage.S3Config{
+		Endpoint: os.Getenv("S3_ENDPOINT"), Region: mqttprotocol.DomainID(),
+		AccessKey: os.Getenv("S3_ACCESS_KEY"), SecretKey: os.Getenv("S3_SECRET_KEY"),
+		Bucket: os.Getenv("S3_BUCKET"), Timeout: 30 * time.Second,
+		GetTTL: storage.PresignedGetTTL(), PutTTL: storage.PresignedPutTTL(),
+	})
 	if err != nil {
-		log.Fatal("Failed to initialize local storage service:", err)
+		log.Fatal("Failed to initialize S3 storage: ", err)
 	}
 	return storageSvc
 }
@@ -418,7 +402,6 @@ func main() {
 	storageSvc := initializeStorage()
 
 	// Initialize Image service
-	imageProcessor := image.NewProcessor()
 
 	// Seed only an explicitly configured development account before deriving
 	// MQTT scopes from operators. No source-controlled seed file or default
@@ -453,6 +436,7 @@ func main() {
 	}
 
 	messaging.InitMQTT()
+	defer messaging.GlobalMQTT.Close()
 	go func() {
 		if err := deviceoutbox.RunFlusher(
 			context.Background(), deviceoutbox.DefaultFlushInterval,
@@ -468,11 +452,12 @@ func main() {
 	}
 
 	// Initialize Handlers
-	imageHandler := api.NewImageHandler(storageSvc, imageProcessor)
+	imageHandler := api.NewImageHandler(storageSvc)
 	mediaPackageHandler := api.NewMediaPackageHandler(storageSvc)
 	shareLinkHandler := api.NewShareLinkHandler(storageSvc)
 	api.SetPrintJobDownloadStorage(storageSvc)
 	api.SetPhotoDeliveryStorage(storageSvc)
+	api.SetOperationAttachmentStorage(storageSvc)
 	paymentSvc := payment.NewService()
 	paymentHandler := api.NewPaymentHandler(paymentSvc)
 	customerAuthenticator := api.NewEnvCustomerAuthenticator()
@@ -523,8 +508,9 @@ func main() {
 		}
 		storageReady := storageSvc != nil
 		flowieReady := flowieManagementConfigReady()
-		mqttReady := messaging.GlobalMQTT != nil && messaging.GlobalMQTT.IsConnected()
+		mqttReady := messaging.GlobalMQTT.IsReady()
 		status, body := readinessStatusDetailed(databaseReady, storageReady, flowieReady, mqttReady)
+		body["checks"].(gin.H)["mqtt"] = map[string]string{"status": messaging.GlobalMQTT.ReadinessStatus()}
 		c.JSON(status, body)
 	})
 
@@ -665,6 +651,7 @@ func main() {
 				admin.PATCH("/operations/tickets/:id/assignee", api.RoleMiddleware("admin", "super_admin"), api.AssignOperationTicket)
 				admin.POST("/operations/tickets/:id/notes", api.RoleMiddleware("admin", "super_admin"), api.AddOperationTicketNote)
 				admin.POST("/operations/tickets/:id/attachments", api.RoleMiddleware("admin", "super_admin"), api.AddOperationTicketAttachment)
+				admin.POST("/operations/tickets/:id/attachments/:attachment_id/complete", api.RoleMiddleware("admin", "super_admin"), api.CompleteOperationTicketAttachment)
 				admin.GET("/operations/attachments/:id", api.RoleMiddleware("admin", "super_admin"), api.GetOperationAttachment)
 				admin.POST("/operations/notifications/:id/read", api.RoleMiddleware("admin", "super_admin"), api.ReadOperationNotification)
 				admin.PATCH("/operations/alerts/:id/acknowledge", api.RoleMiddleware("admin", "super_admin"), api.AcknowledgeOperationAlert)
@@ -682,6 +669,8 @@ func main() {
 				admin.POST("/supplies/devices/:id/:action", api.RoleMiddleware("admin", "super_admin"), api.SaveSupplyLoad)
 				admin.GET("/stations/:id/lifecycle", api.RoleMiddleware("admin", "super_admin"), api.GetDeviceLifecycle)
 				admin.POST("/stations/:id/lifecycle/:action", api.RoleMiddleware("admin", "super_admin"), api.UpdateDeviceLifecycle)
+				admin.GET("/photo-collections", api.RoleMiddleware("admin", "super_admin"), imageHandler.ListPhotoCollections)
+				admin.GET("/photo-collections/:id/images", api.RoleMiddleware("admin", "super_admin"), imageHandler.GetPhotoCollectionImages)
 				admin.GET("/photo-delivery", api.RoleMiddleware("admin", "super_admin"), api.ListPhotoDeliveryCollections)
 				admin.GET("/photo-delivery/policy", api.RoleMiddleware("admin", "super_admin"), api.GetPhotoDeliveryPolicy)
 				admin.PUT("/photo-delivery/policy", api.RoleMiddleware("admin", "super_admin"), api.UpdatePhotoDeliveryPolicy)
@@ -695,7 +684,14 @@ func main() {
 				admin.POST("/configuration/deployments/:id/retry", api.RoleMiddleware("admin", "super_admin"), api.RetryConfigurationDeployment)
 				admin.POST("/configuration/deployments/:id/rollback", api.RoleMiddleware("admin", "super_admin"), api.RollbackConfigurationDeployment)
 
+				// The existing tenant path remains an alias for one platform-wide RustFS configuration.
+				admin.GET("/storage-settings", api.SuperAdminMiddleware(), api.GetStorageSettings)
+				admin.PUT("/storage-settings", api.SuperAdminMiddleware(), api.SaveStorageSettings)
+				admin.POST("/storage-settings/check", api.SuperAdminMiddleware(), api.CheckStorageSettings)
+				admin.POST("/storage-settings/sync", api.SuperAdminMiddleware(), api.SyncStorageAccounts)
 				// Station management
+				admin.GET("/device-models", api.ListDeviceModels)
+				admin.PUT("/device-models/:code", api.SaveDeviceModel)
 				admin.GET("/stations", api.ListStations)
 				admin.GET("/stations/:id", api.GetStation)
 				admin.GET("/stations/:id/data", api.GetStationData)
@@ -733,11 +729,11 @@ func main() {
 			images.GET("", api.RoleMiddleware("user", "admin"), imageHandler.ListImages)
 			images.POST("/batch-delete", api.RoleMiddleware("admin"), imageHandler.BatchDeleteImages)
 			images.GET("/:id/view-url", api.RoleMiddleware("user", "admin"), imageHandler.GetImageViewURL)
+			images.GET("/:id/download-url", api.RoleMiddleware("user", "admin"), imageHandler.GetImageDownloadURL)
 			images.GET("/:id", api.RoleMiddleware("user", "admin"), imageHandler.GetImage)
 			images.PUT("/:id", api.RoleMiddleware("admin"), imageHandler.UpdateImage)
 			images.DELETE("/:id", api.RoleMiddleware("admin"), imageHandler.DeleteImage)
 			images.POST("/:id/restore", api.RoleMiddleware("admin"), imageHandler.RestoreImage)
-			images.POST("/:id/process", api.RoleMiddleware("admin"), imageHandler.ProcessImage)
 			images.GET("/trash", api.RoleMiddleware("admin"), imageHandler.ListTrash)
 		}
 
@@ -766,6 +762,8 @@ func main() {
 			mediaPackages.GET("/:id/admin-download-url", api.RoleMiddleware("admin"), mediaPackageHandler.GetMediaPackageAdminDownloadURL)
 			mediaPackages.GET("/:id/admin-download", api.RoleMiddleware("admin"), mediaPackageHandler.DownloadMediaPackageForAdmin)
 			mediaPackages.POST("", api.RoleMiddleware("admin", "network_node"), mediaPackageHandler.CreateMediaPackage)
+			mediaPackages.POST("/upload-session", api.RoleMiddleware("admin"), mediaPackageHandler.StartMediaPackageUploadSession)
+			mediaPackages.POST("/upload-session/:asset_id/complete", api.RoleMiddleware("admin"), mediaPackageHandler.CompleteMediaPackageUploadSession)
 			mediaPackages.GET("/:id", api.RoleMiddleware("admin"), mediaPackageHandler.GetMediaPackage)
 			mediaPackages.PUT("/:id", api.RoleMiddleware("admin"), mediaPackageHandler.UpdateMediaPackage)
 			mediaPackages.DELETE("/:id", api.RoleMiddleware("admin"), mediaPackageHandler.DeleteMediaPackage)

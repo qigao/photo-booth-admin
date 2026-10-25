@@ -18,6 +18,11 @@ WEBAUTHN_RP_NAME=Frame Admin
 ACME_EMAIL=ops@frame.local
 DATABASE_URL=/data/picimpact.db
 CONFIG_DATABASE_URL=/data/picimpact_config.db
+STORAGE_DRIVER=s3
+S3_ENDPOINT=https://files.frame.local
+S3_ACCESS_KEY=frame-admin-data
+S3_SECRET_KEY=long-unique-rustfs-data-secret
+S3_BUCKET=gallery
 JWT_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef
 FRAME_BOOTSTRAP_ADMIN_USERNAME=admin
 FRAME_BOOTSTRAP_ADMIN_PASSWORD=another-long-bootstrap-password
@@ -35,6 +40,7 @@ FLOWIE_DATA_DIR=/srv/frame-admin/flowie
 FLOWIE_CONTROL_HOSTNAME=flowie.frame.local
 FLOWIE_CONTROL_PORT=8443
 FLOWIE_MQTT_PORT=18883
+MQTT_TLS_PORT=8883
 FLOWIE_CONTROL_URL=https://flowie.frame.local
 FLOWIE_MANAGEMENT_RPC_URL=https://flowie.frame.local/rpc
 FLOWIE_MANAGEMENT_PRINCIPAL=frame-admin
@@ -60,7 +66,39 @@ test('EU deployment config accepts a complete server-only environment without ec
   assert.match(result.stdout, /configuration valid/i)
   assert.doesNotMatch(result.stdout, /0123456789abcdef/)
   assert.doesNotMatch(result.stdout, /another-long-bootstrap-password/)
+  assert.doesNotMatch(result.stdout, /long-unique-rustfs-data-secret/)
   assert.match(result.stdout, /admin\.frame\.local/)
+})
+
+test('EU deployment config requires RustFS S3 and an HTTPS origin without exposing credentials', async () => {
+  for (const changed of [
+    validEnv.replace('STORAGE_DRIVER=s3', 'STORAGE_DRIVER=local'),
+    validEnv.replace('STORAGE_DRIVER=s3\n', ''),
+  ]) {
+    await assert.rejects(withEnv(changed), (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /STORAGE_DRIVER/)
+      return true
+    })
+  }
+  await assert.rejects(
+    withEnv(validEnv.replace('S3_ENDPOINT=https://files.frame.local', 'S3_ENDPOINT=https://user:secret@files.frame.local/path')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /S3_ENDPOINT/)
+      assert.doesNotMatch(error.stderr, /user:secret/)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('S3_SECRET_KEY=long-unique-rustfs-data-secret', 'S3_SECRET_KEY=short')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /S3_SECRET_KEY/)
+      assert.doesNotMatch(error.stderr, /short/)
+      return true
+    },
+  )
 })
 
 test('EU deployment config rejects placeholders and unsafe domains without echoing values', async () => {
@@ -142,6 +180,22 @@ test('EU deployment config rejects invalid private service ports and weak Postgr
     (error: any) => {
       assert.equal(error.code, 1)
       assert.match(error.stderr, /FLOWIE_MQTT_PORT/i)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('MQTT_TLS_PORT=8883', 'MQTT_TLS_PORT=18883')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /MQTT_TLS_PORT/i)
+      return true
+    },
+  )
+  await assert.rejects(
+    withEnv(validEnv.replace('MQTT_TLS_PORT=8883', 'MQTT_TLS_PORT=8443')),
+    (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /MQTT_TLS_PORT/i)
       return true
     },
   )

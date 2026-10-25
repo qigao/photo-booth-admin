@@ -9,7 +9,7 @@ test('device workspace presents its task copy in Chinese', () => {
   const client = { get: async () => ({ stations: [] }), post: async () => ({}) }
   const markup = renderToStaticMarkup(createElement(DevicesPage, { client: client as never, canManage: true, isPlatformAdmin: false, onCommand: async () => undefined }))
   assert.match(markup, />设备</)
-  assert.match(markup, />注册设备</)
+  assert.match(markup, />注册</)
   assert.match(markup, /每 10 秒自动刷新/)
   assert.doesNotMatch(markup, /Register device|Refresh|No devices|Loading devices/)
 })
@@ -91,4 +91,15 @@ test('normalizes scoped device MQTT history without exposing malformed payloads'
   assert.equal(result.records[0]?.eventType, 'payment.confirmed')
   assert.deepEqual(result.records[0]?.payload, { amount_minor: 1200 })
   assert.deepEqual({ total: result.total, page: result.page, pageSize: result.pageSize }, { total: 4, page: 2, pageSize: 2 })
+})
+
+
+test('enabled credentials do not conceal pending or failed synchronization', () => {
+  const devices = normalizeLegacyDevicesResponse({ stations: [
+    { id: 'pending', name: 'Pending', mqtt: { enabled: true, sync_status: 'pending' } },
+    { id: 'error', name: 'Failed', mqtt: { enabled: true, sync_status: 'error', last_sync_error: 'RustFS unavailable' } },
+    { id: 'unknown', name: 'Unknown', mqtt: { enabled: true } },
+  ] })
+  assert.deepEqual(devices.map(device => device.credentialStatus), ['pending', 'error', 'not-issued'])
+  assert.equal(devices[1].syncError, 'RustFS unavailable')
 })

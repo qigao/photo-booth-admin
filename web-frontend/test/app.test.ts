@@ -14,16 +14,15 @@ test('accessible modal hook is available to own native dialog focus', () => {
 test('admin task shell exposes one page heading and a labelled mobile menu', () => {
   const markup = renderToStaticMarkup(createElement(AdminPageHeader, {
     title: '经营概览',
-    description: '查看当前运营商的经营数据。',
+    context: '华南运营商',
     menuOpen: false,
     onToggleMenu: () => undefined,
-    onRefresh: () => undefined,
-    refreshing: false,
   }))
   assert.match(markup, /<h1[^>]*>经营概览<\/h1>/)
+  assert.match(markup, />华南运营商<\/span>/)
   assert.match(markup, /aria-controls="admin-navigation admin-account-panel"/)
   assert.match(markup, /aria-expanded="false"/)
-  assert.match(markup, />打开导航</)
+  assert.match(markup, />导航</)
 })
 
 test('unauthorized navigation moves to login while preserving the requested page', async () => {

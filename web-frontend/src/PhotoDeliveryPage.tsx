@@ -1,63 +1,37 @@
 import { useEffect, useState } from 'react'
-import { ApiError, type ApiClient } from './api'
-import { normalizePhotoDeliveryResponse, photoDeliveryStateLabel, type PhotoDeliveryCollection, type PhotoDeliveryResponse } from './photoDelivery'
+import { ActionButton } from './ActionButton'
+import type { ApiClient } from './api'
+import { normalizePhotoCollections, normalizeCollectionPhotos } from './photoDelivery'
 import { useOperatorScope } from './OperatorScopeContext'
 import { Pagination } from './PaginationControl'
 
-type PhotoDeliveryPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; isPlatformAdmin: boolean }
-const emptyResponse: PhotoDeliveryResponse = { collections: [], total: 0, page: 1, pageSize: 20, contractNote: '' }
-function format(value: string): string { return value ? new Date(value).toLocaleString() : '时间未知' }
-
-export function PhotoDeliveryPage({ client, canRead, canManage, isPlatformAdmin }: PhotoDeliveryPageProps) {
-  const [response, setResponse] = useState(emptyResponse)
-  const { operatorId } = useOperatorScope()
-  const [search, setSearch] = useState('')
-  const [appliedSearch, setAppliedSearch] = useState('')
-  const [status, setStatus] = useState('all')
-  const [source, setSource] = useState('all')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [claimLink, setClaimLink] = useState('')
-
-  const load = () => {
-    if (!canRead) { setLoading(false); return }
-    setLoading(true)
-    setError('')
-    const query = new URLSearchParams({ page: String(page), page_size: String(pageSize), status })
-    if (source !== 'all') query.set('source', source)
-    if (appliedSearch) query.set('q', appliedSearch)
-    if (isPlatformAdmin && operatorId) query.set('tenant_id', operatorId)
-    client.get<unknown>(`/api/v1/operator/photo-delivery?${query}`)
-      .then(value => setResponse(normalizePhotoDeliveryResponse(value)))
-      .catch(cause => setError(cause instanceof ApiError ? cause.message : '照片交付暂不可用，请稍后重试'))
-      .finally(() => setLoading(false))
-  }
-
-  useEffect(load, [appliedSearch, canRead, client, isPlatformAdmin, operatorId, page, pageSize, status, source])
-
-  const issueClaim = async (collection: PhotoDeliveryCollection) => {
-    setError('')
-    setNotice('')
-    setClaimLink('')
-    try {
-      const result = await client.post<{ token: string; expiresAt: string }>('/api/v1/customer/operator/claims', { orderId: collection.orderId })
-      setClaimLink(`${window.location.origin}/claim/${encodeURIComponent(result.token)}`)
-      setNotice('访问码已生成，仅显示这一次；请立即复制并交给目标客户。')
-      load()
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '访问码生成失败，请稍后重试')
-    }
-  }
-
-  if (!canRead) return <section className="page-panel" aria-labelledby="photo-delivery-title"><div className="section-heading"><div><p className="eyebrow">PHOTO DELIVERY</p><h2 id="photo-delivery-title">照片交付</h2></div></div><p className="empty-state">当前角色没有照片交付查看权限。</p></section>
-  return <section className="page-panel photo-delivery-page" aria-labelledby="photo-delivery-title" aria-busy={loading}>
-    <header className="page-heading"><div><p className="eyebrow">PHOTO DELIVERY</p><h2 id="photo-delivery-title">照片交付</h2><p className="page-description">查找订单照片集合并生成客户访问码。对象存储生命周期由 MinIO 管理。</p></div><button type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</button></header>
-    {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}{claimLink && <label className="claim-link-field">本次访问链接<input value={claimLink} readOnly onFocus={event => event.currentTarget.select()} /></label>}
-    <div className="delivery-filters"><label>搜索订单或设备<input value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') { setPage(1); setAppliedSearch(search.trim()) } }} placeholder="订单号 / 设备 ID" /></label><label>来源<select value={source} onChange={event => { setSource(event.target.value); setPage(1) }}><option value="all">全部来源</option><option value="device">设备</option><option value="simulation">模拟</option></select></label><label>交付状态<select value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}><option value="all">全部集合</option><option value="available">可发放访问码</option><option value="unavailable">订单暂不可用</option></select></label><button type="button" className="secondary-button" onClick={() => { setPage(1); setAppliedSearch(search.trim()) }}>应用筛选</button></div>
-    {loading ? <div className="order-card skeleton" aria-label="正在加载照片集合" /> : response.collections.length === 0 ? <p className="empty-state">没有匹配的照片集合。</p> : <div className="delivery-grid">{response.collections.map(collection => <article className="delivery-card" key={collection.orderId}><div className="section-heading"><div><h3>{collection.orderId}</h3><p>{collection.stationName || collection.deviceId || '未关联设备'} · {collection.location || '未设置位置'} · {collection.source === 'simulation' ? '模拟' : '设备'}</p></div><span className="order-status">{photoDeliveryStateLabel(collection.collectionState)}</span></div><dl className="delivery-facts"><div><dt>订单状态</dt><dd>{collection.orderStatus || '未知'}</dd></div><div><dt>照片</dt><dd>{collection.availablePhotos} / {collection.photoCount} 可用</dd></div><div><dt>访问码</dt><dd>{collection.claim ? `有效至 ${format(collection.claim.expiresAt)}` : '未发放'}</dd></div></dl>{canManage && collection.collectionState === 'available' && <div className="delivery-actions"><button type="button" className="secondary-button" onClick={() => void issueClaim(collection)} disabled={isPlatformAdmin && !operatorId}>生成客户访问码</button></div>}</article>)}</div>}
-    <Pagination label="照片交付分页" page={response.page} pageSize={pageSize} total={response.total} loading={loading} onPageChange={setPage} onPageSizeChange={value => { setPageSize(value); setPage(1) }} />
-  </section>
+type Props = { client: ApiClient; canRead: boolean; isPlatformAdmin: boolean }
+export function PhotoDeliveryPage({ client, canRead, isPlatformAdmin }: Props) {
+ const { operatorId } = useOperatorScope()
+ const [response, setResponse] = useState<ReturnType<typeof normalizePhotoCollections>>({ collections: [], total: 0 })
+ const [photos, setPhotos] = useState<ReturnType<typeof normalizeCollectionPhotos>>({ images: [], total: 0 })
+ const [selected, setSelected] = useState('')
+ const [search, setSearch] = useState(''), [location, setLocation] = useState(''), [from, setFrom] = useState(''), [to, setTo] = useState('')
+ const [filters, setFilters] = useState({ search: '', location: '', from: '', to: '' })
+ const [page, setPage] = useState(1), [photoPage, setPhotoPage] = useState(1), [pageSize, setPageSize] = useState(10)
+ const [refresh, setRefresh] = useState(0), [loading, setLoading] = useState(true), [error, setError] = useState('')
+ useEffect(() => {
+  if (!canRead || (isPlatformAdmin && !operatorId)) { setLoading(false); return }
+  let cancelled = false
+  setLoading(true); setError('')
+  const query = new URLSearchParams({ page: String(selected ? photoPage : page), page_size: String(pageSize) })
+  if (isPlatformAdmin && operatorId) query.set('tenant_id', operatorId)
+  if (!selected) { if (filters.search) query.set('name', filters.search); if (filters.location) query.set('location', filters.location); if (filters.from) query.set('from', filters.from); if (filters.to) query.set('to', filters.to) }
+  const path = selected ? `/api/v1/operator/photo-collections/${encodeURIComponent(selected)}/images` : '/api/v1/operator/photo-collections'
+  client.get<unknown>(`${path}?${query}`).then(value => { if (!cancelled) { if (selected) setPhotos(normalizeCollectionPhotos(value)); else setResponse(normalizePhotoCollections(value)) } }).catch(cause => { if (!cancelled) setError(cause instanceof Error ? cause.message : '订单照片加载失败') }).finally(() => { if (!cancelled) setLoading(false) })
+  return () => { cancelled = true }
+ }, [client, canRead, isPlatformAdmin, operatorId, selected, filters, page, photoPage, pageSize, refresh])
+ if (isPlatformAdmin && !operatorId) return <section className="page-panel"><h2>订单照片</h2><p>请先在左侧选择一个运营商。</p></section>
+ if (!canRead) return <p>当前角色没有照片查看权限。</p>
+ return <section className="page-panel" aria-busy={loading}><header className="page-heading"><div><h2>订单照片</h2><p className="page-description">每个集合为一位用户本次拍照的照片，默认展示最新 10 个集合。</p></div><div className="button-row">{selected && <ActionButton type="button" className="secondary-button" onClick={() => setSelected('')}>返回</ActionButton>}<ActionButton type="button" className="secondary-button" disabled={loading} onClick={() => setRefresh(value => value + 1)}>刷新</ActionButton></div></header>
+ {!selected && <form className="mqtt-query-fields photo-collection-query" onSubmit={event => { event.preventDefault(); if (from && to && from >= to) { setError('开始时间必须早于结束时间'); return }; setPage(1); setFilters({ search: search.trim(), location: location.trim(), from: from ? new Date(from).toISOString() : '', to: to ? new Date(to).toISOString() : '' }) }}><label>机器名称<input className="filter-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索机器名称" /></label><label>机器位置<input className="filter-input" value={location} onChange={event => setLocation(event.target.value)} placeholder="搜索机器位置" /></label><label>开始时间<input className="filter-input" type="datetime-local" value={from} onChange={event => setFrom(event.target.value)} /></label><label>结束时间<input className="filter-input" type="datetime-local" value={to} onChange={event => setTo(event.target.value)} /></label><ActionButton className="primary-button" type="submit" disabled={loading}>查询</ActionButton></form>}
+ {error && <p role="alert" className="inline-error">{error}</p>}
+ {loading ? <p role="status">正在加载照片…</p> : error ? null : selected ? <><h3>{selected}</h3>{photos.images.length === 0 ? <p className="empty-state">此集合尚无已上传照片。</p> : <div className="image-grid">{photos.images.map(photo => <article className="image-card" key={photo.id}>{photo.thumbnailUrl ? <img src={photo.thumbnailUrl} alt={photo.title || '照片缩略图'} loading="lazy" /> : <p>缩略图上传中</p>}<div className="image-meta"><strong>{photo.title || photo.id}</strong>{photo.originalReady && photo.url ? <a href={photo.url} target="_blank" rel="noopener noreferrer">查看原图</a> : <span>原图上传中</span>}</div></article>)}</div>}</> : response.collections.length === 0 ? <p className="empty-state">当前运营商尚无订单照片。</p> : <div className="delivery-grid">{response.collections.map(collection => <article className="delivery-card" key={collection.id}><h3>{collection.id}</h3>{collection.previewUrl && <img className="collection-preview" src={collection.previewUrl} alt="本次拍照预览" loading="lazy" />}<p>{collection.deviceName || collection.deviceId} · {collection.location || "未设置位置"}</p><p>{new Date(collection.createdAt).toLocaleString()}</p><dl className="delivery-facts"><div><dt>照片总数</dt><dd>{collection.photoCount}</dd></div><div><dt>缩略图已上传</dt><dd>{collection.thumbnailCount}</dd></div><div><dt>原图已上传</dt><dd>{collection.originalCount}</dd></div></dl><ActionButton type="button" className="secondary-button" onClick={() => { setPhotos({ images: [], total: 0 }); setPhotoPage(1); setSelected(collection.id) }}>查看</ActionButton></article>)}</div>}
+ <Pagination label={selected ? '集合照片分页' : '订单照片分页'} page={selected ? photoPage : page} pageSize={pageSize} total={selected ? photos.total : response.total} loading={loading} onPageChange={selected ? setPhotoPage : setPage} onPageSizeChange={value => { setPageSize(value); setPage(1); setPhotoPage(1) }} />
+ </section>
 }

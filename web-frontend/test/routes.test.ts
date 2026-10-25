@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nestedDeviceId, nestedOrderId, routeForPath } from '../src/routes'
+import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } from '../src/routes'
 
 test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/'), 'dashboard')
@@ -19,13 +19,14 @@ test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/mqtt/activity'), 'mqtt-activity')
   assert.equal(routeForPath('/bookings'), 'orders')
   assert.equal(routeForPath('/devices/device-a/print-settings'), 'customer-print-settings')
-  assert.equal(routeForPath('/photo-delivery'), 'photo-delivery')
+  assert.equal(routeForPath('/photo-delivery'), 'photos')
   assert.equal(routeForPath('/service'), 'service')
   assert.equal(routeForPath('/photos'), 'photos')
   assert.equal(routeForPath('/events/panel/alerts'), 'events')
   assert.equal(routeForPath('/operations'), 'operations')
   assert.equal(routeForPath('/supplies'), 'supplies')
   assert.equal(routeForPath('/configuration'), 'configuration')
+  assert.equal(routeForPath('/payment-settings'), 'payment-settings')
   assert.equal(routeForPath('/settlements'), 'settlements')
   assert.equal(routeForPath('/members'), 'members')
   assert.equal(routeForPath('/audit'), 'audit')
@@ -47,4 +48,26 @@ test('extracts order ids safely from bookings and orders pages', () => {
   assert.equal(nestedOrderId('/bookings/%E0%A4%A'), '')
   assert.equal(nestedOrderId('/bookings'), '')
   assert.equal(nestedOrderId('/devices/order-1'), '')
+})
+
+
+test('query parameters and fragments preserve the requested page', () => {
+  for (const path of ['/bookings', '/operations', '/settlements', '/devices', '/configuration', '/payment-settings', '/analytics']) {
+    for (const suffix of ['?operator_id=operator-a', '#details', '?ticket=ticket-1#history']) {
+      assert.equal(routeForPath(`${path}${suffix}`), routeForPath(path), `${path}${suffix}`)
+    }
+  }
+  assert.equal(routeForPath('/devices/device-a?return_to=/data'), 'devices')
+  assert.equal(routeForPath('/devices/device-a/print-settings?operator_id=a'), 'customer-print-settings')
+})
+
+
+test('internal links retain filters while external, download endpoints and in-page anchors stay native', () => {
+  const current = 'https://admin.example/analytics'
+  assert.equal(internalNavigationPath('/settlements?currency=CNY&source=channel', current), '/settlements?currency=CNY&source=channel')
+  assert.equal(internalNavigationPath('/bookings/order-1', current), '/bookings/order-1')
+  assert.equal(internalNavigationPath('#main-content', current), null)
+  assert.equal(internalNavigationPath('https://external.example/settlements', current), null)
+  assert.equal(internalNavigationPath('/gateway/v1/photos/download', current), null)
+  assert.equal(internalNavigationPath('mailto:support@example.com', current), null)
 })

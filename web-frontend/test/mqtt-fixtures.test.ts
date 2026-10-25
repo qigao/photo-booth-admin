@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { parseMQTTV3Envelope } from '../src/mqtt'
 import { normalizeRealtimeEvent } from '../src/realtime'
 
 type Fixture = {
@@ -12,8 +13,10 @@ type Fixture = {
     camera_event: Record<string, unknown>
     trident_event: Record<string, unknown>
     station_command: Record<string, unknown>
+    envelopes: Record<string, unknown>[]
     websocket_events: unknown[]
   }
+  invalid_envelopes: Record<string, unknown>[]
   expired: { message: Record<string, unknown> }
   invalid_topics: string[]
   foreign_domain_topic: string
@@ -26,15 +29,21 @@ test('uses the shared MQTT fixture for canonical topics and envelopes', () => {
   assert.match(fixture.valid.trident_event_topic, /^demo-domain\/service\/station-1\/trident\/event$/)
   assert.match(fixture.valid.camera_command_topic, /^demo-domain\/groups\/group-1\/devices\/station-1\/camera\/command$/)
   assert.match(fixture.valid.trident_command_topic, /^demo-domain\/groups\/group-1\/devices\/station-1\/trident\/command$/)
-  assert.equal(fixture.valid.camera_event.schema, 'picimpact.device.v2')
+  assert.equal(fixture.valid.camera_event.version, 3)
   assert.equal(fixture.valid.trident_event.kind, 'event')
-  assert.equal(fixture.valid.station_command.schema, 'picimpact.station.command.v1')
+  assert.equal(fixture.valid.station_command.version, 3)
   assert.equal(fixture.valid.station_command.kind, 'command')
-  assert.ok(Number(fixture.valid.station_command.aggregate_sequence) > 0)
   assert.ok(Number(fixture.valid.station_command.expires_at) > 0)
   assert.ok(Number(fixture.expired.message.expires_at) > 0)
   assert.ok(fixture.invalid_topics.length >= 3)
   assert.notEqual(fixture.foreign_domain_topic.split('/')[0], 'demo-domain')
+
+  for (const envelope of [fixture.valid.camera_event, fixture.valid.trident_event, fixture.valid.station_command, ...fixture.valid.envelopes]) {
+    assert.ok(parseMQTTV3Envelope(envelope), JSON.stringify(envelope))
+  }
+  for (const envelope of fixture.invalid_envelopes) {
+    assert.equal(parseMQTTV3Envelope(envelope), null, JSON.stringify(envelope))
+  }
 })
 
 test('uses the shared websocket fixtures with the SPA realtime normalizer', () => {

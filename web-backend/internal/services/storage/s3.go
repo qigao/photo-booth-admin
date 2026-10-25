@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -14,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 var bucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
@@ -27,6 +27,23 @@ type S3Storage struct {
 	client  *s3.Client
 	presign *s3.PresignClient
 	config  S3Config
+}
+
+type ObjectInfo struct {
+	Size        int64
+	ContentType string
+}
+
+func (s *S3Storage) Stat(ctx context.Context, value string) (ObjectInfo, error) {
+	bucket, key, err := s.object(value)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	output, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &bucket, Key: &key})
+	if err != nil || output.ContentLength == nil || output.ContentType == nil {
+		return ObjectInfo{}, errors.New("S3 object inspection failed")
+	}
+	return ObjectInfo{Size: *output.ContentLength, ContentType: *output.ContentType}, nil
 }
 
 // EnsureOrderBucket is called only after the authenticated station has reserved
@@ -44,6 +61,34 @@ func (s *S3Storage) EnsureOrderBucket(ctx context.Context, bucket string) error 
 		return errors.New("S3 order bucket creation failed")
 	}
 	return nil
+}
+
+// EnsureDefaultBucket creates the configured default bucket only when HeadBucket
+// confirms that it is absent. Authorization and connectivity errors are not
+// interpreted as absence.
+func (s *S3Storage) EnsureDefaultBucket(ctx context.Context) error {
+	bucket := s.config.Bucket
+	_, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &bucket})
+	if err == nil {
+		return nil
+	}
+	var responseErr *smithyhttp.ResponseError
+	if !errors.As(err, &responseErr) || responseErr.HTTPStatusCode() != http.StatusNotFound {
+		return errors.New("S3 default bucket inspection failed: " + err.Error())
+	}
+	_, err = s.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &bucket})
+	if err == nil {
+		return nil
+	}
+	var apiErr smithy.APIError
+	if errors.As(err, &apiErr) && apiErr.ErrorCode() == "BucketAlreadyOwnedByYou" {
+		_, headErr := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &bucket})
+		if headErr == nil {
+			return nil
+		}
+		return errors.New("S3 default bucket inspection after concurrent creation failed: " + headErr.Error())
+	}
+	return errors.New("S3 default bucket creation failed: " + err.Error())
 }
 
 func (s *S3Storage) VerifyPhotoObject(ctx context.Context, value string, maxBytes int64) error {
@@ -100,31 +145,6 @@ func (s *S3Storage) object(value string) (string, string, error) {
 	return bucket, key, nil
 }
 
-func (s *S3Storage) Upload(ctx context.Context, value string, reader io.Reader, size int64, contentType string) (string, error) {
-	bucket, key, err := s.object(value)
-	if err != nil {
-		return "", err
-	}
-	if reader == nil || size < 0 {
-		return "", errors.New("S3 upload requires a reader and nonnegative size")
-	}
-	_, err = s.client.PutObject(ctx, &s3.PutObjectInput{Bucket: &bucket, Key: &key, Body: reader, ContentLength: &size, ContentType: &contentType})
-	if err != nil {
-		return "", errors.New("S3 upload failed")
-	}
-	return s.GetURL(ctx, value)
-}
-func (s *S3Storage) Get(ctx context.Context, value string) (io.ReadCloser, error) {
-	bucket, key, err := s.object(value)
-	if err != nil {
-		return nil, err
-	}
-	output, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &bucket, Key: &key})
-	if err != nil {
-		return nil, errors.New("S3 read failed")
-	}
-	return output.Body, nil
-}
 func (s *S3Storage) Delete(ctx context.Context, value string) error {
 	bucket, key, err := s.object(value)
 	if err != nil {
@@ -147,6 +167,20 @@ func (s *S3Storage) GeneratePresignedGetURL(ctx context.Context, value string) (
 	result, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &bucket, Key: &key}, s3.WithPresignExpires(s.config.GetTTL))
 	if err != nil {
 		return "", errors.New("S3 read signing failed")
+	}
+	return result.URL, nil
+}
+
+func (s *S3Storage) GeneratePresignedAttachmentGetURL(ctx context.Context, value string) (string, error) {
+	bucket, key, err := s.object(value)
+	if err != nil {
+		return "", err
+	}
+	result, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: &bucket, Key: &key, ResponseContentDisposition: aws.String("attachment"),
+	}, s3.WithPresignExpires(s.config.GetTTL))
+	if err != nil {
+		return "", errors.New("S3 attachment signing failed")
 	}
 	return result.URL, nil
 }

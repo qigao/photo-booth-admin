@@ -3,11 +3,9 @@ package storage
 import (
 	"context"
 	"github.com/stretchr/testify/require"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 )
@@ -30,39 +28,11 @@ func TestS3SignsOrderBucketAndDefaultBucket(t *testing.T) {
 		_, err = storage.GeneratePresignedGetURL(context.Background(), key)
 		require.Error(t, err)
 	}
-}
-
-func TestS3ObjectOperations(t *testing.T) {
-	var methods []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		methods = append(methods, r.Method)
-		require.Equal(t, "/ord-session/client/photo.jpg", r.URL.Path)
-		require.Contains(t, r.Header.Get("Authorization"), "AWS4-HMAC-SHA256")
-		switch r.Method {
-		case http.MethodPut:
-			data, err := io.ReadAll(r.Body)
-			require.NoError(t, err)
-			require.Equal(t, "picture", string(data))
-		case http.MethodGet:
-			_, _ = w.Write([]byte("picture"))
-		case http.MethodDelete:
-			w.WriteHeader(http.StatusNoContent)
-		}
-	}))
-	defer server.Close()
-	storage, err := NewS3Storage(S3Config{server.URL, "booth", "reader", "private-token", "gallery", time.Second, time.Minute, time.Minute})
+	attachmentURL, err := storage.GeneratePresignedAttachmentGetURL(context.Background(), "operators/tenant-a/attachment.pdf")
 	require.NoError(t, err)
-	const key = "s3://ord-session/client/photo.jpg"
-	_, err = storage.Upload(context.Background(), key, strings.NewReader("picture"), 7, "image/jpeg")
+	parsedAttachment, err := url.Parse(attachmentURL)
 	require.NoError(t, err)
-	reader, err := storage.Get(context.Background(), key)
-	require.NoError(t, err)
-	data, err := io.ReadAll(reader)
-	require.NoError(t, err)
-	require.NoError(t, reader.Close())
-	require.Equal(t, "picture", string(data))
-	require.NoError(t, storage.Delete(context.Background(), key))
-	require.Equal(t, []string{"PUT", "GET", "DELETE"}, methods)
+	require.Equal(t, "attachment", parsedAttachment.Query().Get("response-content-disposition"))
 }
 
 func TestS3OrderPreparationAndObjectVerification(t *testing.T) {
@@ -92,6 +62,54 @@ func TestS3OrderPreparationAndObjectVerification(t *testing.T) {
 	require.NoError(t, store.EnsureOrderBucket(context.Background(), "ord-session"))
 	require.Error(t, store.EnsureOrderBucket(context.Background(), "gallery"))
 	require.NoError(t, store.VerifyPhotoObject(context.Background(), "s3://ord-session/client/thumbnail.jpg", 100))
+	info, err := store.Stat(context.Background(), "s3://ord-session/client/thumbnail.jpg")
+	require.NoError(t, err)
+	require.EqualValues(t, 100, info.Size)
+	require.Equal(t, "image/jpeg", info.ContentType)
 	require.Error(t, store.VerifyPhotoObject(context.Background(), "s3://ord-session/client/thumbnail.jpg", 99))
 	require.Error(t, store.VerifyPhotoObject(context.Background(), "s3://ord-session/client/missing.jpg", 100))
+}
+
+func TestEnsureDefaultBucket(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		headStatus int
+		putStatus  int
+		wantPuts   int
+		wantError  bool
+	}{
+		{name: "already exists", headStatus: http.StatusOK},
+		{name: "missing", headStatus: http.StatusNotFound, wantPuts: 1},
+		{name: "head forbidden", headStatus: http.StatusForbidden, wantError: true},
+		{name: "create forbidden", headStatus: http.StatusNotFound, putStatus: http.StatusForbidden, wantPuts: 1, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			puts := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "/gallery", r.URL.Path)
+				require.Contains(t, r.Header.Get("Authorization"), "AWS4-HMAC-SHA256")
+				switch r.Method {
+				case http.MethodHead:
+					w.WriteHeader(tc.headStatus)
+				case http.MethodPut:
+					puts++
+					if tc.putStatus != 0 {
+						w.WriteHeader(tc.putStatus)
+					}
+				default:
+					t.Errorf("unexpected request: %s", r.Method)
+				}
+			}))
+			defer server.Close()
+			store, err := NewS3Storage(S3Config{server.URL, "booth", "manager", "secret", "gallery", time.Second, time.Minute, time.Minute})
+			require.NoError(t, err)
+			err = store.EnsureDefaultBucket(context.Background())
+			if tc.wantError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantPuts, puts)
+		})
+	}
 }

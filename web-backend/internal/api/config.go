@@ -3,8 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"os"
-	"strings"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -124,24 +122,6 @@ func TestProviderConnection(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{"message": "Database connection successful!"})
 		return
-	}
-
-	if input.Type == "storage" {
-		storageType := strings.ToLower(strings.TrimSpace(input.Settings["STORAGE_TYPE"]))
-		if storageType == "local" {
-			path := input.Settings["CONTENT_PATH"]
-			if path == "" {
-				path = "./uploads"
-			}
-			if _, err := os.Stat(path); os.IsNotExist(err) {
-				if err := os.MkdirAll(path, 0755); err != nil {
-					c.JSON(http.StatusBadRequest, gin.H{"error": "Failed to create directory: " + err.Error()})
-					return
-				}
-			}
-			c.JSON(http.StatusOK, gin.H{"message": "Local storage path is accessible!"})
-			return
-		}
 	}
 
 	c.JSON(http.StatusBadRequest, gin.H{"error": "Unsupported test type"})

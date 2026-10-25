@@ -76,5 +76,12 @@ test('browser logout renders a native same-origin form', async () => {
   }))
 
   assert.match(html, /<form[^>]*action="\/gateway\/v1\/auth\/logout"[^>]*method="post"/)
-  assert.match(html, /<button[^>]*type="submit"[^>]*>退出登录<\/button>/)
+  assert.match(html, /<button[^>]*type="submit"[^>]*aria-label="退出登录"[^>]*><span[^>]*><span>退出<\/span>/)
+})
+
+test('cross-origin browser auth stays under client control while same-origin gateway stays native', async () => {
+  const { usesCrossOriginBrowserAuth } = await import('../src/BrowserAuthForms')
+  assert.equal(usesCrossOriginBrowserAuth('/gateway', 'https://admin.example.test/login'), false)
+  assert.equal(usesCrossOriginBrowserAuth('https://api.example.test', 'https://admin.example.test/login'), true)
+  assert.equal(usesCrossOriginBrowserAuth('https://admin.example.test/gateway', 'https://admin.example.test/login'), false)
 })

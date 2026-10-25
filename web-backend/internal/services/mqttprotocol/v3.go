@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"math"
 	"time"
 )
 
@@ -30,7 +30,192 @@ type Envelope struct {
 	Error     *Error                 `json:"error,omitempty"`
 }
 
-func validIdentity(s string) bool { return strings.TrimSpace(s) != "" && len(s) <= MaxIdentityBytes }
+func nonBlank(s string) bool {
+	for index := 0; index < len(s); index++ {
+		if s[index] != ' ' && s[index] != '\t' && s[index] != '\r' && s[index] != '\n' {
+			return true
+		}
+	}
+	return false
+}
+
+func validIdentity(s string) bool { return nonBlank(s) && len(s) <= MaxIdentityBytes }
+
+func canonicalName(s string) bool {
+	segmentStart, hasDot := true, false
+	for _, character := range s {
+		if character == '.' {
+			if segmentStart {
+				return false
+			}
+			segmentStart, hasDot = true, true
+			continue
+		}
+		lowercase := character >= 'a' && character <= 'z'
+		digit := character >= '0' && character <= '9'
+		if (!lowercase && !digit && character != '_') || (segmentStart && !lowercase) {
+			return false
+		}
+		segmentStart = false
+	}
+	return hasDot && !segmentStart
+}
+
+func oneOf(value string, choices ...string) bool {
+	for _, choice := range choices {
+		if value == choice {
+			return true
+		}
+	}
+	return false
+}
+
+func knownNameForKind(kind, name string) bool {
+	switch kind {
+	case "action":
+		return oneOf(name, "photo.capture", "photo.select", "photo.deselect", "checkout.start")
+	case "command", "result":
+		return oneOf(name, "order.create", "app.start", "app.stop", "app.restart", "app.status",
+			"print.submit", "print.fulfill", "pricing.update", "photo_templates.delete",
+			"screensaver.list", "screensaver.delete", "background.list", "background.delete")
+	case "event":
+		return oneOf(name, "session.started", "session.timed_out", "photo.captured",
+			"order.ready_applied", "payment.applied", "payment.failure_applied",
+			"payment.pending", "payment.completed", "payment.failed", "payment.refunded",
+			"photo.prepare", "photo.thumbnail_uploaded", "photo.original_uploaded",
+			"print.completed", "print.failed", "station.status", "worker.error",
+			"command.parse_failed", "app.started", "app.stopping", "camera.event", "device.status")
+	case "telemetry":
+		return oneOf(name, "device.heartbeat", "payment.observed", "ui.transition")
+	case "ack":
+		return name == ""
+	}
+	return false
+}
+
+func requiredDataString(data map[string]interface{}, field, messageName string) error {
+	value, ok := data[field].(string)
+	if !ok || !validIdentity(value) {
+		return fmt.Errorf("%s data.%s required", messageName, field)
+	}
+	return nil
+}
+
+func positiveInteger(value interface{}) (int64, bool) {
+	switch number := value.(type) {
+	case int:
+		return int64(number), number > 0
+	case int32:
+		return int64(number), number > 0
+	case int64:
+		return number, number > 0
+	case uint:
+		if uint64(number) > uint64(^uint64(0)>>1) {
+			return 0, false
+		}
+		return int64(number), number > 0
+	case uint32:
+		return int64(number), number > 0
+	case uint64:
+		if number > uint64(^uint64(0)>>1) {
+			return 0, false
+		}
+		return int64(number), number > 0
+	case float64:
+		integer := int64(number)
+		return integer, number > 0 && float64(integer) == number
+	case json.Number:
+		integer, err := number.Int64()
+		return integer, err == nil && integer > 0
+	default:
+		return 0, false
+	}
+}
+
+func positiveNumber(value interface{}) bool {
+	switch number := value.(type) {
+	case int:
+		return number > 0
+	case int32:
+		return number > 0
+	case int64:
+		return number > 0
+	case uint:
+		return number > 0
+	case uint32:
+		return number > 0
+	case uint64:
+		return number > 0
+	case float32:
+		return number > 0 && !math.IsNaN(float64(number)) && !math.IsInf(float64(number), 0)
+	case float64:
+		return number > 0 && !math.IsNaN(number) && !math.IsInf(number, 0)
+	case json.Number:
+		parsed, err := number.Float64()
+		return err == nil && parsed > 0
+	default:
+		return false
+	}
+}
+
+func nonBlankStringArray(value interface{}) ([]string, bool) {
+	switch items := value.(type) {
+	case []string:
+		for _, item := range items {
+			if !validIdentity(item) {
+				return nil, false
+			}
+		}
+		return items, true
+	case []interface{}:
+		result := make([]string, 0, len(items))
+		for _, item := range items {
+			text, ok := item.(string)
+			if !ok || !validIdentity(text) {
+				return nil, false
+			}
+			result = append(result, text)
+		}
+		return result, true
+	default:
+		return nil, false
+	}
+}
+
+func (e Envelope) validateKnownData() error {
+	if e.Kind == "command" && e.Name == "order.create" {
+		if err := requiredDataString(e.Data, "order_id", e.Name); err != nil {
+			return err
+		}
+		if err := requiredDataString(e.Data, "currency", e.Name); err != nil {
+			return err
+		}
+		if !positiveNumber(e.Data["amount"]) {
+			return errors.New("order.create data.amount must be positive")
+		}
+		photoCount, ok := positiveInteger(e.Data["photo_count"])
+		if !ok {
+			return errors.New("order.create data.photo_count must be a positive integer")
+		}
+		if value, exists := e.Data["photo_ids"]; exists {
+			photoIDs, valid := nonBlankStringArray(value)
+			if !valid || int64(len(photoIDs)) != photoCount {
+				return errors.New("order.create data.photo_ids must match photo_count")
+			}
+		}
+	}
+	if e.Kind == "command" && e.Name == "print.submit" {
+		if err := requiredDataString(e.Data, "order_id", e.Name); err != nil {
+			return err
+		}
+		imageIDs, ok := nonBlankStringArray(e.Data["image_ids"])
+		if !ok || len(imageIDs) == 0 {
+			return errors.New("print.submit data.image_ids must be a non-empty array")
+		}
+	}
+	return nil
+}
+
 func (e Envelope) Validate() error {
 	if e.Version != Version || !validIdentity(e.ID) || e.Time <= 0 || e.Data == nil {
 		return errors.New("invalid MQTT v3 envelope")
@@ -44,8 +229,8 @@ func (e Envelope) Validate() error {
 		if e.Name != "" {
 			return errors.New("ack must not have name")
 		}
-	} else if !validIdentity(e.Name) {
-		return errors.New("v3 name required")
+	} else if !validIdentity(e.Name) || !canonicalName(e.Name) || !knownNameForKind(e.Kind, e.Name) {
+		return errors.New("unknown MQTT v3 kind/name combination")
 	}
 	if e.Kind == "result" || e.Kind == "ack" {
 		if !validIdentity(e.ReplyTo) {
@@ -75,13 +260,13 @@ func (e Envelope) Validate() error {
 		}
 	}
 	if failure {
-		if e.Error == nil || !validIdentity(e.Error.Code) || strings.TrimSpace(e.Error.Message) == "" {
+		if e.Error == nil || !validIdentity(e.Error.Code) || !nonBlank(e.Error.Message) {
 			return errors.New("failed result requires error")
 		}
 	} else if e.Error != nil {
 		return errors.New("unexpected error")
 	}
-	return nil
+	return e.validateKnownData()
 }
 func Decode(payload []byte) (Envelope, error) {
 	var e Envelope
@@ -108,6 +293,9 @@ func Decode(payload []byte) (Envelope, error) {
 	}
 	if _, ok := fields["trace_id"]; ok && !validIdentity(e.TraceID) {
 		return e, errors.New("invalid trace_id")
+	}
+	if _, ok := fields["expires_at"]; ok && e.ExpiresAt == 0 {
+		return e, errors.New("invalid command deadline")
 	}
 	return e, e.Validate()
 }
@@ -195,7 +383,15 @@ func EncodeOutbound(payload []byte, created, expiry time.Time) ([]byte, error) {
 		e.Kind = "result"
 		e.Name = "order.create"
 		e.ReplyTo = str("causation_id")
-		data["status"] = "succeeded"
+		if str("type") == "order.failed" {
+			data["status"] = "failed"
+			failure, _ := r["error"].(map[string]interface{})
+			code, _ := failure["code"].(string)
+			message, _ := failure["message"].(string)
+			e.Error = &Error{Code: code, Message: message}
+		} else {
+			data["status"] = "succeeded"
+		}
 	case "picimpact.payment.v1":
 		e.Kind = "event"
 		status, _ := data["status"].(string)

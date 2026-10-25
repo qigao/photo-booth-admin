@@ -9,7 +9,9 @@ const euEnvExample = readFileSync(new URL('../../deploy/eu/.env.example', import
 test('EU SPA build uses a relative same-origin API gateway for embedded browsers', () => {
   assert.match(euCompose, /VITE_API_BASE_URL:\s*\/gateway/)
   assert.match(euCompose, /VITE_WS_BASE_URL:\s*wss:\/\/\$\{ADMIN_DOMAIN\}\/gateway/)
-  assert.match(euCompose, /CONTENT_URL:\s*https:\/\/\$\{ADMIN_DOMAIN\}\/gateway\/v1\/media/)
+  assert.doesNotMatch(euCompose, /CONTENT_(?:URL|PATH):/)
+  assert.match(euEnvExample, /^STORAGE_DRIVER=s3$/m)
+  assert.match(euEnvExample, /^S3_ENDPOINT=https:\/\//m)
 })
 
 test('EU admin edge rewrites same-origin gateway API and websocket paths to the Go backend', () => {
@@ -42,5 +44,5 @@ test('EU miniapp provider environment is templated and passed only through the b
   for (const key of ['FRAME_WECHAT_APP_ID', 'FRAME_WECHAT_APP_SECRET', 'FRAME_ALIPAY_APP_ID', 'FRAME_ALIPAY_PRIVATE_KEY', 'FRAME_ALIPAY_PUBLIC_KEY']) {
     assert.match(euEnvExample, new RegExp(`^${key}=replace-with-`, 'm'))
   }
-  assert.match(euCompose, /backend:[\s\S]*?env_file:\s*- \.env/)
+  assert.match(euCompose, /backend:[\s\S]*?env_file:\s*- \$\{FRAME_ADMIN_ENV_FILE:-\.env\}/)
 })

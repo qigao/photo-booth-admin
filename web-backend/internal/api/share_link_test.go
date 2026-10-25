@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -118,6 +119,10 @@ func TestResolveShareLinkRedirectsToPresignedGetURL(t *testing.T) {
 
 	assert.Equal(t, http.StatusFound, w.Code)
 	assert.Equal(t, "http://mock.com/presigned-get/"+image.StorageKey, w.Header().Get("Location"))
+	storage.PresignedGetErr = errors.New("RustFS unavailable")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusBadGateway, w.Code)
 
 	var stored models.ShareLink
 	assert.NoError(t, database.DB.First(&stored, "id = ?", link.ID).Error)

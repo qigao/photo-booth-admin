@@ -1,4 +1,5 @@
 import { resolveApiUrl } from './api'
+import { parseMQTTV3Envelope } from './mqtt'
 
 export type RealtimeEvent = {
   id: string
@@ -104,16 +105,18 @@ export function normalizeRealtimeEvent(input: unknown): RealtimeEvent | null {
   const seenAt = stringField(input.payload.seen_at)
   if (!operatorId || !deviceId || !kind || !seenAt) return null
   const runtimePayload = isRecord(input.payload.payload) ? input.payload.payload : {}
-  const runtimeData = isRecord(runtimePayload.data) ? runtimePayload.data : {}
+  const v3Envelope = runtimePayload.version === 3 ? parseMQTTV3Envelope(runtimePayload) : null
+  if (runtimePayload.version === 3 && !v3Envelope) return null
+  const runtimeData = v3Envelope?.data ?? (isRecord(runtimePayload.data) ? runtimePayload.data : {})
   const nestedPayload = isRecord(runtimePayload.payload) ? runtimePayload.payload : {}
   const category = firstString(runtimePayload.category, runtimeData.category, nestedPayload.category)
-  const eventType = firstString(runtimePayload.name, runtimePayload.event_type, runtimePayload.eventType, runtimeData.event_type, runtimeData.eventType, nestedPayload.event_type, nestedPayload.eventType)
+  const eventType = firstString(v3Envelope?.name, runtimePayload.event_type, runtimePayload.eventType, runtimeData.event_type, runtimeData.eventType, nestedPayload.event_type, nestedPayload.eventType)
   const status = firstString(runtimePayload.status, runtimeData.device_status, runtimeData.status, nestedPayload.status)
-  const runtimeError = isRecord(runtimePayload.error) ? runtimePayload.error : {}
+  const runtimeError = v3Envelope?.error ?? (isRecord(runtimePayload.error) ? runtimePayload.error : {})
   const message = firstString(input.payload.message, runtimeError.message, runtimePayload.message, runtimeData.message, nestedPayload.message)
   const parsedAt = Date.parse(seenAt)
   return {
-    id: `device.runtime:${deviceId}:${stringField(runtimePayload.id) ?? `${kind}:${seenAt}`}`,
+    id: `device.runtime:${deviceId}:${v3Envelope?.id ?? `${kind}:${seenAt}`}`,
     type,
     operatorId,
     deviceId,

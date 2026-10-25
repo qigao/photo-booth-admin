@@ -1,110 +1,24 @@
 package api
 
 import (
-	"bytes"
-	"encoding/json"
+	"context"
 	"fmt"
-	"io"
 	"net/http"
-	"path"
-	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
-	"github.com/besscroft/picimpact/backend/internal/services/image"
-	"github.com/besscroft/picimpact/backend/internal/services/resourcescope"
 	"github.com/besscroft/picimpact/backend/internal/services/storage"
-	"github.com/besscroft/picimpact/backend/internal/services/storagekeys"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 type ImageHandler struct {
-	storage   storage.Storage
-	processor *image.Processor
+	storage storage.Storage
 }
 
-type imageUploadSessionInput struct {
-	StationID   string `json:"station_id"`
-	Filename    string `json:"filename" binding:"required"`
-	ContentType string `json:"content_type"`
-}
-
-type imageUploadCompleteInput struct {
-	Title       *string `json:"title"`
-	Description *string `json:"description"`
-}
-
-type imageUploadedObjectInput struct {
-	StorageKey  string  `json:"storage_key" binding:"required"`
-	StationID   string  `json:"station_id"`
-	Title       *string `json:"title"`
-	Description *string `json:"description"`
-}
-
-const mediaRoutePrefix = "/api/media"
-
-func NewImageHandler(storage storage.Storage, processor *image.Processor) *ImageHandler {
-	return &ImageHandler{
-		storage:   storage,
-		processor: processor,
-	}
-}
-
-func mediaURLForKey(key string) string {
-	return mediaRoutePrefix + "/" + strings.TrimLeft(key, "/")
-}
-
-func normalizeUploadFilename(filename string) string {
-	base := strings.TrimSpace(filepath.Base(filename))
-	if base == "" || base == "." || base == string(filepath.Separator) {
-		return "image.jpg"
-	}
-	return strings.ReplaceAll(base, "\\", "_")
-}
-
-func originalStorageKey(tenantID, userID, imageID, filename string) (string, error) {
-	scope, err := resourcescope.LoadForTenant(database.DB, tenantID)
-	if err != nil {
-		return "", err
-	}
-	return storagekeys.OriginalPhoto(scope.RegionID, scope.GroupID, userID, imageID, normalizeUploadFilename(filename), time.Now())
-}
-
-func stationStorageKey(tenantID, stationID, imageID, filename string) (string, error) {
-	scope, err := resourcescope.LoadForTenant(database.DB, tenantID)
-	if err != nil {
-		return "", err
-	}
-	return storagekeys.StationOriginalPhoto(scope.RegionID, scope.GroupID, stationID, imageID, normalizeUploadFilename(filename), time.Now())
-}
-
-func normalizeExistingStorageObject(value string) (bucket string, key string, err error) {
-	trimmed := strings.TrimSpace(value)
-	if strings.HasPrefix(trimmed, "s3://") {
-		withoutScheme := strings.TrimPrefix(trimmed, "s3://")
-		slash := strings.Index(withoutScheme, "/")
-		if slash <= 0 || slash == len(withoutScheme)-1 {
-			return "", "", fmt.Errorf("storage_key must include bucket and key")
-		}
-		bucket = strings.TrimSpace(withoutScheme[:slash])
-		key = withoutScheme[slash+1:]
-	} else {
-		bucket = storageAssetBucket()
-		key = trimmed
-	}
-
-	key = strings.TrimLeft(strings.ReplaceAll(key, "\\", "/"), "/")
-	cleaned := path.Clean(key)
-	if cleaned == "." || cleaned == "/" || strings.HasPrefix(cleaned, "../") || strings.Contains(cleaned, "/../") || strings.Contains(cleaned, "..") {
-		return "", "", fmt.Errorf("invalid storage key")
-	}
-	if bucket == "" {
-		bucket = storageAssetBucket()
-	}
-	return bucket, cleaned, nil
+func NewImageHandler(storage storage.Storage) *ImageHandler {
+	return &ImageHandler{storage: storage}
 }
 
 func hasTenantWideMediaAccess(role string) bool {
@@ -182,354 +96,6 @@ func requireTenantGalleryWriteAccess(c *gin.Context) bool {
 	}
 	c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
 	return false
-}
-
-func canManageUploadSessions(role string) bool {
-	switch role {
-	case "admin", "super_admin", "network_node":
-		return true
-	default:
-		return false
-	}
-}
-
-func requireUploadSessionManager(c *gin.Context) bool {
-	if canManageUploadSessions(c.GetString("user_role")) {
-		return true
-	}
-	c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
-	return false
-}
-
-func (h *ImageHandler) resolveUploadSessionOwner(c *gin.Context, input imageUploadSessionInput, imageID string) (models.StorageAsset, error) {
-	tenantID := GetTenantID(c)
-	actorID := c.GetString("user_id")
-	contentType := strings.TrimSpace(input.ContentType)
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-
-	asset := models.StorageAsset{
-		TenantID:        tenantID,
-		AssetType:       models.StorageAssetTypePhoto,
-		ContentType:     contentType,
-		Status:          models.StorageAssetStatusPending,
-		Visibility:      models.StorageAssetVisibilityPrivate,
-		CreatedByUserID: actorID,
-	}
-
-	if stationID := strings.TrimSpace(input.StationID); stationID != "" {
-		var station models.Station
-		if err := database.DB.Where("id = ? AND tenant_id = ?", stationID, tenantID).First(&station).Error; err != nil {
-			return models.StorageAsset{}, err
-		}
-		key, err := stationStorageKey(tenantID, station.ID, imageID, input.Filename)
-		if err != nil {
-			return models.StorageAsset{}, err
-		}
-		asset.OwnerType = models.StorageAssetOwnerStation
-		asset.OwnerID = station.ID
-		asset.StorageKey = key
-		return asset, nil
-	}
-
-	key, err := originalStorageKey(tenantID, actorID, imageID, input.Filename)
-	if err != nil {
-		return models.StorageAsset{}, err
-	}
-	asset.OwnerType = models.StorageAssetOwnerUser
-	asset.OwnerID = actorID
-	asset.StorageKey = key
-	return asset, nil
-}
-
-func (h *ImageHandler) StartUploadSession(c *gin.Context) {
-	if !requireUploadSessionManager(c) {
-		return
-	}
-
-	var input imageUploadSessionInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	imageID := models.NewID()
-	asset, err := h.resolveUploadSessionOwner(c, input, imageID)
-	if err != nil {
-		if err == gorm.ErrRecordNotFound {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Station not found"})
-			return
-		}
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	uploadURL, err := h.storage.GeneratePresignedPutURL(c.Request.Context(), asset.StorageKey, asset.ContentType)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create upload session"})
-		return
-	}
-
-	if err := database.DB.Create(&asset).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to persist upload session"})
-		return
-	}
-
-	c.JSON(http.StatusCreated, gin.H{
-		"asset_id":     asset.ID,
-		"image_id":     imageID,
-		"storage_key":  asset.StorageKey,
-		"upload_url":   uploadURL,
-		"content_type": asset.ContentType,
-	})
-}
-
-func (h *ImageHandler) CompleteUploadSession(c *gin.Context) {
-	if !requireUploadSessionManager(c) {
-		return
-	}
-
-	var asset models.StorageAsset
-	if err := database.DB.Where("id = ? AND tenant_id = ? AND asset_type = ?", c.Param("id"), GetTenantID(c), models.StorageAssetTypePhoto).First(&asset).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Upload session not found"})
-		return
-	}
-
-	if asset.Status == models.StorageAssetStatusReady && strings.TrimSpace(asset.SourceResourceID) != "" {
-		var existing models.Image
-		if err := database.DB.First(&existing, "id = ?", asset.SourceResourceID).Error; err == nil {
-			h.hydrateImageAccessURLs(c, &existing)
-			c.JSON(http.StatusOK, gin.H{"image": existing, "asset_id": asset.ID})
-			return
-		}
-	}
-
-	var input imageUploadCompleteInput
-	if c.Request.ContentLength > 0 {
-		if err := c.ShouldBindJSON(&input); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-	}
-
-	reader, err := h.storage.Get(c.Request.Context(), asset.StorageKey)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Uploaded object not found"})
-		return
-	}
-	defer reader.Close()
-
-	raw, err := io.ReadAll(reader)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read uploaded object"})
-		return
-	}
-
-	processed, meta, err := h.processor.Process(bytes.NewReader(raw))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Uploaded object is not a supported image"})
-		return
-	}
-
-	exifData, _ := json.Marshal(meta.EXIF)
-	title := input.Title
-	if title == nil {
-		defaultTitle := filepath.Base(asset.StorageKey)
-		title = &defaultTitle
-	}
-	imageModel := models.Image{
-		ID:          models.NewID(),
-		Title:       title,
-		Description: input.Description,
-		URL:         mediaURLForKey(asset.StorageKey),
-		StorageKey:  asset.StorageKey,
-		Placeholder: meta.Placeholder,
-		Width:       meta.Width,
-		Height:      meta.Height,
-		Format:      meta.Format,
-		Size:        int64(len(processed)),
-		EXIF:        exifData,
-		Latitude:    meta.Latitude,
-		Longitude:   meta.Longitude,
-		UserID:      asset.CreatedByUserID,
-		TenantID:    asset.TenantID,
-	}
-
-	if err := database.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&imageModel).Error; err != nil {
-			return err
-		}
-		return tx.Model(&asset).Updates(map[string]interface{}{
-			"status":               models.StorageAssetStatusReady,
-			"size_bytes":           len(processed),
-			"content_type":         http.DetectContentType(processed),
-			"source_resource_type": "image",
-			"source_resource_id":   imageModel.ID,
-		}).Error
-	}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to finalize upload"})
-		return
-	}
-
-	h.hydrateImageAccessURLs(c, &imageModel)
-	defaultRealtimeHub.broadcastToTenant(imageModel.TenantID, gin.H{
-		"type":       "photo_uploaded",
-		"image_id":   imageModel.ID,
-		"asset_id":   asset.ID,
-		"station_id": asset.OwnerID,
-		"timestamp":  time.Now().Unix(),
-	})
-
-	c.JSON(http.StatusCreated, gin.H{"image": imageModel, "asset_id": asset.ID})
-}
-
-func (h *ImageHandler) RegisterUploadedObject(c *gin.Context) {
-	if !requireUploadSessionManager(c) {
-		return
-	}
-
-	var input imageUploadedObjectInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	bucket, storageKey, err := normalizeExistingStorageObject(input.StorageKey)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	tenantID := GetTenantID(c)
-	scope, err := resourcescope.LoadForTenant(database.DB, tenantID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid region/group scope"})
-		return
-	}
-	groupPrefix, err := storagekeys.GroupPrefix(scope.RegionID, scope.GroupID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid region/group scope"})
-		return
-	}
-	if !strings.HasPrefix(storageKey, groupPrefix) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "Storage object is outside current tenant"})
-		return
-	}
-
-	var existing models.Image
-	if err := database.DB.Where("tenant_id = ? AND storage_key = ?", tenantID, storageKey).First(&existing).Error; err == nil {
-		h.hydrateImageAccessURLs(c, &existing)
-		c.JSON(http.StatusOK, gin.H{"image": existing})
-		return
-	} else if err != gorm.ErrRecordNotFound {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check existing image"})
-		return
-	}
-
-	ownerType := models.StorageAssetOwnerUser
-	ownerID := c.GetString("user_id")
-	stationID := strings.TrimSpace(input.StationID)
-	if parsed, ok := storagekeys.ParseDevicePath(storageKey); ok && len(parsed.Rest) > 0 && parsed.Rest[0] == "photos" {
-		var station models.Station
-		if err := database.DB.Select("id").Where("tenant_id = ? AND id = ?", tenantID, parsed.DeviceName).First(&station).Error; err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Station not found for storage device path"})
-			return
-		}
-		stationID = station.ID
-	}
-	if stationID != "" {
-		var station models.Station
-		if err := database.DB.Where("id = ? AND tenant_id = ?", stationID, tenantID).First(&station).Error; err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Station not found"})
-			return
-		}
-		ownerType = models.StorageAssetOwnerStation
-		ownerID = station.ID
-	}
-
-	reader, err := h.storage.Get(c.Request.Context(), storageKey)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Uploaded object not found"})
-		return
-	}
-	defer reader.Close()
-
-	raw, err := io.ReadAll(reader)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read uploaded object"})
-		return
-	}
-	if len(raw) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Uploaded object is empty"})
-		return
-	}
-
-	processed, meta, err := h.processor.Process(bytes.NewReader(raw))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Uploaded object is not a supported image"})
-		return
-	}
-
-	exifData, _ := json.Marshal(meta.EXIF)
-	title := input.Title
-	if title == nil {
-		defaultTitle := filepath.Base(storageKey)
-		title = &defaultTitle
-	}
-	imageModel := models.Image{
-		ID:          models.NewID(),
-		Title:       title,
-		Description: input.Description,
-		URL:         mediaURLForKey(storageKey),
-		StorageKey:  storageKey,
-		Placeholder: meta.Placeholder,
-		Width:       meta.Width,
-		Height:      meta.Height,
-		Format:      meta.Format,
-		Size:        int64(len(processed)),
-		EXIF:        exifData,
-		Latitude:    meta.Latitude,
-		Longitude:   meta.Longitude,
-		UserID:      c.GetString("user_id"),
-		TenantID:    tenantID,
-	}
-
-	asset := models.StorageAsset{
-		TenantID:           tenantID,
-		OwnerType:          ownerType,
-		OwnerID:            ownerID,
-		AssetType:          models.StorageAssetTypePhoto,
-		Bucket:             bucket,
-		StorageKey:         storageKey,
-		ContentType:        http.DetectContentType(processed),
-		SizeBytes:          int64(len(processed)),
-		Status:             models.StorageAssetStatusReady,
-		Visibility:         models.StorageAssetVisibilityPrivate,
-		SourceResourceType: "image",
-		SourceResourceID:   imageModel.ID,
-		CreatedByUserID:    c.GetString("user_id"),
-	}
-
-	if err := database.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&imageModel).Error; err != nil {
-			return err
-		}
-		return upsertStorageAsset(tx, asset)
-	}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to register uploaded object"})
-		return
-	}
-
-	h.hydrateImageAccessURLs(c, &imageModel)
-	defaultRealtimeHub.broadcastToTenant(imageModel.TenantID, gin.H{
-		"type":       "photo_uploaded",
-		"image_id":   imageModel.ID,
-		"station_id": stationID,
-		"timestamp":  time.Now().Unix(),
-	})
-
-	c.JSON(http.StatusCreated, gin.H{"image": imageModel})
 }
 
 func sharedTenantAlbumImageIDsQuery(c *gin.Context) *gorm.DB {
@@ -657,20 +223,6 @@ func albumImagePreloadScope(c *gin.Context) func(*gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB { return db }
 }
 
-func (h *ImageHandler) authorizeMediaByStorageKey(c *gin.Context, key string) (*models.Image, error) {
-	if !canReadTenantGallery(c.GetString("user_role")) {
-		return nil, gorm.ErrRecordNotFound
-	}
-	var img models.Image
-	err := buildReadableImageAccessQuery(c).
-		Where("storage_key = ?", key).
-		First(&img).Error
-	if err != nil {
-		return nil, err
-	}
-	return &img, nil
-}
-
 func (h *ImageHandler) hydrateImageAccessURLs(c *gin.Context, images ...*models.Image) {
 	for _, img := range images {
 		if img == nil {
@@ -680,7 +232,7 @@ func (h *ImageHandler) hydrateImageAccessURLs(c *gin.Context, images ...*models.
 			if signedURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), img.StorageKey); err == nil && strings.TrimSpace(signedURL) != "" {
 				img.URL = signedURL
 			} else {
-				img.URL = mediaURLForKey(img.StorageKey)
+				img.URL = ""
 			}
 			img.ThumbnailURL = img.URL
 		}
@@ -703,6 +255,14 @@ func (h *ImageHandler) hydrateImageAccessURLs(c *gin.Context, images ...*models.
 }
 
 func (h *ImageHandler) GetImageViewURL(c *gin.Context) {
+	h.imageAccessURL(c, false)
+}
+
+func (h *ImageHandler) GetImageDownloadURL(c *gin.Context) {
+	h.imageAccessURL(c, true)
+}
+
+func (h *ImageHandler) imageAccessURL(c *gin.Context, download bool) {
 	if !requireTenantGalleryReadAccess(c) {
 		return
 	}
@@ -717,188 +277,51 @@ func (h *ImageHandler) GetImageViewURL(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Image not found"})
 		return
 	}
-	if strings.TrimSpace(img.StorageKey) == "" {
+	storageKey := strings.TrimSpace(img.StorageKey)
+	variant := strings.TrimSpace(c.Query("variant"))
+	if variant != "" && variant != "original" && variant != "thumbnail" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid image variant"})
+		return
+	}
+	if variant == "thumbnail" {
+		if download {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Thumbnail downloads are unsupported"})
+			return
+		}
+		if strings.TrimSpace(img.ThumbnailStorageKey) != "" {
+			storageKey = img.ThumbnailStorageKey
+		}
+	}
+	if storageKey == "" {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Image storage object not found"})
 		return
 	}
 
-	viewURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), img.StorageKey)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create image view URL"})
+	var accessURL string
+	var err error
+	if download {
+		signer, ok := h.storage.(interface {
+			GeneratePresignedAttachmentGetURL(context.Context, string) (string, error)
+		})
+		if !ok {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Image download signing is unavailable"})
+			return
+		}
+		accessURL, err = signer.GeneratePresignedAttachmentGetURL(c.Request.Context(), storageKey)
+	} else {
+		accessURL, err = h.storage.GeneratePresignedGetURL(c.Request.Context(), storageKey)
+	}
+	if err != nil || strings.TrimSpace(accessURL) == "" {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create image access URL"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"url":         viewURL,
-		"storage_key": img.StorageKey,
+		"url":         accessURL,
+		"storage_key": storageKey,
 		"expires_in":  storage.ExpiresInSeconds(storage.PresignedGetTTL()),
 	})
 }
 
-func (h *ImageHandler) persistOriginalImage(c *gin.Context, imageID, userID, tenantID, filename string, originalData []byte, meta *image.Metadata) (models.Image, error) {
-	storageKey, err := originalStorageKey(tenantID, userID, imageID, filename)
-	if err != nil {
-		return models.Image{}, err
-	}
-	contentType := http.DetectContentType(originalData)
-	imageURL, err := h.storage.Upload(c.Request.Context(), storageKey, bytes.NewReader(originalData), int64(len(originalData)), contentType)
-	if err != nil {
-		return models.Image{}, err
-	}
-	if imageURL == "" {
-		imageURL, _ = h.storage.GetURL(c.Request.Context(), storageKey)
-	}
-
-	exifData, _ := json.Marshal(meta.EXIF)
-	title := normalizeUploadFilename(filename)
-	imgModel := models.Image{
-		ID:          imageID,
-		UserID:      userID,
-		TenantID:    tenantID,
-		Title:       &title,
-		URL:         imageURL,
-		StorageKey:  storageKey,
-		Width:       meta.Width,
-		Height:      meta.Height,
-		Format:      meta.Format,
-		Size:        int64(len(originalData)),
-		EXIF:        exifData,
-		Placeholder: meta.Placeholder,
-		Latitude:    meta.Latitude,
-		Longitude:   meta.Longitude,
-	}
-	h.hydrateImageAccessURLs(c, &imgModel)
-	return imgModel, nil
-}
-
-// ServeMedia returns locally stored media only after image-level authorization.
-func (h *ImageHandler) ServeMedia(c *gin.Context) {
-	key := strings.TrimPrefix(c.Param("key"), "/")
-	if key == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Media key is required"})
-		return
-	}
-
-	if _, err := h.authorizeMediaByStorageKey(c, key); err != nil {
-		if err == gorm.ErrRecordNotFound {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Media not found"})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to authorize media access"})
-		return
-	}
-
-	reader, err := h.storage.Get(c.Request.Context(), key)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Media not found"})
-		return
-	}
-	defer reader.Close()
-
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read media"})
-		return
-	}
-
-	c.Header("Cache-Control", "private, no-store")
-	c.Data(http.StatusOK, http.DetectContentType(data), data)
-}
-
-// UploadImage handles image upload
-func (h *ImageHandler) UploadImage(c *gin.Context) {
-	if !requireTenantGalleryWriteAccess(c) {
-		return
-	}
-	userID, _ := c.Get("user_id")
-	userIDStr := userID.(string)
-
-	file, err := c.FormFile("image")
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "No image uploaded"})
-		return
-	}
-
-	src, err := file.Open()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to open image"})
-		return
-	}
-	defer src.Close()
-
-	// Process image
-	originalData, meta, err := h.processor.Process(src)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to process image: %v", err)})
-		return
-	}
-
-	tenantID := GetTenantID(c)
-	imageID := models.NewID()
-	imgModel, err := h.persistOriginalImage(c, imageID, userIDStr, tenantID, file.Filename, originalData, meta)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save uploaded image"})
-		return
-	}
-
-	// Use a transaction for DB operations
-	err = TenantDB(c).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&imgModel).Error; err != nil {
-			return err
-		}
-		if err := upsertStorageAsset(tx, models.StorageAsset{
-			TenantID:           tenantID,
-			OwnerType:          models.StorageAssetOwnerUser,
-			OwnerID:            userIDStr,
-			AssetType:          models.StorageAssetTypePhoto,
-			Bucket:             storageAssetBucket(),
-			StorageKey:         imgModel.StorageKey,
-			ContentType:        http.DetectContentType(originalData),
-			SizeBytes:          int64(len(originalData)),
-			Status:             models.StorageAssetStatusReady,
-			Visibility:         models.StorageAssetVisibilityPrivate,
-			SourceResourceType: "image",
-			SourceResourceID:   imgModel.ID,
-			CreatedByUserID:    userIDStr,
-		}); err != nil {
-			return err
-		}
-
-		// 8. Associate Smart Tags
-		if len(meta.Tags) > 0 {
-			h.ensureSmartTags(tx, &imgModel, meta.Tags, userIDStr)
-		}
-		return nil
-	})
-
-	if err != nil {
-		_ = h.storage.Delete(c.Request.Context(), imgModel.StorageKey)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save image metadata and tags"})
-		return
-	}
-
-	c.JSON(http.StatusCreated, gin.H{"image": imgModel})
-}
-
-func (h *ImageHandler) ensureSmartTags(db *gorm.DB, img *models.Image, tagNames []string, userID string) {
-	for _, name := range tagNames {
-		var tag models.Tag
-		// Find or create tag within the same tenant context as the image
-		err := db.Where("name = ? AND user_id = ? AND tenant_id = ?", name, userID, img.TenantID).First(&tag).Error
-		if err != nil {
-			tag = models.Tag{
-				ID:       models.NewID(),
-				Name:     name,
-				UserID:   userID,
-				TenantID: img.TenantID,
-			}
-			db.Create(&tag)
-		}
-		// Link tag to image
-		db.Model(img).Association("Tags").Append(&tag)
-	}
-}
-
-// ListImages returns a list of images
 func (h *ImageHandler) ListImages(c *gin.Context) {
 	if !requireTenantGalleryReadAccess(c) {
 		return
@@ -1564,92 +987,6 @@ func (h *ImageHandler) BatchAddToAlbum(c *gin.Context) {
 }
 
 // ProcessImage applies transformations to an image
-func (h *ImageHandler) ProcessImage(c *gin.Context) {
-	if !requireTenantGalleryWriteAccess(c) {
-		return
-	}
-	imageID := c.Param("id")
-	userID, _ := c.Get("user_id")
-	userRole, _ := c.Get("user_role")
-	tenantID := GetTenantID(c)
-
-	var input map[string]interface{}
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	// 1. Get image metadata
-	var img models.Image
-	query := TenantDB(c).Where("id = ?", imageID)
-	if userRole != "admin" && userRole != "super_admin" {
-		query = query.Where("user_id = ?", userID)
-	} else {
-		query = query.Where("tenant_id = ?", tenantID)
-	}
-	if err := query.First(&img).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Image not found"})
-		return
-	}
-
-	// 2. Get original data from storage
-	reader, err := h.storage.Get(c.Request.Context(), img.StorageKey)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve image from storage"})
-		return
-	}
-	defer reader.Close()
-
-	storedData, err := io.ReadAll(reader)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read image data"})
-		return
-	}
-
-	// 3. Transform
-	newData, err := h.processor.Transform(storedData, input)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Processing failed: %v", err)})
-		return
-	}
-
-	// 4. Persist the transformed original back to the same object key.
-	if _, err := h.storage.Upload(c.Request.Context(), img.StorageKey, bytes.NewReader(newData), int64(len(newData)), http.DetectContentType(newData)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save processed image"})
-		return
-	}
-
-	// 5. Refresh metadata
-	_, meta, err := h.processor.Process(bytes.NewReader(newData))
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Failed to refresh image metadata: %v", err)})
-		return
-	}
-
-	// Update database metadata
-	updates := map[string]interface{}{
-		"width":       meta.Width,
-		"height":      meta.Height,
-		"size":        int64(len(newData)),
-		"placeholder": meta.Placeholder,
-		"latitude":    meta.Latitude,
-		"longitude":   meta.Longitude,
-	}
-	if img.StorageKey != "" {
-		updates["url"] = mediaURLForKey(img.StorageKey)
-	}
-	database.DB.Model(&img).Updates(updates)
-
-	// Update Smart Tags (if aspects like resolution changed)
-	if len(meta.Tags) > 0 {
-		userIDStr := fmt.Sprintf("%v", userID)
-		h.ensureSmartTags(TenantDB(c), &img, meta.Tags, userIDStr)
-	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Image processed successfully", "width": meta.Width, "height": meta.Height})
-}
-
-// GetSmartAlbums returns auto-generated albums based on location and time
 func (h *ImageHandler) GetSmartAlbums(c *gin.Context) {
 	if !requireTenantGalleryReadAccess(c) {
 		return

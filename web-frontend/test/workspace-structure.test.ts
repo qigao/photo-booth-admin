@@ -20,11 +20,10 @@ test('photo delivery does not expose retention policy controlled by object stora
   const markup = renderToStaticMarkup(createElement(PhotoDeliveryPage, {
     client: client as never,
     canRead: true,
-    canManage: true,
     isPlatformAdmin: false,
   }))
 
-  assert.doesNotMatch(markup, /保留策略|保留期限|挂起保护|清理照片/)
+  assert.doesNotMatch(markup, /访问码|领取码|保留策略|保留期限|挂起保护|清理照片/)
   assert.doesNotMatch(markup, /photo-delivery\/policy|\/hold|\/cleanup/)
 })
 
@@ -44,24 +43,21 @@ test('settlement bills and difference cases are separated into workspace tabs', 
   assert.ok(source.indexOf('settlement-filters') < source.indexOf('<WorkspaceTabs'), 'shared settlement filters must remain visible above the tabs')
 })
 
-test('configuration separates drafts, deployments, versions and payments with workspace tabs', () => {
+test('configuration shows only pricing plans', () => {
   const markup = renderToStaticMarkup(createElement(ConfigurationPage, {
     client: client as never,
     canManage: true,
     isPlatformAdmin: true,
   }))
 
-  assert.match(markup, /role="tablist" aria-label="配置工作区"/)
-  for (const label of ['配置草稿', '设备下发', '版本记录', '支付与定价']) assert.match(markup, new RegExp(`>${label}<`))
+  assert.match(markup, />设备定价</)
+  for (const label of ['配置草稿', '设备下发', '版本记录', '支付与定价']) assert.doesNotMatch(markup, new RegExp(`>${label}<`))
 })
 
 test('complex detail dialogs paginate each independent collection', () => {
-  const configuration = readFileSync(new URL('../src/ConfigurationPage.tsx', import.meta.url), 'utf8')
   const operations = readFileSync(new URL('../src/OperationsPage.tsx', import.meta.url), 'utf8')
   const settlements = readFileSync(new URL('../src/SettlementsPage.tsx', import.meta.url), 'utf8')
 
-  assert.match(configuration, /label="受影响设备分页"/)
-  assert.match(configuration, /devices_page_size/)
   assert.match(operations, /label="工单处理历史分页"/)
   assert.match(operations, /label="工单附件分页"/)
   assert.match(operations, /history_page_size/)
@@ -88,7 +84,7 @@ test('operator settings keeps its summary on the page and edits in a task dialog
     isPlatformAdmin: false,
   }))
 
-  assert.match(markup, />编辑设置</)
+  assert.match(markup, />编辑</)
   assert.doesNotMatch(markup, /<form class="settings-form"/)
 })
 

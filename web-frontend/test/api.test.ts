@@ -84,13 +84,14 @@ test('ApiClient downloads binary responses with bearer credentials', async () =>
 test('ApiClient exposes backend error status and message', async () => {
   const client = new ApiClient({
     baseUrl: 'https://api.example.test',
-    fetcher: async () => new Response(JSON.stringify({ error: 'session expired' }), { status: 401 }),
+    fetcher: async () => new Response(JSON.stringify({ error: 'session expired', details: 'diagnostic detail' }), { status: 401 }),
   })
 
   await assert.rejects(() => client.get('/api/v1/auth/me'), (error: unknown) => {
     assert.ok(error instanceof ApiError)
     assert.equal(error.status, 401)
     assert.equal(error.message, 'session expired')
+    assert.equal(error.details, 'diagnostic detail')
     return true
   })
 })

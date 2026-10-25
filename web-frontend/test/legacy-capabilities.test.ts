@@ -34,8 +34,8 @@ test('legacy capabilities retain the source route and API ownership', () => {
   const devices = legacyCapabilities.find(capability => capability.key === 'devices')
   assert.deepEqual(devices, {
     key: 'devices',
-    label: '设备',
-    group: '设备与运行',
+    label: '设备管理',
+    group: '设备运行',
     sourceRoute: '/devices',
     apiOwner: 'go-backend',
   })
@@ -44,7 +44,7 @@ test('legacy capabilities retain the source route and API ownership', () => {
 test('legacy navigation keeps the product order and canonical paths', () => {
   assert.deepEqual(
     legacyNavigation.map(item => item.path),
-    ['/', '/analytics', '/settlements', '/bookings', '/configuration', '/service', '/supplies', '/operations', '/devices', '/locations', '/photo-delivery', '/photos', '/members', '/platform', '/audit', '/field-bindings'],
+    ['/', '/analytics', '/settlements', '/bookings', '/configuration', '/payment-settings', '/storage-settings', '/acl-settings', '/service', '/supplies', '/operations', '/devices', '/device-models', '/locations', '/photos', '/members', '/platform', '/audit', '/field-bindings', '/permissions', '/alert-rules', '/mqtt/activity', '/events'],
   )
 })
 
@@ -54,6 +54,8 @@ test('legacy navigation applies the Go role visibility boundary', () => {
   assert.deepEqual(legacyNavigationForRole('user').map(item => item.path), ['/bookings', '/photos'])
   assert.equal(legacyNavigationForRole('admin').some(item => item.path === '/platform'), false)
   assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/platform'), true)
+  assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/mqtt/activity'), false)
+  assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/events'), false)
   assert.deepEqual(legacyNavigationForRole('').map(item => item.path), [])
 })
 
@@ -67,6 +69,14 @@ test('role home paths lead every account to useful work', () => {
 
 test('direct routes use the same role boundary as navigation', () => {
   assert.equal(pathAllowedForRole('/configuration', 'accountant'), false)
+  for (const role of ['admin', 'super_admin']) {
+    assert.equal(pathAllowedForRole('/payment-settings', role), true)
+    assert.equal(legacyNavigationForRole(role).find(item => item.path === '/payment-settings')?.label, '支付设定')
+  }
+  for (const role of ['accountant', 'user', 'printer_store', '']) {
+    assert.equal(pathAllowedForRole('/payment-settings', role), false)
+    assert.equal(legacyNavigationForRole(role).some(item => item.path === '/payment-settings'), false)
+  }
   assert.equal(pathAllowedForRole('/settlements', 'accountant'), true)
   assert.equal(pathAllowedForRole('/bookings/order-1', 'user'), true)
   assert.equal(pathAllowedForRole('/', 'user'), false)

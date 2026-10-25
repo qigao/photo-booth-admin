@@ -327,19 +327,21 @@ func subscriptionTopics(subscriptions []mqttSubscription) []string {
 func TestMQTTServiceConnectionStateFollowsCurrentClientCallbacks(t *testing.T) {
 	service := &MQTTService{}
 	opts := newMQTTClientOptions(service, "tcp://mqtt.example:1883")
-	current := mqtt.NewClient(mqtt.NewClientOptions().AddBroker("tcp://current.example:1883"))
-	stale := mqtt.NewClient(mqtt.NewClientOptions().AddBroker("tcp://stale.example:1883"))
+	current := &controlledMQTTClient{}
+	stale := &controlledMQTTClient{}
 	service.client = current
 
-	opts.OnConnect(stale)
+	service.setConnected(stale, true)
 	require.False(t, service.IsConnected())
 
-	opts.OnConnect(current)
+	service.setConnected(current, true)
 	require.True(t, service.IsConnected())
 
 	opts.OnConnectionLost(stale, errors.New("stale connection lost"))
 	require.True(t, service.IsConnected())
 
+	// Closing suppresses recovery in this callback-identity unit test.
+	service.closed.Store(true)
 	opts.OnConnectionLost(current, errors.New("current connection lost"))
 	require.False(t, service.IsConnected())
 }
@@ -347,9 +349,7 @@ func TestMQTTServiceConnectionStateFollowsCurrentClientCallbacks(t *testing.T) {
 func TestInitMQTTExposesServiceBeforeBrokerConnects(t *testing.T) {
 	previous := GlobalMQTT
 	t.Cleanup(func() {
-		if GlobalMQTT != nil && GlobalMQTT.client != nil {
-			GlobalMQTT.client.Disconnect(10)
-		}
+		GlobalMQTT.Close()
 		GlobalMQTT = previous
 	})
 	t.Setenv("MQTT_BROKER", "tcp://256.256.256.256:1883")
@@ -361,7 +361,7 @@ func TestInitMQTTExposesServiceBeforeBrokerConnects(t *testing.T) {
 
 	require.Less(t, time.Since(started), time.Second)
 	require.NotNil(t, GlobalMQTT)
-	require.NotNil(t, GlobalMQTT.client)
+	require.NotNil(t, GlobalMQTT.currentClient())
 }
 
 func TestIsTransientSubscribeErrorMatchesPahoInitialConnectionRace(t *testing.T) {

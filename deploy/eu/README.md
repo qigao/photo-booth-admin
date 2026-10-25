@@ -2,15 +2,18 @@
 
 This directory is the single Git-managed Compose deployment for the EU host.
 It owns PostgreSQL, Flowie, the Go backend, web frontend, protected miniapp
-artifacts, and one HTTPS edge on ports 80/443:
+artifacts, and one TLS edge on ports 80/443/8883:
 
 | Public origin | Container target |
 | --- | --- |
 | `https://admin.dev.my-photo.xyz` | static `web-frontend` SPA, same-origin `/gateway/v1` API + WebSocket proxy, and protected `/mini-artifacts/` downloads |
 | `https://api.dev.my-photo.xyz` | Go `web-backend` API and `/api/v1/ws` |
+| `mqtts://mqtt.dev.my-photo.xyz:8883` | Native MQTT TLS, proxied to Flowie's loopback TCP listener |
 
 PostgreSQL, Flowie, the backend, frontend and mini artifacts bind only host
-loopback ports. The edge is the only public listener. The mini container builds
+loopback ports. The edge is the only public listener. Nginx stream terminates
+device MQTT TLS on 8883 and forwards to `127.0.0.1:${FLOWIE_MQTT_PORT}`; the
+Go backend continues to use Flowie's private listener. The mini container builds
 both native targets and serves them at `127.0.0.1:4174`; the edge makes those
 files remotely retrievable only through an authenticated administrator session.
 It does not run or publish either native platform application.
@@ -32,8 +35,15 @@ addressable public API for miniapp and non-browser integrations.
    Flowie/MQTT identities from the intended environment. Set
    `PICIMPACT_DOMAIN` to the business domain provisioned in Flowie. Do not
    invent or reuse credentials from another application.
-4. Confirm both DNS names already resolve to this host and that ports 80 and
-   443 are unused.
+   Configure `STORAGE_DRIVER=s3` and the `S3_*` values for the RustFS data
+   account. The super-admin RustFS settings flow checks `S3_BUCKET` and creates
+   it if absent when account sync is enabled and saved; this can happen after
+   the backend starts, but `/ready` remains unavailable until the bucket exists.
+   The data account also needs permission to create `ord-*` buckets and
+   read/write/delete their objects for Trident uploads. Do not reuse the
+   RustFS IAM manager credential for the data account.
+4. Confirm all three DNS names already resolve to this host and that ports 80,
+   443 and 8883 are unused. Do not expose Flowie's plain TCP port.
 
 ```sh
 cd /root/dev/incoming/photo-booth-admin
@@ -51,8 +61,8 @@ created; all persistent runtime credentials remain server-side.
 
 ## Obtain the first certificate
 
-Bring up the HTTP-only ACME listener, request one certificate with both DNS
-names as SANs, then replace it with the HTTPS edge. `certbot` writes only to
+Bring up the HTTP-only ACME listener, request one certificate with all three DNS
+names as SANs, then replace it with the TLS edge. `certbot` writes only to
 the named Docker volume; private keys never enter Git.
 
 ```sh
@@ -65,7 +75,7 @@ docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
   --profile renew run --rm --entrypoint certbot certbot certonly --webroot \
   -w /var/www/certbot --email "$(sed -n 's/^ACME_EMAIL=//p' deploy/eu/.env)" \
   --agree-tos --no-eff-email --cert-name admin.dev.my-photo.xyz \
-  -d admin.dev.my-photo.xyz -d api.dev.my-photo.xyz
+  -d admin.dev.my-photo.xyz -d api.dev.my-photo.xyz -d mqtt.dev.my-photo.xyz
 
 docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
   --profile bootstrap down
@@ -119,6 +129,115 @@ projects. Start the unified stack immediately afterward so PostgreSQL and
 Flowie initialize under one Compose owner.
 
 ## Verify and update
+
+### Source-based backend updates
+
+The backend MQTT/payment fixes are now part of the Git source tree. Build the
+regular `web-backend/Dockerfile` from that revision rather than copying a local
+binary into the old hotfix image. Keep each image immutable, for example
+`frame-admin-backend:git-<12-character-commit>` with an
+`org.opencontainers.image.revision` label containing the full commit ID.
+
+For the 2026-10-15 source deployment, release evidence and rollback configuration
+are kept under `/root/retro-backend-release-20261015/`. Use the existing base
+Compose file and that directory's `backend-release.compose.yml` together:
+
+```sh
+cd /root/dev/incoming/photo-booth-admin
+docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
+  -f /root/retro-backend-release-20261015/backend-release.compose.yml \
+  up -d --no-deps backend
+curl --fail http://127.0.0.1:8081/health
+curl --fail http://127.0.0.1:8081/ready
+```
+
+The override selects only the backend image, leaving frontend, miniapps, broker,
+database, credentials and persistent volumes unchanged. The base Compose now
+owns backend log rotation. Roll back with the same command and
+`backend-rollback.compose.yml` in place of `backend-release.compose.yml`; do not
+restore a database backup over new orders. Preserve host-local Nginx and Compose
+changes when advancing the Git checkout. The older hotfix image below is retained
+for rollback and is historical evidence, not proof of a new client acceptance run.
+
+### MQTT recovery and bounded logs, 2026-10-15
+
+The earlier backend image was
+`frame-admin-backend:retro-mqtt-20261015-9d6c24870efe`, deployed using
+`/root/retro-mqtt-recovery-20261015T024223Z/backend-hotfix.compose.yml` together
+with the existing base Compose file and `.env`. This supersedes the payment-only
+override below and includes its payment failure fixes. The release directory
+retains the binary/source hashes (including added source files), deployment
+identity, recovery evidence, and a `backend-rollback.compose.yml` selecting the
+previous payment image. Recreate only `backend` with the same base Compose file
+and the selected override; preserve the database and outbox.
+
+Backend logs use Docker `json-file`, `max-size: 20m`, `max-file: 5` (approximately
+100 MB per container). Application SQL logging retains errors and queries slower
+than one second at Warn, suppresses routine SQL, and does not interpolate bound
+parameter values. All backend Go packages passed `go test ./...`.
+
+Three live tests disconnected only the backend's TCP socket to port 18883.
+The same backend PID recovered both required subscriptions each time; readiness
+reported `disconnected`, then `subscribing`, then HTTP 200 after approximately
+3.4, 3.2, and 3.7 seconds. Neither backend nor broker was restarted during these
+tests. Local tests additionally cover real Paho heartbeat timeout, SUBACK 0x80,
+SUBACK/UNSUBACK deadlines, temporary server failure, permanent authentication
+failure, and cancellation while closing.
+
+The subsequent Retro run (`sess-1a13d748618-b471-1d0b`) generated seven photos
+and sent two hand-sourced gallery navigation operations, but did not submit an
+order. The operator reported unusable gestures and repeated character selection.
+The new release's complete Retro payment acceptance is therefore **not passed**;
+the prior successful payment below is historical evidence, not this release's
+end-to-end result. Further work must reconcile gesture delivery and UI/workflow
+state before repeating that acceptance test.
+
+### Retro payment recovery, 2026-10-15
+
+The backend MQTT session was restored and `demo-operator-east` was given one
+enabled, non-production `dummy` account (`56e76120-1b24-4c0c-85a7-89b06bf3f737`).
+The database backup and configuration audit are retained under
+`/root/retro-payment-recovery-20261015T014735Z/`. Disable that account to stop
+simulated payments; do not restore the old full database over subsequent orders.
+
+The earlier payment-only backend image was
+`frame-admin-backend:retro-payment-20261015-7632892a44d4`. Its release directory
+contains the source patch, binary hash, base image identity, and build manifest.
+Compose uses the existing Git-managed deployment plus
+`/root/retro-payment-recovery-20261015T014735Z/backend-hotfix.compose.yml` to
+override only the backend image. The adjacent `backend-rollback.compose.yml`
+selects the previous image; use it with the same base Compose file and `.env`,
+and recreate only `backend` with `up -d --no-deps --no-build --pull never backend`.
+The next regular release must include this source fix and replace the hotfix
+override; running the base Compose file alone would select its older image tag.
+
+The live Retro run created order `ord-sess-1a13d4b4a5d-6b3c-bc8e`: five generated
+photos, one selected item at CNY 8, `order.ready` applied, dummy payment completed
+and applied, then the UI returned to character selection. The payment provider
+was `dummy` and the transaction ID starts with `SIMULATED_`. Voice synchronization
+was confirmed on the client. A print command was committed and sent through the
+normal backend path; physical printing was not verified.
+
+For an existing EU installation, first extend the current certificate to cover
+`mqtt.dev.my-photo.xyz` while the current HTTP edge serves ACME challenges:
+
+```sh
+docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
+  --profile renew run --rm --entrypoint certbot certbot certonly --webroot \
+  -w /var/www/certbot --email "$(sed -n 's/^ACME_EMAIL=//p' deploy/eu/.env)" \
+  --agree-tos --no-eff-email --non-interactive --expand \
+  --cert-name admin.dev.my-photo.xyz \
+  -d admin.dev.my-photo.xyz -d api.dev.my-photo.xyz -d mqtt.dev.my-photo.xyz
+```
+
+Then validate the Compose model and recreate only `edge`. A successful TLS
+handshake must present a certificate valid for the MQTT hostname, and an
+authenticated device must connect and subscribe using its station-scoped ACL.
+Opening 8883 expands the public attack surface; Flowie's ACL and credential
+checks remain mandatory. Neither Flowie's plain TCP port nor its control API
+is published by this change. The certificate expansion is additive; if the
+new listener fails, revert the edge configuration commit and recreate `edge`
+while leaving the certificate and backend data intact.
 
 ```sh
 curl --fail --location https://admin.dev.my-photo.xyz/edge-health

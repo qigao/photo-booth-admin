@@ -45,7 +45,7 @@ func testOutboxMessage(messageID string) Message {
 		DeviceID:          "station-a",
 		Topic:             "booth/groups/great-wall/devices/station-a/camera/command",
 		Kind:              "payment_update",
-		PayloadJSON:       []byte(`{"schema":"picimpact.station.command.v1","kind":"command","type":"print","message_id":"` + messageID + `","correlation_id":"order-a","payload":{"order_id":"order-a"}}`),
+		PayloadJSON:       []byte(`{"schema":"picimpact.station.command.v1","kind":"command","type":"print","message_id":"` + messageID + `","correlation_id":"order-a","payload":{"order_id":"order-a","image_ids":["image-a"]}}`),
 		CorrelationID:     "order-a",
 		CausationID:       "provider:alipay:txn-a",
 		AggregateID:       "payment-a",
