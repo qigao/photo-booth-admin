@@ -77,6 +77,7 @@ test('Docker Compose resolves the executable EU service model', async (t) => {
   const result = await run('docker', [
     'compose',
     '--env-file', exampleEnv,
+    '--profile', 'edge',
     '-f', composeFile,
     'config',
     '--format', 'json',
