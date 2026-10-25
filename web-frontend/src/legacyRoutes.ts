@@ -10,28 +10,26 @@ export type LegacyNavigationItem = {
 }
 
 const navigationRoles: Readonly<Record<string, readonly string[]>> = {
-  dashboard: ['admin', 'super_admin', 'accountant'],
-  analytics: ['admin', 'super_admin', 'accountant'],
-  settlements: ['admin', 'super_admin', 'accountant'],
-  orders: ['admin', 'super_admin', 'printer_store', 'user'],
-  configuration: ['admin', 'super_admin'],
+  dashboard: ['admin', 'accountant'],
+  analytics: ['admin', 'accountant'],
+  settlements: ['admin', 'accountant'],
+  orders: ['admin', 'printer_store', 'user'],
+  configuration: ['admin'],
   'acl-settings': ['super_admin'],
   'storage-settings': ['super_admin'],
-  'payment-settings': ['admin', 'super_admin'],
-  service: ['admin', 'super_admin'],
-  supplies: ['admin', 'super_admin'],
-  operations: ['admin', 'super_admin'],
-  devices: ['admin', 'super_admin'],
+  'payment-settings': ['admin'],
+  service: ['admin'],
+  supplies: ['admin'],
+  operations: ['admin'],
+  devices: ['admin'],
   'device-models': ['admin', 'super_admin'],
-  locations: ['admin', 'super_admin'],
-  'photo-delivery': ['admin', 'super_admin'],
-  photos: ['admin', 'super_admin', 'user'],
-  members: ['admin', 'super_admin'],
+  locations: ['admin'],
+  members: ['admin'],
   platform: ['super_admin'],
   audit: ['super_admin'],
-  'field-bindings': ['admin', 'super_admin'],
-  permissions: ['admin', 'super_admin'],
-  'alert-rules': ['admin', 'super_admin'],
+  'field-bindings': ['admin'],
+  permissions: ['admin'],
+  'alert-rules': ['admin'],
   'mqtt-activity': ['admin'],
   events: ['admin'],
 }
@@ -59,7 +57,6 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('devices', '/devices'),
   item('device-models', '/device-models'),
   item('locations', '/locations'),
-  item('photos', '/photos'),
   item('members', '/members'),
   item('platform', '/platform'),
   item('audit', '/audit'),
@@ -76,12 +73,13 @@ export function legacyNavigationForRole(role: string | undefined): LegacyNavigat
   return legacyNavigation.filter(item => navigationRoles[item.key]?.includes(normalizedRole) === true)
 }
 
-export function homePathForRole(role: string | undefined): '/' | '/bookings' {
+export function homePathForRole(role: string | undefined): '/' | '/bookings' | '/platform' {
+  if (role === 'super_admin') return '/platform'
   return role === 'user' || role === 'printer_store' ? '/bookings' : '/'
 }
 
 export function showsDeviceOverviewForRole(role: string | undefined): boolean {
-  return role === 'admin' || role === 'super_admin'
+  return role === 'admin'
 }
 
 export function pathAllowedForRole(path: string, role: string | undefined): boolean {
@@ -95,8 +93,7 @@ export function pathAllowedForRole(path: string, role: string | undefined): bool
 function navigationKeyForPath(pathname: string): string {
   if (pathname === '/dealer' || pathname.startsWith('/dealer/')) return 'dashboard'
   if (pathname === '/orders' || pathname.startsWith('/orders/') || pathname === '/bookings' || pathname.startsWith('/bookings/')) return 'orders'
-  if (pathname === '/photo-delivery' || pathname.startsWith('/photo-delivery/')) return 'photo-delivery'
-  if (pathname === '/images' || pathname.startsWith('/images/')) return 'photos'
+  if (pathname === '/photo-delivery' || pathname.startsWith('/photo-delivery/') || pathname === '/photos' || pathname.startsWith('/photos/') || pathname === '/images' || pathname.startsWith('/images/')) return 'photos'
   if (pathname === '/users' || pathname.startsWith('/users/')) return 'members'
   if (pathname === '/settings' || pathname.startsWith('/settings/')) return 'configuration'
   if (pathname === '/events' || pathname.startsWith('/events/')) return 'events'

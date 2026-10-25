@@ -262,6 +262,70 @@ func (h *ImageHandler) GetImageDownloadURL(c *gin.Context) {
 	h.imageAccessURL(c, true)
 }
 
+// GetOrderImageViewURL signs an image only after proving it belongs to an
+// order the current account may read. Printer stores can therefore preview
+// assigned work without gaining access to the tenant-wide gallery.
+func (h *ImageHandler) GetOrderImageViewURL(c *gin.Context) {
+	orderID := strings.TrimSpace(c.Param("id"))
+	imageID := strings.TrimSpace(c.Param("imageId"))
+	if orderID == "" || imageID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "order id and image id are required"})
+		return
+	}
+
+	userID := c.GetString("user_id")
+	userRole := c.GetString("user_role")
+	tenantID := GetTenantID(c)
+	orderQuery := database.DB.Model(&models.PrintOrder{}).Where("id = ?", orderID)
+	switch userRole {
+	case "admin":
+		orderQuery = orderQuery.Where("tenant_id = ?", tenantID)
+	case "printer_store":
+		orderQuery = orderQuery.Where("tenant_id = ? AND store_id = ?", tenantID, userID)
+	case "user":
+		orderQuery = orderQuery.Where("tenant_id = ? AND user_id = ?", tenantID, userID)
+	default:
+		c.JSON(http.StatusForbidden, gin.H{"error": "Access denied"})
+		return
+	}
+
+	var order models.PrintOrder
+	if err := orderQuery.First(&order).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Order image not found"})
+		return
+	}
+	var item models.PrintOrderItem
+	if err := database.DB.Where("print_order_id = ? AND image_id = ?", order.ID, imageID).First(&item).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Order image not found"})
+		return
+	}
+	var img models.Image
+	if err := database.DB.Where("id = ? AND tenant_id = ?", imageID, order.TenantID).First(&img).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Order image not found"})
+		return
+	}
+
+	storageKey := strings.TrimSpace(img.StorageKey)
+	originalReady := storageKey != ""
+	if storageKey == "" {
+		storageKey = strings.TrimSpace(img.ThumbnailStorageKey)
+	}
+	if storageKey == "" {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Image storage object not found"})
+		return
+	}
+	accessURL, err := h.storage.GeneratePresignedGetURL(c.Request.Context(), storageKey)
+	if err != nil || strings.TrimSpace(accessURL) == "" {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to create image access URL"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"url":            accessURL,
+		"original_ready": originalReady,
+		"expires_in":     storage.ExpiresInSeconds(storage.PresignedGetTTL()),
+	})
+}
+
 func (h *ImageHandler) imageAccessURL(c *gin.Context, download bool) {
 	if !requireTenantGalleryReadAccess(c) {
 		return

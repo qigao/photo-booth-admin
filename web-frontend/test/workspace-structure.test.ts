@@ -5,7 +5,6 @@ import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AuditPage } from '../src/AuditPage'
 import { ConfigurationPage } from '../src/ConfigurationPage'
-import { PhotoDeliveryPage } from '../src/PhotoDeliveryPage'
 import { SettingsPage } from '../src/SettingsPage'
 import { SettlementsPage } from '../src/SettlementsPage'
 
@@ -15,17 +14,6 @@ const client = {
   put: async () => ({}),
   patch: async () => ({}),
 }
-
-test('photo delivery does not expose retention policy controlled by object storage', () => {
-  const markup = renderToStaticMarkup(createElement(PhotoDeliveryPage, {
-    client: client as never,
-    canRead: true,
-    isPlatformAdmin: false,
-  }))
-
-  assert.doesNotMatch(markup, /访问码|领取码|保留策略|保留期限|挂起保护|清理照片/)
-  assert.doesNotMatch(markup, /photo-delivery\/policy|\/hold|\/cleanup/)
-})
 
 test('settlement bills and difference cases are separated into workspace tabs', () => {
   const markup = renderToStaticMarkup(createElement(SettlementsPage, {
@@ -103,22 +91,22 @@ test('overview loads all map devices separately from devices with recent sales',
   assert.match(source, /stationActivityRecords/)
 })
 
-test('platform operator scope is selected once in the global workspace switcher', () => {
+test('operator scope comes from the signed-in session without a workspace switcher', () => {
   const app = ['App.tsx', 'SidebarAccountPanel.tsx']
     .map(file => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'))
     .join('\n')
   const pageSources = [
     'AlertBar.tsx', 'AnalyticsPage.tsx', 'ConfigurationPage.tsx', 'DealerOverviewPage.tsx', 'DevicesPage.tsx',
-    'LocationsPage.tsx', 'OperationsPage.tsx', 'OrdersPage.tsx', 'PhotoDeliveryPage.tsx', 'ServicePage.tsx',
+    'LocationsPage.tsx', 'OperationsPage.tsx', 'OrdersPage.tsx', 'ServicePage.tsx',
     'SettingsPage.tsx', 'SettlementsPage.tsx', 'SuppliesPage.tsx',
   ].map(file => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')).join('\n')
 
-  assert.match(app, /当前运营商/)
-  assert.match(app, />全部运营商</)
+  assert.match(app, /sessionOperatorId/)
+  assert.doesNotMatch(app, /当前运营商|切换当前运营商|selectedOperatorId/)
   assert.doesNotMatch(pageSources, /查看运营商数据|请选择数据范围|选择数据范围/)
 })
 
-test('platform sidebar account footer groups operator scope with the signed-in user and logout', async () => {
+test('sidebar account footer only shows the signed-in user and logout', async () => {
   const sidebarModule = await import('../src/SidebarAccountPanel').catch(() => ({} as Record<string, unknown>))
   const SidebarAccountPanel = (sidebarModule as Record<string, unknown>).SidebarAccountPanel
   if (typeof SidebarAccountPanel !== 'function') assert.fail('SidebarAccountPanel is not implemented')
@@ -127,27 +115,14 @@ test('platform sidebar account footer groups operator scope with the signed-in u
     apiBaseUrl: string
     displayUsername: string
     roleLabel: string
-    isPlatformAdmin: boolean
-    operators: Array<{ id: string; name: string }>
-    selectedOperatorId: string
-    operatorLoading: boolean
-    onOperatorChange: (operatorId: string) => void
   }>, {
     apiBaseUrl: '/gateway',
     displayUsername: 'platform-admin',
     roleLabel: '平台管理员',
-    isPlatformAdmin: true,
-    operators: [{ id: 'south', name: '华南' }],
-    selectedOperatorId: 'south',
-    operatorLoading: false,
-    onOperatorChange: () => undefined,
   }))
 
-  assert.match(markup, /class="sidebar-scope-switcher"/)
-  assert.match(markup, /<select[^>]*aria-label="切换当前运营商"/)
-  assert.match(markup, />华南<\/option>/)
-  assert.doesNotMatch(markup, /平台治理工作区/)
-  assert.ok(markup.indexOf('sidebar-scope-switcher') < markup.indexOf('class="profile"'))
+  assert.doesNotMatch(markup, /sidebar-scope-switcher|<select|华南/)
+  assert.match(markup, /class="profile"/)
   assert.ok(markup.indexOf('platform-admin') < markup.indexOf('退出登录'))
 })
 

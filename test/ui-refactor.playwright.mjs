@@ -54,11 +54,6 @@ const suppliesReview = {
   workspace: { devices: { total: 1, page: 1, page_size: 25, pages: 1 }, stock: { total: 0, page: 1, page_size: 25, pages: 0 }, history: { total: 0, page: 1, page_size: 25, pages: 0 }, models: { total: 0, page: 1, page_size: 25, pages: 0 } },
 }
 
-const photoDeliveryReview = {
-  collections: [{ order_id: 'order-demo-1', device_id: 'station-1', station_name: '大堂拍照机', location: '一楼大堂', source: 'device', order_status: 'paid', collection_state: 'available', photo_count: 4, available_photos: 4, retention_status: 'retained', retention_due_at: '2026-10-14T04:00:00Z', retention_held: false }],
-  total: 1, page: 1, page_size: 50, contract_note: '演示照片集合',
-}
-
 const auditReview = {
   logs: [{ id: 'audit-1', user_id: 'platform-1', user_email: 'platform_review', action: 'operator.inspect', resource: 'operator-1', status: 'success', created_at: '2026-09-14T04:00:00Z' }],
   total: 1, page: 1, page_size: 20,
@@ -75,8 +70,6 @@ function responseFor(pathname, role, searchParams = new URLSearchParams()) {
   if (pathname.endsWith('/operator/settlements')) return settlementReview
   if (pathname.endsWith('/operator/service')) return serviceReview
   if (pathname.endsWith('/operator/supplies')) return suppliesReview
-  if (pathname.endsWith('/operator/photo-delivery/policy')) return { operator_id: 'operator-1', revision: 3, claim_ttl_seconds: 86400, signed_ttl_seconds: 60, retention_days: 30, updated_by: 'admin-1' }
-  if (pathname.endsWith('/operator/photo-delivery')) return photoDeliveryReview
   if (pathname.endsWith('/operator/settings')) return { id: 'operator-1', name: '演示运营商', description: '界面评审数据', site_title: '演示影像站', brand_color: '#2f5d50', logo_url: '', favicon_url: '', support_email: 'support@example.test', website_url: 'https://example.test' }
   if (pathname.endsWith('/security/audit')) return auditReview
   if (pathname.endsWith('/auth/all-users')) return { users: [{ id: 'admin-1', username: 'admin_review', role: 'admin', operator_id: 'operator-1', created_at: '2026-09-14T04:00:00Z' }] }
@@ -135,7 +128,7 @@ try {
     const { context, page } = await reviewedPage(browser, 'user', '/', { width: 390, height: 844 })
     assert.equal(new URL(page.url()).pathname, '/bookings')
     assert.equal(await page.locator('h1').count(), 1)
-    assert.deepEqual(await page.locator('.side-nav a').allTextContents(), ['订单与照片', '订单照片'])
+    assert.deepEqual(await page.locator('.side-nav a').allTextContents(), ['订单管理'])
     assert.equal(await page.locator('.side-nav').isVisible(), false)
     await page.getByRole('button', { name: '打开导航' }).click()
     assert.equal(await page.locator('.side-nav').isVisible(), true)
@@ -343,20 +336,6 @@ try {
     await previewTrigger.click()
     await assertMobileModal(page, '发布预览')
     await page.keyboard.press('Escape')
-    await context.close()
-  }
-
-  {
-    const { context, page } = await reviewedPage(browser, 'super_admin', '/photo-delivery', { width: 1024, height: 768 })
-    await page.getByLabel('切换当前运营商').selectOption('operator-1')
-    const policyTrigger = page.getByRole('button', { name: '编辑保留策略', exact: true })
-    assert.equal(await page.locator('form.photo-retention-policy').count(), 0)
-    await policyTrigger.click()
-    const policyDialog = await assertWorkspaceModal(page, '照片保留策略')
-    assert.equal(await policyDialog.getByLabel('保留天数（留空表示永久保留）').inputValue(), '30')
-    await page.screenshot({ path: join(outputDir, 'photo-policy-modal.png'), fullPage: false })
-    await page.keyboard.press('Escape')
-    assert.equal(await policyTrigger.evaluate(element => element === document.activeElement), true)
     await context.close()
   }
 

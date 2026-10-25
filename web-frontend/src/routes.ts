@@ -1,8 +1,8 @@
 export type AppRoute =
   | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration' | 'payment-settings'
   | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data'
-  | 'acl-settings' | 'storage-settings' | 'device-models' | 'photo-delivery' | 'photos' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
-  | 'customer-print-settings' | 'images' | 'users' | 'settings' | 'mqtt-activity'
+  | 'acl-settings' | 'storage-settings' | 'device-models' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
+  | 'customer-print-settings' | 'users' | 'settings' | 'mqtt-activity'
 
 export function routeForPath(path: string): AppRoute {
   path = path.split(/[?#]/, 1)[0] || '/'
@@ -26,9 +26,6 @@ export function routeForPath(path: string): AppRoute {
   }
   if (path === '/locations' || path.startsWith('/locations/')) return 'locations'
   if (path === '/mqtt/activity' || path.startsWith('/mqtt/activity/')) return 'mqtt-activity'
-  if (path === '/photo-delivery' || path.startsWith('/photo-delivery/')) return 'photos'
-  if (path === '/photos' || path.startsWith('/photos/')) return 'photos'
-  if (path === '/images' || path.startsWith('/images/')) return 'images'
   if (path === '/orders' || path.startsWith('/orders/') || path === '/bookings' || path.startsWith('/bookings/')) return 'orders'
   if (path === '/members' || path.startsWith('/members/')) return 'members'
   if (path === '/platform' || path.startsWith('/platform/')) return 'platform'
