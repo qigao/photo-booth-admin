@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ApiError } from '../src/api'
-import { sessionBootstrapError } from '../src/session'
+import { isUnauthorizedSessionError, sessionBootstrapError } from '../src/session'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AdminPageHeader } from '../src/AdminPageHeader'
@@ -55,6 +55,13 @@ test('keeps backend failures distinct from unauthorized sessions across module b
   assert.equal(sessionBootstrapError({ name: 'ApiError', message: 'Authentication required', status: 401 }), '请先登录后访问管理后台')
   assert.equal(sessionBootstrapError({ name: 'ApiError', message: 'Unavailable', status: 503 }), '后端暂不可用，请稍后重试')
   assert.equal(sessionBootstrapError(new Error('network failure')), '后端暂不可用，请稍后重试')
+})
+
+test('session bootstrap classifies only 401 responses as anonymous', () => {
+  assert.equal(isUnauthorizedSessionError(new ApiError('Authentication required', 401)), true)
+  assert.equal(isUnauthorizedSessionError({ status: '401' }), true)
+  assert.equal(isUnauthorizedSessionError(new ApiError('Unavailable', 503)), false)
+  assert.equal(isUnauthorizedSessionError(new Error('network failure')), false)
 })
 
 test('browser session bootstrap checks the auth cookie without a stored bearer token', async () => {

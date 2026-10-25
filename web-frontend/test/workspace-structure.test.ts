@@ -106,7 +106,7 @@ test('operator scope comes from the signed-in session without a workspace switch
   assert.doesNotMatch(pageSources, /查看运营商数据|请选择数据范围|选择数据范围/)
 })
 
-test('sidebar account footer only shows the signed-in user and logout', async () => {
+test('sidebar account footer keeps account actions with the signed-in user', async () => {
   const sidebarModule = await import('../src/SidebarAccountPanel').catch(() => ({} as Record<string, unknown>))
   const SidebarAccountPanel = (sidebarModule as Record<string, unknown>).SidebarAccountPanel
   if (typeof SidebarAccountPanel !== 'function') assert.fail('SidebarAccountPanel is not implemented')
@@ -123,6 +123,7 @@ test('sidebar account footer only shows the signed-in user and logout', async ()
 
   assert.doesNotMatch(markup, /sidebar-scope-switcher|<select|华南/)
   assert.match(markup, /class="profile"/)
+  assert.match(markup, />修改密码</)
   assert.ok(markup.indexOf('platform-admin') < markup.indexOf('退出登录'))
 })
 
@@ -132,4 +133,13 @@ test('product UI does not expose implementation migration language', () => {
     .join('\n')
 
   assert.doesNotMatch(sources, /LEGACY ADMIN SURFACE|迁移中|按 legacy admin|兼容 legacy|状态流转遵循 legacy/)
+})
+
+test('session bootstrap never rewrites the browser URL during refresh', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const bootstrap = app.slice(app.indexOf('const loadSession'), app.indexOf('useEffect(() => { void loadSession()'))
+
+  assert.match(bootstrap, /setSessionStatus\('checking'\)/)
+  assert.doesNotMatch(bootstrap, /history\.(?:pushState|replaceState)/)
+  assert.doesNotMatch(bootstrap, /setCurrentPath/)
 })

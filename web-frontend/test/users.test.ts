@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createUserPayload, normalizeUsersResponse, userRole, type ManagedUser, type UserForm } from '../src/users'
+import { createPasswordResetPayload, createUserPayload, normalizeUsersResponse, userRole, type ManagedUser, type UserForm } from '../src/users'
 
 test('normalizes Go user directory responses and drops incomplete accounts', () => {
   assert.deepEqual(normalizeUsersResponse({ users: [
@@ -34,4 +34,8 @@ test('createUserPayload sends a username instead of an email field', () => {
   assert.deepEqual(createUserPayload(form), {
     username: 'operator-admin', password: 'secret123', role: 'admin', contact_name: 'Owner', phone: '13800000000', target_operator_id: 'operator-1',
   })
+})
+
+test('password reset payload contains only the replacement password', () => {
+  assert.deepEqual(createPasswordResetPayload('new-secret-123'), { password: 'new-secret-123' })
 })
