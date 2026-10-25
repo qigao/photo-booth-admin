@@ -1,39 +1,14 @@
-import { ACLSettingsPage } from './ACLSettingsPage'
-import { StorageSettingsPage } from './StorageSettingsPage'
-import { DeviceModelsPage } from './DeviceModelsPage'
 import { ActionButton } from './ActionButton'
-import { useEffect, useMemo, useReducer, useState, type MouseEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useReducer, useState, type MouseEvent } from 'react'
 import { LoginPage } from './LoginPage'
-import { AnalyticsPage } from './AnalyticsPage'
-import { DealerOverviewPage } from './DealerOverviewPage'
-import { GalleryPage } from './GalleryPage'
-import { OrdersPage } from './OrdersPage'
 import { createOrderScopeQuery, type OrderListScope } from './orders'
-import { OperationsPage } from './OperationsPage'
-import { ServicePage } from './ServicePage'
-import { PhotoDeliveryPage } from './PhotoDeliveryPage'
-import { SuppliesPage } from './SuppliesPage'
-import { DevicesPage } from './DevicesPage'
-import { DeviceDetailPage } from './DeviceDetailPage'
-import { DeviceDataPage } from './DeviceDataPage'
-import { DeviceLifecyclePage } from './DeviceLifecyclePage'
-import { MQTTActivityPage } from './MQTTActivityPage'
-import { AuditPage } from './AuditPage'
-import { PrintSettingsPage } from './PrintSettingsPage'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
 import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } from './routes'
-import { SettingsPage } from './SettingsPage'
 import { createStationCommand, normalizeStationsResponse, stationActivityRecords, stationScopeQuery, stationStatus, type Station } from './stations'
 import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedForRole, showsDeviceOverviewForRole } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
-import { UsersPage } from './UsersPage'
 import { userRole, usernameFromStoredIdentifier } from './users'
-import { OperatorsPage } from './OperatorsPage'
-import { LocationsPage, StationMap } from './LocationsPage'
-import { SettlementsPage } from './SettlementsPage'
-import { PaymentConfigsPage } from './PaymentConfigsPage'
-import { ConfigurationPage } from './ConfigurationPage'
 import { AlertBar } from './AlertBar'
 import { AdminPageHeader } from './AdminPageHeader'
 import { StatusDock } from './StatusDock'
@@ -43,11 +18,38 @@ import { normalizeOperatorsResponse, type Operator } from './operators'
 import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { OperatorScopeProvider } from './OperatorScopeContext'
 import { SidebarAccountPanel } from './SidebarAccountPanel'
-import { FieldWechatBindingsPage } from './FieldWechatBindingsPage'
-import { AlertRulesPage } from './AlertRulesPage'
-import { PermissionsPage } from './PermissionsPage'
 import { browserLoginError, createBrowserApiClient, loginPathFor, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
+
+const ACLSettingsPage = lazy(() => import('./ACLSettingsPage').then(module => ({ default: module.ACLSettingsPage })))
+const StorageSettingsPage = lazy(() => import('./StorageSettingsPage').then(module => ({ default: module.StorageSettingsPage })))
+const DeviceModelsPage = lazy(() => import('./DeviceModelsPage').then(module => ({ default: module.DeviceModelsPage })))
+const AnalyticsPage = lazy(() => import('./AnalyticsPage').then(module => ({ default: module.AnalyticsPage })))
+const DealerOverviewPage = lazy(() => import('./DealerOverviewPage').then(module => ({ default: module.DealerOverviewPage })))
+const GalleryPage = lazy(() => import('./GalleryPage').then(module => ({ default: module.GalleryPage })))
+const OrdersPage = lazy(() => import('./OrdersPage').then(module => ({ default: module.OrdersPage })))
+const OperationsPage = lazy(() => import('./OperationsPage').then(module => ({ default: module.OperationsPage })))
+const ServicePage = lazy(() => import('./ServicePage').then(module => ({ default: module.ServicePage })))
+const PhotoDeliveryPage = lazy(() => import('./PhotoDeliveryPage').then(module => ({ default: module.PhotoDeliveryPage })))
+const SuppliesPage = lazy(() => import('./SuppliesPage').then(module => ({ default: module.SuppliesPage })))
+const DevicesPage = lazy(() => import('./DevicesPage').then(module => ({ default: module.DevicesPage })))
+const DeviceDetailPage = lazy(() => import('./DeviceDetailPage').then(module => ({ default: module.DeviceDetailPage })))
+const DeviceDataPage = lazy(() => import('./DeviceDataPage').then(module => ({ default: module.DeviceDataPage })))
+const DeviceLifecyclePage = lazy(() => import('./DeviceLifecyclePage').then(module => ({ default: module.DeviceLifecyclePage })))
+const MQTTActivityPage = lazy(() => import('./MQTTActivityPage').then(module => ({ default: module.MQTTActivityPage })))
+const AuditPage = lazy(() => import('./AuditPage').then(module => ({ default: module.AuditPage })))
+const PrintSettingsPage = lazy(() => import('./PrintSettingsPage').then(module => ({ default: module.PrintSettingsPage })))
+const SettingsPage = lazy(() => import('./SettingsPage').then(module => ({ default: module.SettingsPage })))
+const UsersPage = lazy(() => import('./UsersPage').then(module => ({ default: module.UsersPage })))
+const OperatorsPage = lazy(() => import('./OperatorsPage').then(module => ({ default: module.OperatorsPage })))
+const LocationsPage = lazy(() => import('./LocationsPage').then(module => ({ default: module.LocationsPage })))
+const StationMap = lazy(() => import('./StationMap').then(module => ({ default: module.StationMap })))
+const SettlementsPage = lazy(() => import('./SettlementsPage').then(module => ({ default: module.SettlementsPage })))
+const PaymentConfigsPage = lazy(() => import('./PaymentConfigsPage').then(module => ({ default: module.PaymentConfigsPage })))
+const ConfigurationPage = lazy(() => import('./ConfigurationPage').then(module => ({ default: module.ConfigurationPage })))
+const FieldWechatBindingsPage = lazy(() => import('./FieldWechatBindingsPage').then(module => ({ default: module.FieldWechatBindingsPage })))
+const AlertRulesPage = lazy(() => import('./AlertRulesPage').then(module => ({ default: module.AlertRulesPage })))
+const PermissionsPage = lazy(() => import('./PermissionsPage').then(module => ({ default: module.PermissionsPage })))
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || window.location.origin
 const wsBaseUrl = import.meta.env.VITE_WS_BASE_URL || apiBaseUrl.replace(/^http/, 'ws')
@@ -307,21 +309,18 @@ export function App() {
     <a className="skip-link" href="#main-content">跳到主要内容</a>
     <div className="admin-frame" onClick={handleInternalLink}>
       <aside className={`sidebar${navigationOpen ? ' nav-open' : ''}`} aria-label="管理后台导航">
-        <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></a>
+        <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.5" /><path d="M12 2v3M22 12h-3M12 22v-3M2 12h3" /></svg></span>frame<span className="brand-dot">.</span></a>
         {!isPlatformAdmin && <ActionButton className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></ActionButton>}
-        <span className="nav-label">WORKSPACE</span>
         <nav id="admin-navigation" className="side-nav" aria-label="主导航">
           {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
         </nav>
         <SidebarAccountPanel apiBaseUrl={apiBaseUrl} displayUsername={displayUsername} roleLabel={user?.role ? userRole({ role: user.role }) : '访客'} isPlatformAdmin={isPlatformAdmin} operators={operators} selectedOperatorId={selectedOperatorId} operatorLoading={operatorLoading} onOperatorChange={changeOperatorScope} />
       </aside>
       <div className="content-frame">
-        <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span className="slash">/</span><strong>{currentNavigation?.label ?? '概览'}</strong></div>
-        </header>
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
-      <AdminPageHeader title={pageTitle} description={sharedPlatformSettings ? '平台共享配置，由超级管理员统一维护，适用于全部运营商；切换运营商不会改变此配置。' : isPlatformAdmin ? `你好，${displayUsername || '超级管理员'}。当前范围：${selectedOperatorName}；未选择单个运营商时默认汇总全部运营商数据。` : `你好，${displayUsername || '管理员'}。查看并处理当前运营商工作区的${pageTitle}任务。`} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} onRefresh={() => void loadSession()} refreshing={loading} />
+      <AdminPageHeader title={pageTitle} context={sharedPlatformSettings ? '平台共享' : isPlatformAdmin ? `范围：${selectedOperatorName}` : undefined} titleHidden={!['dashboard', 'dealer'].includes(route)} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} />
+      <Suspense fallback={<div className="page-panel route-skeleton skeleton" role="status">正在加载页面…</div>}>
 
       {(route === 'images' || (route === 'photos' && user?.role === 'user')) && <GalleryPage client={client} apiBaseUrl={apiBaseUrl} canRead={canReadGallery} />}
 
@@ -393,6 +392,7 @@ export function App() {
       </>}
 
       {!['acl-settings', 'storage-settings', 'device-models', 'login', 'dashboard', 'dealer', 'images', 'photos', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'photo-delivery', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      </Suspense>
 
         </main>
         {user && <StatusDock connected={connected} messages={state.messages}><AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} refreshVersion={notificationRefreshVersion} onNavigate={navigate} /></StatusDock>}

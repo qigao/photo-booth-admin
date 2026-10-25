@@ -82,14 +82,17 @@ register('发送', 'next', [])
 register('处理', 'refresh', [])
 register('重试', 'refresh', [])
 
-export const ActionButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>(function ActionButton({ children, title, ...props }, ref) {
+export const ActionButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>(function ActionButton({ children, title, className, ...props }, ref) {
   const original = typeof children === 'string' ? children.trim() : ''
+  if (original === '×') return <button {...props} className={`${className ?? ''} icon-button`.trim()} ref={ref} title={title} aria-label={props['aria-label'] ?? '关闭'}>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" focusable="false"><path d={paths.close} /></svg>
+  </button>
   const pending = /中[…。.]?$/.test(original)
   const action = labels.get(original) ?? (pending ? labels.get(original.replace(/中[…。.]?$/, '')) : undefined)
-  if (!action) return <button {...props} title={title} ref={ref}>{children}</button>
+  if (!action) return <button {...props} className={className} title={title} ref={ref}>{children}</button>
   const accessibleName = props['aria-label'] ?? original
   const label = accessibleName.includes(action.label) ? accessibleName : `${action.label}：${accessibleName}`
-  return <button {...props} ref={ref} title={title ?? original} aria-label={label} aria-busy={props['aria-busy'] ?? (pending || undefined)}>
+  return <button {...props} className={className} ref={ref} title={title ?? original} aria-label={label} aria-busy={props['aria-busy'] ?? (pending || undefined)}>
     <span className="action-button-content"><span>{action.label}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={paths[action.icon]} /></svg></span>
   </button>
 })

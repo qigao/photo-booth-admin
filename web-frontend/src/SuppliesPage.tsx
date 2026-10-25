@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { normalizeSuppliesResponse, suppliesConfidenceLabel, suppliesStatusLabel, type SuppliesResponse, type SupplyDevice, type SupplyHistory, type SupplyProfile } from './supplies'
 import { useOperatorScope } from './OperatorScopeContext'
+import { useLatestRequest } from './useLatestRequest'
 import { useModalDialog } from './useModalDialog'
 import { WorkspaceTabs } from './WorkspaceTabs'
 
@@ -24,6 +25,7 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [historyAction, setHistoryAction] = useState('')
+  const startRequest = useLatestRequest()
   const [selected, setSelected] = useState<SupplyDevice | null>(null)
   const [historyDetail, setHistoryDetail] = useState<SupplyHistory | null>(null)
   const [loading, setLoading] = useState(true)
@@ -43,7 +45,8 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
   const profileModal = useModalDialog(Boolean(profile), () => { if (!saving) setProfile(null) })
 
   const load = () => {
-    if (!canRead) { setLoading(false); return }
+    const isCurrent = startRequest()
+    if (!canRead) { if (isCurrent()) setLoading(false); return }
     setLoading(true); setError('')
     const params = new URLSearchParams({ source, view, page: String(page), page_size: String(pageSize) })
     if (isPlatformAdmin && operatorId) params.set('tenant_id', operatorId)
@@ -54,12 +57,13 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
     if (view === 'devices' && status !== 'all') params.set('status', status)
     if (view === 'history' && historyAction) params.set('history_action', historyAction)
     client.get<unknown>(`/api/v1/operator/supplies?${params}`).then(value => {
+      if (!isCurrent()) return
       const next = normalizeSuppliesResponse(value)
       setData(next)
-    }).catch(cause => setError(message(cause, '耗材数据暂不可用，请稍后重试'))).finally(() => setLoading(false))
+    }).catch(cause => { if (isCurrent()) setError(message(cause, '耗材数据暂不可用，请稍后重试')) }).finally(() => { if (isCurrent()) setLoading(false) })
   }
 
-  useEffect(() => { load() }, [canRead, client, deviceId, historyAction, isPlatformAdmin, location, model, operatorId, page, pageSize, query, source, status, view])
+  useEffect(() => { load() }, [canRead, client, deviceId, historyAction, isPlatformAdmin, location, model, operatorId, page, pageSize, query, source, status, view, startRequest])
   const models = data.models
   const devices = data.devices
   const pageMeta = data.workspace[view]

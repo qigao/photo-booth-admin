@@ -54,6 +54,8 @@ test('legacy navigation applies the Go role visibility boundary', () => {
   assert.deepEqual(legacyNavigationForRole('user').map(item => item.path), ['/bookings', '/photos'])
   assert.equal(legacyNavigationForRole('admin').some(item => item.path === '/platform'), false)
   assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/platform'), true)
+  assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/mqtt/activity'), false)
+  assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/events'), false)
   assert.deepEqual(legacyNavigationForRole('').map(item => item.path), [])
 })
 

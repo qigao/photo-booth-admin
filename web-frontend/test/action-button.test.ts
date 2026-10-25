@@ -34,3 +34,11 @@ test('structured children and custom controls are preserved', () => {
   assert.match(html, /<span>×<\/span>/)
   assert.doesNotMatch(html, /<svg/)
 })
+
+test('dialog close glyphs use the shared icon treatment', () => {
+  const html = renderToStaticMarkup(createElement(ActionButton, { className: 'text-button', 'aria-label': '关闭窗口' }, '×'))
+  assert.match(html, /class="text-button icon-button"/)
+  assert.match(html, /aria-label="关闭窗口"/)
+  assert.match(html, /<svg[^>]*aria-hidden="true"/)
+  assert.doesNotMatch(html, />×</)
+})

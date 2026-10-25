@@ -7,6 +7,7 @@ import { useModalDialog } from './useModalDialog'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
 import { Pagination } from './PaginationControl'
 import { paginationMeta } from './pagination'
+import { useLatestRequest } from './useLatestRequest'
 
 type OperationsPageProps = { client: ApiClient; canRead: boolean; canManage: boolean; isPlatformAdmin: boolean; initialTicketId?: string }
 
@@ -66,9 +67,11 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, in
   const ticketModal = useModalDialog(Boolean(ticketDetail), () => { if (!saving) setTicketDetail(null) })
   const settingsModal = useModalDialog(Boolean(settingsLocation), () => { if (!saving) setSettingsLocation('') })
   const silenceModal = useModalDialog(Boolean(silencing), () => { if (!saving) setSilencing(null) })
+  const startRequest = useLatestRequest()
 
   const load = () => {
-    if (!canRead) { setLoading(false); return }
+    const isCurrent = startRequest()
+    if (!canRead) { if (isCurrent()) setLoading(false); return }
     setLoading(true)
     setError('')
     const params = new URLSearchParams()
@@ -78,10 +81,17 @@ export function OperationsPage({ client, canRead, canManage, isPlatformAdmin, in
     params.set('alerts_page', String(pages.alerts)); params.set('alerts_page_size', String(pageSizes.alerts))
     params.set('stations_page_size', '100'); params.set('assignees_page_size', '100')
     const query = params.toString() ? `?${params.toString()}` : ''
-    client.get<unknown>(`/api/v1/operator/operations${query}`).then(response => { const next = normalizeOperationsResponse(response); const root = typeof response === 'object' && response !== null ? response as Record<string, unknown> : {}; const pagination = typeof root.pagination === 'object' && root.pagination !== null ? root.pagination as Record<string, unknown> : {}; setData(next); setTotals({ tickets: paginationMeta(pagination.tickets, next.tickets.length).total, alerts: paginationMeta(pagination.alerts, next.alerts.length).total, settings: Array.from(new Set(next.stations.map(station => station.location).filter(Boolean))).length }) }).catch(cause => setError(cause instanceof ApiError ? cause.message : '运维数据暂不可用，请稍后重试')).finally(() => setLoading(false))
+    client.get<unknown>(`/api/v1/operator/operations${query}`).then(response => {
+      if (!isCurrent()) return
+      const next = normalizeOperationsResponse(response)
+      const root = typeof response === 'object' && response !== null ? response as Record<string, unknown> : {}
+      const pagination = typeof root.pagination === 'object' && root.pagination !== null ? root.pagination as Record<string, unknown> : {}
+      setData(next)
+      setTotals({ tickets: paginationMeta(pagination.tickets, next.tickets.length).total, alerts: paginationMeta(pagination.alerts, next.alerts.length).total, settings: Array.from(new Set(next.stations.map(station => station.location).filter(Boolean))).length })
+    }).catch(cause => { if (isCurrent()) setError(cause instanceof ApiError ? cause.message : '运维数据暂不可用，请稍后重试') }).finally(() => { if (isCurrent()) setLoading(false) })
   }
 
-  useEffect(() => { load() }, [canRead, client, isPlatformAdmin, location, operatorId, pages, pageSizes])
+  useEffect(() => { load() }, [canRead, client, isPlatformAdmin, location, operatorId, pages, pageSizes, startRequest])
 
   const locations = useMemo(() => Array.from(new Set(data.stations.map(station => station.location).filter((value): value is string => Boolean(value)))).sort(), [data.stations])
   const visibleSettingsLocations = useMemo(() => locations.slice((pages.settings - 1) * pageSizes.settings, pages.settings * pageSizes.settings), [locations, pageSizes.settings, pages.settings])

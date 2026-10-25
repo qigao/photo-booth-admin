@@ -34,10 +34,10 @@ export function StatusDock({ connected, messages, children }: StatusDockProps) {
     </span>
     <div className="status-dock-actions">
       <ActionButton type="button" className="status-dock-button" aria-haspopup="dialog" aria-expanded={view === 'messages'} aria-label={`实时消息，${messages.length} 条`} onClick={event => open('messages', event.currentTarget)}>
-        <span className="status-dock-button-icon" aria-hidden="true">↗</span><span>消息</span><span className="status-dock-count" aria-hidden="true">{messages.length}</span>
+        <span className="status-dock-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 5h14v11H9l-4 3V5Z" /></svg></span><span>消息</span><span className="status-dock-count" aria-hidden="true">{messages.length}</span>
       </ActionButton>
       <ActionButton type="button" className={`status-dock-button${exceptions.length > 0 ? ' has-exceptions' : ''}`} aria-haspopup="dialog" aria-expanded={view === 'exceptions'} aria-label={`异常，${exceptions.length} 条`} onClick={event => open('exceptions', event.currentTarget)}>
-        <span className="status-dock-button-icon" aria-hidden="true">!</span><span>异常</span><span className="status-dock-count" aria-hidden="true">{exceptions.length}</span>
+        <span className="status-dock-button-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 2.8 20h18.4L12 3Z" /><path d="M12 9v5M12 17.5v.01" /></svg></span><span>异常</span><span className="status-dock-count" aria-hidden="true">{exceptions.length}</span>
       </ActionButton>
       {children}
     </div>

@@ -32,8 +32,8 @@ const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   'field-bindings': ['admin', 'super_admin'],
   permissions: ['admin', 'super_admin'],
   'alert-rules': ['admin', 'super_admin'],
-  'mqtt-activity': ['admin', 'super_admin'],
-  events: ['admin', 'super_admin'],
+  'mqtt-activity': ['admin'],
+  events: ['admin'],
 }
 
 const item = (key: string, path: string, capability = key): LegacyNavigationItem => {

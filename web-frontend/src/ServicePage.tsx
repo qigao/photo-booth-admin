@@ -7,6 +7,7 @@ import { useModalDialog } from './useModalDialog'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
 import { Pagination } from './PaginationControl'
 import { paginationMeta } from './pagination'
+import { useLatestRequest } from './useLatestRequest'
 
 type ServicePageProps = { client: ApiClient; canRead: boolean; canManage: boolean; isPlatformAdmin: boolean; onOpenTicket: (ticketId: string, operatorId?: string) => void }
 const emptyData: ServiceResponse = { source: 'device', locations: [], devices: [], device_total: 0, requests: [], total: 0, warranty_history: [] }
@@ -50,22 +51,24 @@ export function ServicePage({ client, canRead, canManage, isPlatformAdmin, onOpe
   const detailModal = useModalDialog(Boolean(detailDevice && detailData), () => { if (!saving) { setDetailDevice(null); setDetailData(null) } })
   const requestLinkModal = useModalDialog(Boolean(requestLinkTarget), () => { if (!saving) setRequestLinkTarget(null) })
   const transitionModal = useModalDialog(Boolean(transitionTarget), () => { if (!saving) setTransitionTarget(null) })
+  const startRequest = useLatestRequest()
 
   const scopeQuery = isPlatformAdmin && operatorId ? `?tenant_id=${encodeURIComponent(operatorId)}` : ''
   const withScope = (path: string): string => `${path}${scopeQuery}`
 
   const load = () => {
-    if (!canRead) { setLoading(false); return }
+    const isCurrent = startRequest()
+    if (!canRead) { if (isCurrent()) setLoading(false); return }
     setLoading(true); setError('')
     const params = new URLSearchParams({ source })
     if (location) params.set('location_id', location)
     if (isPlatformAdmin && operatorId) params.set('tenant_id', operatorId)
     params.set('requests_page', String(pages.requests)); params.set('requests_page_size', String(pageSizes.requests))
     params.set('devices_page', String(pages.devices)); params.set('devices_page_size', String(pageSizes.devices))
-    client.get<unknown>(`/api/v1/operator/service?${params}`).then(response => setData(normalizeServiceResponse(response))).catch(cause => setError(cause instanceof ApiError ? cause.message : '服务记录暂不可用，请稍后重试')).finally(() => setLoading(false))
+    client.get<unknown>(`/api/v1/operator/service?${params}`).then(response => { if (isCurrent()) setData(normalizeServiceResponse(response)) }).catch(cause => { if (isCurrent()) setError(cause instanceof ApiError ? cause.message : '服务记录暂不可用，请稍后重试') }).finally(() => { if (isCurrent()) setLoading(false) })
   }
 
-  useEffect(() => { load() }, [canRead, client, isPlatformAdmin, location, operatorId, source, pages, pageSizes])
+  useEffect(() => { load() }, [canRead, client, isPlatformAdmin, location, operatorId, source, pages, pageSizes, startRequest])
   const locations = useMemo(() => data.locations.slice().sort((a, b) => a.name.localeCompare(b.name)), [data.locations])
   const openWarranty = (device: ServiceDevice) => {
     setWarrantyDevice(device)

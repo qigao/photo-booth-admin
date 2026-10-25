@@ -9,6 +9,7 @@ import { Pagination } from './PaginationControl'
 import { paginatedPath, paginationMeta } from './pagination'
 import { useModalDialog } from './useModalDialog'
 import { PrintSettingsPage } from './PrintSettingsPage'
+import { useLatestRequest } from './useLatestRequest'
 
 type DevicesPageProps = { client: ApiClient; canManage: boolean; isPlatformAdmin: boolean; onCommand: (deviceId: string, type: string) => Promise<void> }
 
@@ -34,35 +35,39 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, onCommand }: D
   const [printSettingsTarget, setPrintSettingsTarget] = useState<LegacyDevice | null>(null)
   const [qrTarget, setQrTarget] = useState<LegacyDevice | null>(null)
   const [qrImage, setQrImage] = useState('')
+  const startRequest = useLatestRequest()
   const qrModal = useModalDialog(Boolean(qrTarget), () => setQrTarget(null))
   useEffect(() => {
     if (!qrTarget) { setQrImage(''); return }
     let active = true
-    client.getBlob(`/api/v1/operator/stations/${encodeURIComponent(qrTarget.id)}/field-qr/image${isPlatformAdmin && operatorId ? `?tenant_id=${encodeURIComponent(operatorId)}` : ''}`).then(blob => { if (active) setQrImage(URL.createObjectURL(blob)) }).catch(() => { if (active) setQrImage('') })
-    return () => { active = false }
+    let objectUrl = ''
+    client.getBlob(`/api/v1/operator/stations/${encodeURIComponent(qrTarget.id)}/field-qr/image${isPlatformAdmin && operatorId ? `?tenant_id=${encodeURIComponent(operatorId)}` : ''}`).then(blob => { if (active) { objectUrl = URL.createObjectURL(blob); setQrImage(objectUrl) } }).catch(() => { if (active) setQrImage('') })
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [client, qrTarget, isPlatformAdmin, operatorId])
   const registrationModal = useModalDialog(registerOpen, () => { if (!registering) setRegisterOpen(false) })
   const commandModal = useModalDialog(Boolean(commandTarget), () => { if (!commanding) setCommandTarget(null) })
 
   const load = () => {
+    const isCurrent = startRequest()
     setLoading(true)
     setError('')
     const path = paginatedPath(`/api/v1/operator/stations${stationScopeQuery(isPlatformAdmin, operatorId)}`, page, pageSize)
     client.get<unknown>(path).then(response => {
+      if (!isCurrent()) return
       const values = normalizeLegacyDevicesResponse(response)
       setStorageSyncEnabled(typeof response === 'object' && response !== null && 'storage_sync_enabled' in response && typeof response.storage_sync_enabled === 'boolean' ? response.storage_sync_enabled : null)
       setDevices(values)
       setTotal(paginationMeta(response, values.length).total)
     }).catch(cause => {
-      setError(cause instanceof ApiError && cause.status === 403 ? '当前角色没有设备查看权限。' : '设备列表暂不可用，请稍后重试。')
-    }).finally(() => setLoading(false))
+      if (isCurrent()) setError(cause instanceof ApiError && cause.status === 403 ? '当前角色没有设备查看权限。' : '设备列表暂不可用，请稍后重试。')
+    }).finally(() => { if (isCurrent()) setLoading(false) })
   }
 
   useEffect(() => {
     load()
     const timer = window.setInterval(load, 10000)
     return () => window.clearInterval(timer)
-  }, [client, isPlatformAdmin, operatorId, page, pageSize])
+  }, [client, isPlatformAdmin, operatorId, page, pageSize, startRequest])
 
   const locations = useMemo(() => Array.from(new Map(devices.filter(device => device.locationName).map(device => [device.locationId || device.locationName, { id: device.locationId, name: device.locationName }])).values()), [devices])
   const visibleDevices = useMemo(() => filterLegacyDevices(devices, filters), [devices, filters])
@@ -102,8 +107,8 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, onCommand }: D
 
   const deviceLink = (deviceId: string, suffix = '') => `/devices/${encodeURIComponent(deviceId)}${suffix}${isPlatformAdmin && operatorId ? `?operator_id=${encodeURIComponent(operatorId)}` : ''}`
   return <section className="page-panel devices-page" aria-labelledby="devices-title" aria-busy={loading}>
-    <header className="page-heading"><div><p className="eyebrow">设备运行</p><h2 id="devices-title">设备</h2><p className="page-description">按位置查看实体拍照设备、在线状态和诊断信息。</p></div>{canManage && <ActionButton ref={registrationModal.triggerRef} className="primary-button" type="button" onClick={() => { setRegisterError(''); setRegisterOpen(true) }} disabled={isPlatformAdmin && !operatorId} title={isPlatformAdmin && !operatorId ? '请先在左上角选择一个运营商' : undefined}>注册设备</ActionButton>}</header>
-    <p className="inline-info">打开设备可查看实时状态与诊断信息；设备列表每 10 秒自动刷新。</p>
+    <header className="page-heading"><h2 id="devices-title">设备</h2>{canManage && <ActionButton ref={registrationModal.triggerRef} className="primary-button" type="button" onClick={() => { setRegisterError(''); setRegisterOpen(true) }} disabled={isPlatformAdmin && !operatorId} title={isPlatformAdmin && !operatorId ? '请先在左上角选择一个运营商' : undefined}>注册设备</ActionButton>}</header>
+    <p className="sr-only">设备列表每 10 秒自动刷新。</p>
     {notice && <p className="inline-info" role="status">{notice}</p>}
     {storageSyncEnabled === false && <p className="inline-error" role="status">照片存储账号同步未启用：注册设备仅同步 MQTT，RustFS 上传账号尚未同步。</p>}
     {isPlatformAdmin && !operatorId && <p className="inline-info">请先在左侧选择运营商，再注册设备。</p>}
