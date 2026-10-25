@@ -24,7 +24,7 @@ const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   devices: ['admin'],
   'device-models': ['admin', 'super_admin'],
   locations: ['admin'],
-  members: ['admin'],
+  members: ['admin', 'super_admin'],
   platform: ['super_admin'],
   audit: ['super_admin'],
   'field-bindings': ['admin'],

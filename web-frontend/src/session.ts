@@ -41,10 +41,14 @@ function safeReturnTo(candidate: string): string {
 }
 
 export function sessionBootstrapError(cause: unknown): string {
+  return isUnauthorizedSessionError(cause) ? '请先登录后访问管理后台' : '后端暂不可用，请稍后重试'
+}
+
+export function isUnauthorizedSessionError(cause: unknown): boolean {
   const status = cause instanceof ApiError
     ? cause.status
     : typeof cause === 'object' && cause !== null && 'status' in cause && (typeof cause.status === 'number' || typeof cause.status === 'string')
       ? Number(cause.status)
       : undefined
-  return status === 401 ? '请先登录后访问管理后台' : '后端暂不可用，请稍后重试'
+  return status === 401
 }

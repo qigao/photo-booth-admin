@@ -4,6 +4,11 @@ html { scrollbar-color: #9aa59f var(--canvas); }
 body { background: var(--canvas); color: var(--ink); line-height: 1.5; margin: 0; min-width: 320px; }
 ::selection { background: #cfe2d9; color: #17372f; }
 input, textarea { caret-color: var(--accent); }
+.session-gate { align-items: center; display: flex; justify-content: center; min-height: 100vh; padding: 24px; }
+.session-gate-content { align-items: center; display: grid; gap: 18px; justify-items: center; text-align: center; }
+.session-gate-brand { align-items: center; color: #17372f; display: flex; font-size: 1.45rem; font-weight: 800; gap: 8px; letter-spacing: -.05em; }
+.session-gate h1 { font-size: 1.25rem; }
+.session-gate p { color: var(--ink-muted); }
 .skip-link { background: #2f5d50; border-radius: 0 0 10px 10px; color: #fff; left: 16px; padding: 10px 14px; position: absolute; top: -60px; z-index: 2; }
 .skip-link:focus { top: 0; }
 button { font: inherit; }
@@ -33,7 +38,8 @@ button { font: inherit; }
 .profile-copy { min-width: 0; width: 100%; }
 .profile-username-row { align-items: center; display: flex; gap: 8px; justify-content: space-between; min-width: 0; }
 .profile-username-row strong { min-width: 0; }
-.profile-username-row form { flex: 0 0 auto; }
+.profile-actions { align-items: center; display: flex; flex: 0 0 auto; gap: 8px; }
+.profile-actions form { flex: 0 0 auto; }
 .profile .text-button { color: #f3ce95; font-size: .7rem; min-height: 40px; padding: 6px 0 6px 8px; white-space: nowrap; }
 .profile .text-button:hover:not(:disabled) { color: #fff; }
 .profile strong { font-size: .74rem; }

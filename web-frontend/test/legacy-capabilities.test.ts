@@ -52,6 +52,7 @@ test('legacy navigation applies the Go role visibility boundary', () => {
   assert.deepEqual(legacyNavigationForRole('user').map(item => item.path), ['/bookings'])
   assert.equal(legacyNavigationForRole('admin').some(item => item.path === '/platform'), false)
   assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/platform'), true)
+  assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/members'), true)
   assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/bookings'), false)
   assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/mqtt/activity'), false)
   assert.equal(legacyNavigationForRole('super_admin').some(item => item.path === '/events'), false)
@@ -80,6 +81,7 @@ test('direct routes use the same role boundary as navigation', () => {
   assert.equal(pathAllowedForRole('/devices/device-1/data', 'admin'), true)
   assert.equal(pathAllowedForRole('/devices/device-1/data', 'user'), false)
   assert.equal(pathAllowedForRole('/bookings/order-1', 'super_admin'), false)
+  assert.equal(pathAllowedForRole('/members', 'super_admin'), true)
   for (const path of ['/photos', '/photo-delivery', '/images']) {
     for (const role of ['admin', 'super_admin', 'user', 'printer_store', 'accountant']) assert.equal(pathAllowedForRole(path, role), false)
   }

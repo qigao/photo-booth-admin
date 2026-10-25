@@ -16,7 +16,7 @@ import { Pagination } from './PaginationControl'
 import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { OperatorScopeProvider } from './OperatorScopeContext'
 import { SidebarAccountPanel } from './SidebarAccountPanel'
-import { browserLoginError, createBrowserApiClient, loginPathFor, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
+import { browserLoginError, createBrowserApiClient, isUnauthorizedSessionError, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
 const ACLSettingsPage = lazy(() => import('./ACLSettingsPage').then(module => ({ default: module.ACLSettingsPage })))
@@ -68,6 +68,19 @@ type SessionUser = {
   tenant_id?: string
 }
 
+type SessionStatus = 'checking' | 'authenticated' | 'anonymous' | 'unavailable'
+
+function SessionGate({ unavailable = false, onRetry }: { unavailable?: boolean; onRetry?: () => void }) {
+  return <main className="session-gate" aria-busy={!unavailable}>
+    <div className="session-gate-content">
+      <div className="session-gate-brand"><span className="brand-icon" aria-hidden="true">◉</span>frame<span className="brand-dot">.</span></div>
+      {unavailable
+        ? <><h1>后台暂时无法连接</h1><ActionButton className="primary-button" type="button" onClick={onRetry}>重试</ActionButton></>
+        : <p role="status">正在恢复工作区…</p>}
+    </div>
+  </main>
+}
+
 export function App() {
   const [state, dispatch] = useReducer((current: RealtimeState, event: Parameters<typeof reduceRealtime>[1]) => reduceRealtime(current, event), initialRealtimeState)
   const [user, setUser] = useState<SessionUser | null>(null)
@@ -80,13 +93,16 @@ export function App() {
   const [recentSalesTotal, setRecentSalesTotal] = useState(0)
   const [error, setError] = useState('')
   const [stationError, setStationError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus>('checking')
+  const [stationsLoading, setStationsLoading] = useState(false)
   const [connected, setConnected] = useState(false)
   const [notificationRefreshVersion, setNotificationRefreshVersion] = useState(0)
   const [navigationOpen, setNavigationOpen] = useState(false)
   const [overviewTab, setOverviewTab] = useState<'live' | 'business'>('live')
   const [currentPath, setCurrentPath] = useState(() => `${window.location.pathname}${window.location.search}${window.location.hash}`)
-  const route = routeForPath(currentPath)
+  const requestedRoute = routeForPath(currentPath)
+  const activePath = user?.role && requestedRoute === 'login' ? homePathForRole(user.role) : currentPath
+  const route = routeForPath(activePath)
   const client = useMemo(() => createBrowserApiClient(apiBaseUrl), [])
   const sessionOperatorId = user?.operator_id?.trim() || user?.tenant_id?.trim() || ''
   const mapActivityRecords = useMemo(() => stationActivityRecords(mapStations ?? [], state.messages), [mapStations, state.messages])
@@ -159,31 +175,18 @@ export function App() {
     try {
       setError('')
       setStationError('')
-      setLoading(true)
+      setSessionStatus('checking')
       const result = await loadBrowserSession<SessionUser>(client)
       setUser(result)
-      const requestedPath = route === 'login'
-        ? returnToFromLoginSearch(window.location.search)
-        : `${window.location.pathname}${window.location.search}${window.location.hash}`
-      const requestedUrl = new URL(requestedPath, window.location.origin)
-      const destination = pathAllowedForRole(requestedUrl.pathname, result.role)
-        ? `${requestedUrl.pathname}${requestedUrl.search}${requestedUrl.hash}`
-        : homePathForRole(result.role)
-      window.history.replaceState({}, '', destination)
-      setCurrentPath(destination)
+      setSessionStatus('authenticated')
       if (!stationRoles.has(result.role ?? '')) setOverviewTab('business')
     } catch (cause) {
       setUser(null)
       setMapStations(null)
       setRecentSalesStations(null)
-      setError(redirectedLoginError || sessionBootstrapError(cause))
-      if (route !== 'login') {
-        const loginPath = loginPathFor(`${window.location.pathname}${window.location.search}${window.location.hash}`)
-        window.history.replaceState({}, '', loginPath)
-        setCurrentPath(loginPath)
-      }
-    } finally {
-      setLoading(false)
+      const unauthorized = isUnauthorizedSessionError(cause)
+      setError(unauthorized && requestedRoute === 'login' ? redirectedLoginError : sessionBootstrapError(cause))
+      setSessionStatus(unauthorized ? 'anonymous' : 'unavailable')
     }
   }
 
@@ -197,6 +200,7 @@ export function App() {
     }
     let cancelled = false
     setStationError('')
+    setStationsLoading(true)
     const recentScope = '?recent_sales_minutes=30'
     Promise.all([
       collectAllPages((page, pageSize) => client.get<unknown>(paginatedPath('/api/v1/operator/stations', page, pageSize)), normalizeStationsResponse),
@@ -209,6 +213,8 @@ export function App() {
       setRecentSalesTotal(paginationMeta(recentSalesResponse, nextRecentSales.length).total)
     }).catch(() => {
       if (!cancelled) setStationError('设备列表暂不可用')
+    }).finally(() => {
+      if (!cancelled) setStationsLoading(false)
     })
     return () => { cancelled = true }
   }, [client, recentSalesPage, recentSalesPageSize, user?.role])
@@ -229,7 +235,7 @@ export function App() {
   const canManageService = user?.role === 'admin'
   const canReadSupplies = user?.role === 'admin'
   const canManageSupplies = user?.role === 'admin'
-  const canReadUsers = user?.role === 'admin'
+  const canReadUsers = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadSettings = user?.role === 'admin'
   const canReadAnalytics = ['admin', 'accountant'].includes(user?.role ?? '')
   const canReadSettlements = ['admin', 'accountant'].includes(user?.role ?? '')
@@ -248,13 +254,15 @@ export function App() {
   const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
   const pageTitle = currentNavigation?.label ?? legacyCapability(route)?.label ?? '管理后台'
   const sharedPlatformSettings = route === 'acl-settings' || route === 'storage-settings'
-  if (!user && (loading || route === 'login')) {
+  if (sessionStatus === 'checking') return <SessionGate />
+  if (sessionStatus === 'unavailable') return <SessionGate unavailable onRetry={() => void loadSession()} />
+  if (!user) {
     return <LoginPage
       apiBaseUrl={apiBaseUrl}
       operatorLabel={operatorTerminology.identifierLabel}
-      returnTo={returnToFromLoginSearch(window.location.search)}
+      returnTo={requestedRoute === 'login' ? returnToFromLoginSearch(window.location.search) : currentPath}
       error={error}
-      checking={loading}
+      checking={false}
     />
   }
   const renderUnmigratedPage = () => {
@@ -331,15 +339,15 @@ export function App() {
       {['dashboard', 'dealer'].includes(route) && <>
       <WorkspaceTabs id="overview-workspace" label="概览工作区" tabs={[{ id: 'live', label: '实时地图' }, { id: 'business', label: '经营分析' }]} active={overviewTab} onChange={setOverviewTab} />
       <WorkspaceTabPanel id="overview-workspace" tab="live" label="实时地图" active={overviewTab === 'live'}>
-      {mapStations && <section className="stations-panel overview-map-panel" aria-labelledby="overview-map-title"><div className="section-heading"><div><p className="eyebrow">LIVE FLEET MAP</p><h2 id="overview-map-title">位置地图</h2><p>地图展示全部设备，标记颜色优先采用每台设备由 MQTT 上报的最新状态。</p></div><span>{mapStations.length} 台</span></div>{mapStations.length === 0 ? <p className="empty-state">当前范围还没有设备。</p> : <><StationMap stations={mapStations} events={state.messages} canManage={false} onAddAt={() => undefined} onSelect={station => navigate(`/devices/${encodeURIComponent(station.id)}`)} /><section className="map-message-panel" aria-labelledby="latest-map-messages-title"><div className="section-heading compact-heading"><div><h3 id="latest-map-messages-title">最新消息记录</h3><p>每台设备显示最新一条 MQTT 状态，按上报时间排序。</p></div><span>{mapActivityRecords.length} 条</span></div><ul className="map-device-status-list">{mapActivityRecords.slice((mapStatusPage - 1) * mapStatusPageSize, mapStatusPage * mapStatusPageSize).map(record => <li key={record.id}><span className={`status-badge ${record.status.tone}`}>{record.status.label}</span><span><strong>{record.stationName}</strong><small>{record.location} · {record.observedAt ? new Date(record.observedAt).toLocaleString() : '暂无上报'}</small></span><span className="mqtt-status-message">{record.message}</span></li>)}</ul><Pagination label="最新 MQTT 消息分页" page={mapStatusPage} pageSize={mapStatusPageSize} total={mapActivityRecords.length} loading={loading} onPageChange={setMapStatusPage} onPageSizeChange={value => { setMapStatusPage(1); setMapStatusPageSize(value) }} /></section></>}</section>}
+      {mapStations && <section className="stations-panel overview-map-panel" aria-labelledby="overview-map-title"><div className="section-heading"><div><p className="eyebrow">LIVE FLEET MAP</p><h2 id="overview-map-title">位置地图</h2><p>地图展示全部设备，标记颜色优先采用每台设备由 MQTT 上报的最新状态。</p></div><span>{mapStations.length} 台</span></div>{mapStations.length === 0 ? <p className="empty-state">当前范围还没有设备。</p> : <><StationMap stations={mapStations} events={state.messages} canManage={false} onAddAt={() => undefined} onSelect={station => navigate(`/devices/${encodeURIComponent(station.id)}`)} /><section className="map-message-panel" aria-labelledby="latest-map-messages-title"><div className="section-heading compact-heading"><div><h3 id="latest-map-messages-title">最新消息记录</h3><p>每台设备显示最新一条 MQTT 状态，按上报时间排序。</p></div><span>{mapActivityRecords.length} 条</span></div><ul className="map-device-status-list">{mapActivityRecords.slice((mapStatusPage - 1) * mapStatusPageSize, mapStatusPage * mapStatusPageSize).map(record => <li key={record.id}><span className={`status-badge ${record.status.tone}`}>{record.status.label}</span><span><strong>{record.stationName}</strong><small>{record.location} · {record.observedAt ? new Date(record.observedAt).toLocaleString() : '暂无上报'}</small></span><span className="mqtt-status-message">{record.message}</span></li>)}</ul><Pagination label="最新 MQTT 消息分页" page={mapStatusPage} pageSize={mapStatusPageSize} total={mapActivityRecords.length} loading={stationsLoading} onPageChange={setMapStatusPage} onPageSizeChange={value => { setMapStatusPage(1); setMapStatusPageSize(value) }} /></section></>}</section>}
 
-      {showsDeviceOverviewForRole(user?.role) && <section className="stations-panel" aria-labelledby="stations-title" aria-busy={loading}>
+      {showsDeviceOverviewForRole(user?.role) && <section className="stations-panel" aria-labelledby="stations-title" aria-busy={stationsLoading}>
         <div className="section-heading"><div><p className="eyebrow">RECENT SALES</p><h2 id="stations-title">最近交易的机器</h2><p>仅显示最近 30 分钟内产生成功交易的机器及其成交金额、打印张数。</p></div><span>{recentSalesStations ? `${recentSalesTotal} 台` : '仅管理员'}</span></div>
         {stationError && <p className="inline-error" role="status">{stationError}</p>}
-        {loading ? <div className="station-grid" aria-label="正在加载设备列表">{Array.from({ length: 3 }, (_, index) => <div className="station-card skeleton" key={index} />)}</div>
+        {stationsLoading ? <div className="station-grid" aria-label="正在加载设备列表">{Array.from({ length: 3 }, (_, index) => <div className="station-card skeleton" key={index} />)}</div>
           : recentSalesStations === null ? <p className="empty-state">当前角色没有设备查看权限。</p>
             : recentSalesStations.length === 0 ? <p className="empty-state">最近 30 分钟没有成功销售的设备。</p>
-              : <><div className="station-grid">{recentSalesStations.map(station => { const status = stationStatus(station); const sales = station.recentSales ?? []; const printCopies = sales.reduce((total, item) => total + item.printCopies, 0); const orderCount = sales.reduce((total, item) => total + item.orderCount, 0); return <article className="station-card recent-sale-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.location || '未设置位置'}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>成交金额</dt><dd className="recent-sale-value">{recentSaleAmount(station)}</dd></div><div><dt>打印张数</dt><dd>{printCopies} 张</dd></div><div><dt>成功交易</dt><dd>{orderCount} 笔</dd></div></dl><div className="station-actions"><a className="secondary-button" href={`/devices/${encodeURIComponent(station.id)}`} onClick={event => { event.preventDefault(); navigate(`/devices/${encodeURIComponent(station.id)}`) }}>查看设备</a></div></article> })}</div><Pagination label="最近交易设备分页" page={recentSalesPage} pageSize={recentSalesPageSize} total={recentSalesTotal} loading={loading} onPageChange={setRecentSalesPage} onPageSizeChange={value => { setRecentSalesPage(1); setRecentSalesPageSize(value) }} /></>}
+              : <><div className="station-grid">{recentSalesStations.map(station => { const status = stationStatus(station); const sales = station.recentSales ?? []; const printCopies = sales.reduce((total, item) => total + item.printCopies, 0); const orderCount = sales.reduce((total, item) => total + item.orderCount, 0); return <article className="station-card recent-sale-card" key={station.id}><div className="station-heading"><div><h3>{station.name}</h3><span className="station-id">{station.location || '未设置位置'}</span></div><span className={`status-badge ${status.tone}`}><span className="status-dot" aria-hidden="true" />{status.label}</span></div><dl><div><dt>成交金额</dt><dd className="recent-sale-value">{recentSaleAmount(station)}</dd></div><div><dt>打印张数</dt><dd>{printCopies} 张</dd></div><div><dt>成功交易</dt><dd>{orderCount} 笔</dd></div></dl><div className="station-actions"><a className="secondary-button" href={`/devices/${encodeURIComponent(station.id)}`} onClick={event => { event.preventDefault(); navigate(`/devices/${encodeURIComponent(station.id)}`) }}>查看设备</a></div></article> })}</div><Pagination label="最近交易设备分页" page={recentSalesPage} pageSize={recentSalesPageSize} total={recentSalesTotal} loading={stationsLoading} onPageChange={setRecentSalesPage} onPageSizeChange={value => { setRecentSalesPage(1); setRecentSalesPageSize(value) }} /></>}
       </section>}
       </WorkspaceTabPanel>
       <WorkspaceTabPanel id="overview-workspace" tab="business" label="经营分析" active={overviewTab === 'business'}>

@@ -62,3 +62,7 @@ export function createUserPayload(form: UserForm): Record<string, string> {
   if (form.targetOperatorId.trim()) payload.target_operator_id = form.targetOperatorId.trim()
   return payload
 }
+
+export function createPasswordResetPayload(password: string): { password: string } {
+  return { password }
+}
