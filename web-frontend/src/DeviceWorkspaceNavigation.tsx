@@ -3,7 +3,7 @@ import { pathAllowedForRole } from './legacyRoutes'
 import { operatorPath } from './operators'
 
 const sections = [
-  { path: '/devices', label: '设备', routes: ['devices', 'device-maintenance', 'device-data', 'device-lifecycle', 'customer-print-settings'] },
+  { path: '/devices', label: '设备', routes: ['devices', 'device-maintenance', 'device-data', 'device-lifecycle'] },
   { path: '/device-management/packages', label: '发布包', routes: ['software-packages'] },
   { path: '/device-management/pricing', label: '定价发布', routes: ['configuration'] },
   { path: '/mqtt/activity', label: '消息记录', routes: ['mqtt-activity'] },

@@ -11,9 +11,9 @@ import { stationScopeQuery } from './stations'
 import { Pagination } from './PaginationControl'
 import { paginatedPath, paginationMeta } from './pagination'
 import { useModalDialog } from './useModalDialog'
-import { PrintSettingsPage } from './PrintSettingsPage'
 import { useLatestRequest } from './useLatestRequest'
 import { deviceReleasePath } from './routes'
+import { DeviceRowCommand } from './DeviceRowCommand'
 
 type DevicesPageProps = { client: ApiClient; canManage: boolean; isPlatformAdmin: boolean; platformOperatorId: string; releaseId?: string; releaseModel?: string; onSelectOperator: (id: string) => void }
 
@@ -21,6 +21,7 @@ const emptyFilters: DeviceFilters = { q: '', locationId: '', credentialStatus: '
 
 export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperatorId, releaseId = '', releaseModel = '', onSelectOperator }: DevicesPageProps) {
   const [devices, setDevices] = useState<LegacyDevice[]>([])
+  const [deviceStates, setDeviceStates] = useState<Map<string, ReturnType<typeof deviceStatus>>>(new Map())
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [total, setTotal] = useState(0)
@@ -39,7 +40,6 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
   const [notice, setNotice] = useState('')
   const [storageSyncEnabled, setStorageSyncEnabled] = useState<boolean | null>(null)
   const [form, setForm] = useState({ name: '', serial: '', model: 'booth', location: '' })
-  const [printSettingsTarget, setPrintSettingsTarget] = useState<LegacyDevice | null>(null)
   const [qrTarget, setQrTarget] = useState<LegacyDevice | null>(null)
   const [qrImage, setQrImage] = useState('')
   const startRequest = useLatestRequest()
@@ -53,22 +53,25 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
   }, [client, qrTarget, isPlatformAdmin, operatorId])
   const registrationModal = useModalDialog(registerOpen, () => { if (!registering) setRegisterOpen(false) })
 
+  const query = new URLSearchParams(stationScopeQuery(isPlatformAdmin, operatorId))
+  if (releaseModel) query.set('model', releaseModel)
+  const path = paginatedPath(`/api/v1/operator/stations${query.size ? `?${query}` : ''}`, page, pageSize)
+
   const load = () => {
     const isCurrent = startRequest()
     setLoading(true)
     setError('')
-    const query = new URLSearchParams(stationScopeQuery(isPlatformAdmin, operatorId))
-    if (releaseModel) query.set('model', releaseModel)
-    const path = paginatedPath(`/api/v1/operator/stations${query.size ? `?${query}` : ''}`, page, pageSize)
     client.get<unknown>(path).then(response => {
       if (!isCurrent()) return
       const values = normalizeLegacyDevicesResponse(response)
       setStorageSyncEnabled(typeof response === 'object' && response !== null && 'storage_sync_enabled' in response && typeof response.storage_sync_enabled === 'boolean' ? response.storage_sync_enabled : null)
       setDevices(values)
+      setDeviceStates(new Map(values.map(device => [device.id, deviceStatus(device)])))
       setTotal(paginationMeta(response, values.length).total)
     }).catch(cause => {
       if (!isCurrent()) return
       setDevices([])
+      setDeviceStates(new Map())
       setTotal(0)
       setError(cause instanceof ApiError && cause.status === 403 ? '当前角色没有设备查看权限。' : '设备列表暂不可用，请稍后重试。')
     }).finally(() => {
@@ -80,9 +83,40 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
 
   useEffect(() => {
     load()
-    const timer = window.setInterval(load, 10000)
-    return () => window.clearInterval(timer)
-  }, [client, isPlatformAdmin, operatorId, page, pageSize, releaseModel, startRequest])
+  }, [client, operatorId, path, startRequest])
+
+  useEffect(() => {
+    if (loading || !devices.length) return
+    const request = new AbortController()
+    let reading = false
+    const timer = window.setInterval(async () => {
+      if (reading || document.visibilityState !== 'visible') return
+      reading = true
+      try {
+        const response = await client.get<unknown>(path, AbortSignal.any([request.signal, AbortSignal.timeout(8000)]))
+        if (request.signal.aborted) return
+        const statuses = new Map(normalizeLegacyDevicesResponse(response).map(device => [device.id, deviceStatus(device)]))
+        setDeviceStates(current => {
+          const next = new Map(current)
+          let changed = false
+          for (const device of devices) {
+            const status = statuses.get(device.id)
+            if (status && current.get(device.id)?.label !== status.label) {
+              next.set(device.id, status)
+              changed = true
+            }
+          }
+          return changed ? next : current
+        })
+      } catch {
+        if (!request.signal.aborted) setDeviceStates(current => {
+          if ([...current.values()].every(status => status.tone === 'unknown' && status.label === '状态暂不可用')) return current
+          return new Map(devices.map(device => [device.id, { tone: 'unknown', label: '状态暂不可用' }]))
+        })
+      } finally { reading = false }
+    }, 10000)
+    return () => { request.abort(); window.clearInterval(timer) }
+  }, [client, devices, loading, path])
 
   const locations = useMemo(() => Array.from(new Map(devices.filter(device => device.locationName).map(device => [device.locationId || device.locationName, { id: device.locationId, name: device.locationName }])).values()), [devices])
   const visibleDevices = useMemo(() => filterLegacyDevices(devices, filters), [devices, filters])
@@ -113,7 +147,7 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
   return <section className="page-panel devices-page" aria-labelledby="devices-title" aria-busy={loading}>
     <header className="page-heading"><h2 id="devices-title">设备</h2>{canManage && <ActionButton ref={registrationModal.triggerRef} className="primary-button" type="button" onClick={() => { setRegisterError(''); setRegisterOpen(true) }} disabled={isPlatformAdmin && !operatorId} title={isPlatformAdmin && !operatorId ? '请先在左上角选择一个运营商' : undefined}>注册设备</ActionButton>}</header>
     {releaseId && <p className="inline-info">选择{releaseModel ? `型号为 ${releaseModel} 的` : ''}目标设备，随后核对发布版本并确认下发。 <a href="/device-management/packages">返回发布包</a></p>}
-    <p className="sr-only">设备列表每 10 秒自动刷新。</p>
+    <p className="sr-only">设备状态图标每 10 秒更新。</p>
     {notice && <p className="inline-info" role="status">{notice}</p>}
     {canManage && storageSyncEnabled === false && <p className="inline-error" role="status">照片存储账号同步未启用：注册设备仅同步 MQTT，RustFS 上传账号尚未同步。</p>}
     {canManage && isPlatformAdmin && !operatorId && <p className="inline-info">请先在左侧选择运营商，再注册设备。</p>}
@@ -133,10 +167,11 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
           <caption className="sr-only">设备列表</caption>
           <thead><tr><th scope="col">设备</th>{isPlatformAdmin && <th scope="col">运营商</th>}
             <th scope="col">位置</th><th scope="col">状态</th><th scope="col">凭据</th>
-            <th scope="col">最后在线</th><th scope="col">操作</th>
+            <th scope="col">操作</th>
           </tr></thead>
           <tbody>{visibleDevices.map(device => {
-            const state = deviceStatus(device)
+            const state = deviceStates.get(device.id) ?? deviceStatus(device)
+            const stateGlyph = { online: '●', offline: '○', attention: '!', unknown: '?' }[state.tone]
             const credential = { active: '已同步', error: '同步失败', pending: '待同步',
               revoked: '已吊销', 'not-issued': '未签发' }[device.credentialStatus]
             return <tr key={device.id}>
@@ -144,27 +179,26 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
                 <small>{device.model} · {device.serial}</small></th>
               {isPlatformAdmin && <td>{operatorNames.get(device.operatorId ?? '') || device.operatorId || '—'}</td>}
               <td>{device.locationName || '未指定'}</td>
-              <td><span className={`status-badge ${state.tone}`}>{state.label}</span></td>
+              <td><span className={`device-state-icon ${state.tone}`} title={state.label}><span aria-hidden="true">{stateGlyph}</span><span className="sr-only">{state.label}</span></span></td>
               <td>{credential}{device.syncError && <small className="inline-error">{device.syncError}</small>}</td>
-              <td>{device.lastSeen ? new Date(device.lastSeen).toLocaleString() : '暂无心跳'}</td>
               <td><div className="table-actions">
                 {releaseId && (!releaseModel || releaseModel === device.model) &&
                   <a className="text-button" href={deviceReleasePath(deviceLink(device, '/maintenance'), releaseId, releaseModel)} aria-label={`选择设备 ${device.name}`}>选择设备</a>}
+                {!releaseId && canManage && <DeviceRowCommand client={client} deviceId={device.id} deviceName={device.name} />}
                 {!releaseId && <a className="text-button" href={deviceLink(device, '/maintenance')} aria-label={`机器运维 ${device.name}`}>机器运维</a>}
-                {isPlatformAdmin ? <a className="text-button" href={deviceLink(device, '/data')}>设备数据</a> : <>
+                <a className="text-button" href={deviceLink(device, '/data')}>设备数据</a>
+                {!isPlatformAdmin && <>
                   <ActionButton className="text-button" type="button" onClick={event => {
                     qrModal.rememberTrigger(event.currentTarget)
                     setQrTarget(device)
                   }}>现场二维码</ActionButton>
                 </>}
-                {canManage && <ActionButton className="text-button" type="button" onClick={() => setPrintSettingsTarget(device)}>打印设置</ActionButton>}
               </div></td>
             </tr>
           })}</tbody>
         </table></div>}
     <Pagination label="设备列表分页" page={page} pageSize={pageSize} total={total} loading={loading} onPageChange={setPage} onPageSizeChange={value => { setPage(1); setPageSize(value) }} />
     {registerOpen && <div className="dialog-backdrop" role="presentation"><dialog ref={registrationModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="register-device-title" aria-busy={registering}><div className="dialog-heading"><h3 id="register-device-title">注册设备</h3><ActionButton className="text-button" type="button" onClick={() => setRegisterOpen(false)} disabled={registering} aria-label="关闭设备注册窗口">×</ActionButton></div><p>每个序列号只能对应一台实体设备。</p><form className="settings-form compact-form" onSubmit={submitRegistration}><label>设备名称<input required maxLength={100} value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} pattern="[A-Za-z0-9_.:@~\-]+" title="仅支持英文字母、数字和 _ . : @ ~ -" placeholder="lobby-camera-01" /></label><label>序列号<input required maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._-]*" value={form.serial} onChange={event => setForm(current => ({ ...current, serial: event.target.value }))} placeholder="PB-001" /></label><label>型号<DeviceModelSelect client={client} value={form.model} onChange={model => setForm(current => ({ ...current, model }))} /></label><StationLocationSelect client={client} value={form.location} onChange={location => setForm(current => ({ ...current, location }))} operatorId={isPlatformAdmin ? operatorId : undefined} disabled={registering} />{registerError && <p className="inline-error" role="alert">{registerError}</p>}<div className="dialog-actions"><ActionButton className="secondary-button" type="button" onClick={() => setRegisterOpen(false)} disabled={registering}>取消</ActionButton><ActionButton className="primary-button" type="submit" disabled={registering}>{registering ? '注册中…' : '注册设备'}</ActionButton></div></form></dialog></div>}
-    {printSettingsTarget && <PrintSettingsPage client={client} deviceId={printSettingsTarget.id} canManage={canManage} modal onClose={() => setPrintSettingsTarget(null)} onBack={() => setPrintSettingsTarget(null)} />}
     {qrTarget && <div className="dialog-backdrop" role="presentation"><dialog ref={qrModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="device-qr-title"><div className="dialog-heading"><h3 id="device-qr-title">设备二维码</h3><ActionButton className="text-button" type="button" onClick={() => setQrTarget(null)} aria-label="关闭设备二维码">×</ActionButton></div>{qrImage ? <img src={qrImage} alt={`设备 ${qrTarget.name} 二维码`} style={{ width: 280, height: 280, display: 'block', margin: '0 auto' }} /> : <p>二维码加载中…</p>}<p className="qr-payload">{qrTarget.fieldQR || `frame://device?operator_id=${operatorId || '当前运营商'}&device_id=${qrTarget.id}`}</p><div className="dialog-actions"><ActionButton className="secondary-button" type="button" onClick={() => window.print()}>打印二维码</ActionButton><ActionButton className="primary-button" type="button" onClick={() => setQrTarget(null)}>完成</ActionButton></div></dialog></div>}
   </section>
 }

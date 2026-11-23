@@ -120,6 +120,7 @@ export function StationHistory({ client, path, scopeQuery, commandLabels, operat
         const query = new URLSearchParams(scopeQuery)
         query.set('range', range)
         const next = await client.get<History>(`${path}/history?${query}`)
+        if (!Array.isArray(next.buckets) || !Array.isArray(next.events) || !next.summary) throw new Error('运行历史响应不完整。')
         if (active) { setHistory(next); setError('') }
       } catch (cause) {
         if (!active) return

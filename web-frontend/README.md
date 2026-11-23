@@ -40,7 +40,11 @@ Only public origins belong in `VITE_*` variables. Never put JWT signing keys, MQ
 
 Open **设备管理** to switch between **设备**, **发布包**, **定价发布**, and **消息记录** as an operator administrator. Platform administrators have **设备**, **发布包**, and **设备型号**. Existing `/configuration` and `/software-packages` bookmarks open the corresponding sections. A device's operation records show the latest v3 maintenance and pricing outcomes. Use **查看回执** after submitting a pricing plan to open that device's records.
 
-Select **机器运维** on a device row to open `/devices/{id}/maintenance`. The Windows, application, print and resource tabs show operations allowed by that device's policy. The page displays heartbeat times and chart history. Windows shows the boot identifiers from the last two successful queries and the most recent power request. Use the heartbeat and the reported boot identifiers to verify power operations. Application and print views show the latest state observed in a successful receipt for each target. Platform administrators can read these records.
+Use **操作** on a device row to select a v3 command allowed by that device's policy. After confirmation the row shows the operation receipt as an icon. Device connection icons update independently of the current list, search and pagination. Select **设备数据** to view the history charts, operation records, faults and MQTT events on a separate page.
+
+Old device print-settings links open **机器运维**. Its print section supports v3 queue and job operations.
+
+Select **机器运维** to open `/devices/{id}/maintenance` and see the Windows, application, print and resource controls. Windows shows the boot identifiers from the last two successful queries and the most recent power request. Use the heartbeat and the reported boot identifiers to verify power operations. Application and print views show the latest state observed in a successful receipt for each target. Platform administrators can read these records.
 
 In **发布包**, use **上传 ZIP** and select software, screensaver, photo templates, or background. Select the device model, platform and version, then choose a ZIP up to 512 MiB. Software also requires an application component. History supports category filtering and pagination. Platform history shows platform and operator records with their owners. Operator history shows its own records and completed platform uploads shared in its catalog. An uploader can continue a pending row with the same file or finish verification after S3 receives it.
 

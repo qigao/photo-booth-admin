@@ -332,6 +332,7 @@ func GetStationCommandResult(c *gin.Context) {
 		"device_id":         command.DeviceID,
 		"command_type":      command.Kind,
 		"status":            command.Status,
+		"receipt_status":    maintenanceCommandView(command)["status"],
 		"last_error":        command.LastError,
 		"result_message_id": command.ResultMessageID,
 		"result":            result,

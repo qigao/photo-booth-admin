@@ -195,8 +195,8 @@ try {
       })
     })
     const stamp = '2026-09-14T04:00:00Z'
-    await page.getByRole('link', { name: '机器运维 测试拍照机' }).press('Enter')
-    assert.equal(new URL(page.url()).pathname, '/devices/station-history/maintenance')
+    await page.getByRole('link', { name: '设备数据' }).press('Enter')
+    assert.equal(new URL(page.url()).pathname, '/devices/station-history/data')
     const panel = page.getByRole('region', { name: '运行历史' })
     const time = panel.getByRole('slider', { name: '查看时段' })
     await time.waitFor()
@@ -224,6 +224,9 @@ try {
     await panel.screenshot({ path: join(outputDir, 'station-history-mobile.png') })
     await panel.getByLabel('时间范围').selectOption('7d')
     await panel.locator('input[max="83"]').waitFor()
+    await page.getByRole('link', { name: '机器运维' }).press('Enter')
+    assert.equal(new URL(page.url()).pathname, '/devices/station-history/maintenance')
+    await panel.waitFor({ state: 'detached' })
     const maintenance = page.getByRole('region', { name: '机器运维' })
     const windows = maintenance.getByRole('tabpanel', { name: 'Windows' })
     await windows.getByText('boot-after', { exact: true }).waitFor()
@@ -260,6 +263,7 @@ try {
     assert.equal((await sent).status(), 202)
     await context.close()
     process.stdout.write('Station history browser checks passed.\n')
+    await reviewDeviceListStatus(browser)
   }
 
   if (!focus || focus === '--software-upload') {
@@ -276,6 +280,80 @@ try {
   if (!focus) await reviewExistingPages(browser)
 } finally {
   await browser.close()
+}
+
+async function reviewDeviceListStatus(browser) {
+  let listReads = 0
+  let sends = 0
+  let online = true
+  let complete
+  const resultReady = new Promise(resolve => { complete = resolve })
+  const station = { id: 'station-row', name: '大堂拍照机', serial: 'PB-ROW', type: 'booth' }
+  const { context, page } = await reviewedPage(browser, 'admin', '/devices', { width: 390, height: 844 }, async page => {
+    await page.clock.install()
+    await page.route('**/api/v1/operator/stations?**', route => {
+      if (!new URL(route.request().url()).searchParams.has('recent_sales_minutes')) listReads++
+      return route.fulfill({ json: { stations: [{ ...station, status: online ? 'online' : 'offline' }] } })
+    })
+    await page.route('**/api/v1/operator/stations/station-row/maintenance', async route => {
+      if (route.request().method() === 'GET') {
+        await route.fulfill({ json: { status: 'online', can_manage: true, commands: {
+          'os.restart': [], 'app.status': ['camera'], 'printer.status': ['lobby'],
+        }, packages: [], operations: [], faults: [] } })
+        return
+      }
+      const body = route.request().postDataJSON()
+      assert.equal(body.type, 'os.restart')
+      assert.ok(body.request_key)
+      sends++
+      await route.fulfill({ status: 202, json: { operation_id: 'row-op', status: 'pending' } })
+    })
+    await page.route('**/api/v1/operator/stations/station-row/commands/row-op', async route => {
+      await resultReady
+      await route.fulfill({ json: { operation_id: 'row-op', status: 'applied', receipt_status: 'succeeded', result: { completion_basis: 'windows_restart_request' } } })
+    })
+  })
+  try {
+    const table = page.getByRole('table', { name: '设备列表' })
+    const row = table.getByRole('row', { name: /大堂拍照机/ })
+    await row.waitFor()
+    const sameRow = await row.elementHandle()
+    assert.ok(sameRow)
+    const filter = page.getByRole('searchbox', { name: '搜索设备' })
+    await filter.fill('PB-ROW')
+    const action = row.getByRole('button', { name: '操作 大堂拍照机' })
+    assert.equal(await row.getByText('打印设置', { exact: true }).count(), 0)
+    assert.equal(await table.getByRole('columnheader', { name: '最后在线' }).count(), 0)
+    assert.equal(await page.getByRole('region', { name: '运行历史' }).count(), 0)
+    await action.press('Enter')
+    const dialog = await assertMobileModal(page, '大堂拍照机 · 运维操作')
+    const options = dialog.getByRole('combobox', { name: /^操作/ })
+    await options.selectOption('printer.status')
+    assert.equal(await dialog.getByLabel('目标').inputValue(), 'lobby')
+    assert.equal(await options.locator('option[value="os.shutdown"]').count(), 0)
+    await options.selectOption('os.restart')
+    await dialog.getByRole('button', { name: '提交操作' }).click()
+    await dialog.getByRole('heading', { name: '确认重启 Windows' }).waitFor()
+    assert.equal(sends, 0)
+    await dialog.getByRole('button', { name: '确认提交' }).press('Enter')
+    await dialog.waitFor({ state: 'detached' })
+    const status = row.getByRole('status')
+    await status.getByText(/后台已受理/).waitFor()
+    assert.equal(await action.evaluate(element => element === document.activeElement), true)
+    assert.equal(new URL(page.url()).pathname, '/devices')
+    assert.equal(sends, 1)
+    assert.equal(listReads, 2)
+    complete()
+    await page.clock.runFor(1500)
+    await status.getByText(/Windows 已接受请求/).waitFor()
+    online = false
+    await page.clock.runFor(10000)
+    await row.getByText('离线', { exact: true }).waitFor()
+    assert.equal(await sameRow.evaluate(element => element.isConnected), true)
+    assert.equal(await filter.inputValue(), 'PB-ROW')
+    assert.equal(await action.evaluate(element => element === document.activeElement), true)
+  } finally { complete(); await context.close() }
+  process.stdout.write('Device list command and connection icons update without replacing the row.\n')
 }
 
 async function reviewSoftwareUpload(browser) {
@@ -467,8 +545,10 @@ async function reviewDeviceWorkspace(browser) {
     const dialog = await assertMobileModal(page, '确认更新背景')
     assert.equal(deployments, 0)
     await dialog.getByRole('button', { name: '确认提交' }).press('Enter')
-    await maintenance.getByText(/更新背景 · 执行成功/).click()
-    await maintenance.getByText('已安装版本', { exact: true }).waitFor()
+    await page.getByRole('link', { name: '数据历史' }).click()
+    const receipts = page.getByRole('region', { name: '操作记录' })
+    await receipts.getByText(/更新背景 · 执行成功/).click()
+    await receipts.getByText('已安装版本', { exact: true }).waitFor()
     assert.equal(deployments, 1)
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
     assert.ok(width <= 320, `device management exceeds 320px: ${width}`)
@@ -478,8 +558,8 @@ async function reviewDeviceWorkspace(browser) {
     await page.getByRole('button', { name: '下发', exact: true }).click()
     await page.getByText(/后台已受理，等待设备回执/).waitFor()
     await page.getByRole('link', { name: '查看回执' }).click()
-    await maintenance.getByText(/发布定价 · 已应用/).click()
-    await maintenance.getByText('night', { exact: true }).waitFor()
+    await receipts.getByText(/发布定价 · 已应用/).click()
+    await receipts.getByText('night', { exact: true }).waitFor()
     await page.goto(`${baseUrl}/devices/station-history?package_id=forbidden-release`)
     await maintenance.getByText(/所选发布包不适用于此设备/).waitFor()
     assert.equal(await stage.count(), 0)
@@ -639,6 +719,15 @@ async function reviewPlatformAnalytics(browser) {
     await page.route('**/api/v1/operator/stations/station-south/data?**', async route => {
       historyRequests.push(new URL(route.request().url()).searchParams.get('tenant_id'))
       await route.fulfill({ json: { station, records: [{ id: 'event-south', event_type: 'platform.device.ready', status: 'accepted' }], total: 1 } })
+    })
+    await page.route('**/api/v1/operator/stations/station-south/maintenance?**', route => {
+      assert.equal(new URL(route.request().url()).searchParams.get('tenant_id'), station.tenant_id)
+      return route.fulfill({ json: { status: 'online', operations: [], faults: [] } })
+    })
+    await page.route('**/api/v1/operator/stations/station-south/maintenance/history?**', route => {
+      const query = new URL(route.request().url()).searchParams
+      assert.equal(query.get('tenant_id'), station.tenant_id)
+      return route.fulfill({ json: stationHistoryReview(query.get('range')) })
     })
   })
   try {

@@ -105,7 +105,7 @@ export function PricingPlansSection({ client, canManage, isPlatformAdmin }: Prop
           <td><span role="status">{results[device.id] || '—'}</span></td>
           <td><div className="table-actions">
             <ActionButton type="button" className="primary-button" disabled={working || !selectedPlans[device.id]} onClick={() => void dispatch(device)}>下发</ActionButton>
-            <a className="text-button" href={`/devices/${encodeURIComponent(device.id)}/maintenance#station-operations-title`}>查看回执</a>
+            <a className="text-button" href={`/devices/${encodeURIComponent(device.id)}/data#station-operations-title`}>查看回执</a>
           </div></td>
         </tr>)}</tbody>
       </table>{devices.length === 0 && <p className="empty-state">当前运营商没有设备。</p>}</div>

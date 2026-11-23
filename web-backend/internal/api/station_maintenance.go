@@ -126,7 +126,7 @@ func maintenanceCommandView(command models.DeviceCommandOutbox) gin.H {
 		status = "awaiting_verification"
 	}
 	view := gin.H{"command_type": mqttprotocol.CommandName(command.Kind), "operation_id": command.OperationID,
-		"message_id": command.MessageID, "status": status, "result": result, "created_at": command.CreatedAt}
+		"message_id": command.MessageID, "status": status, "result": result, "created_at": command.CreatedAt, "expires_at": command.ExpiresAt}
 	if command.AppliedAt != nil {
 		view["completed_at"] = command.AppliedAt
 	}

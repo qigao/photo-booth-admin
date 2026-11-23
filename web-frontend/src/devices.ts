@@ -209,19 +209,27 @@ export function filterLegacyDevices(devices: LegacyDevice[], filters: DeviceFilt
 }
 
 export function deviceStatus(device: LegacyDevice): { label: string; tone: 'online' | 'offline' | 'attention' | 'unknown' } {
-  switch (device.status.toLocaleLowerCase()) {
+  const lastSeen = device.lastSeen ? Date.parse(device.lastSeen) : NaN
+  const status = device.status.toLowerCase()
+  switch (status) {
+    case 'disabled':
+    case 'inactive':
+    case 'blocked':
+      return { label: '禁用', tone: 'offline' }
+    case 'offline':
+      return { label: '离线', tone: 'offline' }
+    case 'fault':
+    case 'error':
+      return { label: '异常', tone: 'attention' }
+  }
+  if (Number.isFinite(lastSeen) && Date.now() - lastSeen > 120_000) return { label: '离线', tone: 'offline' }
+  switch (status) {
     case 'online':
     case 'ready':
     case 'available':
-      return { label: 'Online', tone: 'online' }
-    case 'offline':
-    case 'inactive':
-      return { label: 'Offline', tone: 'offline' }
-    case 'fault':
-    case 'error':
-    case 'blocked':
-      return { label: 'Needs attention', tone: 'attention' }
-    default:
-      return { label: 'Unknown', tone: 'unknown' }
+      return { label: '在线', tone: 'online' }
+    case 'active':
+      if (Number.isFinite(lastSeen)) return { label: '在线', tone: 'online' }
   }
+  return { label: '未知', tone: 'unknown' }
 }

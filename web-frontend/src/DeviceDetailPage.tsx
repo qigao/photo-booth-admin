@@ -11,13 +11,13 @@ import { stationScopeQuery } from './stations'
 import { StationMaintenance } from './StationMaintenance'
 
 type DeviceCredential = { username: string; token: string; client_id: string }
-type DeviceDetailPageProps = { client: ApiClient; deviceId: string; releaseId: string; showReceipts: boolean; machineView: boolean; platformOperatorId: string; isPlatformAdmin: boolean; canManage: boolean; onBack: () => void; liveUpdate: string }
+type DeviceDetailPageProps = { client: ApiClient; deviceId: string; releaseId: string; machineView: boolean; platformOperatorId: string; isPlatformAdmin: boolean; canManage: boolean; onBack: () => void; liveUpdate: string }
 
 function formatTime(value: string): string {
   return value ? new Date(value).toLocaleString('zh-CN') : '暂无记录'
 }
 
-export function DeviceDetailPage({ client, deviceId, releaseId, showReceipts, machineView, platformOperatorId, isPlatformAdmin, canManage, onBack, liveUpdate }: DeviceDetailPageProps) {
+export function DeviceDetailPage({ client, deviceId, releaseId, machineView, platformOperatorId, isPlatformAdmin, canManage, onBack, liveUpdate }: DeviceDetailPageProps) {
   const [device, setDevice] = useState<DeviceDetail | null>(null)
   const [credential, setCredential] = useState<DeviceCredential | null>(null)
   const [showToken, setShowToken] = useState(false)
@@ -52,8 +52,8 @@ export function DeviceDetailPage({ client, deviceId, releaseId, showReceipts, ma
   useEffect(() => { void load() }, [client, deviceId, isPlatformAdmin, platformOperatorId])
 
   useEffect(() => {
-    if (machineView && !showReceipts && !loading) titleRef.current?.focus()
-  }, [machineView, showReceipts, loading])
+    if (machineView && !loading) titleRef.current?.focus()
+  }, [machineView, loading])
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -114,7 +114,7 @@ export function DeviceDetailPage({ client, deviceId, releaseId, showReceipts, ma
   const devicePath = `/devices/${encodeURIComponent(deviceId)}`
   const operatorId = isPlatformAdmin ? device.operatorId || platformOperatorId : ''
   const maintenance = <StationMaintenance client={client} deviceId={deviceId} deviceName={device.name} canManage={canManage}
-    liveUpdate={liveUpdate} releaseId={releaseId} showReceipts={showReceipts} scopeQuery={stationScopeQuery(isPlatformAdmin, platformOperatorId)} />
+    liveUpdate={liveUpdate} releaseId={releaseId} scopeQuery={stationScopeQuery(isPlatformAdmin, platformOperatorId)} />
 
   return <section className="page-panel device-detail-page" aria-labelledby="device-detail-title" aria-busy={working}>
     <nav className="device-data-links" aria-label="设备导航">
@@ -124,7 +124,6 @@ export function DeviceDetailPage({ client, deviceId, releaseId, showReceipts, ma
       <a className="secondary-button" href={operatorPath(devicePath + '/data', operatorId)}>数据历史</a>
       {isPlatformAdmin && operatorId && <a className="secondary-button" href={platformAnalyticsPath(operatorId, deviceId)}>终端分析</a>}
       {!isPlatformAdmin && <>
-        <a className="secondary-button" href={devicePath + '/print-settings'}>打印设置</a>
         <a className="secondary-button" href={devicePath + '/supplies'}>耗材</a>
         <a className="secondary-button" href={devicePath + '/lifecycle'}>生命周期</a>
       </>}

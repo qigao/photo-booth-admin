@@ -2,7 +2,7 @@ export type AppRoute =
   | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration' | 'payment-settings'
   | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data' | 'device-maintenance'
   | 'service-health' | 'software-packages' | 'device-models' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
-  | 'customer-print-settings' | 'users' | 'settings' | 'mqtt-activity'
+  | 'users' | 'settings' | 'mqtt-activity'
 
 export function routeForPath(path: string): AppRoute {
   path = path.split(/[?#]/, 1)[0] || '/'
@@ -18,8 +18,7 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/operations' || path.startsWith('/operations/')) return 'operations'
   if (path === '/device-models') return 'device-models'
   if (path === '/devices' || path.startsWith('/devices/')) {
-    if (/^\/devices\/[^/]+\/maintenance\/?$/.test(path)) return 'device-maintenance'
-    if (path.includes('/print-settings')) return 'customer-print-settings'
+    if (/^\/devices\/[^/]+\/(maintenance|print-settings)\/?$/.test(path)) return 'device-maintenance'
     if (path.includes('/lifecycle')) return 'device-lifecycle'
     if (path.includes('/data')) return 'device-data'
     if (path.includes('/supplies')) return 'supplies'

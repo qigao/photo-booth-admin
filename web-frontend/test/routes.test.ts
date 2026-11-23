@@ -18,7 +18,7 @@ test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/locations'), 'locations')
   assert.equal(routeForPath('/mqtt/activity'), 'mqtt-activity')
   assert.equal(routeForPath('/bookings'), 'orders')
-  assert.equal(routeForPath('/devices/device-a/print-settings'), 'customer-print-settings')
+  assert.equal(routeForPath('/devices/device-a/print-settings'), 'device-maintenance')
   assert.equal(routeForPath('/service'), 'service')
   assert.equal(routeForPath('/events/panel/alerts'), 'events')
   assert.equal(routeForPath('/operations'), 'operations')
@@ -67,7 +67,7 @@ test('query parameters and fragments preserve the requested page', () => {
     }
   }
   assert.equal(routeForPath('/devices/device-a?return_to=/data'), 'devices')
-  assert.equal(routeForPath('/devices/device-a/print-settings?operator_id=a'), 'customer-print-settings')
+  assert.equal(routeForPath('/devices/device-a/print-settings?operator_id=a'), 'device-maintenance')
 })
 
 

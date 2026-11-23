@@ -13,7 +13,7 @@ test('device workspace presents its task copy in Chinese', () => {
   }))
   assert.match(markup, />设备</)
   assert.match(markup, />注册</)
-  assert.match(markup, /每 10 秒自动刷新/)
+  assert.match(markup, /设备状态图标每 10 秒更新/)
   assert.doesNotMatch(markup, /Register device|Refresh|No devices|Loading devices/)
 })
 

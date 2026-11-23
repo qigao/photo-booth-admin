@@ -36,7 +36,6 @@ const DeviceDataPage = lazy(() => import('./DeviceDataPage').then(module => ({ d
 const DeviceLifecyclePage = lazy(() => import('./DeviceLifecyclePage').then(module => ({ default: module.DeviceLifecyclePage })))
 const MQTTActivityPage = lazy(() => import('./MQTTActivityPage').then(module => ({ default: module.MQTTActivityPage })))
 const AuditPage = lazy(() => import('./AuditPage').then(module => ({ default: module.AuditPage })))
-const PrintSettingsPage = lazy(() => import('./PrintSettingsPage').then(module => ({ default: module.PrintSettingsPage })))
 const SettingsPage = lazy(() => import('./SettingsPage').then(module => ({ default: module.SettingsPage })))
 const UsersPage = lazy(() => import('./UsersPage').then(module => ({ default: module.UsersPage })))
 const OperatorsPage = lazy(() => import('./OperatorsPage').then(module => ({ default: module.OperatorsPage })))
@@ -104,7 +103,9 @@ export function App() {
   const [currentPath, setCurrentPath] = useState(() => `${window.location.pathname}${window.location.search}${window.location.hash}`)
   const requestedRoute = routeForPath(currentPath)
   const activePath = user?.role && requestedRoute === 'login' ? homePathForRole(user.role) : currentPath
-  const route = routeForPath(activePath)
+  const requestedView = routeForPath(activePath)
+  const showReceipts = activePath.endsWith('#station-operations-title')
+  const route = showReceipts && (requestedView === 'devices' || requestedView === 'device-maintenance') ? 'device-data' : requestedView
   const client = useMemo(() => createBrowserApiClient(apiBaseUrl), [])
   const sessionOperatorId = user?.operator_id?.trim() || user?.tenant_id?.trim() || ''
   const mapActivityRecords = useMemo(() => stationActivityRecords(mapStations ?? [], state.messages), [mapStations, state.messages])
@@ -248,10 +249,8 @@ export function App() {
   const workspaceName = displayUsername || 'Frame Admin'
   const workspaceKind = 'Operator workspace'
   const devicePathId = nestedDeviceId(window.location.pathname)
-  const printSettingsDeviceId = route === 'customer-print-settings' ? devicePathId : ''
   const deviceDetailId = route === 'devices' || route === 'device-maintenance' ? devicePathId : ''
-  const showReceipts = activePath.endsWith('#station-operations-title')
-  const machineView = route === 'device-maintenance' || showReceipts || !!releaseId
+  const machineView = route === 'device-maintenance' || !!releaseId
   const supplyDeviceId = route === 'supplies' ? devicePathId : ''
   const lifecycleDeviceId = route === 'device-lifecycle' ? devicePathId : ''
   const deviceDataId = route === 'device-data' ? devicePathId : ''
@@ -322,7 +321,7 @@ export function App() {
 
       {(route === 'devices' || route === 'device-maintenance') && (deviceDetailId
         ? <DeviceDetailPage key={deviceDetailId + ':' + platformOperatorId + ':' + releaseId} client={client} deviceId={deviceDetailId} releaseId={releaseId}
-          showReceipts={showReceipts} machineView={machineView}
+          machineView={machineView}
           platformOperatorId={platformOperatorId} isPlatformAdmin={isPlatformAdmin}
           liveUpdate={connected ? state.messages.find(message => message.deviceId === deviceDetailId)?.id ?? 'connected' : ''}
           canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(deviceListPath)} />
@@ -331,7 +330,7 @@ export function App() {
           platformOperatorId={platformOperatorId} onSelectOperator={id => navigate(operatorPath('/devices', id))} />)}
 
       {route === 'device-data' && <DeviceDataPage key={deviceDataId + ':' + platformOperatorId}
-        client={client} deviceId={deviceDataId} platformOperatorId={platformOperatorId}
+        client={client} deviceId={deviceDataId} platformOperatorId={platformOperatorId} showReceipts={showReceipts}
         onBack={() => navigate(operatorPath(`/devices/${encodeURIComponent(deviceDataId)}`, platformOperatorId))} />}
 
       {route === 'device-lifecycle' && <DeviceLifecyclePage client={client} deviceId={lifecycleDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(lifecycleDeviceId)}`)} />}
@@ -349,8 +348,6 @@ export function App() {
       {route === 'software-packages' && (canReadSettings || isPlatformAdmin ? <ReleasePackagesPage client={client} isPlatformAdmin={isPlatformAdmin} /> : accessDenied)}
       {route === 'service-health' && (isPlatformAdmin ? <ServiceHealthPage client={client} /> : accessDenied)}
       {route === 'permissions' && <PermissionsPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
-
-      {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
 
       {['dashboard', 'dealer'].includes(route) && <>
       <WorkspaceTabs id="overview-workspace" label="概览工作区" tabs={[{ id: 'live', label: '实时地图' }, { id: 'business', label: '经营分析' }]} active={overviewTab} onChange={setOverviewTab} />
@@ -371,7 +368,7 @@ export function App() {
       </WorkspaceTabPanel>
       </>}
 
-      {!['service-health', 'software-packages', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-maintenance', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['service-health', 'software-packages', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-maintenance', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements'].includes(route) && renderUnmigratedPage()}
       </Suspense>
 
         </main>

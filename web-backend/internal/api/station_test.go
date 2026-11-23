@@ -744,12 +744,14 @@ func TestGetStationCommandResultReturnsAuthoritativeOutboxResult(t *testing.T) {
 		OperationID string                 `json:"operation_id"`
 		CommandType string                 `json:"command_type"`
 		Status      string                 `json:"status"`
+		Receipt     string                 `json:"receipt_status"`
 		Result      map[string]interface{} `json:"result"`
 	}
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
 	assert.Equal(t, "operation-1", response.OperationID)
 	assert.Equal(t, "screensaver.list", response.CommandType)
 	assert.Equal(t, models.DeviceCommandOutboxApplied, response.Status)
+	assert.Equal(t, models.DeviceCommandOutboxApplied, response.Receipt)
 	assert.Equal(t, "device.command.applied", response.Result["event_type"])
 }
 
