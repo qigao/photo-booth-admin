@@ -60,8 +60,8 @@ export class ApiClient {
     return this.request<Blob>(path, { method: 'GET' }, response => response.blob())
   }
 
-  async post<T>(path: string, body: unknown): Promise<T> {
-    return this.request<T>(path, { method: 'POST', body: JSON.stringify(body) })
+  async post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+    return this.request<T>(path, { method: 'POST', body: JSON.stringify(body), signal })
   }
 
   async put<T>(path: string, body: unknown): Promise<T> {

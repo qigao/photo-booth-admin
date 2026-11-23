@@ -834,7 +834,9 @@ func main() {
 			mqttTraces.GET("", api.ListDeviceTopicTraces)
 		}
 
-		apiGroup.GET("/service-health", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.CheckServiceHealth(storageSvc))
+		serviceHealth := api.NewServiceHealthHandler(storageSvc)
+		apiGroup.GET("/service-health", api.AuthMiddleware(), api.SuperAdminMiddleware(), serviceHealth.History)
+		apiGroup.POST("/service-health", api.AuthMiddleware(), api.SuperAdminMiddleware(), serviceHealth.Check)
 
 		mqttServiceAccount := apiGroup.Group("/mqtt/service-account")
 		mqttServiceAccount.Use(api.AuthMiddleware(), api.SuperAdminMiddleware())

@@ -3,18 +3,19 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/messaging"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
-	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/besscroft/picimpact/backend/internal/services/rustfsadmin"
 	"github.com/besscroft/picimpact/backend/internal/services/storage"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const serviceHealthTimeout = 8 * time.Second
@@ -24,51 +25,108 @@ type serviceHealthState struct {
 	Code   string `json:"code"`
 }
 
-type serviceHealthResult struct {
-	Service string `json:"service"`
-	serviceHealthState
+type serviceHealthProbe struct {
+	service string
+	run     func(context.Context) serviceHealthState
 }
 
-func CheckServiceHealth(store *storage.S3Storage) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), serviceHealthTimeout)
-		defer cancel()
+type ServiceHealthHandler struct {
+	probes []serviceHealthProbe
+}
 
-		checks := [...]struct {
-			service string
-			run     func(context.Context) serviceHealthState
-		}{
+func NewServiceHealthHandler(store *storage.S3Storage) *ServiceHealthHandler {
+	return &ServiceHealthHandler{
+		probes: []serviceHealthProbe{
 			{"database", func(ctx context.Context) serviceHealthState { return checkDatabaseHealth(ctx, database.DB) }},
 			{"mqtt", checkMQTTHealth},
-			{"flowie", checkFlowieHealth},
 			{"s3", func(ctx context.Context) serviceHealthState { return checkS3Health(ctx, store) }},
 			{"rustfs", checkRustFSHealth},
-		}
-		c.Header("Cache-Control", "no-store")
-		if service := c.Query("service"); service != "" {
-			for _, check := range checks {
-				if check.service == service {
-					result := serviceHealthResult{Service: service, serviceHealthState: check.run(ctx)}
-					c.JSON(http.StatusOK, gin.H{"checked_at": time.Now().UTC(), "services": []serviceHealthResult{result}})
-					return
-				}
-			}
-			c.JSON(http.StatusNotFound, gin.H{"error": "Unknown service"})
-			return
-		}
-
-		var results [len(checks)]serviceHealthResult
-		var pending sync.WaitGroup
-		// Each probe owns one result slot. The handler publishes after all probes return.
-		for index, check := range checks {
-			pending.Go(func() {
-				results[index] = serviceHealthResult{Service: check.service, serviceHealthState: check.run(ctx)}
-			})
-		}
-		pending.Wait()
-
-		c.JSON(http.StatusOK, gin.H{"checked_at": time.Now().UTC(), "services": results})
+		},
 	}
+}
+
+func (h *ServiceHealthHandler) probe(service string) func(context.Context) serviceHealthState {
+	for _, candidate := range h.probes {
+		if candidate.service == service {
+			return candidate.run
+		}
+	}
+	return nil
+}
+
+func (h *ServiceHealthHandler) History(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	service := c.Query("service")
+	if service != "" && h.probe(service) == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "未知服务"})
+		return
+	}
+	services := make([]string, 0, len(h.probes))
+	for _, probe := range h.probes {
+		if service == "" || probe.service == service {
+			services = append(services, probe.service)
+		}
+	}
+	results := make([]models.ServiceHealthCheck, 0, len(services))
+	ctx, cancel := context.WithTimeout(c.Request.Context(), serviceHealthTimeout)
+	defer cancel()
+	if database.DB == nil || database.DB.WithContext(ctx).Find(&results, "service IN ?", services).Error != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "无法读取服务检查历史"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"services": results})
+}
+
+func (h *ServiceHealthHandler) Check(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	service := c.Query("service")
+	if service == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择服务"})
+		return
+	}
+	probe := h.probe(service)
+	if probe == nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "未知服务"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), serviceHealthTimeout)
+	state := probe(ctx)
+	cancel()
+	if c.Request.Context().Err() != nil {
+		return
+	}
+	checkedAt := time.Now().UTC()
+	sample := models.ServiceHealthCheck{Service: service, Status: state.Status, Code: state.Code, CheckedAt: checkedAt}
+	if sample.Status == "ok" {
+		sample.LastOKAt = &checkedAt
+	}
+	recordCtx, cancelRecord := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	defer cancelRecord()
+	record := sample
+	err := saveServiceHealthCheck(recordCtx, database.DB, &record)
+	if err != nil {
+		log.Printf("failed to store service health result for %s: %v", service, err)
+		sample.LastOKAt = nil
+		c.JSON(http.StatusMultiStatus, gin.H{"services": []models.ServiceHealthCheck{sample}, "recorded": false})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"services": []models.ServiceHealthCheck{record}, "recorded": true})
+}
+
+func saveServiceHealthCheck(ctx context.Context, db *gorm.DB, sample *models.ServiceHealthCheck) error {
+	if db == nil {
+		return errors.New("application database unavailable")
+	}
+	// Older results can still contribute a successful time if a newer check failed.
+	return db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "service"}},
+		DoUpdates: clause.Assignments(map[string]interface{}{
+			"status":     gorm.Expr("CASE WHEN excluded.checked_at >= service_health_checks.checked_at THEN excluded.status ELSE service_health_checks.status END"),
+			"code":       gorm.Expr("CASE WHEN excluded.checked_at >= service_health_checks.checked_at THEN excluded.code ELSE service_health_checks.code END"),
+			"checked_at": gorm.Expr("CASE WHEN excluded.checked_at >= service_health_checks.checked_at THEN excluded.checked_at ELSE service_health_checks.checked_at END"),
+			"last_ok_at": gorm.Expr("CASE WHEN excluded.last_ok_at IS NOT NULL AND (service_health_checks.last_ok_at IS NULL OR excluded.last_ok_at > service_health_checks.last_ok_at) THEN excluded.last_ok_at ELSE service_health_checks.last_ok_at END"),
+		}),
+	}, clause.Returning{}).Create(sample).Error
 }
 
 func checkDatabaseHealth(ctx context.Context, db *gorm.DB) serviceHealthState {
@@ -91,22 +149,6 @@ func checkMQTTHealth(context.Context) serviceHealthState {
 		return serviceHealthState{"failed", "mqtt_subscription_failed"}
 	default:
 		return serviceHealthState{"failed", "mqtt_disconnected"}
-	}
-}
-
-func checkFlowieHealth(ctx context.Context) serviceHealthState {
-	status := mqttsync.GetBackendServiceAccountStatus(ctx, database.DB, backendMQTTConnected())
-	switch {
-	case !status.ManagementPasswordConfigured || status.ManagementPrincipal == "" || status.BusinessDomain == "":
-		return serviceHealthState{"disabled", "flowie_not_configured"}
-	case status.Error != "":
-		return serviceHealthState{"failed", "flowie_inspection_failed"}
-	case !status.FlowieCredentialValid:
-		return serviceHealthState{"degraded", "flowie_credential_unverified"}
-	case !status.FlowiePolicyPublished:
-		return serviceHealthState{"degraded", "flowie_acl_unconfirmed"}
-	default:
-		return serviceHealthState{"ok", "flowie_verified"}
 	}
 }
 

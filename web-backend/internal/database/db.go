@@ -82,6 +82,7 @@ func GetConfigValue(key string) string {
 func Migrate() error {
 	modelList := []any{
 		&models.SystemConfig{},
+		&models.ServiceHealthCheck{},
 		&models.Tenant{},
 		&models.User{},
 		&models.Passkey{},

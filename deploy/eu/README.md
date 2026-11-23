@@ -64,7 +64,7 @@ created; all persistent runtime credentials remain server-side.
 ### Service configuration and checks
 
 The backend reads MQTT, Flowie, S3 and RustFS settings from `deploy/eu/.env`.
-The platform administrator's **服务检查** page probes the deployed services.
+The platform administrator's **服务检查** page shows the saved results and the last time each service passed its check. Click **检查** to run a new check.
 The S3 row uses the application's data account to send a signed `ListBuckets`
 request with `max-buckets=1`. A successful response, including an empty list,
 confirms service access. This uses `s3:ListAllMyBuckets` and requires only the

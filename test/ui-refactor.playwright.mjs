@@ -353,82 +353,74 @@ async function reviewAdminSettings(browser) {
   let s3Checks = 0
   let releaseFirstS3Check
   const firstS3Check = new Promise(resolve => { releaseFirstS3Check = resolve })
+  const previous = '2026-09-30T04:00:00Z'
+  const recovered = '2026-10-02T04:00:00Z'
+  const saved = new Map([['s3', { service: 's3', status: 'ok', checked_at: previous, last_ok_at: previous }]])
   const platform = await reviewedPage(browser, 'super_admin', '/acl-settings', { width: 320, height: 844 }, async page => {
-    await page.addInitScript(() => {
-      const requestFrame = window.requestAnimationFrame.bind(window)
-      const resumeEvent = 'release-service-health-frame'
-      let holdHealthFrame = true
-      window.addEventListener(resumeEvent, () => { holdHealthFrame = false }, { once: true })
-      window.requestAnimationFrame = callback => requestFrame(time => {
-        if (holdHealthFrame && document.getElementById('service-health-title')) {
-          window.addEventListener(resumeEvent, () => callback(time), { once: true })
-        } else {
-          callback(time)
-        }
-      })
-    })
     await page.route(url => url.pathname === '/api/v1/service-health', async route => {
-      assert.equal(route.request().method(), 'GET')
       const service = new URL(route.request().url()).searchParams.get('service')
-      serviceOrder.push(service)
-      if (service === 'database' && serviceOrder.length === 1) await firstDatabaseCheck
-      if (service === 'flowie' && serviceOrder.length === 3) {
-        await route.fulfill({ status: 503 })
+      if (route.request().method() === 'GET') {
+        assert.equal(service, null)
+        await route.fulfill({ json: { services: [...saved.values()] } })
         return
       }
+      assert.equal(route.request().method(), 'POST')
+      assert.ok(['database', 'mqtt', 's3', 'rustfs'].includes(service))
+      serviceOrder.push(service)
+      if (service === 'database' && serviceOrder.length === 1) await firstDatabaseCheck
       const isFirstS3Check = service === 's3' && ++s3Checks === 1
-      const s3CheckFailed = service === 's3' && s3Checks === 3
       if (isFirstS3Check) await firstS3Check
-      const code = {
-        database: 'database_connected',
-        mqtt: 'mqtt_ready',
-        flowie: 'flowie_verified',
-        s3: isFirstS3Check ? 's3_access_denied' : s3CheckFailed ? 's3_check_failed' : 's3_new_success_code',
-        rustfs: 'rustfs_management_ready',
-      }[service]
-      assert.ok(code, `unexpected check ${service}`)
-      await route.fulfill({ json: {
-        checked_at: '2026-10-01T04:00:00Z',
-        services: [{ service, status: isFirstS3Check || s3CheckFailed ? 'failed' : 'ok', code }],
-      } })
+      const checked = s3Checks > 1 ? recovered : '2026-10-01T04:00:00Z'
+      const recorded = service !== 'rustfs' || s3Checks > 1
+      const result = { service, checked_at: checked, status: isFirstS3Check ? 'failed' : 'ok',
+        last_ok_at: recorded ? (isFirstS3Check ? saved.get(service).last_ok_at : checked) : undefined }
+      if (recorded) saved.set(service, result)
+      await route.fulfill({ status: recorded ? 200 : 207, json: { services: [result], recorded } })
     })
   })
   const { page } = platform
   const checks = page.getByRole('region', { name: '服务检查' })
-  await checks.getByRole('status').getByText('等待检查', { exact: true }).waitFor()
-  assert.deepEqual(await checks.getByRole('columnheader').allTextContents(), ['服务', '状态'])
-  assert.equal(await checks.getByText('待检查', { exact: true }).count(), 5)
+  const s3 = checks.getByRole('row').filter({ hasText: 'S3 访问' })
+  const rustfs = checks.getByRole('row').filter({ hasText: 'RustFS 管理' })
+  await s3.getByText('正常', { exact: true }).waitFor()
+  assert.deepEqual(await checks.getByRole('columnheader').allTextContents(), ['服务', '状态', '上次正常时间'])
+  assert.equal(await s3.locator('time').getAttribute('datetime'), previous)
+  assert.equal(await checks.getByText('待检查', { exact: true }).count(), 3)
+  assert.equal(await checks.getByText('Flowie 管理').count(), 0)
   assert.deepEqual(serviceOrder, [])
-  await page.evaluate(() => window.dispatchEvent(new Event('release-service-health-frame')))
+  const reload = checks.getByRole('button', { name: '检查', exact: true })
+  await reload.press('Enter')
   await checks.getByRole('row').filter({ hasText: '应用数据库' }).getByText('检查中', { exact: true }).waitFor()
-  assert.equal(await checks.getByRole('row').count(), 6)
-  assert.equal(await checks.getByText('待检查', { exact: true }).count(), 4)
+  assert.equal(await checks.getByRole('row').count(), 5)
+  assert.equal(await reload.getAttribute('aria-disabled'), 'true')
+  await reload.press('Enter')
   assert.deepEqual(serviceOrder, ['database'])
   releaseFirstDatabaseCheck()
   await checks.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'MQTT', exact: true }) })
     .getByText('正常', { exact: true }).waitFor()
-  const s3 = checks.getByRole('row').filter({ hasText: 'S3 访问' })
   await s3.getByText('检查中', { exact: true }).waitFor()
-  await checks.getByRole('row').filter({ hasText: 'Flowie 管理' }).getByText('异常', { exact: true }).waitFor()
-  await checks.getByRole('row').filter({ hasText: 'RustFS 管理' }).getByText('待检查', { exact: true }).waitFor()
-  assert.deepEqual(serviceOrder, ['database', 'mqtt', 'flowie', 's3'])
+  await rustfs.getByText('待检查', { exact: true }).waitFor()
+  assert.deepEqual(serviceOrder, ['database', 'mqtt', 's3'])
   releaseFirstS3Check()
   await s3.getByText('异常', { exact: true }).waitFor()
-  await checks.getByRole('row').filter({ hasText: 'RustFS 管理' }).getByText('正常', { exact: true }).waitFor()
-  await checks.getByRole('status').filter({ hasText: '检查时间' }).waitFor()
+  await rustfs.getByText('正常', { exact: true }).waitFor()
+  await checks.getByRole('alert').filter({ hasText: '部分检查结果未能保存。' }).waitFor()
+  await checks.getByRole('status').filter({ hasText: '最近检查' }).waitFor()
+  assert.equal(await s3.locator('time').getAttribute('datetime'), previous)
+  assert.equal(await rustfs.locator('time').count(), 0)
   assert.equal(await checks.locator('form, input').count(), 0)
   assert.equal(await page.locator('.side-nav a[href="/mqtt-settings"], .side-nav a[href="/storage-settings"], .side-nav a[href="/acl-settings"]').count(), 0)
-  const reload = checks.getByRole('button', { name: '重新检查' })
   await reload.press('Enter')
   await s3.getByText('正常', { exact: true }).waitFor()
-  assert.deepEqual(await s3.getByRole('cell').allTextContents(), ['正常'])
+  await rustfs.locator('time').waitFor()
+  assert.equal(await s3.locator('time').getAttribute('datetime'), recovered)
   assert.equal(s3Checks, 2)
   assert.equal(await reload.evaluate(element => element === document.activeElement), true)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
   await page.goto(`${baseUrl}/storage-settings`)
-  await checks.getByRole('status').getByText('等待检查', { exact: true }).waitFor()
-  await page.evaluate(() => window.dispatchEvent(new Event('release-service-health-frame')))
-  await s3.getByText('异常', { exact: true }).waitFor()
+  await s3.getByText('正常', { exact: true }).waitFor()
+  assert.equal(await s3.locator('time').getAttribute('datetime'), recovered)
+  assert.deepEqual(serviceOrder, ['database', 'mqtt', 's3', 'rustfs', 'database', 'mqtt', 's3', 'rustfs'])
   await page.setViewportSize(mobile)
   await page.goto(`${baseUrl}/platform`)
   await page.getByRole('button', { name: '创建运营商' }).click()
