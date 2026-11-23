@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -26,99 +25,9 @@ type mqttDeviceACLTemplateSettings struct {
 	PendingPrincipals int64  `json:"pending_principals"`
 }
 
-type flowieManagementConfigResponse struct {
-	ControlEndpoint              string `json:"control_endpoint"`
-	ManagementRPCEndpoint        string `json:"management_rpc_endpoint"`
-	BusinessDomain               string `json:"business_domain"`
-	ManagementPrincipal          string `json:"management_principal"`
-	ManagementPasswordConfigured bool   `json:"management_password_configured"`
-}
-
-func UpdateFlowieManagementConfig(c *gin.Context) {
-	var request struct {
-		ControlEndpoint       string `json:"control_endpoint"`
-		ManagementRPCEndpoint string `json:"management_rpc_endpoint"`
-		BusinessDomain        string `json:"business_domain"`
-		ManagementPrincipal   string `json:"management_principal"`
-		ManagementPassword    string `json:"management_password"`
-	}
-	if err := c.ShouldBindJSON(&request); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
-
-	config, err := flowieconfig.Save(database.ConfigDB, flowieconfig.Update{
-		ControlEndpoint:       request.ControlEndpoint,
-		ManagementRPCEndpoint: request.ManagementRPCEndpoint,
-		BusinessDomain:        request.BusinessDomain,
-		ManagementPrincipal:   request.ManagementPrincipal,
-		ManagementPassword:    request.ManagementPassword,
-	})
-	if err != nil {
-		if errors.Is(err, flowieconfig.ErrInvalidConfig) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save Flowie management config"})
-		return
-	}
-	if err := flowieconfig.ApplyRuntime(config); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to activate Flowie management config"})
-		return
-	}
-
-	if database.DB != nil {
-		metadata, _ := json.Marshal(map[string]any{
-			"control_endpoint":        config.ControlEndpoint,
-			"management_rpc_endpoint": config.ManagementRPCEndpoint,
-			"business_domain":         config.BusinessDomain,
-			"management_principal":    config.ManagementPrincipal,
-			"password_changed":        strings.TrimSpace(request.ManagementPassword) != "",
-		})
-		LogSecurityEvent(c, "", "", "", "flowie_management_config_updated", "success", string(metadata))
-	}
-	c.JSON(http.StatusOK, gin.H{"management_config": flowieManagementConfigResponse{
-		ControlEndpoint:              config.ControlEndpoint,
-		ManagementRPCEndpoint:        config.ManagementRPCEndpoint,
-		BusinessDomain:               config.BusinessDomain,
-		ManagementPrincipal:          config.ManagementPrincipal,
-		ManagementPasswordConfigured: config.PasswordConfigured,
-	}})
-}
-
 func GetMQTTServiceAccountStatus(c *gin.Context) {
-	broker, err := messaging.SavedMQTTBrokerEndpoint(database.ConfigDB)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT broker config"})
-		return
-	}
 	status := mqttsync.GetBackendServiceAccountStatus(c.Request.Context(), database.DB, backendMQTTConnected())
-	c.JSON(http.StatusOK, gin.H{
-		"service_account":            status,
-		"broker_endpoint":            messaging.GlobalMQTT.BrokerEndpoint(),
-		"configured_broker_endpoint": broker,
-		"mqtt_status":                messaging.GlobalMQTT.ReadinessStatus(),
-	})
-}
-
-func UpdateMQTTBroker(c *gin.Context) {
-	var request struct {
-		Endpoint *string `json:"endpoint"`
-	}
-	if err := c.ShouldBindJSON(&request); err != nil || request.Endpoint == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
-	if err := messaging.SaveMQTTBrokerEndpoint(database.ConfigDB, *request.Endpoint); err != nil {
-		if errors.Is(err, messaging.ErrInvalidMQTTBroker) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save MQTT broker config"})
-		return
-	}
-	LogSecurityEvent(c, "", "", "", "mqtt_broker_config_updated", "success", "")
-	c.Status(http.StatusNoContent)
+	c.JSON(http.StatusOK, gin.H{"service_account": status})
 }
 
 func SyncMQTTServiceAccount(c *gin.Context) {

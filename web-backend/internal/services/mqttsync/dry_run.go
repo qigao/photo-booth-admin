@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"gorm.io/gorm"
 )
@@ -57,7 +56,7 @@ type DeviceACLTemplateDryRunResult struct {
 }
 
 func DryRunDeviceACLTemplate(ctx context.Context, db *gorm.DB, templateText string) (DeviceACLTemplateDryRunResult, error) {
-	client := NewFlowieClientFromRuntime(database.ConfigDB)
+	client := NewFlowieClientFromEnv()
 	result, err := dryRunDeviceACLTemplate(ctx, db, templateText, client)
 	if errors.Is(err, ErrFlowieUnavailable) {
 		return result, fmt.Errorf("%w: %v", ErrFlowieUnavailable, flowieUnavailableError(client, "device ACL template dry-run"))

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -32,7 +31,6 @@ func (e publishError) RetryableNetwork() bool { return e.retryableNetwork }
 
 type MQTTService struct {
 	client           mqtt.Client
-	brokerEndpoint   string
 	mu               sync.Mutex
 	reconnectMu      sync.Mutex
 	subscriptions    []mqttSubscription
@@ -80,20 +78,14 @@ func RegisterOnConnectHandler(handler func()) {
 	onConnectMu.Unlock()
 }
 
-func InitMQTT() error {
-	broker, err := LoadMQTTBroker(database.ConfigDB)
-	if err != nil {
-		return err
-	}
-	service := &MQTTService{brokerEndpoint: publicMQTTBrokerEndpoint(broker)}
-
+func InitMQTT() {
+	service := &MQTTService{}
+	broker := configuredMQTTBroker()
 	opts := newMQTTClientOptions(service, broker)
-	client := mqtt.NewClient(opts)
-	service.client = client
+	service.client = mqtt.NewClient(opts)
 	GlobalMQTT = service
 
 	service.startNetworkReconnect(mqtt.ErrNotConnected)
-	return nil
 }
 
 func (s *MQTTService) IsConnected() bool {
@@ -145,22 +137,6 @@ func configuredMQTTBroker() string {
 		broker = defaultMQTTBroker
 	}
 	return broker
-}
-
-func (s *MQTTService) BrokerEndpoint() string {
-	if s == nil {
-		return ""
-	}
-	return s.brokerEndpoint
-}
-
-// publicMQTTBrokerEndpoint omits credentials and connection options.
-func publicMQTTBrokerEndpoint(broker string) string {
-	endpoint, err := url.Parse(broker)
-	if err != nil || endpoint.Host == "" {
-		return ""
-	}
-	return endpoint.Scheme + "://" + endpoint.Host
 }
 
 func normalizeMQTTBroker(broker string) string {

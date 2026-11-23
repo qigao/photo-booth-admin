@@ -1,13 +1,9 @@
 package mqttprotocol
 
 import (
-	"encoding/base64"
 	"strings"
 	"testing"
 
-	"github.com/besscroft/picimpact/backend/internal/database"
-	"github.com/besscroft/picimpact/backend/internal/models"
-	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
 	"github.com/stretchr/testify/require"
 )
 
@@ -88,28 +84,4 @@ func TestValidateTopicFilterFollowsMQTTWildcardGrammar(t *testing.T) {
 		require.Error(t, ValidateTopicFilter(filter), filter)
 	}
 	require.Error(t, ValidateTopicFilter(strings.Repeat("a", 65536)))
-}
-
-func TestDeviceTopicsUseSavedRemoteDomainWithoutRestart(t *testing.T) {
-	previousConfigDB := database.ConfigDB
-	t.Cleanup(func() { database.ConfigDB = previousConfigDB })
-
-	db, err := database.NewTestConnection()
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}))
-	database.ConfigDB = db
-	t.Setenv("PAYMENT_CONFIG_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")))
-	t.Setenv("PICIMPACT_DOMAIN", "environment-domain")
-	_, err = flowieconfig.Save(db, flowieconfig.Update{
-		BusinessDomain:      "saved-domain",
-		ManagementPrincipal: "saved-domain-admin",
-		ManagementPassword:  "saved-domain-password",
-	})
-	require.NoError(t, err)
-	config, err := flowieconfig.Load(db)
-	require.NoError(t, err)
-	require.NoError(t, flowieconfig.ApplyRuntime(config))
-	t.Cleanup(flowieconfig.UseEnvironmentDefaults)
-
-	require.Equal(t, "saved-domain/service/device-a/camera/event", ServiceCameraEventTopic("device-a"))
 }

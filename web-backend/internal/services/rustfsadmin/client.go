@@ -36,6 +36,17 @@ type Client struct {
 	http   *http.Client
 }
 
+type managementResponseError struct {
+	operation string
+	status    int
+}
+
+func (err managementResponseError) Error() string {
+	return fmt.Sprintf("RustFS %s: HTTP %d", err.operation, err.status)
+}
+
+func (err managementResponseError) HTTPStatusCode() int { return err.status }
+
 // FromEnv returns nil only when synchronization is explicitly unconfigured.
 // Enabling synchronization requires a separate privileged backend credential.
 func FromEnv(region string) (*Client, error) {
@@ -74,6 +85,11 @@ func New(config Config) (*Client, error) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
+// Check reads server information using the management account.
+func (c *Client) Check(ctx context.Context) error {
+	return c.call(ctx, http.MethodGet, "info", nil, nil)
+}
+
 func (c *Client) call(ctx context.Context, method, operation string, query url.Values, body any) error {
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -103,7 +119,7 @@ func (c *Client) call(ctx context.Context, method, operation string, query url.V
 	// Server bodies may echo credential material; never return or log them.
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
 	if res.StatusCode < http.StatusOK || res.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("RustFS %s: HTTP %d", operation, res.StatusCode)
+		return managementResponseError{operation: operation, status: res.StatusCode}
 	}
 	return nil
 }

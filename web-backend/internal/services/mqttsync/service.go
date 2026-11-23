@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/besscroft/picimpact/backend/internal/services/rustfsadmin"
@@ -140,7 +139,7 @@ func SyncPrincipal(ctx context.Context, db *gorm.DB, principal *models.MQTTPrinc
 		}
 		return refreshPrincipal(db, principal)
 	}
-	client := NewFlowieClientFromRuntime(database.ConfigDB)
+	client := NewFlowieClientFromEnv()
 	if !client.Enabled() {
 		err := flowieUnavailableError(client, "mqtt principal sync")
 		if syncErr := markPrincipalSyncError(db, principal.ID, err); syncErr != nil {
@@ -253,7 +252,7 @@ func SyncDelete(ctx context.Context, db *gorm.DB, principal *models.MQTTPrincipa
 	if err := hydratePrincipalScopeForDelete(db, principal); err != nil {
 		return markPrincipalSyncError(db, principal.ID, err)
 	}
-	client := NewFlowieClientFromRuntime(database.ConfigDB)
+	client := NewFlowieClientFromEnv()
 	if !client.Enabled() {
 		return markPrincipalSyncError(db, principal.ID, flowieUnavailableError(client, "mqtt principal delete sync"))
 	}
@@ -267,7 +266,7 @@ func SyncDelete(ctx context.Context, db *gorm.DB, principal *models.MQTTPrincipa
 }
 
 func syncRustFSPrincipal(ctx context.Context, principal *models.MQTTPrincipal, remove bool) error {
-	client, err := rustfsadmin.FromSettings(database.ConfigDB, mqttprotocol.DomainID())
+	client, err := rustfsadmin.FromEnv(mqttprotocol.DomainID())
 	if err != nil || client == nil {
 		return err
 	}

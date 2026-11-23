@@ -284,8 +284,7 @@ async function reviewAdminSettings(browser) {
   const station = printer.replace('\n}', '\n  write topic {{.Domain}}/service/{{.ClientID}}/camera/event\n}')
   const rule = '{{.Domain}}/groups/{{.Group}}/devices/{{.ClientID}}/camera/command'
   const endpoint = '/api/v1/mqtt/service-account'
-  const currentBroker = 'mqtts://current.example.test:8883'
-  let configuredBroker = currentBroker
+  let serviceChecks = 0
   let savedTemplate = ''
   const acl = () => ({ template: savedTemplate, inherited_station_template: station, inherited_printer_template: printer,
     source: savedTemplate ? 'super_admin' : 'built_in', pending_principals: savedTemplate ? 1 : 0 })
@@ -299,16 +298,16 @@ async function reviewAdminSettings(browser) {
       await route.fulfill({ json: { dry_run: { valid: true, summary: { principal_count: 1, change_count: 1, rule_count: 3 },
         remote: { checked: true }, diagnostics: [], previews: [] } } })
     })
-    await page.route(`**${endpoint}`, route => route.fulfill({ json: {
-      broker_endpoint: currentBroker, configured_broker_endpoint: configuredBroker, mqtt_status: 'connected',
-      service_account: { control_endpoint: 'https://current.example.test', management_rpc_endpoint: 'https://current.example.test/rpc',
-        business_domain: 'business', management_principal: 'control', management_password_configured: true, flowie_configured: true,
-        flowie_credential_valid: true, flowie_policy_published: true, last_checked_at: '2026-10-01T04:00:00Z' },
-    } }))
-    await page.route(`**${endpoint}/broker`, async route => {
-      assert.equal(route.request().method(), 'PUT')
-      configuredBroker = route.request().postDataJSON().endpoint
-      await route.fulfill({ status: 204 })
+    await page.route('**/api/v1/service-health', async route => {
+      assert.equal(route.request().method(), 'GET')
+      serviceChecks++
+      await route.fulfill({ json: {
+        checked_at: '2026-10-01T04:00:00Z',
+        services: [
+          { service: 'mqtt', status: 'ok', code: 'mqtt_ready' },
+          { service: 's3', status: serviceChecks === 1 ? 'failed' : 'ok', code: serviceChecks === 1 ? 's3_bucket_forbidden' : 's3_bucket_accessible' },
+        ],
+      } })
     })
   })
   const { page } = platform
@@ -327,15 +326,23 @@ async function reviewAdminSettings(browser) {
   await page.getByRole('heading', { name: '预检通过' }).waitFor()
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.getByRole('status').filter({ hasText: '模板已保存' }).waitFor()
-  await page.goto(`${baseUrl}/mqtt-settings`)
-  await page.getByText('已连接，订阅就绪', { exact: true }).waitFor()
-  const changedBroker = 'mqtts://next.example.test:8883'
-  await page.getByLabel('MQTT Broker 地址').fill(changedBroker)
-  await page.getByRole('button', { name: '保存 Broker' }).click()
-  await page.getByText(changedBroker, { exact: true }).waitFor()
-  await page.getByText(currentBroker, { exact: true }).waitFor()
-  await page.getByRole('button', { name: '检查状态' }).click()
-  await page.getByText('状态已更新。', { exact: true }).waitFor()
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto(`${baseUrl}/service-health`)
+  const checks = page.getByRole('region', { name: '服务检查' })
+  await checks.getByText('已连接，订阅就绪。', { exact: true }).waitFor()
+  const s3 = checks.getByRole('row').filter({ hasText: 'S3 默认桶' })
+  await s3.getByText(/HTTP 403/).waitFor()
+  assert.equal(await checks.locator('form, input').count(), 0)
+  assert.equal(await page.locator('.side-nav a[href="/mqtt-settings"], .side-nav a[href="/storage-settings"]').count(), 0)
+  const reload = checks.getByRole('button', { name: '重新检查' })
+  await reload.press('Enter')
+  await s3.getByText('业务账号可以访问默认桶。', { exact: true }).waitFor()
+  assert.equal(serviceChecks, 2)
+  assert.equal(await reload.evaluate(element => element === document.activeElement), true)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+  await page.goto(`${baseUrl}/storage-settings`)
+  await checks.getByRole('table').waitFor()
+  await page.setViewportSize(mobile)
   await page.goto(`${baseUrl}/platform`)
   await page.getByRole('button', { name: '创建运营商' }).click()
   const createOperator = await assertMobileModal(page, '创建运营商')
@@ -345,6 +352,8 @@ async function reviewAdminSettings(browser) {
   const dealer = await reviewedPage(browser, 'admin', '/device-models', mobile)
   await dealer.page.getByText('当前角色没有访问权限。', { exact: true }).waitFor()
   assert.equal(await dealer.page.locator('.side-nav a[href="/device-models"]').count(), 0)
+  await dealer.page.goto(`${baseUrl}/service-health`)
+  await dealer.page.getByText('当前角色没有访问权限。', { exact: true }).waitFor()
   await dealer.page.goto(`${baseUrl}/devices`)
   await dealer.page.route(/\/api\/v1\/operator\/stations(?:\?.*)?$/, async route => {
     const request = route.request()

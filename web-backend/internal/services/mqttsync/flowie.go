@@ -25,7 +25,6 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
 const (
@@ -262,35 +261,19 @@ type flowieACLDecision struct {
 }
 
 func NewFlowieClientFromEnv() *FlowieClient {
-	return newFlowieClientFromConfigDB(nil)
-}
-
-func NewFlowieClientFromRuntime(configDB *gorm.DB) *FlowieClient {
-	return newFlowieClientFromConfigDB(configDB)
-}
-
-func newFlowieClientFromConfigDB(configDB *gorm.DB) *FlowieClient {
-	configured := true
-	config, err := flowieConfigFromRuntime(configDB)
+	config, err := flowieConfigFromEnv()
 	if err != nil {
-		return &FlowieClient{configured: configured, configErr: err}
+		return &FlowieClient{configured: true, configErr: err}
 	}
 	client, err := newFlowieClient(config, nil)
 	if err != nil {
-		return &FlowieClient{configured: configured, configErr: err}
+		return &FlowieClient{configured: true, configErr: err}
 	}
 	return client
 }
 
 func flowieConfigFromEnv() (flowieClientConfig, error) {
-	return flowieConfigFromRuntime(nil)
-}
-
-func flowieConfigFromRuntime(configDB *gorm.DB) (flowieClientConfig, error) {
-	managementConfig, err := flowieconfig.Load(configDB)
-	if err != nil {
-		return flowieClientConfig{}, err
-	}
+	managementConfig := flowieconfig.Load()
 	rootGroup := managementConfig.BusinessDomain
 	if rootGroup == "" {
 		return flowieClientConfig{}, errors.New("PICIMPACT_DOMAIN is required")

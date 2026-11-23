@@ -19,9 +19,8 @@ import { SidebarAccountPanel } from './SidebarAccountPanel'
 import { browserLoginError, createBrowserApiClient, isUnauthorizedSessionError, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
-const MQTTSettingsPage = lazy(() => import('./MQTTSettingsPage').then(module => ({ default: module.MQTTSettingsPage })))
+const ServiceHealthPage = lazy(() => import('./ServiceHealthPage').then(module => ({ default: module.ServiceHealthPage })))
 const ACLSettingsPage = lazy(() => import('./ACLSettingsPage').then(module => ({ default: module.ACLSettingsPage })))
-const StorageSettingsPage = lazy(() => import('./StorageSettingsPage').then(module => ({ default: module.StorageSettingsPage })))
 const DeviceModelsPage = lazy(() => import('./DeviceModelsPage').then(module => ({ default: module.DeviceModelsPage })))
 const AnalyticsPage = lazy(() => import('./AnalyticsPage').then(module => ({ default: module.AnalyticsPage })))
 const DealerOverviewPage = lazy(() => import('./DealerOverviewPage').then(module => ({ default: module.DealerOverviewPage })))
@@ -254,7 +253,7 @@ export function App() {
   const orderDetailId = route === 'orders' ? nestedOrderId(window.location.pathname) : ''
   const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
   const pageTitle = currentNavigation?.label ?? legacyCapability(route)?.label ?? '管理后台'
-  const sharedPlatformSettings = route === 'acl-settings' || route === 'mqtt-settings' || route === 'storage-settings'
+  const sharedPlatformSettings = route === 'acl-settings'
   if (sessionStatus === 'checking') return <SessionGate />
   if (sessionStatus === 'unavailable') return <SessionGate unavailable onRetry={() => void loadSession()} />
   if (!user) {
@@ -332,10 +331,9 @@ export function App() {
 
       {route === 'alert-rules' && <AlertRulesPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
       {route === 'acl-settings' && (isPlatformAdmin ? <ACLSettingsPage client={client} /> : accessDenied)}
-      {route === 'storage-settings' && (isPlatformAdmin ? <StorageSettingsPage client={client} /> : accessDenied)}
       {route === 'device-models' && (isPlatformAdmin ? <DeviceModelsPage client={client} canManage /> : accessDenied)}
       {route === 'software-packages' && (user.role === 'admin' ? <DeviceModelsPage client={client} canManage={false} /> : accessDenied)}
-      {route === 'mqtt-settings' && (isPlatformAdmin ? <MQTTSettingsPage client={client} /> : accessDenied)}
+      {route === 'service-health' && (isPlatformAdmin ? <ServiceHealthPage client={client} /> : accessDenied)}
       {route === 'permissions' && <PermissionsPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
 
       {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
@@ -359,7 +357,7 @@ export function App() {
       </WorkspaceTabPanel>
       </>}
 
-      {!['acl-settings', 'mqtt-settings', 'software-packages', 'storage-settings', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['acl-settings', 'service-health', 'software-packages', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
       </Suspense>
 
         </main>

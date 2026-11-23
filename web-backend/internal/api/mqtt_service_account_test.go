@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
-	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
@@ -41,7 +39,6 @@ func setupMQTTServiceAccountConfigRouter(t *testing.T) *gin.Engine {
 	})
 	group := r.Group("/api/mqtt/service-account")
 	group.Use(SuperAdminMiddleware())
-	group.PUT("/broker", UpdateMQTTBroker)
 	group.GET("/acl-template", GetMQTTDeviceACLTemplate)
 	group.PUT("/acl-template", UpdateMQTTDeviceACLTemplate)
 	group.POST("/acl-template/dry-run", DryRunMQTTDeviceACLTemplate)
@@ -52,30 +49,8 @@ func setupMQTTServiceAccountConfigRouter(t *testing.T) *gin.Engine {
 	return r
 }
 
-func TestUpdateBrokerRequiresPlatformAdmin(t *testing.T) {
-	r := setupMQTTServiceAccountConfigRouter(t)
-	require.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}))
-	for _, test := range []struct {
-		role     string
-		endpoint string
-		status   int
-	}{
-		{"admin", "mqtts://broker.example.test:8883", http.StatusForbidden},
-		{"super_admin", "tcp://broker.example.test:1883", http.StatusBadRequest},
-		{"super_admin", "mqtts://broker.example.test:8883", http.StatusNoContent},
-	} {
-		req := httptest.NewRequest(http.MethodPut, "/api/mqtt/service-account/broker", strings.NewReader(`{"endpoint":"`+test.endpoint+`"}`))
-		req.Header.Set("X-Test-Role", test.role)
-		req.Header.Set("Content-Type", "application/json")
-		response := httptest.NewRecorder()
-		r.ServeHTTP(response, req)
-		require.Equal(t, test.status, response.Code, response.Body.String())
-	}
-}
-
 func TestMQTTServiceAccountPolicyCanBeEditedWithoutFrontendDefaults(t *testing.T) {
 	r := setupMQTTServiceAccountConfigRouter(t)
-	flowieconfig.UseEnvironmentDefaults()
 	t.Setenv("PICIMPACT_DOMAIN", "booth")
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/mqtt/service-account/policy", nil)
@@ -252,137 +227,4 @@ func TestMQTTDeviceACLTemplateDryRunRequiresFlowieForEnabledDevices(t *testing.T
 
 	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "Flowie management RPC is unavailable")
-}
-
-func setupMQTTServiceAccountConfigTest(t *testing.T) *gin.Engine {
-	t.Helper()
-	gin.SetMode(gin.TestMode)
-	flowieconfig.UseEnvironmentDefaults()
-
-	previousDB := database.DB
-	previousConfigDB := database.ConfigDB
-	t.Cleanup(func() {
-		flowieconfig.UseEnvironmentDefaults()
-		database.DB = previousDB
-		database.ConfigDB = previousConfigDB
-	})
-
-	mainDB, err := database.NewTestConnection()
-	require.NoError(t, err)
-	require.NoError(t, mainDB.AutoMigrate(&models.Tenant{}, &models.AuditLog{}))
-	database.DB = mainDB
-
-	configDB, err := database.NewTestConnection()
-	require.NoError(t, err)
-	require.NoError(t, configDB.AutoMigrate(&models.SystemConfig{}))
-	database.ConfigDB = configDB
-
-	t.Setenv("PAYMENT_CONFIG_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")))
-	t.Setenv("MQTT_USER", "picimpact-backend")
-	t.Setenv("MQTT_CLIENT_ID", "picimpact-backend-runtime")
-	t.Setenv("MQTT_PASSWORD", "backend-mqtt-password")
-	t.Setenv("FLOWIE_AUTH_SERVICE_ID", "")
-	t.Setenv("FLOWIE_AUTH_SERVICE_DOMAIN", "")
-	t.Setenv("FLOWIE_AUTH_SERVICE_TOKEN", "")
-
-	router := gin.New()
-	router.GET("/mqtt/service-account", GetMQTTServiceAccountStatus)
-	router.PUT("/mqtt/service-account/config", func(c *gin.Context) {
-		c.Set("user_id", "super-user")
-		c.Set("email", "super@example.test")
-		UpdateFlowieManagementConfig(c)
-	})
-	return router
-}
-
-func TestUpdateFlowieManagementConfigPersistsAndReturnsOnlyMaskedState(t *testing.T) {
-	router := setupMQTTServiceAccountConfigTest(t)
-	requestBody := `{"control_endpoint":"https://mqtt.dev.my-photo.xyz","management_rpc_endpoint":"https://mqtt.dev.my-photo.xyz/private/management/rpc","business_domain":"warehouse","management_principal":"warehouse-control","management_password":"new-management-password"}`
-	req := httptest.NewRequest(http.MethodPut, "/mqtt/service-account/config", strings.NewReader(requestBody))
-	req.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-
-	router.ServeHTTP(response, req)
-
-	require.Equal(t, http.StatusOK, response.Code)
-	require.NotContains(t, response.Body.String(), "new-management-password")
-	var payload struct {
-		ManagementConfig struct {
-			ControlEndpoint              string `json:"control_endpoint"`
-			ManagementRPCEndpoint        string `json:"management_rpc_endpoint"`
-			BusinessDomain               string `json:"business_domain"`
-			ManagementPrincipal          string `json:"management_principal"`
-			ManagementPasswordConfigured bool   `json:"management_password_configured"`
-		} `json:"management_config"`
-	}
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
-	require.Equal(t, "https://mqtt.dev.my-photo.xyz", payload.ManagementConfig.ControlEndpoint)
-	require.Equal(t, "https://mqtt.dev.my-photo.xyz/private/management/rpc", payload.ManagementConfig.ManagementRPCEndpoint)
-	require.Equal(t, "warehouse", payload.ManagementConfig.BusinessDomain)
-	require.Equal(t, "warehouse-control", payload.ManagementConfig.ManagementPrincipal)
-	require.True(t, payload.ManagementConfig.ManagementPasswordConfigured)
-
-	stored, err := flowieconfig.Load(database.ConfigDB)
-	require.NoError(t, err)
-	require.Equal(t, "https://mqtt.dev.my-photo.xyz", stored.ControlEndpoint)
-	require.Equal(t, "https://mqtt.dev.my-photo.xyz/private/management/rpc", stored.ManagementRPCEndpoint)
-	require.Equal(t, "new-management-password", stored.ManagementPassword)
-
-	var audit models.AuditLog
-	require.NoError(t, database.DB.First(&audit, "action = ?", "flowie_management_config_updated").Error)
-	require.NotContains(t, audit.Metadata, "new-management-password")
-	require.JSONEq(t, `{"control_endpoint":"https://mqtt.dev.my-photo.xyz","management_rpc_endpoint":"https://mqtt.dev.my-photo.xyz/private/management/rpc","business_domain":"warehouse","management_principal":"warehouse-control","password_changed":true}`, audit.Metadata)
-}
-
-func TestUpdateFlowieManagementConfigRejectsInsecureControlEndpoint(t *testing.T) {
-	router := setupMQTTServiceAccountConfigTest(t)
-	requestBody := `{"control_endpoint":"http://mqtt.dev.my-photo.xyz","business_domain":"warehouse","management_principal":"warehouse-control","management_password":"new-management-password"}`
-	req := httptest.NewRequest(http.MethodPut, "/mqtt/service-account/config", strings.NewReader(requestBody))
-	req.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-
-	router.ServeHTTP(response, req)
-
-	require.Equal(t, http.StatusBadRequest, response.Code)
-	var count int64
-	require.NoError(t, database.ConfigDB.Model(&models.SystemConfig{}).Count(&count).Error)
-	require.Zero(t, count)
-}
-
-func TestUpdateFlowieManagementConfigRejectsShortPasswordWithoutPartialWrite(t *testing.T) {
-	router := setupMQTTServiceAccountConfigTest(t)
-	requestBody := `{"business_domain":"warehouse","management_principal":"warehouse-control","management_password":"too-short"}`
-	req := httptest.NewRequest(http.MethodPut, "/mqtt/service-account/config", bytes.NewBufferString(requestBody))
-	req.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-
-	router.ServeHTTP(response, req)
-
-	require.Equal(t, http.StatusBadRequest, response.Code)
-	var count int64
-	require.NoError(t, database.ConfigDB.Model(&models.SystemConfig{}).Count(&count).Error)
-	require.Zero(t, count)
-}
-
-func TestGetMQTTServiceAccountStatusNeverReturnsManagementPassword(t *testing.T) {
-	router := setupMQTTServiceAccountConfigTest(t)
-	_, err := flowieconfig.Save(database.ConfigDB, flowieconfig.Update{
-		ControlEndpoint:       "https://mqtt.dev.my-photo.xyz",
-		ManagementRPCEndpoint: "https://mqtt.dev.my-photo.xyz/private/management/rpc",
-		BusinessDomain:        "warehouse",
-		ManagementPrincipal:   "warehouse-control",
-		ManagementPassword:    "never-return-this-password",
-	})
-	require.NoError(t, err)
-
-	req := httptest.NewRequest(http.MethodGet, "/mqtt/service-account", nil)
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, req)
-
-	require.Equal(t, http.StatusOK, response.Code)
-	require.NotContains(t, response.Body.String(), "never-return-this-password")
-	require.Contains(t, response.Body.String(), `"control_endpoint":"https://mqtt.dev.my-photo.xyz"`)
-	require.Contains(t, response.Body.String(), `"management_rpc_endpoint":"https://mqtt.dev.my-photo.xyz/private/management/rpc"`)
-	require.Contains(t, response.Body.String(), `"business_domain":"warehouse"`)
-	require.Contains(t, response.Body.String(), `"management_password_configured":true`)
 }

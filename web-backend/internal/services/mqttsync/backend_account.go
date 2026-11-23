@@ -76,7 +76,7 @@ func GetBackendServiceAccountStatus(ctx context.Context, db *gorm.DB, backendCon
 		status.Error = err.Error()
 		return status
 	}
-	client := NewFlowieClientFromRuntime(database.ConfigDB)
+	client := NewFlowieClientFromEnv()
 	status.FlowieConfigured = client.Enabled()
 	if !client.Enabled() {
 		status.Error = flowieUnavailableError(client, "backend mqtt account inspection").Error()
@@ -108,7 +108,7 @@ func SyncBackendServiceAccount(ctx context.Context, db *gorm.DB) (BackendService
 		status.Error = err.Error()
 		return status, err
 	}
-	client := NewFlowieClientFromRuntime(database.ConfigDB)
+	client := NewFlowieClientFromEnv()
 	status.FlowieConfigured = client.Enabled()
 	if !client.Enabled() {
 		err := flowieUnavailableError(client, "backend mqtt account sync")
@@ -137,7 +137,7 @@ func SyncBackendServiceAccount(ctx context.Context, db *gorm.DB) (BackendService
 
 func backendServiceAccountBaseStatus(db *gorm.DB, backendConnected bool) (BackendServiceAccountStatus, error) {
 	subscribeFilters, publishFilters, err := BackendServiceAccountTopicFilters(db)
-	managementConfig, configErr := flowieconfig.Load(database.ConfigDB)
+	managementConfig := flowieconfig.Load()
 	status := BackendServiceAccountStatus{
 		Username:                     strings.TrimSpace(os.Getenv("MQTT_USER")),
 		ClientID:                     strings.TrimSpace(os.Getenv("MQTT_CLIENT_ID")),
@@ -154,9 +154,6 @@ func backendServiceAccountBaseStatus(db *gorm.DB, backendConnected bool) (Backen
 		SubscribeTopicFilters:        subscribeFilters,
 		PublishTopicFilters:          publishFilters,
 		LastCheckedAt:                time.Now(),
-	}
-	if configErr != nil {
-		return status, configErr
 	}
 	return status, err
 }

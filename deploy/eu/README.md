@@ -36,12 +36,12 @@ addressable public API for miniapp and non-browser integrations.
    `PICIMPACT_DOMAIN` to the business domain provisioned in Flowie. Do not
    invent or reuse credentials from another application.
    Configure `STORAGE_DRIVER=s3` and the `S3_*` values for the RustFS data
-   account. The super-admin RustFS settings flow checks `S3_BUCKET` and creates
-   it if absent when account sync is enabled and saved; this can happen after
-   the backend starts, but `/ready` remains unavailable until the bucket exists.
-   The data account also needs permission to create `ord-*` buckets and
-   read/write/delete their objects for Trident uploads. Do not reuse the
-   RustFS IAM manager credential for the data account.
+   account. Provision the bucket named by `S3_BUCKET` and grant the data
+   account `s3:ListBucket` on that bucket. The data account also needs permission
+   to create `ord-*` buckets and read/write/delete their objects for Trident uploads.
+   When device uploads use RustFS-managed identities, set `RUSTFS_ADMIN_SYNC_ENABLED=true`
+   and the `RUSTFS_ADMIN_ENDPOINT`, `RUSTFS_ADMIN_ACCESS_KEY` and
+   `RUSTFS_ADMIN_SECRET_KEY` values for a separate IAM management account.
 4. Confirm all three DNS names already resolve to this host and that ports 80,
    443 and 8883 are unused. Do not expose Flowie's plain TCP port.
 
@@ -58,6 +58,24 @@ rejects placeholder values, duplicate keys, unsafe domains, weak secrets and
 Flowie URLs that contain credentials or fragments. It accepts an omitted
 `FRAME_BOOTSTRAP_ADMIN_PASSWORD` after the first administrator has been
 created; all persistent runtime credentials remain server-side.
+
+### Service configuration and checks
+
+The backend reads MQTT, Flowie, S3 and RustFS settings from `deploy/eu/.env`.
+The platform administrator's **服务检查** page probes the deployed services.
+The S3 row sends a read-only `HeadBucket` using the same data client as the
+application. The RustFS management row checks the IAM API with its configured
+credential. Health results are independent so a storage failure still leaves
+the MQTT and database results visible. Device account synchronization is
+available from **访问规则**.
+
+Before upgrading a deployment that used Web-managed settings, put the intended
+active values for `MQTT_BROKER`, Flowie management, and RustFS account sync into
+the protected `.env` file. Earlier releases may have stored those values as
+rows in `system_configs`. The new backend uses the file values after recreation.
+Retain the earlier database backup and the previous image for rollback. A
+rollback to a release with Web-managed settings uses the old configuration
+database rows again. Verify the new service checks before running device sync.
 
 ## Obtain the first certificate
 

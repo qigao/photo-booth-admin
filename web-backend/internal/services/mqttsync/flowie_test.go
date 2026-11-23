@@ -16,9 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
-	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
 	"github.com/stretchr/testify/require"
 )
 
@@ -73,33 +71,6 @@ func TestFlowieConfigRequiresExplicitDomain(t *testing.T) {
 
 	_, err := flowieConfigFromEnv()
 	require.EqualError(t, err, "PICIMPACT_DOMAIN is required")
-}
-
-func TestFlowieRuntimeConfigUsesSavedManagementCredentials(t *testing.T) {
-	db, err := database.NewTestConnection()
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}))
-	t.Setenv("PAYMENT_CONFIG_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")))
-	t.Setenv("FLOWIE_CONTROL_URL", "https://control.environment.example")
-	t.Setenv("PICIMPACT_DOMAIN", "environment-domain")
-	t.Setenv("FLOWIE_MANAGEMENT_PRINCIPAL", "environment-admin")
-	t.Setenv("FLOWIE_DEFAULT_DOMAIN_PASSWORD", "environment-password")
-	_, err = flowieconfig.Save(db, flowieconfig.Update{
-		ControlEndpoint:       "https://control.saved.example",
-		ManagementRPCEndpoint: "https://control.saved.example/private/management/rpc",
-		BusinessDomain:        "saved-domain",
-		ManagementPrincipal:   "saved-domain-admin",
-		ManagementPassword:    "saved-domain-password",
-	})
-	require.NoError(t, err)
-
-	config, err := flowieConfigFromRuntime(db)
-	require.NoError(t, err)
-	require.Equal(t, "https://control.saved.example", config.ControlURL)
-	require.Equal(t, "https://control.saved.example/private/management/rpc", config.ManagementRPCURL)
-	require.Equal(t, "saved-domain", config.RootGroup)
-	require.Equal(t, "saved-domain-admin", config.ManagementPrincipal)
-	require.Equal(t, "saved-domain-password", config.ManagementPassword)
 }
 
 func TestFlowieManagementRPCUsesConfiguredCompleteEndpoint(t *testing.T) {

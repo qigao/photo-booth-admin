@@ -584,11 +584,15 @@ h3 { line-height: 1.35; }
 
 .device-model-table { min-width: 560px; }
 
-.storage-settings-form > fieldset { border: 0; padding: 0; margin: 0; min-width: 0; grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.storage-settings-form legend { margin-bottom: 14px; font-weight: 600; }
-.storage-settings-form fieldset > .checkbox-row, .storage-settings-form fieldset > p { grid-column: 1 / -1; }
-.storage-settings-form fieldset > p { margin: 0; }
-@media (max-width: 640px) { .storage-settings-form > fieldset { grid-template-columns: 1fr; } }
+
+.service-health-table { min-width: 0; table-layout: fixed; }
+.service-health-table :is(th, td) { overflow-wrap: anywhere; }
+.service-health-table thead th:first-child { width: 26%; }
+.service-health-table thead th:nth-child(2) { width: 17%; }
+@media (max-width: 520px) {
+  .service-health-table :is(th, td) { padding-inline: 6px; }
+  .service-health-table thead th:nth-child(2) { width: 23%; }
+}
 
 .acl-template-editor, .acl-template-details pre { font-family: ui-monospace, monospace; font-size: .82rem; }
 .acl-template-details { margin-block: 18px; }

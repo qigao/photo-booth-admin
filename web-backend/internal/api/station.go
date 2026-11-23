@@ -533,12 +533,12 @@ func ListStations(c *gin.Context) {
 		}
 		items = append(items, item)
 	}
-	storageSettings, storageErr := rustfsadmin.LoadSettings(database.ConfigDB)
+	storageAdmin, storageErr := rustfsadmin.FromEnv(mqttprotocol.DomainID())
 	if storageErr != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load storage sync configuration"})
 		return
 	}
-	storageSyncEnabled := storageSettings.Enabled
+	storageSyncEnabled := storageAdmin != nil
 	c.JSON(http.StatusOK, gin.H{"storage_sync_enabled": storageSyncEnabled, "stations": items, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
 }
 

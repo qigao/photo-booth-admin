@@ -48,6 +48,7 @@ const SECRET_KEYS = [
   'FLOWIE_AUTH_SERVICE_TOKEN',
   'FRAME_BOOTSTRAP_ADMIN_PASSWORD',
   'S3_SECRET_KEY',
+  'RUSTFS_ADMIN_SECRET_KEY',
 ]
 
 export class ConfigError extends Error {}
@@ -111,7 +112,9 @@ function ensureUrl(values, key) {
     }
     if (key === 'FLOWIE_CONTROL_URL' && (parsed.pathname !== '/' || parsed.search)) throw new Error('control URL must be an origin')
     if (key === 'FLOWIE_MANAGEMENT_RPC_URL' && (parsed.pathname === '/' || parsed.search)) throw new Error('RPC URL must contain a path')
-    if (key === 'S3_ENDPOINT' && (parsed.pathname !== '/' || parsed.search)) throw new Error('S3 endpoint must be an origin')
+    if ((key === 'S3_ENDPOINT' || key === 'RUSTFS_ADMIN_ENDPOINT') && (parsed.pathname !== '/' || parsed.search)) {
+      throw new Error('storage endpoint must be an origin')
+    }
   } catch {
     throw new ConfigError(`${key} must be an HTTPS URL with the required path shape and without credentials or fragments`)
   }
@@ -140,6 +143,16 @@ export function validateConfig(values) {
   for (const key of DOMAIN_KEYS) ensureDomain(values, key)
   if (values.ADMIN_DOMAIN === values.API_DOMAIN) throw new ConfigError('ADMIN_DOMAIN and API_DOMAIN must differ')
   for (const key of URL_KEYS) ensureUrl(values, key)
+  const rustfsSync = values.RUSTFS_ADMIN_SYNC_ENABLED || 'false'
+  if (rustfsSync !== 'false' && rustfsSync !== 'true') {
+    throw new ConfigError('RUSTFS_ADMIN_SYNC_ENABLED must be true or false')
+  }
+  if (rustfsSync === 'true') {
+    for (const key of ['RUSTFS_ADMIN_ENDPOINT', 'RUSTFS_ADMIN_ACCESS_KEY', 'RUSTFS_ADMIN_SECRET_KEY']) {
+      if (!values[key]) throw new ConfigError(`${key} is required when RustFS device sync is enabled`)
+    }
+    ensureUrl(values, 'RUSTFS_ADMIN_ENDPOINT')
+  }
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(values.S3_BUCKET)) throw new ConfigError('S3_BUCKET must be a valid bucket name')
   if (values.S3_SECRET_KEY.length < 16) throw new ConfigError('S3_SECRET_KEY must contain at least 16 characters')
   for (const key of PORT_KEYS) {

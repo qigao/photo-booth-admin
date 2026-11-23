@@ -353,10 +353,7 @@ func paymentConfigurationStatus() string {
 }
 
 func flowieManagementConfigReady() bool {
-	config, err := flowieconfig.Load(database.ConfigDB)
-	if err != nil {
-		return false
-	}
+	config := flowieconfig.Load()
 	return config.PasswordConfigured && strings.TrimSpace(config.BusinessDomain) != "" && strings.TrimSpace(config.ManagementPrincipal) != ""
 }
 
@@ -372,9 +369,6 @@ func main() {
 	}
 	if err := mqttsync.SetDeviceACLTemplateOverride(database.GetConfigValue(mqttsync.DeviceACLTemplateConfigKey)); err != nil {
 		log.Fatal("Invalid persisted Flowie device ACL template:", err)
-	}
-	if err := flowieconfig.RefreshRuntime(database.ConfigDB); err != nil {
-		log.Fatal("Failed to load Flowie management config:", err)
 	}
 
 	// 2. Resolve Main Application DB URL
@@ -436,9 +430,7 @@ func main() {
 		log.Fatal("Failed to register device command outbox reconnect handler:", err)
 	}
 
-	if err := messaging.InitMQTT(); err != nil {
-		log.Fatal("Failed to configure MQTT:", err)
-	}
+	messaging.InitMQTT()
 	defer messaging.GlobalMQTT.Close()
 	go func() {
 		if err := deviceoutbox.RunFlusher(
@@ -692,9 +684,6 @@ func main() {
 				admin.POST("/configuration/deployments/:id/rollback", api.RoleMiddleware("admin", "super_admin"), api.RollbackConfigurationDeployment)
 
 				// The existing tenant path remains an alias for one platform-wide RustFS configuration.
-				admin.GET("/storage-settings", api.SuperAdminMiddleware(), api.GetStorageSettings)
-				admin.PUT("/storage-settings", api.SuperAdminMiddleware(), api.SaveStorageSettings)
-				admin.POST("/storage-settings/check", api.SuperAdminMiddleware(), api.CheckStorageSettings)
 				admin.POST("/storage-settings/sync", api.SuperAdminMiddleware(), api.SyncStorageAccounts)
 				// Station management
 				admin.GET("/device-models", api.SuperAdminMiddleware(), api.ListDeviceModels)
@@ -861,12 +850,12 @@ func main() {
 			mqttTraces.GET("", api.ListDeviceTopicTraces)
 		}
 
+		apiGroup.GET("/service-health", api.AuthMiddleware(), api.SuperAdminMiddleware(), api.CheckServiceHealth(storageSvc))
+
 		mqttServiceAccount := apiGroup.Group("/mqtt/service-account")
 		mqttServiceAccount.Use(api.AuthMiddleware(), api.SuperAdminMiddleware())
 		{
 			mqttServiceAccount.GET("", api.GetMQTTServiceAccountStatus)
-			mqttServiceAccount.PUT("/broker", api.UpdateMQTTBroker)
-			mqttServiceAccount.PUT("/config", api.UpdateFlowieManagementConfig)
 			mqttServiceAccount.POST("/sync", api.SyncMQTTServiceAccount)
 			mqttServiceAccount.POST("/reconnect", api.ReconnectMQTTService)
 			mqttServiceAccount.GET("/policy", api.GetMQTTServiceAccountPolicy)
