@@ -7,6 +7,7 @@ import { DeviceHistory } from './history'
 
 const names: Record<string, string> = {
   'app.status': '查询应用', 'app.start': '启动应用', 'app.stop': '停止应用', 'app.restart': '重启应用',
+  'app.update': '更新软件',
   'os.status': '查询 Windows', 'os.restart': '重启 Windows', 'os.shutdown': '关闭 Windows',
   'printer.status': '查询队列', 'printer.start': '恢复队列', 'printer.stop': '暂停队列',
   'printer.restart': '重启队列', 'print.cancel': '取消打印', 'print.submit': '提交打印',
@@ -25,7 +26,7 @@ type Host = { cpu_usage_percent?: number; memory?: Capacity; delivery_disk?: Cap
 type Capacity = { available_bytes: number; total_bytes: number }
 type Snapshot = {
   status: string; last_seen?: string; host?: Host; commands: Record<string, string[]>; can_manage: boolean
-  operations: Operation[]; packages: { id: string; name: string; version: string; kind: string }[]
+  operations: Operation[]; packages: { id: string; name: string; version: string; kind: string; target?: string; platform?: string }[]
   faults: { fault_id: string; component: string; code: string; state: string; observed_at: number }[]
 }
 
@@ -83,18 +84,20 @@ export function DeviceMaintenance({ id, name, qr }: { id: string; name: string; 
 
   const commands = Object.keys(snapshot?.commands ?? {})
   const targets = snapshot?.commands[type] ?? []
-  const packages = snapshot?.packages.filter(pkg => `${pkg.kind}.update` === type) ?? []
+  const packages = snapshot?.packages.filter(pkg => `${pkg.kind}.update` === type && (type !== 'app.update' || pkg.target === target)) ?? []
+  const selectedPackage = packages.find(pkg => pkg.id === packageId)
 
   async function send() {
     if (!qr || !type || pending.current) return
-    if (type.endsWith('.update') && !packageId) { setCommandError('请选择资源包'); return }
+    if (type.endsWith('.update') && !selectedPackage) { setCommandError('请选择匹配的发布包'); return }
     if ((type === 'print.cancel' || type === 'print.submit') && !printId.trim()) { setCommandError('请输入打印记录 ID'); return }
     if (type === 'print.submit' && reprint && !reason.trim()) { setCommandError('请输入重印原因'); return }
     pending.current = true
     setBusy(true)
     setCommandError('')
     try {
-      const confirmation = await Taro.showModal({ title: type === 'print.submit' && reprint ? '重印' : names[type], content: `${name}${target ? ` · ${target}` : ''}` })
+      const confirmation = await Taro.showModal({ title: type === 'print.submit' && reprint ? '重印' : names[type],
+        content: [name, target, selectedPackage?.name, selectedPackage?.version].filter(Boolean).join(' · ') })
       if (!confirmation.confirm) return
       const body = { type, target, package_id: packageId, job_id: type === 'print.cancel' ? printId.trim() : '',
         order_id: type === 'print.submit' && !reprint ? printId.trim() : '', reprint_of: type === 'print.submit' && reprint ? printId.trim() : '',
@@ -131,17 +134,17 @@ export function DeviceMaintenance({ id, name, qr }: { id: string; name: string; 
           const next = commands[Number(event.detail.value)] ?? ''
           setType(next); setTarget(snapshot.commands[next]?.[0] ?? ''); setPackageId(''); setPrintId(''); setReason(''); setReprint(false)
         }}><View className='row'><Text>运维操作</Text><Text>{names[type] || '选择操作'}</Text></View></Picker>
-        {targets.length > 0 && <Picker mode='selector' range={targets} onChange={event => setTarget(targets[Number(event.detail.value)] ?? '')}>
+        {targets.length > 0 && <Picker mode='selector' range={targets} onChange={event => { setTarget(targets[Number(event.detail.value)] ?? ''); setPackageId('') }}>
           <View className='row'><Text>目标</Text><Text>{target}</Text></View>
         </Picker>}
-        {type.endsWith('.update') && <Picker mode='selector' range={packages.map(pkg => `${pkg.name} · ${pkg.version}`)} onChange={event => setPackageId(packages[Number(event.detail.value)]?.id ?? '')}>
-          <View className='row'><Text>资源包</Text><Text>{packages.find(pkg => pkg.id === packageId)?.name || '选择资源包'}</Text></View>
+        {type.endsWith('.update') && <Picker mode='selector' disabled={!packages.length} range={packages.map(pkg => [pkg.name, pkg.version, pkg.platform].filter(Boolean).join(' · '))} onChange={event => setPackageId(packages[Number(event.detail.value)]?.id ?? '')}>
+          <View className='row'><Text>{type === 'app.update' ? '软件包' : '资源包'}</Text><Text>{selectedPackage?.name || (packages.length ? '选择发布包' : '暂无匹配的发布包')}</Text></View>
         </Picker>}
         {type === 'print.submit' && <Picker mode='selector' range={['首次打印', '重印']} onChange={event => { setReprint(Number(event.detail.value) === 1); setPrintId('') }}><View className='row'><Text>打印方式</Text><Text>{reprint ? '重印' : '首次打印'}</Text></View></Picker>}
         {(type === 'print.cancel' || type === 'print.submit') && <View className='form-field'><Text>{type === 'print.cancel' ? '打印作业 ID' : reprint ? '原打印命令 ID' : '订单 ID'}</Text><Input value={printId} maxlength={reprint || type === 'print.cancel' ? 512 : 128} onInput={event => setPrintId(event.detail.value)} /></View>}
         {type === 'print.submit' && reprint && <View className='form-field'><Text>重印原因</Text><Input value={reason} maxlength={512} onInput={event => setReason(event.detail.value)} /></View>}
         {commandError && <View className='page-error'>{commandError}</View>}
-        {type && <Button className='primary' loading={busy} disabled={busy} onClick={() => void send()}>提交操作</Button>}
+        {type && <Button className='primary' loading={busy} disabled={busy || (type.endsWith('.update') && !selectedPackage)} onClick={() => void send()}>提交操作</Button>}
       </View>}
       <DeviceHistory path={path} visible={visible} commands={names} operationStatus={maintenanceStatus} />
       {snapshot.operations.length > 0 && <>

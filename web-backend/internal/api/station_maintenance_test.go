@@ -13,6 +13,7 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/devicecommand"
 	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -222,7 +223,7 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 	t.Cleanup(func() { database.DB, database.ConfigDB = previous, previousConfig })
 	require.NoError(t, database.DB.AutoMigrate(&models.DeviceRecord{}))
 	station := models.Station{ID: "station-a", TenantID: "tenant-a", Name: "Shared resource station",
-		Config: []byte(`{"retro_maintenance":{"photo_templates.update":["studio"],"screensaver.update":["lobby"]}}`)}
+		Type: "booth", Config: []byte(`{"retro_update_platform":"windows-x64","retro_maintenance":{"app.update":["camera"],"photo_templates.update":["studio"],"screensaver.update":["lobby"]}}`)}
 	require.NoError(t, database.DB.Create(&station).Error)
 	for _, source := range []struct{ id, tenant, visibility, status, manifest string }{
 		{"shared-templates", "tenant-b", "global", "ready", `{"kind":"photo_templates"}`},
@@ -235,6 +236,19 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 			ZipStorageKey: "shared/" + source.id + ".zip", ZipURL: "https://storage.example.test/shared/zip", ZipSize: 24,
 			SHA256: strings.Repeat("a", 64)}).Error)
 	}
+	for _, upload := range []struct{ id, tenant, model, component, platform, status string }{
+		{"local-camera", "tenant-a", "booth", "camera", "windows-x64", softwareUploadStored},
+		{"shared-screen", "", "booth", "screensaver", "windows-x64", softwareUploadStored},
+		{"local-templates", "tenant-a", "booth", "photo_templates", "windows-x64", softwareUploadStored},
+		{"foreign-camera", "tenant-b", "booth", "camera", "windows-x64", softwareUploadStored},
+		{"wrong-architecture", "tenant-a", "booth", "camera", "windows-arm64", softwareUploadStored},
+		{"wrong-model", "tenant-a", "other", "camera", "windows-x64", softwareUploadStored},
+		{"pending", "tenant-a", "booth", "camera", "windows-x64", softwareUploadPending},
+	} {
+		require.NoError(t, database.DB.Create(&models.SoftwareUpload{ID: upload.id, TenantID: upload.tenant,
+			Model: upload.model, Platform: upload.platform, Component: upload.component, Status: upload.status,
+			Version: "3.0.0", Filename: upload.id + ".zip", SizeBytes: 24, SHA256: strings.Repeat("a", 64)}).Error)
+	}
 	const path = "/stations/station-a/maintenance"
 	router := gin.New()
 	router.GET("/stations/:id/maintenance", func(c *gin.Context) {
@@ -246,8 +260,11 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	var snapshot struct{ Packages []struct{ ID string } }
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &snapshot))
-	require.Len(t, snapshot.Packages, 2)
-	require.ElementsMatch(t, []string{"shared-templates", "shared-screensaver"}, []string{snapshot.Packages[0].ID, snapshot.Packages[1].ID})
+	var ids []string
+	for _, pkg := range snapshot.Packages {
+		ids = append(ids, pkg.ID)
+	}
+	require.ElementsMatch(t, []string{"shared-templates", "shared-screensaver", "local-camera", "shared-screen", "local-templates"}, ids)
 
 	h := NewMediaPackageHandler(&MockStorage{})
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -263,6 +280,38 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 	}
 	for _, id := range []string{"private-other", "shared-draft", "shared-screensaver"} {
 		_, err := h.maintenancePayload(c, database.DB, station, maintenanceInput{Type: "photo_templates.update", Target: "studio", PackageID: id})
+		var dispatchError *stationCommandDispatchError
+		require.ErrorAs(t, err, &dispatchError)
+		require.Equal(t, http.StatusBadRequest, dispatchError.Status)
+	}
+	for _, update := range []struct{ command, id, target, targetKey, objectKey string }{
+		{"app.update", "local-camera", "camera", "target", "software-uploads/local-camera.zip"},
+		{"screensaver.update", "shared-screen", "lobby", "resource_id", "software-uploads/screensaver/shared-screen.zip"},
+		{"photo_templates.update", "local-templates", "studio", "resource_id", "software-uploads/photo_templates/local-templates.zip"},
+	} {
+		payload, err := h.maintenancePayload(c, database.DB, station, maintenanceInput{Type: update.command, Target: update.target, PackageID: update.id})
+		require.NoError(t, err)
+		require.Equal(t, update.target, payload[update.targetKey])
+		require.Equal(t, "3.0.0", payload["version"])
+		artifact := payload["artifact"].(map[string]interface{})
+		require.Equal(t, int64(24), artifact["size_bytes"])
+		require.Equal(t, strings.Repeat("a", 64), artifact["sha256"])
+		require.Contains(t, artifact["url"], update.objectKey)
+		artifact["url"] = "https://storage.example.test/" + update.objectKey
+		envelope, err := devicecommand.NewEnvelope("release-operation", station.ID, update.command, payload)
+		require.NoError(t, err)
+		raw, err := json.Marshal(envelope)
+		require.NoError(t, err)
+		now := time.Now()
+		wire, err := mqttprotocol.EncodeOutbound(raw, now, now.Add(time.Minute))
+		require.NoError(t, err)
+		command, err := mqttprotocol.Decode(wire)
+		require.NoError(t, err)
+		require.Equal(t, update.command, command.Name)
+		require.Equal(t, update.target, command.Data[update.targetKey])
+	}
+	for _, id := range []string{"foreign-camera", "wrong-architecture", "wrong-model", "shared-screen", "pending"} {
+		_, err := h.maintenancePayload(c, database.DB, station, maintenanceInput{Type: "app.update", Target: "camera", PackageID: id})
 		var dispatchError *stationCommandDispatchError
 		require.ErrorAs(t, err, &dispatchError)
 		require.Equal(t, http.StatusBadRequest, dispatchError.Status)

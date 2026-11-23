@@ -19,6 +19,7 @@ type FieldWechatBindingRequest struct {
 	ID           string     `gorm:"primaryKey" json:"id"`
 	Issuer       string     `gorm:"not null;index" json:"issuer"`
 	Subject      string     `gorm:"not null;index" json:"subject"`
+	DisplayName  string     `gorm:"size:80" json:"display_name,omitempty"`
 	Status       string     `gorm:"not null;index" json:"status"`
 	UserID       *string    `gorm:"index" json:"user_id,omitempty"`
 	TenantID     string     `gorm:"index" json:"tenant_id"`

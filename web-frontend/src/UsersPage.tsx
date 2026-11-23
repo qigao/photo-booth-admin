@@ -6,6 +6,7 @@ import { normalizeUsersResponse, createPasswordResetPayload, createUserPayload, 
 import { Pagination } from './PaginationControl'
 import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { useModalDialog } from './useModalDialog'
+import { MemberWechatBinding } from './MemberWechatBinding'
 
 type UsersPageProps = {
   client: ApiClient
@@ -39,6 +40,7 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
   const [dialog, setDialog] = useState(false)
   const [roleDialog, setRoleDialog] = useState<RoleDialog | null>(null)
   const [passwordDialog, setPasswordDialog] = useState<PasswordDialog | null>(null)
+  const [wechatBinding, setWechatBinding] = useState<{ member: ManagedUser; trigger: HTMLButtonElement } | null>(null)
   const [form, setForm] = useState<UserForm>(emptyForm)
   const [saving, setSaving] = useState(false)
   const [roleSaving, setRoleSaving] = useState(false)
@@ -140,8 +142,11 @@ export function UsersPage({ client, canRead, canManage, isPlatformAdmin }: Users
     <p className={notice ? 'save-status' : 'sr-only'} role="status">{notice}</p>
     {loading ? <div className="user-list" aria-label="正在加载成员列表">{Array.from({ length: 4 }, (_, index) => <div className="user-card skeleton" key={index} />)}</div>
       : users.length === 0 ? <p className="empty-state">当前没有可显示的成员。</p>
-        : <div className="user-table-wrap"><table className="user-table"><caption>成员账号列表</caption><thead><tr><th scope="col">用户名</th><th scope="col">角色</th>{isPlatformAdmin && <th scope="col">运营商</th>}<th scope="col">联系人</th><th scope="col">创建时间</th>{canManage && <th scope="col">操作</th>}</tr></thead><tbody>{users.map(user => <tr key={user.id}><td><strong>{user.username}</strong><small>{user.id}</small></td><td>{canManage && roleOptions.some(role => role.value === user.role) ? <ActionButton type="button" className="secondary-button" aria-label={`修改 ${user.username} 的角色`} onClick={event => { roleModal.rememberTrigger(event.currentTarget); setRoleDialog({ user, role: user.role }) }}>{roleOptions.find(role => role.value === user.role)?.label ?? userRole(user)}</ActionButton> : <span className="role-badge">{userRole(user)}</span>}</td>{isPlatformAdmin && <td>{operators.find(operator => operator.id === user.operator_id)?.name ?? user.operator_id ?? '未分配'}</td>}<td>{[user.contact_name, user.phone].filter(Boolean).join(' · ') || '未提供'}</td><td>{user.created_at ? new Date(user.created_at).toLocaleString() : '时间未知'}</td>{canManage && <td><ActionButton className="text-button" type="button" onClick={event => { passwordModal.rememberTrigger(event.currentTarget); setPasswordError(''); setNotice(''); setPasswordDialog({ user, password: '', confirmation: '' }) }}>重置密码</ActionButton></td>}</tr>)}</tbody></table></div>}
+        : <div className="user-table-wrap"><table className="user-table"><caption>成员账号列表</caption><thead><tr><th scope="col">用户名</th><th scope="col">角色</th>{isPlatformAdmin && <th scope="col">运营商</th>}<th scope="col">联系人</th><th scope="col">创建时间</th>{canManage && <th scope="col">操作</th>}</tr></thead><tbody>{users.map(user => <tr key={user.id}><td><strong>{user.username}</strong><small>{user.id}</small></td><td>{canManage && roleOptions.some(role => role.value === user.role) ? <ActionButton type="button" className="secondary-button" aria-label={`修改 ${user.username} 的角色`} onClick={event => { roleModal.rememberTrigger(event.currentTarget); setRoleDialog({ user, role: user.role }) }}>{roleOptions.find(role => role.value === user.role)?.label ?? userRole(user)}</ActionButton> : <span className="role-badge">{userRole(user)}</span>}</td>{isPlatformAdmin && <td>{operators.find(operator => operator.id === user.operator_id)?.name ?? user.operator_id ?? '未分配'}</td>}<td>{[user.contact_name, user.phone].filter(Boolean).join(' · ') || '未提供'}</td><td>{user.created_at ? new Date(user.created_at).toLocaleString() : '时间未知'}</td>{canManage && <td><ActionButton className="text-button" type="button" onClick={event => { passwordModal.rememberTrigger(event.currentTarget); setPasswordError(''); setNotice(''); setPasswordDialog({ user, password: '', confirmation: '' }) }}>重置密码</ActionButton>{user.operator_id && ['admin', 'operations', 'printer_store'].includes(user.role) && <ActionButton className="text-button" type="button" onClick={event => { setNotice(''); setWechatBinding({ member: user, trigger: event.currentTarget }) }}>绑定微信</ActionButton>}</td>}</tr>)}</tbody></table></div>}
     <Pagination label="成员列表分页" page={page} pageSize={pageSize} total={total} loading={loading} onPageChange={setPage} onPageSizeChange={value => { setPage(1); setPageSize(value) }} />
+
+    {wechatBinding && <MemberWechatBinding client={client} member={wechatBinding.member} trigger={wechatBinding.trigger}
+      onClose={() => setWechatBinding(null)} onBound={name => { setWechatBinding(null); setNotice(`已绑定微信：${name}`) }} />}
 
     {dialog && <div className="dialog-backdrop" role="presentation"><dialog ref={createModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="user-dialog-title" aria-busy={saving}><div className="dialog-heading"><h3 id="user-dialog-title">创建成员</h3><ActionButton className="text-button" type="button" onClick={() => setDialog(false)} disabled={saving} aria-label="关闭成员表单">×</ActionButton></div><p>设置成员的用户名、密码和角色。</p>{error && <p className="inline-error" role="alert">{error}</p>}<form className="settings-form compact-form" onSubmit={submit}>
       <label>用户名<input required maxLength={80} pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" autoComplete="username" value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))} /></label>

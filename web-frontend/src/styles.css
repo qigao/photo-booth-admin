@@ -52,6 +52,7 @@ button { font: inherit; }
 .alert-bar-trigger:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
 .alert-bar-icon { align-items: center; background: #d59f5d; border-radius: 50%; color: #fff; display: inline-flex; font-weight: 800; height: 19px; justify-content: center; width: 19px; }
 .alert-bar-count { background: #a94a3a; border-radius: 999px; color: #fff; font-size: .7rem; font-weight: 800; min-width: 21px; padding: 2px 5px; text-align: center; }
+.alert-bar-event-dot { background: currentColor; border-radius: 50%; block-size: 7px; inline-size: 7px; }
 .alert-dialog { max-width: 760px; }
 .alert-scope { color: #5f675f; display: grid; font-size: .84rem; gap: 7px; margin-bottom: 14px; }
 .alert-scope select { background: #fff; border: 1px solid #d6cfc1; border-radius: 9px; color: #26322f; font: inherit; min-height: var(--control-height); padding: var(--control-padding-y) var(--control-padding-x); font-size: var(--control-font-size); line-height: 1.4; }
@@ -151,11 +152,11 @@ h3 { line-height: 1.35; }
 .secondary-button:disabled { cursor: default; opacity: .6; }
 .secondary-button:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
 .command-status { color: #397044; font-size: .8rem; margin: 10px 0 0; }
-.order-toolbar select:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
+.order-toolbar :is(select, input):focus-visible, .revenue-time-scroll:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
 .gallery-preview-image { background: #f1ece3; display: block; max-height: calc(100dvh - 240px); object-fit: contain; width: 100%; }
-.order-toolbar { align-items: center; display: flex; gap: 10px; margin-bottom: 20px; }
+.order-toolbar { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
 .order-toolbar label { color: #5f675f; font-size: .88rem; }
-.order-toolbar select { background: #fff; border: 1px solid #d6cfc1; border-radius: var(--control-radius); color: #26322f; font: inherit; min-height: var(--control-height); padding: var(--control-padding-y) var(--control-padding-x); font-size: var(--control-font-size); line-height: 1.4; }
+.order-toolbar :is(select, input), .software-category-filter select { background: #fff; border: 1px solid #d6cfc1; border-radius: var(--control-radius); color: #26322f; font: inherit; min-height: var(--control-height); padding: var(--control-padding-y) var(--control-padding-x); font-size: var(--control-font-size); line-height: 1.4; max-inline-size: 100%; }
 .order-list { display: grid; gap: 12px; }
 .order-card { background: var(--surface); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px; }
 .order-card.skeleton { min-height: 145px; }
@@ -258,6 +259,17 @@ h3 { line-height: 1.35; }
 .revenue-bars .refund { background: #d59f5d; }
 .revenue-bar-group strong { color: #4f5953; font-size: .72rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .revenue-bar-group small { color: var(--ink-muted); font-size: .68rem; font-variant-numeric: tabular-nums; }
+.revenue-time-scroll { max-block-size: 28rem; overflow: auto; overscroll-behavior-block: contain; }
+.revenue-time-axis, .revenue-time-row { align-items: center; display: grid; gap: 8px; grid-template-columns: minmax(4.5rem, 1fr) minmax(4rem, 5fr) minmax(4.5rem, auto); font-size: .78rem; }
+.revenue-time-axis { background: var(--surface, #fff); color: var(--ink-muted); position: sticky; top: 0; padding-block: 6px; }
+.revenue-time-axis span:nth-child(2), .revenue-time-axis span:nth-child(3) { grid-column: 2; grid-row: 1; }
+.revenue-time-axis span:nth-child(3), .revenue-time-axis span:last-child, .revenue-time-row small { text-align: end; }
+.revenue-time-plot { list-style: none; margin: 0; padding: 0; }
+.revenue-time-row strong, .revenue-time-row small { font-variant-numeric: tabular-nums; }
+.revenue-time-bars { border-inline-start: 1px solid #e8e1d6; display: grid; gap: 3px; }
+.revenue-time-bars span { border-radius: 0 4px 4px 0; display: block; height: 7px; }
+.revenue-time-bars .gross { background: #2f5d50; }
+.revenue-time-bars .refund { background: #d59f5d; }
 .dealer-trend-list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
 .dealer-trend-list li { display: grid; gap: 6px; }
 .dealer-trend-label { align-items: baseline; display: flex; gap: 10px; justify-content: space-between; }

@@ -10,7 +10,10 @@ const uploadsPath = '/api/v1/operator/software-uploads'
 const maxZIPBytes = 512 * 1024 * 1024
 const platforms = { 'windows-x64': 'Windows x64', 'windows-arm64': 'Windows ARM64', 'android-arm64': 'Android ARM64' }
 const components = { camera: 'Camera', trident: 'Trident', 'image-mcp': 'Image MCP', manager: 'Manager' }
-type Target = { model: string; component: keyof typeof components; platform: keyof typeof platforms; version: string }
+const categories = { app: '软件', screensaver: '屏保', photo_templates: '模板' }
+type Category = keyof typeof categories
+type Component = keyof typeof components | Exclude<Category, 'app'>
+type Target = { model: string; component: Component; platform: keyof typeof platforms; version: string }
 type Upload = Target & {
   id: string; filename: string; size_bytes: number; uploaded_by: string; status: 'pending' | 'uploaded'
   created_at: string; uploaded_at?: string; sha256?: string; can_complete?: boolean; shared?: boolean
@@ -18,6 +21,8 @@ type Upload = Target & {
 type UploadPage = { items: Upload[]; total: number }
 type UploadSession = { upload: Upload; upload_url?: string }
 const initialTarget: Target = { model: '', component: 'camera', platform: 'windows-x64', version: '' }
+const packageCategory = (component: Component): Category =>
+  component === 'screensaver' || component === 'photo_templates' ? component : 'app'
 
 function writeArchive(url: string, file: File, request: XMLHttpRequest, onProgress: (value: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -44,6 +49,7 @@ export function SoftwareUploads({ client, models }: { client: ApiClient; models:
   const [data, setData] = useState<UploadPage>({ items: [], total: 0 })
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  const [categoryFilter, setCategoryFilter] = useState<Category | ''>('')
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState('')
@@ -67,13 +73,15 @@ export function SoftwareUploads({ client, models }: { client: ApiClient; models:
     let active = true
     setLoading(true)
     setListError('')
-    client.get<UploadPage>(`${uploadsPath}?page=${page}&page_size=${pageSize}`).then(result => {
+    const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) })
+    if (categoryFilter) query.set('kind', categoryFilter)
+    client.get<UploadPage>(`${uploadsPath}?${query}`).then(result => {
       if (active) setData(result)
     }).catch(cause => {
       if (active) setListError(cause instanceof Error ? cause.message : '无法读取上传历史')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [client, page, pageSize, revision])
+  }, [client, page, pageSize, revision, categoryFilter])
 
   useEffect(() => () => activeRequest.current?.abort(), [])
 
@@ -165,16 +173,20 @@ export function SoftwareUploads({ client, models }: { client: ApiClient; models:
     <header className="page-heading"><div><h2 id="software-uploads-title">软件包上传历史</h2></div>
       <ActionButton className="primary-button" type="button" disabled={!eligibleModels.length} onClick={event => openUpload(event.currentTarget)}>上传 ZIP</ActionButton>
     </header>
+    <label className="software-category-filter">分类 <select value={categoryFilter} onChange={event => {
+      setCategoryFilter(event.target.value as Category | ''); setPage(1)
+    }}><option value="">全部分类</option>{Object.entries(categories).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></label>
     <p role="status">{notice}</p>
     {listError && <p className="inline-error" role="alert">{listError}</p>}
     {loading ? <p role="status">正在读取上传历史…</p> : data.items.length ? <div className="table-scroll">
       <table className="legacy-table"><caption className="sr-only">软件包上传历史</caption><thead><tr>
-        <th scope="col">文件</th><th scope="col">型号</th><th scope="col">组件与平台</th><th scope="col">版本</th>
+        <th scope="col">文件</th><th scope="col">型号</th><th scope="col">分类与平台</th><th scope="col">版本</th>
         <th scope="col">上传人员</th><th scope="col">时间</th><th scope="col">状态</th><th scope="col">操作</th>
       </tr></thead><tbody>{data.items.map(item => <tr key={item.id}>
         <th scope="row"><span className="software-file-name">{item.filename}</span><small>{(item.size_bytes / 1024 ** 2).toFixed(2)} MiB</small></th>
         <td>{models.find(model => model.code === item.model)?.name ?? item.model}</td>
-        <td>{components[item.component]}<small>{platforms[item.platform]}</small></td><td>{item.version}</td>
+        <td>{categories[packageCategory(item.component)]}{item.component in components ? ` · ${components[item.component as keyof typeof components]}` : ''}
+          <small>{platforms[item.platform]}</small></td><td>{item.version}</td>
         <td>{item.uploaded_by || (item.shared ? '共享目录' : '—')}</td><td>{new Date(item.uploaded_at ?? item.created_at).toLocaleString('zh-CN')}</td>
         <td>{item.status === 'uploaded' ? '已上传' : '待完成'}</td>
         <td>{item.can_complete && <div className="software-upload-actions">
@@ -195,16 +207,20 @@ export function SoftwareUploads({ client, models }: { client: ApiClient; models:
         <ActionButton type="button" className="text-button" disabled={busy} aria-label="关闭软件上传窗口" onClick={() => setOpen(false)}>关闭</ActionButton>
       </div>
       <form className="settings-form compact-form" onSubmit={event => void submit(event)}>
+        <label>包分类<select value={packageCategory(target.component)} disabled={busy || !!resume} onChange={event => {
+          const next = event.target.value as Category
+          setTarget({ ...target, component: next === 'app' ? 'camera' : next, platform: next !== 'app' && target.platform === 'android-arm64' ? 'windows-x64' : target.platform })
+        }}>{Object.entries(categories).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></label>
         <label>设备型号<select value={target.model} autoFocus required disabled={busy || !!resume} onChange={event => setTarget({ ...target, model: event.target.value })}>
           {eligibleModels.map(model => <option key={model.code} value={model.code}>{model.name}</option>)}
         </select></label>
         <label>平台<select value={target.platform} disabled={busy || !!resume} onChange={event => {
           const platform = event.target.value as Target['platform']
           setTarget({ ...target, platform, component: platform === 'android-arm64' ? 'camera' : target.component })
-        }}>{Object.entries(platforms).map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></label>
-        <label>客户端组件<select value={target.component} disabled={busy || !!resume} onChange={event => setTarget({ ...target, component: event.target.value as Target['component'] })}>
+        }}>{Object.entries(platforms).filter(([key]) => key !== 'android-arm64' || packageCategory(target.component) === 'app').map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></label>
+        {packageCategory(target.component) === 'app' && <label>客户端组件<select value={target.component} disabled={busy || !!resume} onChange={event => setTarget({ ...target, component: event.target.value as Component })}>
           {Object.entries(components).filter(([key]) => target.platform !== 'android-arm64' || key === 'camera').map(([key, title]) => <option key={key} value={key}>{title}</option>)}
-        </select></label>
+        </select></label>}
         <label>版本<input required maxLength={80} value={target.version} disabled={busy || !!resume} onChange={event => setTarget({ ...target, version: event.target.value })} /></label>
         <label className="field-wide">ZIP 文件<input type="file" accept=".zip,application/zip" required disabled={busy}
           aria-describedby="software-upload-limit" onChange={event => setFile(event.target.files?.[0] ?? null)} /></label>

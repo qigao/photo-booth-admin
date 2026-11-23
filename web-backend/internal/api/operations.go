@@ -134,6 +134,7 @@ func operationNotification(c *gin.Context, alert models.OperationAlert, kind, ke
 type operationNotificationView struct {
 	ID         string                `json:"id"`
 	TenantID   string                `json:"tenant_id"`
+	TenantName string                `json:"tenant_name,omitempty"`
 	LocationID string                `json:"location_id"`
 	AlertID    string                `json:"alert_id"`
 	Kind       string                `json:"kind"`
@@ -184,28 +185,53 @@ func operationNotificationsForVisible(c *gin.Context, limit int) ([]operationNot
 	}
 
 	page := operationNotificationPage(c)
-	query := baseQuery.Order("created_at DESC").Offset((page - 1) * limit).Limit(limit)
+	query := baseQuery.Order("created_at DESC, id DESC").Offset((page - 1) * limit).Limit(limit)
 	var notifications []models.OperationNotification
 	if err := query.Find(&notifications).Error; err != nil {
 		return nil, 0, 0, err
 	}
-	rows := make([]operationNotificationView, 0, len(notifications))
+	alertIDs := make([]string, 0, len(notifications))
+	rowIDs := make([]string, 0, len(notifications))
+	tenantIDs := make([]string, 0, len(notifications))
 	for _, notification := range notifications {
-		var alert models.OperationAlert
-		if err := operationTenantQuery(c, database.DB.Model(&models.OperationAlert{})).Where("id = ?", notification.AlertID).First(&alert).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				continue
-			}
+		alertIDs = append(alertIDs, notification.AlertID)
+		rowIDs = append(rowIDs, notification.ID)
+		tenantIDs = append(tenantIDs, notification.TenantID)
+	}
+	var alerts []models.OperationAlert
+	if len(alertIDs) != 0 {
+		if err := operationTenantQuery(c, database.DB.Model(&models.OperationAlert{})).Where("id IN ?", alertIDs).Find(&alerts).Error; err != nil {
 			return nil, 0, 0, err
 		}
-		var read models.OperationNotificationRead
-		readErr := database.DB.Where("notification_id = ? AND user_id = ?", notification.ID, strings.TrimSpace(c.GetString("user_id"))).First(&read).Error
-		if readErr != nil && !errors.Is(readErr, gorm.ErrRecordNotFound) {
-			return nil, 0, 0, readErr
+	}
+	alertByID := make(map[string]models.OperationAlert, len(alerts))
+	for _, alert := range alerts {
+		alertByID[alert.ID] = alert
+	}
+	var reads []models.OperationNotificationRead
+	if len(rowIDs) != 0 {
+		if err := database.DB.Where("notification_id IN ? AND user_id = ?", rowIDs, strings.TrimSpace(c.GetString("user_id"))).Find(&reads).Error; err != nil {
+			return nil, 0, 0, err
 		}
-		row := operationNotificationView{ID: notification.ID, TenantID: notification.TenantID, LocationID: notification.LocationID, AlertID: notification.AlertID, Kind: notification.Kind, CreatedAt: notification.CreatedAt, Alert: alert}
-		if readErr == nil {
-			row.ReadAt = &read.ReadAt
+	}
+	readByID := make(map[string]time.Time, len(reads))
+	for _, read := range reads {
+		readByID[read.NotificationID] = read.ReadAt
+	}
+	tenantNames, err := operationFeedTenantNames(c, tenantIDs)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	rows := make([]operationNotificationView, 0, len(notifications))
+	for _, notification := range notifications {
+		alert, ok := alertByID[notification.AlertID]
+		if !ok || alert.TenantID != notification.TenantID {
+			continue
+		}
+		row := operationNotificationView{ID: notification.ID, TenantID: notification.TenantID, TenantName: tenantNames[notification.TenantID],
+			LocationID: notification.LocationID, AlertID: notification.AlertID, Kind: notification.Kind, CreatedAt: notification.CreatedAt, Alert: alert}
+		if readAt, ok := readByID[notification.ID]; ok {
+			row.ReadAt = &readAt
 		}
 		rows = append(rows, row)
 	}
@@ -417,6 +443,10 @@ func ListOperations(c *gin.Context) {
 // opening the modal must not mutate alert state. The daemon and the full
 // operations page remain responsible for evaluating fresh device observations.
 func ListOperationNotifications(c *gin.Context) {
+	if c.Query("feed") == "events" {
+		listOperationDeviceEvents(c)
+		return
+	}
 	_, pageSize := boundedNamedPageQuery(c, "notification", 100, 100)
 	notifications, unreadNotifications, notificationTotal, err := operationNotificationsForVisible(c, pageSize)
 	if err != nil {

@@ -6,6 +6,7 @@ import { StationHistory } from './StationHistory'
 
 const commandLabels: Record<string, string> = {
   'app.status': '查询应用', 'app.start': '启动应用', 'app.stop': '停止应用', 'app.restart': '重启应用',
+  'app.update': '更新软件',
   'os.status': '查询 Windows', 'os.restart': '重启 Windows', 'os.shutdown': '关闭 Windows',
   'printer.status': '查询队列', 'printer.start': '恢复队列', 'printer.stop': '暂停队列',
   'printer.restart': '重启队列', 'print.cancel': '取消打印', 'print.submit': '提交打印',
@@ -24,7 +25,7 @@ type Snapshot = {
   status: string; last_seen?: string; received_at?: string; can_manage: boolean
   host?: { cpu_usage_percent?: number; memory?: Capacity; delivery_disk?: Capacity }
   commands: Record<string, string[]>
-  packages: { id: string; name: string; version: string; kind: string }[]
+  packages: { id: string; name: string; version: string; kind: string; target?: string; platform?: string }[]
   faults: { fault_id: string; component: string; code: string; severity: string; state: string; observed_at: number }[]
   operations: Operation[]
 }
@@ -101,6 +102,8 @@ export function StationMaintenance({ client, deviceId, deviceName, canManage, li
 
   const targets = snapshot?.commands[type] ?? []
   const resourceUpdate = type.endsWith('.update')
+  const packages = snapshot?.packages.filter(pkg => `${pkg.kind}.update` === type && (type !== 'app.update' || pkg.target === target)) ?? []
+  const selectedPackage = packages.find(pkg => pkg.id === packageId)
 
   function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -113,6 +116,7 @@ export function StationMaintenance({ client, deviceId, deviceName, canManage, li
 
   async function send() {
     if (busy) return
+    if (resourceUpdate && !selectedPackage) { setCommandError('所选发布包已不可用'); return }
     const payload = { type, target, package_id: resourceUpdate ? packageId : '',
       job_id: type === 'print.cancel' ? printId.trim() : '',
       order_id: type === 'print.submit' && !reprint ? printId.trim() : '',
@@ -152,12 +156,14 @@ export function StationMaintenance({ client, deviceId, deviceName, canManage, li
           const next = event.target.value
           setType(next); setTarget(snapshot.commands[next]?.[0] ?? ''); setPackageId(''); setPrintId(''); setReason(''); setReprint(false)
         }}><option value="">选择操作</option>{Object.keys(snapshot.commands).map(name => <option key={name} value={name}>{commandLabels[name]}</option>)}</select></label>
-        {targets.length > 0 && <label>目标<select required value={target} onChange={event => setTarget(event.target.value)}>{targets.map(value => <option key={value}>{value}</option>)}</select></label>}
-        {resourceUpdate && <label>资源包<select required value={packageId} onChange={event => setPackageId(event.target.value)}><option value="">选择资源包</option>{snapshot.packages.filter(pkg => `${pkg.kind}.update` === type).map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name} · {pkg.version}</option>)}</select></label>}
+        {targets.length > 0 && <label>目标<select required value={target} onChange={event => { setTarget(event.target.value); setPackageId('') }}>{targets.map(value => <option key={value}>{value}</option>)}</select></label>}
+        {resourceUpdate && <label>{type === 'app.update' ? '软件包' : '资源包'}<select required value={packageId} onChange={event => setPackageId(event.target.value)}>
+          <option value="">{packages.length ? '选择发布包' : '暂无匹配的已上传发布包'}</option>
+          {packages.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name} · {pkg.version}{pkg.platform ? ` · ${pkg.platform}` : ''}</option>)}</select></label>}
         {type === 'print.submit' && <label>打印方式<select value={reprint ? 'reprint' : 'submit'} onChange={event => { setReprint(event.target.value === 'reprint'); setPrintId('') }}><option value="submit">首次打印</option><option value="reprint">重印</option></select></label>}
         {(type === 'print.cancel' || type === 'print.submit') && <label>{type === 'print.cancel' ? '打印作业 ID' : reprint ? '原打印命令 ID' : '订单 ID'}<input required maxLength={reprint || type === 'print.cancel' ? 512 : 128} value={printId} onChange={event => setPrintId(event.target.value)} /></label>}
         {type === 'print.submit' && reprint && <label>重印原因<input required maxLength={512} value={reason} onChange={event => setReason(event.target.value)} /></label>}
-        <div><ActionButton className="primary-button" type="submit">提交操作</ActionButton></div>
+        <div><ActionButton className="primary-button" type="submit" disabled={resourceUpdate && !selectedPackage}>提交操作</ActionButton></div>
       </form>}
       <StationHistory client={client} path={path} commandLabels={commandLabels} operationStatus={maintenanceStatus} />
       <h4>操作记录</h4>
@@ -177,6 +183,7 @@ export function StationMaintenance({ client, deviceId, deviceName, canManage, li
     {confirming && <div className="dialog-backdrop" role="presentation"><dialog ref={modal.dialogRef} className="inline-dialog" aria-labelledby="station-maintenance-confirm" aria-busy={busy}>
       <h3 id="station-maintenance-confirm">确认{type === 'print.submit' && reprint ? '重印' : commandLabels[type]}</h3>
       <p>{deviceName}{target ? ` · ${target}` : ''}</p>
+      {selectedPackage && <p>{selectedPackage.name} · {selectedPackage.version}</p>}
       {type.startsWith('os.') && type !== 'os.status' && <p>操作可能中断设备服务。</p>}
       {commandError && <p className="inline-error" role="alert">{commandError}</p>}
       <div className="dialog-actions">

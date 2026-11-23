@@ -127,7 +127,7 @@ export function AnalyticsPage({ client, canRead, isPlatformAdmin, operatorId, de
         </Metric>
       </div>
       <div className="analytics-chart-stack">
-        <RevenueBarChart title="周期收入比较" description={dealerOverviewTrendDescription(overview.period)} currency={overview.currency}
+        <RevenueBarChart title="周期收入比较" timeOnYAxis description={dealerOverviewTrendDescription(overview.period)} currency={overview.currency}
           points={overview.trend.map(point => ({ id: point.label, ...point }))} emptyMessage="当前周期暂无交易。" />
         {!deviceId && <RevenueBarChart title={comparisonTitle}
           description={operatorComparison ? '各运营商的确认收入和退款' : '各设备的确认收入和退款'}

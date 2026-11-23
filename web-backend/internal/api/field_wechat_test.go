@@ -20,6 +20,7 @@ func TestFieldWechatLoginBindsExistingStaffAccount(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}, &models.OpenIDAccount{}, &models.FieldWechatBindingRequest{}))
 	tenant := models.Tenant{ID: "field-tenant", Name: "Field", Slug: "field"}
 	require.NoError(t, db.Create(&tenant).Error)
+	require.NoError(t, db.Create(&models.Tenant{ID: "other-tenant", Name: "Other", Slug: "other"}).Error)
 	require.NoError(t, db.Create(&models.User{ID: "field-user", Email: "worker@my-photo.xyz", TenantID: tenant.ID, Role: "printer_store"}).Error)
 	previous := database.DB
 	database.DB = db
@@ -33,17 +34,37 @@ func TestFieldWechatLoginBindsExistingStaffAccount(t *testing.T) {
 		c.Set("user_role", "super_admin")
 		handler.Approve(c)
 	})
+	r.GET("/bindings/:tenant", func(c *gin.Context) {
+		c.Set("user_role", "admin")
+		c.Set("tenant_id", c.Param("tenant"))
+		handler.ListBindings(c)
+	})
+	r.POST("/approve/:tenant/:id", func(c *gin.Context) {
+		c.Set("user_role", "admin")
+		c.Set("tenant_id", c.Param("tenant"))
+		handler.Approve(c)
+	})
 	request := func(body string) *httptest.ResponseRecorder {
 		response := httptest.NewRecorder()
 		r.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/tenant/field/wechat-login", jsonBody(body)))
 		return response
 	}
-	pending := request(`{"code":"wx-1"}`)
+	pending := request(`{"code":"wx-1","operator_slug":"field","display_name":"现场张师傅"}`)
 	require.Equal(t, http.StatusAccepted, pending.Code)
 	var pendingPayload map[string]any
 	require.NoError(t, json.Unmarshal(pending.Body.Bytes(), &pendingPayload))
 	requestID, ok := pendingPayload["request_id"].(string)
 	require.True(t, ok)
+	tenantList := httptest.NewRecorder()
+	r.ServeHTTP(tenantList, httptest.NewRequest(http.MethodGet, "/bindings/field-tenant?issuer=wechat&page_size=1", nil))
+	require.Contains(t, tenantList.Body.String(), "现场张师傅")
+	require.NotContains(t, tenantList.Body.String(), "subject-wx-1")
+	otherList := httptest.NewRecorder()
+	r.ServeHTTP(otherList, httptest.NewRequest(http.MethodGet, "/bindings/other-tenant", nil))
+	require.Contains(t, otherList.Body.String(), `"total":0`)
+	otherApproval := httptest.NewRecorder()
+	r.ServeHTTP(otherApproval, httptest.NewRequest(http.MethodPost, "/approve/other-tenant/"+requestID, jsonBody(`{"user_id":"field-user"}`)))
+	require.Equal(t, http.StatusNotFound, otherApproval.Code)
 	approve := httptest.NewRecorder()
 	r.ServeHTTP(approve, httptest.NewRequest(http.MethodPost, "/api/v1/tenant/field/wechat-bindings/"+requestID+"/approve", jsonBody(`{"user_id":"field-user"}`)))
 	require.Equal(t, http.StatusOK, approve.Code)
@@ -53,6 +74,7 @@ func TestFieldWechatLoginBindsExistingStaffAccount(t *testing.T) {
 	require.NoError(t, json.Unmarshal(bound.Body.Bytes(), &payload))
 	require.NotEmpty(t, payload["token"])
 	require.Equal(t, true, payload["wechat_bound"])
+	require.Equal(t, http.StatusForbidden, request(`{"code":"wx-1","operator_slug":"other"}`).Code)
 	login := request(`{"code":"wx-1"}`)
 	require.Equal(t, http.StatusOK, login.Code)
 	var count int64

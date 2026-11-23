@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -290,6 +291,10 @@ func ListPrintOrders(c *gin.Context) {
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
+	if page > math.MaxInt/pageSize {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Order page is outside supported bounds"})
+		return
+	}
 
 	var orders []models.PrintOrder
 	db := database.DB.Model(&models.PrintOrder{}).Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice").Preload("Payment")
@@ -319,8 +324,9 @@ func ListPrintOrders(c *gin.Context) {
 	if status := c.Query("status"); status != "" {
 		db = db.Where("status = ?", status)
 	}
-	if orderID := c.Query("order_id"); orderID != "" {
-		db = db.Where("id LIKE ?", "%"+orderID+"%")
+	if orderID := strings.TrimSpace(c.Query("order_id")); orderID != "" {
+		orderID = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(orderID)
+		db = db.Where("id LIKE ? ESCAPE '!'", "%"+orderID+"%")
 	}
 	if startDate := c.Query("start_date"); startDate != "" {
 		db = db.Where("created_at >= ?", startDate)
@@ -379,11 +385,14 @@ func ListPrintOrders(c *gin.Context) {
 	}
 
 	// Count total records
-	db.Count(&total)
+	if err := db.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to count orders"})
+		return
+	}
 
 	// Fetch paginated data
 	offset := (page - 1) * pageSize
-	if err := db.Order("created_at desc").Limit(pageSize).Offset(offset).Find(&orders).Error; err != nil {
+	if err := db.Order("created_at DESC, id DESC").Limit(pageSize).Offset(offset).Find(&orders).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch orders"})
 		return
 	}

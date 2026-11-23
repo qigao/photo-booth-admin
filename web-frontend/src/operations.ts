@@ -34,7 +34,7 @@ export type OperationTicket = {
 
 export type OperationTicketEvent = { id: string; actor_id: string; action: string; reason?: string; created_at: string }
 export type OperationAttachment = { id: string; name: string; mime: string; size: number; created_at: string }
-export type OperationNotification = { id: string; location_id: string; alert_id: string; kind: 'opened' | 'escalated' | 'reminder' | string; created_at: string; read_at?: string; alert: OperationAlert }
+export type OperationNotification = { id: string; tenant_id: string; tenant_name: string; location_id: string; alert_id: string; kind: 'opened' | 'escalated' | 'reminder' | string; created_at: string; read_at?: string; alert: OperationAlert }
 
 export type OperationAssignee = { id: string; username: string; role: string }
 export type OperationSetting = { operator_id: string; location_id: string; delay_seconds: number; recovery_seconds: number; escalation_seconds: number; reminder_seconds: number }
@@ -104,7 +104,7 @@ export function normalizeOperationsResponse(payload: unknown): OperationsRespons
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.alert_id !== 'string' || typeof item.kind !== 'string' || !isRecord(item.alert)) return []
     const alert = normalizeAlerts([item.alert])[0]
     if (!alert) return []
-    return [{ id: item.id.trim(), location_id: text(item.location_id), alert_id: item.alert_id, kind: item.kind, created_at: text(item.created_at), ...(typeof item.read_at === 'string' ? { read_at: item.read_at } : {}), alert }]
+    return [{ id: item.id.trim(), tenant_id: text(item.tenant_id), tenant_name: text(item.tenant_name), location_id: text(item.location_id), alert_id: item.alert_id, kind: item.kind, created_at: text(item.created_at), ...(typeof item.read_at === 'string' ? { read_at: item.read_at } : {}), alert }]
   }) : []
   const unread = typeof payload.unread_notifications === 'number' && Number.isInteger(payload.unread_notifications) && payload.unread_notifications >= 0 ? payload.unread_notifications : 0
   const page = typeof payload.notification_page === 'number' && Number.isInteger(payload.notification_page) && payload.notification_page >= 1 ? payload.notification_page : 1

@@ -1361,14 +1361,21 @@ func (h *MediaPackageHandler) buildMediaResourceDispatchPayload(ctx context.Cont
 }
 
 func (h *MediaPackageHandler) buildMediaPackageDownloadURL(ctx context.Context, pkg *models.MediaPackage) (string, error) {
+	if pkg == nil {
+		return "", errors.New("package is required")
+	}
+	return h.signPackageDownloadURL(ctx, pkg.ZipStorageKey)
+}
+
+func (h *MediaPackageHandler) signPackageDownloadURL(ctx context.Context, key string) (string, error) {
 	if h == nil || h.storage == nil {
 		return "", errors.New("storage service unavailable")
 	}
-	if pkg == nil || strings.TrimSpace(pkg.ZipStorageKey) == "" {
+	if strings.TrimSpace(key) == "" {
 		return "", errors.New("package storage key is required")
 	}
 
-	downloadURL, err := h.storage.GeneratePresignedGetURL(ctx, pkg.ZipStorageKey)
+	downloadURL, err := h.storage.GeneratePresignedGetURL(ctx, key)
 	if err != nil {
 		return "", fmt.Errorf("create package download URL: %w", err)
 	}

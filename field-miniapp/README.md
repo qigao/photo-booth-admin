@@ -2,7 +2,7 @@
 
 独立的 Taro React TypeScript 小程序，用于现场人员登录后查看设备状态、记录换纸/色带、创建维修工单并更新处理状态。它不是客户相册，也不包含支付或照片浏览流程。
 
-微信和支付宝均使用原生授权码登录，由 Go 后端验证平台身份。首次申请可由管理员绑定到已有运维账号。设备二维码用于进入运维设备页，打印机二维码用于客户打印小程序。
+微信和支付宝均使用原生授权码登录，由 Go 后端验证平台身份。微信首次绑定时填写运营商标识和供审核的微信显示名，把申请编号发给管理员。管理员在 Web「成员 → 绑定微信」选择同一运营商下的申请。批准后用同一个微信身份重新登录。设备二维码用于进入运维设备页，打印机二维码用于客户打印小程序。
 
 ## 构建
 
@@ -37,13 +37,18 @@ Web 从「设备详情 → 设备运维」进入。现场小程序打开设备�
     "app.restart": ["camera"],
     "os.status": [],
     "printer.status": ["main"],
-    "background.update": ["lobby"]
+    "background.update": ["lobby"],
+    "screensaver.update": ["lobby"],
+    "photo_templates.update": ["studio"]
   },
+  "retro_update_platform": "windows-x64",
   "retro_maintenance_users": ["field-account-id"]
 }
 ```
 
 Web 使用 `/api/v1/operator/stations/{id}/maintenance`，现场端使用 `/api/v1/tenant/field/stations/{id}/maintenance`。GET 返回在线状态、设备观测、允许的操作、可用资源包和最近的结果。POST 使用 `type`、`request_key` 和适用的业务参数。现场 POST 附 `qr`。同键同参重试返回原操作。各运营商可从共享目录为自己的设备选择平台已就绪的模板和屏保。既有运营商自有包继续按所属运营商授权。新旧版本使用相同的逻辑资源 ID。首次打印须关联该设备尚无提交记录的已支付订单。重印须指定原命令 ID 和原因。取消打印须指定队列和已有作业 ID。
+
+下发新上传的包时，后台匹配设备型号和已配置的平台。软件还需匹配配置中的应用名。只有部署了支持签名验证与安装的 Trident 执行器，才为对应设备增加 `"app.update": ["camera"]` 等目标。当前 Retro 源码已实现屏保和模板执行器，`app.update` 安装执行器仍待接入。屏保和模板需要分别允许真实的 S3 HTTPS 对象前缀，模板更新前要停止 Image MCP。后台受理只表示命令已入队，设备回传的安装版本和结果显示在操作记录中。
 
 #### 运行历史
 

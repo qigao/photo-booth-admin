@@ -32,6 +32,7 @@ var supportedTypes = map[string]struct{}{
 	"printer.stop":           {},
 	"printer.restart":        {},
 	"print.cancel":           {},
+	"app.update":             {},
 	"photo_templates.update": {},
 	"background.update":      {},
 	"screensaver.update":     {},

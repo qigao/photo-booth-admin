@@ -88,7 +88,7 @@ func stationMaintenancePolicy(station models.Station) maintenancePolicy {
 		case "os.status", "os.restart", "os.shutdown":
 			policy[name] = []string{}
 		case "app.status", "app.start", "app.stop", "app.restart", "printer.status", "printer.start", "printer.stop", "printer.restart",
-			"print.cancel", "print.submit", "photo_templates.update", "background.update", "screensaver.update":
+			"print.cancel", "print.submit", "app.update", "photo_templates.update", "background.update", "screensaver.update":
 			for _, target := range targets {
 				if len(target) <= 128 && strings.TrimSpace(target) != "" {
 					policy[name] = append(policy[name], target)
@@ -200,6 +200,25 @@ func GetStationMaintenance(c *gin.Context) {
 		kind := mediaPackageDispatchResourceType(mediaPackageKind(&pkg))
 		if _, available := policy[kind+".update"]; available {
 			media = append(media, gin.H{"id": pkg.ID, "name": pkg.Name, "version": pkg.Version, "kind": kind})
+		}
+	}
+	for _, kind := range []string{"app", "screensaver", "photo_templates"} {
+		targets := policy[kind+".update"]
+		if len(targets) == 0 {
+			continue
+		}
+		var uploads []models.SoftwareUpload
+		query := maintenanceUploadQuery(db, station, kind)
+		if kind == "app" {
+			query = query.Where("component IN ?", targets)
+		}
+		if err := query.Order("created_at DESC, id DESC").Limit(50).Find(&uploads).Error; err != nil {
+			maintenanceLoadError(c, err)
+			return
+		}
+		for _, upload := range uploads {
+			media = append(media, gin.H{"id": upload.ID, "name": upload.Filename, "version": upload.Version,
+				"kind": kind, "target": upload.Component, "platform": upload.Platform})
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"status": status, "last_seen": heartbeatAt, "received_at": receivedAt, "host": heartbeat,
@@ -393,7 +412,7 @@ func maintenanceLookupError(err error) error {
 
 func checkMaintenanceAvailability(tx *gorm.DB, station models.Station, command string) error {
 	switch command {
-	case "os.restart", "os.shutdown", "app.stop", "app.restart", "printer.stop", "printer.restart", "photo_templates.update":
+	case "os.restart", "os.shutdown", "app.stop", "app.restart", "app.update", "printer.stop", "printer.restart", "photo_templates.update":
 	default:
 		return nil
 	}
@@ -409,6 +428,42 @@ func checkMaintenanceAvailability(tx *gorm.DB, station models.Station, command s
 	return nil
 }
 
+func maintenanceUploadQuery(db *gorm.DB, station models.Station, kind string) *gorm.DB {
+	var config struct {
+		Platform string `json:"retro_update_platform"`
+	}
+	_ = json.Unmarshal(station.Config, &config)
+	query := filterSoftwarePackageKind(visibleSoftwareUploads(db.Model(&models.SoftwareUpload{}), station.TenantID), kind).
+		Where("status = ? AND model = ?", softwareUploadStored, station.Type)
+	if config.Platform != "" {
+		return query.Where("platform = ?", config.Platform)
+	}
+	if kind == "app" {
+		return query.Where("1 = 0") // A software binary requires a known architecture.
+	}
+	return query
+}
+
+func (h *MediaPackageHandler) maintenanceUploadPayload(c *gin.Context, tx *gorm.DB, station models.Station, input maintenanceInput) (map[string]interface{}, error) {
+	kind := strings.TrimSuffix(input.Type, ".update")
+	query := maintenanceUploadQuery(tx, station, kind).Where("id = ?", input.PackageID)
+	targetKey := "resource_id"
+	if kind == "app" {
+		query = query.Where("component = ?", input.Target)
+		targetKey = "target"
+	}
+	var upload models.SoftwareUpload
+	if err := query.First(&upload).Error; err != nil {
+		return nil, err
+	}
+	url, err := h.signPackageDownloadURL(c.Request.Context(), softwarePackageKey(upload))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{targetKey: input.Target, "version": upload.Version,
+		"artifact": map[string]interface{}{"url": url, "size_bytes": upload.SizeBytes, "sha256": upload.SHA256}}, nil
+}
+
 func (h *MediaPackageHandler) maintenancePayload(c *gin.Context, tx *gorm.DB, station models.Station, input maintenanceInput) (map[string]interface{}, error) {
 	invalid := &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "运维命令参数无效或记录不可用"}
 	payload := map[string]interface{}{}
@@ -416,13 +471,26 @@ func (h *MediaPackageHandler) maintenancePayload(c *gin.Context, tx *gorm.DB, st
 		payload["target"] = input.Target
 	}
 	switch input.Type {
+	case "app.update":
+		result, err := h.maintenanceUploadPayload(c, tx, station, input)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, invalid
+		}
+		return result, err
 	case "photo_templates.update", "background.update", "screensaver.update":
 		var pkg models.MediaPackage
 		if err := mediaPackagesVisibleTo(tx, station.TenantID).Where("id = ? AND status = ?", input.PackageID, "ready").First(&pkg).Error; err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, err
+			}
+			if input.Type == "background.update" {
+				return nil, invalid
+			}
+			result, err := h.maintenanceUploadPayload(c, tx, station, input)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, invalid
 			}
-			return nil, err
+			return result, err
 		}
 		if mediaPackageDispatchResourceType(mediaPackageKind(&pkg))+".update" != input.Type {
 			return nil, invalid

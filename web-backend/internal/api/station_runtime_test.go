@@ -31,6 +31,7 @@ func setupStationRuntimeTestDB(t *testing.T) {
 		&models.Station{},
 		&models.MediaPackage{},
 		&models.MediaPackageDispatch{},
+		&models.SoftwareUpload{},
 		&models.PrintOrder{},
 		&models.PrintOrderItem{},
 		&models.Payment{},

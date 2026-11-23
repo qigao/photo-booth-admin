@@ -30,6 +30,49 @@ func setupOperationLifecycleTest(t *testing.T) *gin.Context {
 	return c
 }
 
+func TestOperationsFeedSeparatesTenantAndPlatformVisibility(t *testing.T) {
+	setupOperationLifecycleTest(t)
+	require.NoError(t, database.DB.AutoMigrate(&models.Tenant{}, &models.DeviceRecord{}))
+	now := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
+	for index, tenant := range []models.Tenant{{ID: "tenant-a", Slug: "a", Name: "北区"}, {ID: "tenant-b", Slug: "b", Name: "南区"}} {
+		require.NoError(t, database.DB.Create(&tenant).Error)
+		station := models.Station{ID: tenant.Slug + "-booth", TenantID: tenant.ID, Name: tenant.Name + "设备"}
+		require.NoError(t, database.DB.Create(&station).Error)
+		created := now.Add(time.Duration(index) * time.Second)
+		alert := models.OperationAlert{ID: tenant.ID + "-alert", TenantID: tenant.ID, DeviceID: station.ID, Kind: "device_fault", Status: "open"}
+		require.NoError(t, database.DB.Create(&alert).Error)
+		require.NoError(t, database.DB.Create(&models.OperationNotification{ID: tenant.ID + "-notification", TenantID: tenant.ID,
+			AlertID: alert.ID, Kind: "opened", DedupeKey: tenant.ID, CreatedAt: created}).Error)
+		require.NoError(t, database.DB.Create(&models.DeviceRecord{TenantID: tenant.ID, DeviceID: station.ID, EventID: tenant.ID + "-event",
+			EventType: "print.failed", Payload: []byte(`{"data":{"message":"打印失败"}}`), CreatedAt: created}).Error)
+	}
+	require.NoError(t, database.DB.Create(&models.DeviceRecord{TenantID: "tenant-a", DeviceID: "a-booth", EventID: "unrelated",
+		EventType: "photo.original_uploaded", Payload: []byte(`{"url":"https://private.invalid/private.jpg"}`), CreatedAt: now}).Error)
+	get := func(role, query string) string {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Set("user_role", role)
+		c.Set("tenant_id", "tenant-a")
+		c.Set("user_id", "actor")
+		c.Request = httptest.NewRequest(http.MethodGet, "/notifications?"+query, nil)
+		ListOperationNotifications(c)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		return recorder.Body.String()
+	}
+	require.Contains(t, get("admin", "tenant_id=tenant-b"), `"notification_total":1`)
+	platformAlerts := get("super_admin", "")
+	require.Contains(t, platformAlerts, `"notification_total":2`)
+	require.Contains(t, platformAlerts, `"tenant_name":"南区"`)
+	operatorEvents := get("admin", "feed=events&tenant_id=tenant-b")
+	require.Contains(t, operatorEvents, "北区设备")
+	require.NotContains(t, operatorEvents, "南区设备")
+	require.NotContains(t, operatorEvents, "private.jpg")
+	platformEvents := get("super_admin", "feed=events&notification_page=2&notification_page_size=1")
+	require.Contains(t, platformEvents, `"total":2`)
+	require.Contains(t, platformEvents, "北区设备")
+	require.NotContains(t, platformEvents, "南区设备")
+}
+
 func TestOperationLifecycleHonorsDelayRecoveryAndNotificationDedupe(t *testing.T) {
 	c := setupOperationLifecycleTest(t)
 	base := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)

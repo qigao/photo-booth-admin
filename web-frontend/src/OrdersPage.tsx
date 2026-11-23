@@ -12,6 +12,8 @@ type OrdersPageProps = { client: ApiClient; canRead: boolean; canManage: boolean
 const statuses = [
   { value: '', label: '全部状态' },
   { value: 'created', label: '待处理' },
+  { value: 'paid', label: '已支付' },
+  { value: 'received', label: '已接收' },
   { value: 'processing', label: '处理中' },
   { value: 'printed', label: '已打印' },
   { value: 'shipped', label: '已发货' },
@@ -39,10 +41,21 @@ function formatDate(value: string): string {
   return value ? new Date(value).toLocaleString() : '时间未知'
 }
 
+const emptyFilters = { orderID: '', startDate: '', endDate: '' }
+
+function dateBoundary(date: string, nextDay = false): string {
+  if (!date) return ''
+  const time = new Date(`${date}T00:00:00`)
+  if (nextDay) time.setDate(time.getDate() + 1)
+  return Number.isFinite(time.getTime()) ? time.toISOString() : ''
+}
+
 export function OrdersPage({ client, canRead, canManage, canRequestRefund, canReviewRefund, currentUserId, orderId, onOpen, onBack }: OrdersPageProps) {
   const [orders, setOrders] = useState<OrdersResponse>({ total: 0, page: 1, pageSize: 20, orders: [] })
   const [scope] = useState<OrderListScope>(() => orderListScopeFromSearch(typeof window === 'undefined' ? '' : window.location.search))
   const [status, setStatus] = useState('')
+  const [draftFilters, setDraftFilters] = useState(emptyFilters)
+  const [filters, setFilters] = useState(emptyFilters)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [detail, setDetail] = useState<PrintOrderDetail | null>(null)
@@ -94,8 +107,15 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
     let cancelled = false
     setLoading(true)
     setError('')
-    const query = new URLSearchParams(createOrderListQuery({ page: orders.page, pageSize: orders.pageSize, ...scope }))
+    const startAt = dateBoundary(filters.startDate)
+    const endAt = dateBoundary(filters.endDate, true)
+    const query = new URLSearchParams(createOrderListQuery({
+      page: orders.page, pageSize: orders.pageSize, ...scope,
+      startAt: startAt && (!scope.startAt || Date.parse(startAt) > Date.parse(scope.startAt)) ? startAt : scope.startAt,
+      endAt: endAt && (!scope.endAt || Date.parse(endAt) < Date.parse(scope.endAt)) ? endAt : scope.endAt,
+    }))
     if (status) query.set('status', status)
+    if (filters.orderID) query.set('order_id', filters.orderID)
     client.get<unknown>(`/api/v1/orders?${query}`).then(response => {
       if (!cancelled) setOrders(normalizeOrdersResponse(response))
     }).catch(() => {
@@ -104,7 +124,7 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
       if (!cancelled) setLoading(false)
     })
     return () => { cancelled = true }
-  }, [canRead, client, orders.page, orders.pageSize, scope, status])
+  }, [canRead, client, orders.page, orders.pageSize, scope, status, filters])
 
   useEffect(() => {
     if (!canRead || !orderId) {
@@ -205,7 +225,20 @@ export function OrdersPage({ client, canRead, canManage, canRequestRefund, canRe
   return <section className="page-panel" aria-labelledby="orders-title" aria-busy={loading}>
     <div className="section-heading"><div><p className="eyebrow">ORDERS</p><h2 id="orders-title">订单</h2>{(scope.locationId || scope.startAt || scope.endAt || scope.currency || scope.source) && <p className="small-note">当前列表沿用经营分析的门店、周期、币种和来源范围。</p>}</div><span>共 {orders.total} 条</span></div>
     {error && <p className="inline-error" role="alert">{error}</p>}
-    <div className="order-toolbar"><label htmlFor="order-status">状态</label><select id="order-status" value={status} onChange={event => { setStatus(event.target.value); setOrders(current => ({ ...current, page: 1 })) }}>{statuses.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}</select></div>
+    <form className="order-toolbar" onSubmit={event => {
+      event.preventDefault()
+      setFilters({ ...draftFilters, orderID: draftFilters.orderID.trim() })
+      setOrders(current => ({ ...current, page: 1 }))
+    }}>
+      <label>订单号 <input type="search" value={draftFilters.orderID} maxLength={128} onChange={event => setDraftFilters(current => ({ ...current, orderID: event.target.value }))} /></label>
+      <label>状态 <select value={status} onChange={event => { setStatus(event.target.value); setOrders(current => ({ ...current, page: 1 })) }}>{statuses.map(option => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+      <label>开始日期 <input type="date" value={draftFilters.startDate} max={draftFilters.endDate || undefined} onChange={event => setDraftFilters(current => ({ ...current, startDate: event.target.value }))} /></label>
+      <label>结束日期 <input type="date" value={draftFilters.endDate} min={draftFilters.startDate || undefined} onChange={event => setDraftFilters(current => ({ ...current, endDate: event.target.value }))} /></label>
+      <ActionButton type="submit" className="primary-button">查询</ActionButton>
+      {(Object.values(draftFilters).some(Boolean) || Object.values(filters).some(Boolean) || status) && <ActionButton type="button" className="secondary-button" onClick={() => {
+        setDraftFilters(emptyFilters); setFilters(emptyFilters); setStatus(''); setOrders(current => ({ ...current, page: 1 }))
+      }}>清除筛选</ActionButton>}
+    </form>
     {loading ? <div className="order-list" aria-label="正在加载订单">{Array.from({ length: 5 }, (_, index) => <div className="order-card skeleton" key={index} />)}</div>
       : orders.orders.length === 0 ? <p className="empty-state">当前筛选没有订单。</p>
         : <div className="order-list">{orders.orders.map(order => <article className="order-card" key={order.id}><div className="order-heading"><div><h3><ActionButton type="button" className="order-link" onClick={() => onOpen(order.id)}>{order.id}</ActionButton></h3><time dateTime={order.created_at}>{formatDate(order.created_at)}</time></div><span className="order-status">{orderStatus(order)}</span></div><dl><div><dt>金额</dt><dd>{orderAmount(order)}</dd></div><div><dt>项目</dt><dd>{order.items.length} 项</dd></div><div><dt>收货地址</dt><dd>{order.shipping_address || '未提供'}</dd></div></dl></article>)}</div>}

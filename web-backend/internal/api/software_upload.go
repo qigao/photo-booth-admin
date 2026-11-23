@@ -55,7 +55,32 @@ func softwareUploadScope(c *gin.Context) (string, bool) {
 	return "", false
 }
 
+var softwareResourceComponents = []string{"screensaver", "photo_templates"}
+
+func softwarePackageKind(component string) string {
+	switch component {
+	case "screensaver", "photo_templates":
+		return component
+	default:
+		return "app"
+	}
+}
+
 func softwareUploadKey(id string) string { return "software-uploads/" + id + ".zip" }
+
+func softwarePackageKey(record models.SoftwareUpload) string {
+	if kind := softwarePackageKind(record.Component); kind != "app" {
+		return "software-uploads/" + kind + "/" + record.ID + ".zip"
+	}
+	return softwareUploadKey(record.ID)
+}
+
+func filterSoftwarePackageKind(db *gorm.DB, kind string) *gorm.DB {
+	if kind == "app" {
+		return db.Where("component NOT IN ?", softwareResourceComponents)
+	}
+	return db.Where("component = ?", kind)
+}
 
 func visibleSoftwareUploads(db *gorm.DB, scope string) *gorm.DB {
 	if scope == "" {
@@ -75,6 +100,14 @@ func (h *SoftwareUploadHandler) List(c *gin.Context) {
 		return
 	}
 	db := visibleSoftwareUploads(database.DB.WithContext(c.Request.Context()).Model(&models.SoftwareUpload{}), scope)
+	switch kind := c.Query("kind"); kind {
+	case "app", "screensaver", "photo_templates":
+		db = filterSoftwarePackageKind(db, kind)
+	case "":
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "包分类无效"})
+		return
+	}
 	var total int64
 	var items []models.SoftwareUpload
 	if err := db.Count(&total).Error; err != nil {
@@ -117,7 +150,7 @@ func (h *SoftwareUploadHandler) DownloadURL(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "软件包存储不可用"})
 		return
 	}
-	url, err := h.storage.GeneratePresignedAttachmentGetURL(c.Request.Context(), softwareUploadKey(record.ID))
+	url, err := h.storage.GeneratePresignedAttachmentGetURL(c.Request.Context(), softwarePackageKey(record))
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "无法签发 S3 下载地址"})
 		return
@@ -129,7 +162,7 @@ func (h *SoftwareUploadHandler) DownloadURL(c *gin.Context) {
 type softwareUploadInput struct {
 	ID        string `json:"id" binding:"required"`
 	Model     string `json:"model" binding:"required"`
-	Component string `json:"component" binding:"required,oneof=camera trident image-mcp manager"`
+	Component string `json:"component" binding:"required,oneof=camera trident image-mcp manager screensaver photo_templates"`
 	Platform  string `json:"platform" binding:"required,oneof=windows-x64 windows-arm64 android-arm64"`
 	Version   string `json:"version" binding:"required"`
 	Filename  string `json:"filename" binding:"required,max=240"`
@@ -205,7 +238,7 @@ func (h *SoftwareUploadHandler) Start(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "上传记录状态无效"})
 		return
 	}
-	url, err := h.storage.PresignNewZIP(c.Request.Context(), softwareUploadKey(saved.ID), saved.SizeBytes)
+	url, err := h.storage.PresignNewZIP(c.Request.Context(), softwarePackageKey(saved), saved.SizeBytes)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "无法签发 S3 上传地址"})
 		return
@@ -243,7 +276,7 @@ func (h *SoftwareUploadHandler) Complete(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "软件核验任务已满，请稍后再试"})
 		return
 	}
-	key := softwareUploadKey(record.ID)
+	key := softwarePackageKey(record)
 	info, err := h.storage.Stat(c.Request.Context(), key)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "无法核验 S3 文件，请确认 ZIP 已上传"})

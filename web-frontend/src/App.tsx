@@ -8,7 +8,7 @@ import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedF
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
 import { userRole, usernameFromStoredIdentifier } from './users'
-import { AlertBar } from './AlertBar'
+import { AlertBar, isAlertBarEvent } from './AlertBar'
 import { AdminPageHeader } from './AdminPageHeader'
 import { StatusDock } from './StatusDock'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
@@ -154,7 +154,7 @@ export function App() {
         try {
           const normalized = normalizeRealtimeEvent(JSON.parse(event.data) as unknown)
           const operatorId = user?.operator_id ?? user?.tenant_id
-          if (normalized && (!operatorId || !normalized.operatorId || normalized.operatorId === operatorId)) {
+          if (normalized && (user?.role === 'super_admin' || !operatorId || !normalized.operatorId || normalized.operatorId === operatorId)) {
             dispatch(normalized)
             if (normalized.type === 'operation.notification') {
               setNotificationRefreshVersion(value => value + 1)
@@ -372,7 +372,10 @@ export function App() {
       </Suspense>
 
         </main>
-        {user && <StatusDock connected={connected} messages={state.messages}><AlertBar client={client} canRead={canReadOperations} isPlatformAdmin={user.role === 'super_admin'} refreshVersion={notificationRefreshVersion} onNavigate={navigate} /></StatusDock>}
+        {user && <StatusDock connected={connected} messages={state.messages}><AlertBar key={user.id} client={client}
+          canRead={canReadOperations || isPlatformAdmin} isPlatformAdmin={isPlatformAdmin} refreshVersion={notificationRefreshVersion}
+          eventKey={state.messages.filter(message => message.type === 'device.runtime' && isAlertBarEvent(message.eventType)).at(-1)?.id}
+          onNavigate={navigate} /></StatusDock>}
       </div>
     </div>
   </OperatorScopeProvider>

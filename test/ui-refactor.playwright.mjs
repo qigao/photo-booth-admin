@@ -151,7 +151,22 @@ async function assertMobileModal(page, name) {
 const browser = await chromium.launch({ headless: true, executablePath: process.env.UI_REVIEW_CHROME })
 try {
   if (!focus || focus === '--station-history') {
-    const { context, page } = await reviewedPage(browser, 'admin', '/devices/station-history', { width: 390, height: 844 })
+    const { context, page } = await reviewedPage(browser, 'admin', '/devices/station-history', { width: 390, height: 844 }, async page => {
+      await page.route('**/api/v1/operator/stations/station-history/maintenance', async route => {
+        if (route.request().method() === 'POST') {
+          const body = route.request().postDataJSON()
+          assert.equal(body.type, 'app.update')
+          assert.equal(body.target, 'camera')
+          assert.equal(body.package_id, 'camera-release')
+          assert.ok(body.request_key)
+          await route.fulfill({ status: 202, json: { operation_id: 'release-operation', status: 'pending' } })
+          return
+        }
+        await route.fulfill({ json: { status: 'online', commands: { 'os.status': [], 'app.update': ['camera'] }, can_manage: true,
+          operations: [], faults: [], packages: [{ id: 'camera-release', name: 'camera.zip', version: '2.0', kind: 'app', target: 'camera', platform: 'windows-x64' },
+            { id: 'manager-release', name: 'manager.zip', version: '2.0', kind: 'app', target: 'manager', platform: 'windows-x64' }] } })
+      })
+    })
     const panel = page.getByRole('region', { name: '运行历史' })
     const time = panel.getByRole('slider', { name: '查看时段' })
     await time.waitFor()
@@ -179,6 +194,16 @@ try {
     await panel.screenshot({ path: join(outputDir, 'station-history-mobile.png') })
     await panel.getByLabel('时间范围').selectOption('7d')
     await panel.locator('input[max="83"]').waitFor()
+    const maintenance = page.getByRole('region', { name: '设备运维' })
+    await maintenance.getByRole('combobox', { name: /^操作/ }).selectOption('app.update')
+    assert.equal(await maintenance.getByLabel('软件包').locator('option[value="manager-release"]').count(), 0)
+    await maintenance.getByLabel('软件包').selectOption('camera-release')
+    await page.getByRole('button', { name: '提交操作' }).click()
+    const confirmation = await assertMobileModal(page, '确认更新软件')
+    await confirmation.getByText('camera.zip · 2.0').waitFor()
+    const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/maintenance'))
+    await confirmation.getByRole('button', { name: '确认提交' }).click()
+    assert.equal((await sent).status(), 202)
     await context.close()
     process.stdout.write('Station history browser checks passed.\n')
   }
@@ -188,6 +213,7 @@ try {
     await reviewAdminSettings(browser)
     await reviewPlatformAnalytics(browser)
     await reviewAlertRuleEditor(browser)
+    await reviewManagementUpdates(browser)
   }
   if (!focus) await reviewExistingPages(browser)
 } finally {
@@ -256,6 +282,11 @@ async function reviewSoftwareUpload(browser) {
   const trigger = panel.getByRole('button', { name: '上传 ZIP', exact: true })
   await trigger.click()
   const dialog = await assertMobileModal(page, '上传软件 ZIP')
+  await dialog.getByLabel('包分类').selectOption('screensaver')
+  assert.equal(await dialog.getByLabel('客户端组件').count(), 0)
+  assert.equal(await dialog.getByLabel('平台').locator('option[value="android-arm64"]').count(), 0)
+  await dialog.getByLabel('包分类').selectOption('photo_templates')
+  assert.equal(await dialog.getByLabel('包分类').inputValue(), 'photo_templates')
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
   assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
@@ -446,6 +477,10 @@ async function reviewPlatformAnalytics(browser) {
     await page.getByRole('button', { name: '打开导航' }).click()
     await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '经营分析' }).click()
     const operatorTable = page.getByRole('table', { name: '运营商经营数据' })
+    const timeChart = page.getByRole('region', { name: '周期收入比较，纵轴为时间' })
+    await timeChart.waitFor()
+    const [first, second] = await timeChart.getByRole('listitem').evaluateAll(rows => rows.slice(0, 2).map(row => row.getBoundingClientRect().top))
+    assert.ok(second > first)
     await operatorTable.getByRole('link', { name: '北区运营商' }).waitFor()
     await operatorTable.getByRole('link', { name: '南区运营商' }).waitFor()
     await page.getByRole('combobox', { name: '运营商', exact: true }).selectOption('operator-2')
@@ -522,6 +557,75 @@ async function reviewAlertRuleEditor(browser) {
   process.stdout.write('Alert rule editor highlighting, keyboard editing and plain text save passed.\n')
 }
 
+async function reviewManagementUpdates(browser) {
+  const orders = await reviewedPage(browser, 'admin', '/bookings', { width: 390, height: 844 }, async page => {
+    await page.route('**/api/v1/orders?**', async route => {
+      const query = new URL(route.request().url()).searchParams
+      const page = Number(query.get('page'))
+      const date = '2026-09-14T04:00:00Z'
+      const id = query.get('order_id') ? `qa-${page}` : `order-${page}`
+      await route.fulfill({ json: { orders: [{ id, status: 'paid', total_amount: 20, created_at: date, items: [] }],
+        total: 22, page, page_size: 20 } })
+    })
+  })
+  try {
+    await orders.page.getByRole('button', { name: 'order-1', exact: true }).waitFor()
+    await orders.page.getByLabel('订单号').fill('qa-')
+    await orders.page.getByLabel('开始日期').fill('2026-09-14')
+    const searched = orders.page.waitForRequest(request => new URL(request.url()).searchParams.get('order_id') === 'qa-')
+    await orders.page.getByRole('button', { name: '查询', exact: true }).click()
+    assert.ok(new URL((await searched).url()).searchParams.get('start_at'))
+    await orders.page.getByRole('button', { name: 'qa-1', exact: true }).waitFor()
+    await orders.page.getByRole('navigation', { name: '订单分页' }).getByRole('button', { name: '下一页' }).click()
+    await orders.page.getByRole('button', { name: 'qa-2', exact: true }).waitFor()
+  } finally { await orders.context.close() }
+
+  const platform = await reviewedPage(browser, 'super_admin', '/members', { width: 390, height: 844 }, async page => {
+    await page.route(/\/api\/v1\/tenant\/field\/wechat-bindings(?:\/.*|\?.*)?$/, async route => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (request.method() === 'POST') {
+        assert.ok(url.pathname.endsWith('/field-request/approve'))
+        assert.deepEqual(request.postDataJSON(), { user_id: 'admin-1' })
+        await route.fulfill({ json: { status: 'approved' } })
+        return
+      }
+      assert.equal(url.searchParams.get('tenant_id'), 'operator-1')
+      const items = url.searchParams.get('status') === 'approved' ? [] : [{ id: 'field-request', display_name: '门店张师傅' }]
+      await route.fulfill({ json: { items, total: items.length } })
+    })
+    await page.route('**/api/v1/operator/operations/notifications?**', async route => {
+      const query = new URL(route.request().url()).searchParams
+      assert.ok(!query.has('tenant_id'))
+      if (query.get('feed') === 'events') {
+        await route.fulfill({ json: { total: 1, events: [{ id: 'event-2', tenant_id: 'operator-2', tenant_name: '南区运营商',
+          device_id: 'station-2', device_name: '南区终端', location: '大堂', event_type: 'print.failed', message: '打印纸用完',
+          created_at: '2026-09-14T04:00:00Z' }] } })
+        return
+      }
+      await route.fulfill({ json: { notification_total: 1, unread_notifications: 1, notifications: [{ id: 'notification-1', tenant_id: 'operator-1',
+        tenant_name: '北区运营商', alert_id: 'alert-1', kind: 'opened', alert: { id: 'alert-1', device_id: 'station-1',
+          device_name: '北区终端', kind: 'device_fault', status: 'open', reason: '打印机故障' } }] } })
+    })
+  })
+  try {
+    const bindWechat = platform.page.getByRole('button', { name: '绑定微信', exact: true })
+    await bindWechat.click()
+    const binding = await assertMobileModal(platform.page, '绑定微信 · admin_review')
+    await binding.getByLabel('微信显示名').selectOption('field-request')
+    await binding.getByRole('button', { name: '确认绑定' }).click()
+    await platform.page.getByRole('status').filter({ hasText: '已绑定微信：门店张师傅' }).waitFor()
+    await platform.page.getByRole('button', { name: /^告警/ }).click()
+    const alertDialog = await assertMobileModal(platform.page, '全平台告警与事件')
+    await alertDialog.getByText('北区运营商', { exact: false }).waitFor()
+    assert.equal(await alertDialog.getByRole('link', { name: '查看设备' }).getAttribute('href'), '/devices/station-1?operator_id=operator-1')
+    await alertDialog.getByRole('button', { name: '设备事件' }).click()
+    await alertDialog.getByText('南区运营商', { exact: false }).waitFor()
+    await alertDialog.getByText('打印纸用完', { exact: true }).waitFor()
+  } finally { await platform.context.close() }
+  process.stdout.write('Order query and pagination, member WeChat selection and platform alerts passed.\n')
+}
+
 async function reviewExistingPages(browser) {
   {
     const { context, page } = await reviewedPage(browser, 'user', '/', { width: 390, height: 844 })
@@ -545,7 +649,7 @@ async function reviewExistingPages(browser) {
   {
     const { context, page } = await reviewedPage(browser, 'accountant', '/configuration', { width: 1440, height: 1000 })
     assert.equal(new URL(page.url()).pathname, '/')
-    await page.getByLabel('周期收入比较，可横向滚动').waitFor()
+    await page.getByLabel('周期收入比较，纵轴为时间').waitFor()
     assert.equal(await page.getByLabel('柱状图缩放比例').count(), 1)
     assert.equal(await page.locator('.dealer-trend-list').count(), 0)
     assert.equal(await page.locator('.stations-panel').count(), 0)
@@ -619,7 +723,7 @@ async function reviewExistingPages(browser) {
     assert.equal(await page.getByRole('navigation', { name: '最近交易设备分页' }).count(), 1)
     await page.screenshot({ path: join(outputDir, 'overview-live-map.png'), fullPage: true })
     await page.getByRole('tab', { name: '经营分析' }).click()
-    await page.getByLabel('周期收入比较，可横向滚动').waitFor()
+    await page.getByLabel('周期收入比较，纵轴为时间').waitFor()
     assert.equal(await page.locator('.overview-map-panel').count(), 0, 'business analysis must not be flattened into the map workspace')
     await context.close()
   }

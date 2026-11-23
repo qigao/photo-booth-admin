@@ -205,7 +205,7 @@ func stationScopeDBForActor(actor stationCommandActor, scope string) *gorm.DB {
 func isValidStationCommandType(commandType string) bool {
 	switch strings.TrimSpace(commandType) {
 	case "os.status", "os.restart", "os.shutdown", "printer.status", "printer.start", "printer.stop", "printer.restart",
-		"print.cancel", "photo_templates.update", "background.update", "screensaver.update":
+		"print.cancel", "app.update", "photo_templates.update", "background.update", "screensaver.update":
 		return false // These operations require the per-device maintenance policy and audit.
 	default:
 		return devicecommand.SupportedType(commandType)
