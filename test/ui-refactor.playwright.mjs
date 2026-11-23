@@ -319,7 +319,7 @@ async function reviewAdminSettings(browser) {
         database: 'database_connected',
         mqtt: 'mqtt_ready',
         flowie: 'flowie_verified',
-        s3: isFirstS3Check ? 's3_access_denied' : s3CheckFailed ? 's3_check_failed' : 's3_accessible',
+        s3: isFirstS3Check ? 's3_access_denied' : s3CheckFailed ? 's3_check_failed' : 's3_new_success_code',
         rustfs: 'rustfs_management_ready',
       }[service]
       assert.ok(code, `unexpected check ${service}`)
@@ -332,6 +332,7 @@ async function reviewAdminSettings(browser) {
   const { page } = platform
   const checks = page.getByRole('region', { name: '服务检查' })
   await checks.getByRole('status').getByText('等待检查', { exact: true }).waitFor()
+  assert.deepEqual(await checks.getByRole('columnheader').allTextContents(), ['服务', '状态'])
   assert.equal(await checks.getByText('待检查', { exact: true }).count(), 5)
   assert.deepEqual(serviceOrder, [])
   await page.evaluate(() => window.dispatchEvent(new Event('release-service-health-frame')))
@@ -340,28 +341,30 @@ async function reviewAdminSettings(browser) {
   assert.equal(await checks.getByText('待检查', { exact: true }).count(), 4)
   assert.deepEqual(serviceOrder, ['database'])
   releaseFirstDatabaseCheck()
-  await checks.getByText('已连接，订阅就绪。', { exact: true }).waitFor()
+  await checks.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'MQTT', exact: true }) })
+    .getByText('正常', { exact: true }).waitFor()
   const s3 = checks.getByRole('row').filter({ hasText: 'S3 访问' })
   await s3.getByText('检查中', { exact: true }).waitFor()
-  await checks.getByRole('row').filter({ hasText: 'Flowie 管理' }).getByText('无法获取检查结果，请重试。', { exact: true }).waitFor()
+  await checks.getByRole('row').filter({ hasText: 'Flowie 管理' }).getByText('异常', { exact: true }).waitFor()
   await checks.getByRole('row').filter({ hasText: 'RustFS 管理' }).getByText('待检查', { exact: true }).waitFor()
   assert.deepEqual(serviceOrder, ['database', 'mqtt', 'flowie', 's3'])
   releaseFirstS3Check()
-  await s3.getByText('S3 拒绝业务账号访问。', { exact: true }).waitFor()
-  await checks.getByText('管理接口检查通过。', { exact: true }).waitFor()
+  await s3.getByText('异常', { exact: true }).waitFor()
+  await checks.getByRole('row').filter({ hasText: 'RustFS 管理' }).getByText('正常', { exact: true }).waitFor()
   await checks.getByRole('status').filter({ hasText: '检查时间' }).waitFor()
   assert.equal(await checks.locator('form, input').count(), 0)
   assert.equal(await page.locator('.side-nav a[href="/mqtt-settings"], .side-nav a[href="/storage-settings"], .side-nav a[href="/acl-settings"]').count(), 0)
   const reload = checks.getByRole('button', { name: '重新检查' })
   await reload.press('Enter')
-  await s3.getByText('已连接，业务账号通过访问检查。', { exact: true }).waitFor()
+  await s3.getByText('正常', { exact: true }).waitFor()
+  assert.deepEqual(await s3.getByRole('cell').allTextContents(), ['正常'])
   assert.equal(s3Checks, 2)
   assert.equal(await reload.evaluate(element => element === document.activeElement), true)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
   await page.goto(`${baseUrl}/storage-settings`)
   await checks.getByRole('status').getByText('等待检查', { exact: true }).waitFor()
   await page.evaluate(() => window.dispatchEvent(new Event('release-service-health-frame')))
-  await s3.getByText('S3 访问检查失败。', { exact: true }).waitFor()
+  await s3.getByText('异常', { exact: true }).waitFor()
   await page.setViewportSize(mobile)
   await page.goto(`${baseUrl}/platform`)
   await page.getByRole('button', { name: '创建运营商' }).click()
