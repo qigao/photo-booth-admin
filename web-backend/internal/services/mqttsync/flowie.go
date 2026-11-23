@@ -430,6 +430,9 @@ func flowieEffectivePort(value *url.URL) string {
 
 func newFlowieHTTPClient(timeout time.Duration, caFile string) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// The Flowie control listener uses HTTP/1.1 over TLS without ALPN.
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
 	if caFile != "" {
 		pem, err := os.ReadFile(caFile)

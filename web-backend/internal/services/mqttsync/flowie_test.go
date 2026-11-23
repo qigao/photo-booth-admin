@@ -3,19 +3,54 @@ package mqttsync
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
 	"github.com/stretchr/testify/require"
 )
+
+func TestFlowieHTTPClientConnectsToManagementTLSWithoutALPN(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Proto != "HTTP/1.1" {
+			http.Error(w, "expected HTTP/1.1", http.StatusHTTPVersionNotSupported)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	server.TLS = &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		if len(hello.SupportedProtos) != 0 {
+			return nil, fmt.Errorf("management listener does not negotiate ALPN")
+		}
+		return nil, nil
+	}}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+
+	caFile := filepath.Join(t.TempDir(), "flowie-ca.pem")
+	require.NoError(t, os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{
+		Type: "CERTIFICATE", Bytes: server.Certificate().Raw,
+	}), 0600))
+	client, err := newFlowieHTTPClient(time.Second*5, caFile)
+	require.NoError(t, err)
+	t.Cleanup(client.CloseIdleConnections)
+	response, err := client.Get(server.URL)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusNoContent, response.StatusCode)
+}
 
 func TestFlowieCredentialTokenValidRequiresVersionedBase64URLToken(t *testing.T) {
 	valid := flowieCredentialTokenPrefix + base64.RawURLEncoding.EncodeToString(make([]byte, flowieCredentialSecretSize))
