@@ -2,8 +2,8 @@ import { ActionButton } from './ActionButton'
 import { lazy, Suspense, useEffect, useMemo, useReducer, useState, type MouseEvent } from 'react'
 import { LoginPage } from './LoginPage'
 import { browserRealtimeUrl, initialRealtimeState, normalizeRealtimeEvent, reduceRealtime, type RealtimeState } from './realtime'
-import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } from './routes'
-import { createStationCommand, normalizeStationsResponse, stationActivityRecords, stationStatus, type Station } from './stations'
+import { deviceReleasePath, internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } from './routes'
+import { normalizeStationsResponse, stationActivityRecords, stationStatus, type Station } from './stations'
 import { homePathForRole, legacyNavigation, legacyNavigationGroups, pathAllowedForRole, showsDeviceOverviewForRole } from './legacyRoutes'
 import { legacyCapability } from './legacyCapabilities'
 import { operatorTerminology } from './terminology'
@@ -12,6 +12,7 @@ import { AlertBar, isAlertBarEvent } from './AlertBar'
 import { AdminPageHeader } from './AdminPageHeader'
 import { StatusDock } from './StatusDock'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
+import { DeviceWorkspaceNavigation, isDeviceWorkspaceRoute } from './DeviceWorkspaceNavigation'
 import { Pagination } from './PaginationControl'
 import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { operatorPath } from './operators'
@@ -22,6 +23,7 @@ import './styles.css'
 
 const ServiceHealthPage = lazy(() => import('./ServiceHealthPage').then(module => ({ default: module.ServiceHealthPage })))
 const DeviceModelsPage = lazy(() => import('./DeviceModelsPage').then(module => ({ default: module.DeviceModelsPage })))
+const ReleasePackagesPage = lazy(() => import('./ReleasePackagesPage').then(module => ({ default: module.ReleasePackagesPage })))
 const AnalyticsPage = lazy(() => import('./AnalyticsPage').then(module => ({ default: module.AnalyticsPage })))
 const DealerOverviewPage = lazy(() => import('./DealerOverviewPage').then(module => ({ default: module.DealerOverviewPage })))
 const OrdersPage = lazy(() => import('./OrdersPage').then(module => ({ default: module.OrdersPage })))
@@ -219,12 +221,6 @@ export function App() {
     return () => { cancelled = true }
   }, [client, recentSalesPage, recentSalesPageSize, user?.role])
 
-  const sendStationCommand = async (stationId: string, commandType: string) => {
-    const command = createStationCommand(commandType)
-    if (!command) return
-    await client.post(`/api/v1/operator/stations/${encodeURIComponent(stationId)}/command`, command)
-  }
-
   const canReadOrders = ['user', 'admin', 'printer_store'].includes(user?.role ?? '')
   const canManageOrders = ['admin', 'printer_store'].includes(user?.role ?? '')
   const canRequestRefund = ['user', 'admin'].includes(user?.role ?? '')
@@ -239,17 +235,23 @@ export function App() {
   const canReadSettings = user?.role === 'admin'
   const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const canReadSettlements = ['admin', 'accountant'].includes(user?.role ?? '')
-  const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
+  const inDeviceWorkspace = isDeviceWorkspaceRoute(route)
+  const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === (inDeviceWorkspace ? 'devices' : route))
   const displayUsername = usernameFromStoredIdentifier(user?.username ?? user?.email ?? '')
   const isPlatformAdmin = user?.role === 'super_admin'
   const routeQuery = new URLSearchParams(window.location.search)
   const platformOperatorId = isPlatformAdmin ? routeQuery.get('operator_id')?.trim() ?? '' : ''
+  const releaseId = user?.role === 'admin' ? routeQuery.get('package_id')?.trim() ?? '' : ''
+  const releaseModel = releaseId ? routeQuery.get('model')?.trim() ?? '' : ''
+  const deviceListPath = releaseId ? deviceReleasePath('/devices', releaseId, releaseModel) : operatorPath('/devices', platformOperatorId)
   const analyticsDeviceId = isPlatformAdmin ? routeQuery.get('device_id')?.trim() ?? '' : ''
   const workspaceName = displayUsername || 'Frame Admin'
   const workspaceKind = 'Operator workspace'
   const devicePathId = nestedDeviceId(window.location.pathname)
   const printSettingsDeviceId = route === 'customer-print-settings' ? devicePathId : ''
-  const deviceDetailId = route === 'devices' ? devicePathId : ''
+  const deviceDetailId = route === 'devices' || route === 'device-maintenance' ? devicePathId : ''
+  const showReceipts = activePath.endsWith('#station-operations-title')
+  const machineView = route === 'device-maintenance' || showReceipts || !!releaseId
   const supplyDeviceId = route === 'supplies' ? devicePathId : ''
   const lifecycleDeviceId = route === 'device-lifecycle' ? devicePathId : ''
   const deviceDataId = route === 'device-data' ? devicePathId : ''
@@ -283,7 +285,7 @@ export function App() {
         <a className="brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}><span className="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.5" /><path d="M12 2v3M22 12h-3M12 22v-3M2 12h3" /></svg></span>frame<span className="brand-dot">.</span></a>
         {!isPlatformAdmin && <ActionButton className="workspace-switcher" type="button" onClick={() => navigate('/')} aria-label={`${workspaceName}，返回概览`}><span className="workspace-icon">F</span><span><strong>{workspaceName}</strong><small>{workspaceKind}</small></span><span className="workspace-tag">概览</span></ActionButton>}
         <nav id="admin-navigation" className="side-nav" aria-label="主导航">
-          {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = routeForPath(item.path) === route; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key} onClick={event => { event.preventDefault(); navigate(item.path) }}>{item.label}</a> })}</div>)}
+          {legacyNavigationGroups(user?.role).map(group => <div className="nav-group" key={group.group}><span className="nav-group-label">{group.group}</span>{group.items.map(item => { const active = item === currentNavigation; return <a href={item.path} className={active ? 'active' : ''} aria-current={active ? 'page' : undefined} key={item.key}>{item.label}</a> })}</div>)}
         </nav>
         <SidebarAccountPanel apiBaseUrl={apiBaseUrl} displayUsername={displayUsername} roleLabel={user?.role ? userRole({ role: user.role }) : '访客'} />
       </aside>
@@ -291,6 +293,7 @@ export function App() {
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
       <AdminPageHeader title={pageTitle} titleHidden={!['dashboard', 'dealer'].includes(route)} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} />
+      {inDeviceWorkspace && pathAllowedForRole(activePath, user.role) && <DeviceWorkspaceNavigation role={user.role ?? ''} route={route} operatorId={platformOperatorId} />}
       <Suspense fallback={<div className="page-panel route-skeleton skeleton" role="status">正在加载页面…</div>}>
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} canRequestRefund={canRequestRefund} canReviewRefund={canReviewRefund} currentUserId={user?.id ?? ''} orderId={orderDetailId || undefined} onOpen={id => navigate(`/bookings/${encodeURIComponent(id)}`)} onBack={() => navigate('/bookings')} />}
@@ -317,15 +320,15 @@ export function App() {
 
       {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} isPlatformAdmin={isPlatformAdmin} operatorId={platformOperatorId} deviceId={analyticsDeviceId} onNavigate={navigate} />}
 
-      {route === 'devices' && (deviceDetailId
-        ? <DeviceDetailPage key={deviceDetailId + ':' + platformOperatorId} client={client} deviceId={deviceDetailId}
+      {(route === 'devices' || route === 'device-maintenance') && (deviceDetailId
+        ? <DeviceDetailPage key={deviceDetailId + ':' + platformOperatorId + ':' + releaseId} client={client} deviceId={deviceDetailId} releaseId={releaseId}
+          showReceipts={showReceipts} machineView={machineView}
           platformOperatorId={platformOperatorId} isPlatformAdmin={isPlatformAdmin}
           liveUpdate={connected ? state.messages.find(message => message.deviceId === deviceDetailId)?.id ?? 'connected' : ''}
-          canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(operatorPath('/devices', platformOperatorId))}
-          onCommand={sendStationCommand} />
-        : <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={isPlatformAdmin}
-          platformOperatorId={platformOperatorId} onSelectOperator={id => navigate(operatorPath('/devices', id))}
-          onCommand={sendStationCommand} />)}
+          canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(deviceListPath)} />
+        : <DevicesPage key={releaseId + ':' + releaseModel} client={client} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={isPlatformAdmin}
+          releaseId={releaseId} releaseModel={releaseModel}
+          platformOperatorId={platformOperatorId} onSelectOperator={id => navigate(operatorPath('/devices', id))} />)}
 
       {route === 'device-data' && <DeviceDataPage key={deviceDataId + ':' + platformOperatorId}
         client={client} deviceId={deviceDataId} platformOperatorId={platformOperatorId}
@@ -342,8 +345,8 @@ export function App() {
       {route === 'field-bindings' && <FieldWechatBindingsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'alert-rules' && (isPlatformAdmin ? <AlertRulesPage client={client} /> : accessDenied)}
-      {route === 'device-models' && (isPlatformAdmin ? <DeviceModelsPage client={client} canManage /> : accessDenied)}
-      {route === 'software-packages' && (user.role === 'admin' ? <DeviceModelsPage client={client} canManage={false} /> : accessDenied)}
+      {route === 'device-models' && (isPlatformAdmin ? <DeviceModelsPage client={client} /> : accessDenied)}
+      {route === 'software-packages' && (canReadSettings || isPlatformAdmin ? <ReleasePackagesPage client={client} isPlatformAdmin={isPlatformAdmin} /> : accessDenied)}
       {route === 'service-health' && (isPlatformAdmin ? <ServiceHealthPage client={client} /> : accessDenied)}
       {route === 'permissions' && <PermissionsPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
 
@@ -368,7 +371,7 @@ export function App() {
       </WorkspaceTabPanel>
       </>}
 
-      {!['service-health', 'software-packages', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['service-health', 'software-packages', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-maintenance', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
       </Suspense>
 
         </main>

@@ -1,6 +1,6 @@
 export type AppRoute =
   | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration' | 'payment-settings'
-  | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data'
+  | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data' | 'device-maintenance'
   | 'service-health' | 'software-packages' | 'device-models' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
   | 'customer-print-settings' | 'users' | 'settings' | 'mqtt-activity'
 
@@ -10,14 +10,15 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/dealer' || path.startsWith('/dealer/')) return 'dealer'
   if (path === '/settlements' || path.startsWith('/settlements/')) return 'settlements'
   if (path === '/service-health' || path === '/mqtt-settings' || path === '/storage-settings' || path === '/acl-settings') return 'service-health'
-  if (path === '/software-packages') return 'software-packages'
+  if (path === '/software-packages' || path === '/device-management/packages') return 'software-packages'
   if (path === '/payment-settings' || path.startsWith('/payment-settings/')) return 'payment-settings'
-  if (path === '/configuration' || path.startsWith('/configuration/')) return 'configuration'
+  if (path === '/device-management/pricing' || path === '/configuration' || path.startsWith('/configuration/')) return 'configuration'
   if (path === '/service' || path.startsWith('/service/')) return 'service'
   if (path === '/supplies' || path.startsWith('/supplies/')) return 'supplies'
   if (path === '/operations' || path.startsWith('/operations/')) return 'operations'
   if (path === '/device-models') return 'device-models'
   if (path === '/devices' || path.startsWith('/devices/')) {
+    if (/^\/devices\/[^/]+\/maintenance\/?$/.test(path)) return 'device-maintenance'
     if (path.includes('/print-settings')) return 'customer-print-settings'
     if (path.includes('/lifecycle')) return 'device-lifecycle'
     if (path.includes('/data')) return 'device-data'
@@ -42,6 +43,12 @@ export function routeForPath(path: string): AppRoute {
 
 export function nestedDeviceId(path: string): string {
   return nestedPathId(path, 'devices')
+}
+
+export function deviceReleasePath(path: string, packageId: string, model = ''): string {
+  const query = new URLSearchParams({ package_id: packageId })
+  if (model) query.set('model', model)
+  return `${path}?${query}`
 }
 
 export function nestedOrderId(path: string): string {

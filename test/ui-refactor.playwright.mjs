@@ -151,22 +151,52 @@ async function assertMobileModal(page, name) {
 const browser = await chromium.launch({ headless: true, executablePath: process.env.UI_REVIEW_CHROME })
 try {
   if (!focus || focus === '--station-history') {
-    const { context, page } = await reviewedPage(browser, 'admin', '/devices/station-history', { width: 390, height: 844 }, async page => {
+    const commands = []
+    const operations = [
+      { operation_id: 'boot-new', message_id: 'msg-boot-new', command_type: 'os.status', status: 'succeeded',
+        created_at: '2026-09-14T04:00:00Z', result: { os_version: '10.0.26100', boot_id: 'boot-after' } },
+      { operation_id: 'boot-old', message_id: 'msg-boot-old', command_type: 'os.status', status: 'succeeded',
+        created_at: '2026-09-14T03:00:00Z', result: { os_version: '10.0.26100', boot_id: 'boot-before' } },
+      { operation_id: 'app', message_id: 'msg-app', command_type: 'app.status', status: 'succeeded',
+        created_at: '2026-09-14T04:00:00Z', result: { target: 'camera', state: 'running', pid: 1248 } },
+      { operation_id: 'queue', message_id: 'msg-queue', command_type: 'printer.status', status: 'succeeded',
+        created_at: '2026-09-14T04:00:00Z', result: { target: 'lobby', state: 'paused', job_count: 3 } },
+    ]
+    const { context, page } = await reviewedPage(browser, 'admin', '/devices', { width: 390, height: 844 }, async page => {
+      await page.route('**/api/v1/operator/stations?**', route => route.fulfill({ json: { stations: [
+        { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online' },
+      ] } }))
       await page.route('**/api/v1/operator/stations/station-history/maintenance', async route => {
         if (route.request().method() === 'POST') {
           const body = route.request().postDataJSON()
+          assert.ok(body.request_key)
+          commands.push(body.type)
+          if (body.type === 'os.shutdown' || body.type === 'os.restart') {
+            assert.equal(body.target, '')
+            const basis = body.type === 'os.shutdown' ? 'windows_shutdown_request' : 'windows_restart_request'
+            const result = { operation_id: body.type, message_id: `msg-${body.type}`, command_type: body.type,
+              status: 'succeeded', created_at: stamp, result: { completion_basis: basis } }
+            operations.unshift(result)
+            await route.fulfill({ status: 202, json: result })
+            return
+          }
           assert.equal(body.type, 'app.update')
           assert.equal(body.target, 'camera')
           assert.equal(body.package_id, 'camera-release')
-          assert.ok(body.request_key)
           await route.fulfill({ status: 202, json: { operation_id: 'release-operation', status: 'pending' } })
           return
         }
-        await route.fulfill({ json: { status: 'online', commands: { 'os.status': [], 'app.update': ['camera'] }, can_manage: true,
-          operations: [], faults: [], packages: [{ id: 'camera-release', name: 'camera.zip', version: '2.0', kind: 'app', target: 'camera', platform: 'windows-x64' },
+        await route.fulfill({ json: { status: commands.includes('os.shutdown') ? 'offline' : 'online',
+          commands: { 'os.status': [], 'os.restart': [], 'os.shutdown': [], 'app.update': ['camera'],
+            'app.status': ['camera'], 'app.restart': ['camera'], 'printer.status': ['lobby'], 'printer.start': ['lobby'] },
+          can_manage: true,
+          operations, faults: [], packages: [{ id: 'camera-release', name: 'camera.zip', version: '2.0', kind: 'app', target: 'camera', platform: 'windows-x64' },
             { id: 'manager-release', name: 'manager.zip', version: '2.0', kind: 'app', target: 'manager', platform: 'windows-x64' }] } })
       })
     })
+    const stamp = '2026-09-14T04:00:00Z'
+    await page.getByRole('link', { name: '机器运维 测试拍照机' }).press('Enter')
+    assert.equal(new URL(page.url()).pathname, '/devices/station-history/maintenance')
     const panel = page.getByRole('region', { name: '运行历史' })
     const time = panel.getByRole('slider', { name: '查看时段' })
     await time.waitFor()
@@ -194,7 +224,31 @@ try {
     await panel.screenshot({ path: join(outputDir, 'station-history-mobile.png') })
     await panel.getByLabel('时间范围').selectOption('7d')
     await panel.locator('input[max="83"]').waitFor()
-    const maintenance = page.getByRole('region', { name: '设备运维' })
+    const maintenance = page.getByRole('region', { name: '机器运维' })
+    const windows = maintenance.getByRole('tabpanel', { name: 'Windows' })
+    await windows.getByText('boot-after', { exact: true }).waitFor()
+    await windows.getByText('boot-before', { exact: true }).waitFor()
+    const tabs = maintenance.getByRole('tablist')
+    await tabs.getByRole('tab', { name: 'Windows' }).press('ArrowRight')
+    const apps = maintenance.getByRole('tabpanel', { name: '应用' })
+    await apps.getByRole('row', { name: /camera 运行中 1248/ }).waitFor()
+    assert.equal(await tabs.getByRole('tab', { name: '应用' }).evaluate(element => element === document.activeElement), true)
+    await tabs.getByRole('tab', { name: '应用' }).press('ArrowRight')
+    const printer = maintenance.getByRole('tabpanel', { name: '打印' })
+    await printer.getByRole('row', { name: /lobby 已暂停 3/ }).waitFor()
+    assert.equal(commands.length, 0)
+    await tabs.getByRole('tab', { name: 'Windows' }).click()
+    for (const [type, title] of [['os.restart', '重启 Windows'], ['os.shutdown', '关闭 Windows']]) {
+      await windows.getByLabel('操作').selectOption(type)
+      await windows.getByRole('button', { name: '提交操作' }).click()
+      const confirmation = await assertMobileModal(page, `确认${title}`)
+      assert.ok(!commands.includes(type))
+      await confirmation.getByRole('button', { name: '确认提交' }).click()
+      await windows.getByText(`${title} · Windows 已接受请求`, { exact: true }).waitFor()
+    }
+    await maintenance.getByText('离线', { exact: true }).waitFor()
+    assert.equal(await maintenance.getByText('已关机', { exact: true }).count(), 0)
+    await tabs.getByRole('tab', { name: '资源更新' }).click()
     await maintenance.getByRole('combobox', { name: /^操作/ }).selectOption('app.update')
     assert.equal(await maintenance.getByLabel('软件包').locator('option[value="manager-release"]').count(), 0)
     await maintenance.getByLabel('软件包').selectOption('camera-release')
@@ -211,6 +265,7 @@ try {
   if (!focus || focus === '--software-upload') {
     await reviewSoftwareUpload(browser)
     await reviewPlatformUploadHistory(browser)
+    await reviewDeviceWorkspace(browser)
   }
   if (!focus || focus === '--admin-settings') {
     await reviewAdminSettings(browser)
@@ -274,7 +329,7 @@ async function reviewSoftwareUpload(browser) {
       await route.fulfill({ headers: { 'Content-Disposition': `attachment; filename="${shared.filename}"` }, contentType: 'application/zip', body: file.buffer })
     })
   })
-  const panel = page.getByRole('region', { name: '软件包上传历史' })
+  const panel = page.getByRole('region', { name: '发布包' })
   const sharedRow = panel.getByRole('row').filter({ hasText: shared.filename })
   await sharedRow.getByText('共享目录', { exact: true }).waitFor()
   const downloadEvent = page.waitForEvent('download')
@@ -284,12 +339,14 @@ async function reviewSoftwareUpload(browser) {
   assert.equal(await download.failure(), null)
   const trigger = panel.getByRole('button', { name: '上传 ZIP', exact: true })
   await trigger.click()
-  const dialog = await assertMobileModal(page, '上传软件 ZIP')
+  const dialog = await assertMobileModal(page, '上传发布包')
   await dialog.getByLabel('包分类').selectOption('screensaver')
   assert.equal(await dialog.getByLabel('客户端组件').count(), 0)
   assert.equal(await dialog.getByLabel('平台').locator('option[value="android-arm64"]').count(), 0)
   await dialog.getByLabel('包分类').selectOption('photo_templates')
   assert.equal(await dialog.getByLabel('包分类').inputValue(), 'photo_templates')
+  await dialog.getByLabel('包分类').selectOption('background')
+  assert.equal(await dialog.getByLabel('客户端组件').count(), 0)
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
   assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
@@ -308,7 +365,7 @@ async function reviewSoftwareUpload(browser) {
   await dialog.getByRole('button', { name: '上传 ZIP', exact: true }).click()
   await dialog.waitFor({ state: 'detached' })
   const row = panel.getByRole('row').filter({ hasText: file.name })
-  await row.getByText('已上传', { exact: true }).waitFor()
+  await row.getByText('已入库', { exact: true }).waitFor()
   assert.equal(await row.getByText('Android ARM64', { exact: true }).count(), 1)
   assert.equal(await row.getByText('SHA-256', { exact: true }).count(), 1)
   assert.equal(startCount, 2)
@@ -331,18 +388,105 @@ async function reviewPlatformUploadHistory(browser) {
     })
   })
   try {
-    const table = page.getByRole('region', { name: '软件包上传历史' }).getByRole('table')
+    const workspace = page.getByRole('navigation', { name: '设备管理' })
+    await workspace.getByRole('link', { name: '设备型号' }).waitFor()
+    assert.equal(await workspace.getByRole('link', { name: '定价发布' }).count(), 0)
+    await workspace.getByRole('link', { name: '发布包' }).press('Enter')
+    const table = page.getByRole('region', { name: '发布包' }).getByRole('table')
     const shared = table.getByRole('row').filter({ hasText: 'camera.zip' })
     await shared.getByText('平台', { exact: true }).waitFor()
     await shared.getByRole('button', { name: '下载 ZIP' }).waitFor()
     const screen = table.getByRole('row').filter({ hasText: 'screensaver.zip' })
     await screen.getByText('北区运营商', { exact: true }).waitFor()
     assert.equal(await screen.getByRole('button', { name: '下载 ZIP' }).count(), 0)
+    assert.equal(await table.getByRole('link', { name: '选择设备下发' }).count(), 0)
     await page.getByLabel('分类').selectOption('screensaver')
     await shared.waitFor({ state: 'detached' })
     await screen.waitFor()
   } finally { await context.close() }
   process.stdout.write('Platform release history shows operator ownership and keeps file permissions.\n')
+}
+
+async function reviewDeviceWorkspace(browser) {
+  let deployments = 0
+  let pricingCommands = 0
+  const device = { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online', type: 'booth' }
+  const release = { id: 'bg-release', model: 'booth', component: 'background', filename: 'studio.zip',
+    platform: 'windows-x64', version: '3.1', status: 'uploaded', size_bytes: 1024, created_at: '2026-09-14T04:00:00Z' }
+  const stamp = '2026-09-14T04:00:00Z'
+  const { context, page } = await reviewedPage(browser, 'admin', '/software-packages', { width: 320, height: 800 }, async page => {
+    await page.route('**/api/v1/operator/software-uploads?**', route => route.fulfill({ json: { items: [release], total: 1 } }))
+    await page.route('**/api/v1/operator/stations?**', route => {
+      const model = new URL(route.request().url()).searchParams.get('model')
+      if (model) assert.equal(model, 'booth')
+      return route.fulfill({ json: { stations: [device], total: 1 } })
+    })
+    await page.route('**/api/v1/operator/settings', route => route.fulfill({
+      json: { price_plans: { night: { note: '夜场价', currencies: { CNY: { price: 2, discount_rules: [] } } } } },
+    }))
+    await page.route('**/api/v1/operator/stations/station-history/command', async route => {
+      assert.equal(route.request().postDataJSON().payload.active_plan, 'night')
+      pricingCommands++
+      await route.fulfill({ json: { message: 'Station command dispatched' } })
+    })
+    await page.route(/\/api\/v1\/operator\/stations\/station-history\/maintenance(?:\?.*)?$/, async route => {
+      const packageId = new URL(route.request().url()).searchParams.get('package_id')
+      if (route.request().method() === 'POST') {
+        const body = route.request().postDataJSON()
+        assert.equal(body.type, 'background.update')
+        assert.equal(body.target, 'studio')
+        assert.equal(body.package_id, release.id)
+        assert.ok(body.request_key)
+        deployments++
+        await route.fulfill({ status: 202, json: { operation_id: 'deploy-bg', status: 'pending' } })
+        return
+      }
+      const packages = packageId === release.id ? [{ id: release.id, kind: 'background', name: release.filename,
+        version: release.version, platform: release.platform }] : []
+      const operations = []
+      if (deployments) operations.push({ operation_id: 'deploy-bg', message_id: 'msg-bg', command_type: 'background.update',
+        status: 'succeeded', created_at: stamp, result: { installed_version: '3.1' } })
+      if (pricingCommands) operations.push({ operation_id: 'pricing', message_id: 'msg-pricing', command_type: 'pricing.update',
+        status: 'applied', active_plan: 'night', created_at: stamp })
+      await route.fulfill({ json: { status: 'online', can_manage: true, commands: { 'background.update': ['studio'] }, packages, operations, faults: [] } })
+    })
+  })
+  try {
+    const workspace = page.getByRole('navigation', { name: '设备管理' })
+    assert.equal(await workspace.getByRole('link', { name: '发布包' }).getAttribute('aria-current'), 'location')
+    assert.equal(await workspace.getByRole('link', { name: '设备型号' }).count(), 0)
+    await page.getByRole('link', { name: '选择设备下发' }).press('Enter')
+    await page.getByRole('link', { name: '选择设备 测试拍照机' }).press('Enter')
+    assert.equal(new URL(page.url()).searchParams.get('package_id'), release.id)
+    const maintenance = page.getByRole('region', { name: '机器运维' })
+    await maintenance.getByText(/studio.zip · 3.1/).waitFor()
+    const stage = maintenance.getByRole('button', { name: '核对并下发' })
+    assert.equal(await stage.isDisabled(), true)
+    await maintenance.getByLabel('目标').selectOption('studio')
+    await stage.press('Enter')
+    const dialog = await assertMobileModal(page, '确认更新背景')
+    assert.equal(deployments, 0)
+    await dialog.getByRole('button', { name: '确认提交' }).press('Enter')
+    await maintenance.getByText(/更新背景 · 执行成功/).click()
+    await maintenance.getByText('已安装版本', { exact: true }).waitFor()
+    assert.equal(deployments, 1)
+    const width = await page.evaluate(() => document.documentElement.scrollWidth)
+    assert.ok(width <= 320, `device management exceeds 320px: ${width}`)
+
+    await workspace.getByRole('link', { name: '定价发布' }).click()
+    await page.getByLabel('测试拍照机的价格方案').selectOption('night')
+    await page.getByRole('button', { name: '下发', exact: true }).click()
+    await page.getByText(/后台已受理，等待设备回执/).waitFor()
+    await page.getByRole('link', { name: '查看回执' }).click()
+    await maintenance.getByText(/发布定价 · 已应用/).click()
+    await maintenance.getByText('night', { exact: true }).waitFor()
+    await page.goto(`${baseUrl}/devices/station-history?package_id=forbidden-release`)
+    await maintenance.getByText(/所选发布包不适用于此设备/).waitFor()
+    assert.equal(await stage.count(), 0)
+    assert.equal(deployments, 1)
+    assert.equal(pricingCommands, 1)
+  } finally { await context.close() }
+  process.stdout.write('Device workspace release and pricing receipt checks passed.\n')
 }
 
 async function reviewAdminSettings(browser) {

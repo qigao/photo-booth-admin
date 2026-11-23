@@ -52,22 +52,10 @@ export type DeviceDataPage = {
   pageSize: number
 }
 
-export type DeviceManagementDialog = 'edit' | 'status' | 'restart' | 'delete'
-
-export function deviceManagementDialogCopy(kind: Exclude<DeviceManagementDialog, 'edit'>): {
-  title: string
-  confirmLabel: string
-  description: string
-  danger: boolean
-} {
-  switch (kind) {
-    case 'status':
-      return { title: '刷新设备状态', confirmLabel: '发送状态检查', description: '向设备发送一次状态检查命令，设备在线时会返回最新运行状态。', danger: false }
-    case 'restart':
-      return { title: '重启设备应用', confirmLabel: '确认重启', description: '设备会短暂断开 MQTT 连接并重新启动应用。', danger: false }
-    case 'delete':
-      return { title: '删除设备', confirmLabel: '确认删除设备', description: '删除前会撤销 MQTT 凭据，设备将不能继续连接此运营账户。', danger: true }
-  }
+export const deviceDeleteDialogCopy = {
+  title: '删除设备',
+  confirmLabel: '确认删除设备',
+  description: '删除前会撤销 MQTT 凭据，设备将断开与此运营账户的连接。',
 }
 
 export function deviceCredentialDialogCopy(): { title: string; description: string; tokenLabel: string } {

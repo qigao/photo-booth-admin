@@ -474,6 +474,9 @@ func ListStations(c *gin.Context) {
 
 	scope := stationScopeFromRequest(c)
 	db := stationScopeDB(c, scope).Model(&models.Station{})
+	if model := strings.TrimSpace(c.Query("model")); model != "" {
+		db = db.Where("stations.type = ?", model)
+	}
 	var recentSalesCutoff *time.Time
 	if rawMinutes := strings.TrimSpace(c.Query("recent_sales_minutes")); rawMinutes != "" {
 		minutes, err := strconv.Atoi(rawMinutes)

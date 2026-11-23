@@ -81,8 +81,8 @@ func TestListStations(t *testing.T) {
 
 	r.GET("/api/tenant/stations", withStationActor(tenantID, "admin"), ListStations)
 
-	database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID})
-	database.DB.Create(&models.Station{ID: "s2", Name: "S2", TenantID: tenantID})
+	require.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "S1", TenantID: tenantID, Type: "booth"}).Error)
+	require.NoError(t, database.DB.Create(&models.Station{ID: "s2", Name: "S2", TenantID: tenantID, Type: "other"}).Error)
 	principal := models.MQTTPrincipal{
 		ID:         "mqtt-station-s1",
 		TenantID:   tenantID,
@@ -119,6 +119,13 @@ func TestListStations(t *testing.T) {
 		assert.Empty(t, resp.Stations[0].MQTT.Username)
 		assert.Empty(t, resp.Stations[0].MQTT.Password)
 	}
+	filtered := httptest.NewRecorder()
+	r.ServeHTTP(filtered, httptest.NewRequest(http.MethodGet, "/api/tenant/stations?model=booth&page_size=1", nil))
+	require.Equal(t, http.StatusOK, filtered.Code, filtered.Body.String())
+	require.NoError(t, json.Unmarshal(filtered.Body.Bytes(), &resp))
+	require.EqualValues(t, 1, resp.Total)
+	require.Len(t, resp.Stations, 1)
+	require.Equal(t, "s1", resp.Stations[0].ID)
 }
 
 func TestGetStation(t *testing.T) {

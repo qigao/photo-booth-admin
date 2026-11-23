@@ -55,11 +55,11 @@ func softwareUploadScope(c *gin.Context) (string, bool) {
 	return "", false
 }
 
-var softwareResourceComponents = []string{"screensaver", "photo_templates"}
+var softwareResourceComponents = []string{"screensaver", "photo_templates", "background"}
 
 func softwarePackageKind(component string) string {
 	switch component {
-	case "screensaver", "photo_templates":
+	case "screensaver", "photo_templates", "background":
 		return component
 	default:
 		return "app"
@@ -104,7 +104,7 @@ func (h *SoftwareUploadHandler) List(c *gin.Context) {
 		db = visibleSoftwareUploads(db, scope)
 	}
 	switch kind := c.Query("kind"); kind {
-	case "app", "screensaver", "photo_templates":
+	case "app", "screensaver", "photo_templates", "background":
 		db = filterSoftwarePackageKind(db, kind)
 	case "":
 	default:
@@ -177,7 +177,7 @@ func (h *SoftwareUploadHandler) DownloadURL(c *gin.Context) {
 type softwareUploadInput struct {
 	ID        string `json:"id" binding:"required"`
 	Model     string `json:"model" binding:"required"`
-	Component string `json:"component" binding:"required,oneof=camera trident image-mcp manager screensaver photo_templates"`
+	Component string `json:"component" binding:"required,oneof=camera trident image-mcp manager screensaver photo_templates background"`
 	Platform  string `json:"platform" binding:"required,oneof=windows-x64 windows-arm64 android-arm64"`
 	Version   string `json:"version" binding:"required"`
 	Filename  string `json:"filename" binding:"required,max=240"`

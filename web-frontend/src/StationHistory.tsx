@@ -99,8 +99,8 @@ function MetricChart({ buckets, metric, selected }: { buckets: Bucket[]; metric:
   </div>
 }
 
-export function StationHistory({ client, path, commandLabels, operationStatus }: {
-  client: ApiClient; path: string; commandLabels: Record<string, string>
+export function StationHistory({ client, path, scopeQuery, commandLabels, operationStatus }: {
+  client: ApiClient; path: string; scopeQuery: string; commandLabels: Record<string, string>
   operationStatus: (status: string, basis?: unknown) => string
 }) {
   const [range, setRange] = useState<typeof ranges[number][0]>('24h')
@@ -117,7 +117,9 @@ export function StationHistory({ client, path, commandLabels, operationStatus }:
       if (loading) return
       loading = true
       try {
-        const next = await client.get<History>(`${path}/history?range=${range}`)
+        const query = new URLSearchParams(scopeQuery)
+        query.set('range', range)
+        const next = await client.get<History>(`${path}/history?${query}`)
         if (active) { setHistory(next); setError('') }
       } catch (cause) {
         if (!active) return
@@ -130,7 +132,7 @@ export function StationHistory({ client, path, commandLabels, operationStatus }:
     const tick = window.setInterval(refreshVisible, range === '7d' ? 300000 : 60000)
     document.addEventListener('visibilitychange', refreshVisible)
     return () => { active = false; window.clearInterval(tick); document.removeEventListener('visibilitychange', refreshVisible) }
-  }, [client, path, range, reload])
+  }, [client, path, range, reload, scopeQuery])
 
   const selected = history ? Math.max(0, Math.min(history.buckets.length - 1,
     selectedAt == null ? history.buckets.length - 1 : Math.floor((selectedAt - history.from) / history.step_seconds))) : 0

@@ -436,10 +436,18 @@ h3 { line-height: 1.35; }
 .claim-link-field { color: #5f675f; display: grid; font-size: .84rem; gap: 7px; margin-bottom: 18px; }
 .migration-note { background: #fff2d8; border-radius: 8px; color: #665640; margin: 0 0 18px; padding: 10px 12px; }
 .workspace-tabs { background: #f4f0e8; border-radius: 15px; display: flex; gap: 6px; margin: 0 0 18px; max-width: 100%; overflow-x: auto; padding: 5px; scroll-padding-inline: 5px; }
-.workspace-tabs button { align-items: center; background: transparent; border: 1px solid transparent; border-radius: var(--control-radius); color: var(--ink-muted); cursor: pointer; display: inline-flex; flex: 0 0 auto; font: inherit; gap: 8px; min-height: var(--control-height); padding: var(--control-padding-y) var(--control-padding-x); font-size: var(--control-font-size); line-height: 1.4; }
-.workspace-tabs button:hover { background: #fffaf3; color: #2f5d50; }
-.workspace-tabs button.active { background: #fffdf9; border-color: #d6cfc1; box-shadow: 0 2px 7px #26322f10; color: #2f5d50; font-weight: 700; }
-.workspace-tabs button:focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
+.workspace-tabs :is(button, a) { align-items: center; background: transparent; border: 1px solid transparent; border-radius: var(--control-radius); color: var(--ink-muted); cursor: pointer; display: inline-flex; flex: 0 0 auto; font: inherit; gap: 8px; min-height: var(--control-height); padding: var(--control-padding-y) var(--control-padding-x); font-size: var(--control-font-size); line-height: 1.4; text-decoration: none; }
+.workspace-tabs :is(button, a):hover { background: #fffaf3; color: #2f5d50; }
+.workspace-tabs :is(button, a).active { background: #fffdf9; border-color: #d6cfc1; box-shadow: 0 2px 7px #26322f10; color: #2f5d50; font-weight: 700; }
+.workspace-tabs :is(button, a):focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
+.device-workspace-nav { flex-wrap: wrap; }
+.device-data-links { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 18px; }
+.device-data-links [aria-current="page"] { background: #e4efe7; border-color: #8aa99c; color: #2f5d50; }
+.machine-maintenance > .detail-list { margin-block-end: 22px; }
+.machine-maintenance .workspace-tabs { flex-wrap: wrap; }
+.machine-maintenance .machine-facts { margin-block-end: 16px; }
+.machine-command-form { margin-block-end: 20px; }
+.machine-maintenance [id="station-operations-title"] { scroll-margin-block-start: 16px; }
 .workspace-tab-count { background: #e8e4dc; border-radius: 999px; color: #666e68; font-size: .68rem; font-weight: 800; min-width: 22px; padding: 2px 6px; text-align: center; }
 .workspace-tabs button.active .workspace-tab-count { background: #dfece3; color: #2f5d50; }
 .workspace-tab-panel { min-width: 0; }

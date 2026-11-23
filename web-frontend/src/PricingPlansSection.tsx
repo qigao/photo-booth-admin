@@ -78,7 +78,7 @@ export function PricingPlansSection({ client, canManage, isPlatformAdmin }: Prop
     const id = selectedPlans[device.id]
     if (working || !id || !settings || !Object.hasOwn(settings.price_plans, id)) return
     setWorking(true)
-    let message = `${settings.price_plans[id].note || id}：已发送，待设备确认`
+    let message = `${settings.price_plans[id].note || id}：后台已受理，等待设备回执`
     try { await client.post(`/api/v1/operator/stations/${encodeURIComponent(device.id)}/command`, devicePricingCommand(id)) }
     catch (cause) { message = cause instanceof ApiError ? `下发失败：${cause.message}` : '发送结果未知，请核对设备状态后重试' }
     finally { setResults(current => ({ ...current, [device.id]: message })); setWorking(false) }
@@ -87,11 +87,28 @@ export function PricingPlansSection({ client, canManage, isPlatformAdmin }: Prop
   if (!canManage) return null
   const plans = Object.entries(settings?.price_plans ?? {})
   return <section className="page-panel" aria-labelledby="pricing-plans-title" aria-busy={loading || working}>
-    <header className="page-heading"><div><h2 id="pricing-plans-title">设备定价</h2><p className="page-description">先维护预定义方案，再为每台设备选择方案下发。</p></div><ActionButton type="button" className="primary-button" disabled={working || loading || !settings} onClick={event => { modal.rememberTrigger(event.currentTarget); openPlan('') }}>新增</ActionButton></header>
+    <header className="page-heading"><h2 id="pricing-plans-title">定价发布</h2><ActionButton type="button" className="primary-button" disabled={working || loading || !settings} onClick={event => { modal.rememberTrigger(event.currentTarget); openPlan('') }}>新增方案</ActionButton></header>
     {error && editing === null && <p role="alert" className="inline-error">{error}</p>}
     {isPlatformAdmin && !operatorId ? <p>请先在左侧选择运营商。</p> : loading ? <p role="status">正在加载价格方案…</p> : <>
       <h3>预定义方案</h3><div className="table-scroll"><table className="legacy-table"><caption className="sr-only">预定义价格方案</caption><thead><tr><th scope="col">方案</th><th scope="col">币种 / 单价</th><th scope="col">数量折扣</th><th scope="col">取整</th><th scope="col">操作</th></tr></thead><tbody>{plans.map(([id, plan]) => <tr key={id}><th scope="row">{plan.note || id}<small>{id}</small></th><td>{Object.entries(plan.currencies).map(([code, rule]) => <div key={code}>{code} {rule.price}</div>)}</td><td>{Object.entries(plan.currencies).map(([code, rule]) => <div key={code}>{code}：{rule.discount_rules.length ? rule.discount_rules.map(item => `满 ${item.min_quantity} 张 × ${item.discount_rate}`).join('；') : '原价'}</div>)}</td><td>{Object.entries(plan.currencies).map(([code, rule]) => <div key={code}>{code}：{rule.rounding?.mode === 'floor' ? `向下取整 / ${rule.rounding.unit}` : '不取整'}</div>)}</td><td><ActionButton type="button" className="text-button" disabled={working} onClick={event => { modal.rememberTrigger(event.currentTarget); openPlan(id) }}>编辑</ActionButton></td></tr>)}</tbody></table>{plans.length === 0 && <p className="empty-state">尚无预定义方案，请先新增并保存。</p>}</div>
-      <h3>设备下发</h3><div className="table-scroll"><table className="legacy-table"><caption className="sr-only">选择设备价格方案</caption><thead><tr><th scope="col">设备</th><th scope="col">选择方案</th><th scope="col">下发状态</th><th scope="col">操作</th></tr></thead><tbody>{devices.map(device => <tr key={device.id}><th scope="row">{device.name}<small>{device.location || device.id}</small></th><td><select aria-label={`${device.name}的价格方案`} disabled={working || plans.length === 0} value={selectedPlans[device.id] ?? ''} onChange={event => setSelectedPlans(current => ({ ...current, [device.id]: event.target.value }))}><option value="">选择预定义方案</option>{plans.map(([id, plan]) => <option key={id} value={id}>{plan.note || id} · {id}</option>)}</select></td><td><span role="status">{results[device.id] || '尚未下发'}</span></td><td><ActionButton type="button" className="primary-button" disabled={working || !selectedPlans[device.id]} onClick={() => void dispatch(device)}>下发</ActionButton></td></tr>)}</tbody></table>{devices.length === 0 && <p className="empty-state">当前运营商没有设备。</p>}</div>
+      <h3>设备下发</h3>
+      <div className="table-scroll"><table className="legacy-table">
+        <caption className="sr-only">选择设备价格方案</caption>
+        <thead><tr><th scope="col">设备</th><th scope="col">选择方案</th><th scope="col">本次提交</th><th scope="col">操作</th></tr></thead>
+        <tbody>{devices.map(device => <tr key={device.id}>
+          <th scope="row">{device.name}<small>{device.location || device.id}</small></th>
+          <td><select aria-label={`${device.name}的价格方案`} disabled={working || plans.length === 0} value={selectedPlans[device.id] ?? ''}
+            onChange={event => setSelectedPlans(current => ({ ...current, [device.id]: event.target.value }))}>
+            <option value="">选择预定义方案</option>
+            {plans.map(([id, plan]) => <option key={id} value={id}>{plan.note || id} · {id}</option>)}
+          </select></td>
+          <td><span role="status">{results[device.id] || '—'}</span></td>
+          <td><div className="table-actions">
+            <ActionButton type="button" className="primary-button" disabled={working || !selectedPlans[device.id]} onClick={() => void dispatch(device)}>下发</ActionButton>
+            <a className="text-button" href={`/devices/${encodeURIComponent(device.id)}/maintenance#station-operations-title`}>查看回执</a>
+          </div></td>
+        </tr>)}</tbody>
+      </table>{devices.length === 0 && <p className="empty-state">当前运营商没有设备。</p>}</div>
     </>}
     {editing !== null && <div className="dialog-backdrop"><dialog ref={modal.dialogRef} className="inline-dialog dialog-wide pricing-plan-dialog" aria-modal="true" aria-labelledby="price-plan-title"><div className="dialog-heading"><h3 id="price-plan-title">{editing ? '编辑预定义方案' : '新增预定义方案'}</h3><ActionButton type="button" className="text-button" disabled={working} onClick={() => setEditing(null)} aria-label="关闭方案编辑">×</ActionButton></div>
       {error && <p role="alert" className="inline-error">{error}</p>}

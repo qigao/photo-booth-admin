@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deviceCredentialDialogCopy, deviceManagementDialogCopy, filterLegacyDevices, normalizeDeviceDataResponse, normalizeDeviceDetail, normalizeDeviceDetailResponse, normalizeLegacyDevicesResponse } from '../src/devices'
+import { deviceCredentialDialogCopy, deviceDeleteDialogCopy, filterLegacyDevices, normalizeDeviceDataResponse, normalizeDeviceDetail, normalizeDeviceDetailResponse, normalizeLegacyDevicesResponse } from '../src/devices'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { DevicesPage } from '../src/DevicesPage'
@@ -9,7 +9,7 @@ test('device workspace presents its task copy in Chinese', () => {
   const client = { get: async () => ({ stations: [] }), post: async () => ({}) }
   const markup = renderToStaticMarkup(createElement(DevicesPage, {
     client: client as never, canManage: true, isPlatformAdmin: false, platformOperatorId: '',
-    onSelectOperator: () => undefined, onCommand: async () => undefined,
+    onSelectOperator: () => undefined,
   }))
   assert.match(markup, />设备</)
   assert.match(markup, />注册</)
@@ -17,14 +17,10 @@ test('device workspace presents its task copy in Chinese', () => {
   assert.doesNotMatch(markup, /Register device|Refresh|No devices|Loading devices/)
 })
 
-test('keeps device management confirmation copy aligned with each operation', () => {
-  assert.deepEqual(deviceManagementDialogCopy('status'), {
-    title: '刷新设备状态', confirmLabel: '发送状态检查', description: '向设备发送一次状态检查命令，设备在线时会返回最新运行状态。', danger: false,
-  })
-  assert.deepEqual(deviceManagementDialogCopy('restart'), {
-    title: '重启设备应用', confirmLabel: '确认重启', description: '设备会短暂断开 MQTT 连接并重新启动应用。', danger: false,
-  })
-  assert.equal(deviceManagementDialogCopy('delete').danger, true)
+test('device deletion confirmation explains the MQTT credential effect', () => {
+  assert.equal(deviceDeleteDialogCopy.title, '删除设备')
+  assert.equal(deviceDeleteDialogCopy.confirmLabel, '确认删除设备')
+  assert.match(deviceDeleteDialogCopy.description, /撤销 MQTT 凭据/)
 })
 
 test('keeps credential disclosure inside an explicit security dialog', () => {

@@ -220,6 +220,27 @@ func TestSoftwareZIPUploadHistoryAndScope(t *testing.T) {
 	call(http.MethodGet, "/platform/uploads/"+foreignScreen.ID+"/download-url", nil, http.StatusNotFound, nil)
 	call(http.MethodGet, "/own/uploads?kind=screensaver", nil, http.StatusOK, &sharedHistory)
 	require.Zero(t, sharedHistory.Total)
+
+	background := softwareUploadInput{ID: uuid.NewString(), Model: "booth", Component: "background", Platform: "windows-x64", Version: "1.0",
+		Filename: "background.zip", SizeBytes: int64(data.Len())}
+	call(http.MethodPost, "/own/uploads", background, http.StatusOK, &session)
+	backgroundURL, err := url.Parse(session.URL)
+	require.NoError(t, err)
+	require.Equal(t, "/gallery/software-uploads/background/"+background.ID+".zip", backgroundURL.Path)
+	request, err := http.NewRequest(http.MethodPut, session.URL, bytes.NewReader(data.Bytes()))
+	require.NoError(t, err)
+	request.Header.Set("Content-Type", "application/zip")
+	request.Header.Set("If-None-Match", "*")
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	call(http.MethodPost, "/own/uploads/"+background.ID+"/complete", nil, http.StatusOK, nil)
+	call(http.MethodGet, "/own/uploads?kind=background", nil, http.StatusOK, &sharedHistory)
+	require.Equal(t, 1, sharedHistory.Total)
+	require.Equal(t, background.ID, sharedHistory.Items[0].ID)
+	call(http.MethodGet, "/platform/uploads?kind=app", nil, http.StatusOK, &sharedHistory)
+	require.Equal(t, 3, sharedHistory.Total)
 }
 
 func TestSoftwareZIPChecksumRejectsBadHeaderAndMismatchedSize(t *testing.T) {

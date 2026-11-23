@@ -125,8 +125,20 @@ func maintenanceCommandView(command models.DeviceCommandOutbox) gin.H {
 		status == "failed" && command.LastError == deviceoutbox.CommandExpiredError && command.ResultMessageID == "" {
 		status = "awaiting_verification"
 	}
-	return gin.H{"command_type": mqttprotocol.CommandName(command.Kind), "operation_id": command.OperationID,
+	view := gin.H{"command_type": mqttprotocol.CommandName(command.Kind), "operation_id": command.OperationID,
 		"message_id": command.MessageID, "status": status, "result": result, "created_at": command.CreatedAt}
+	if command.AppliedAt != nil {
+		view["completed_at"] = command.AppliedAt
+	}
+	if command.Kind == "config_update" {
+		var envelope devicecommand.Envelope
+		if json.Unmarshal(command.PayloadJSON, &envelope) == nil {
+			if activePlan, ok := envelope.Payload["active_plan"].(string); ok && activePlan != "" {
+				view["active_plan"] = activePlan
+			}
+		}
+	}
+	return view
 }
 
 func GetStationMaintenance(c *gin.Context) {
@@ -140,10 +152,16 @@ func GetStationMaintenance(c *gin.Context) {
 		role, resource = c.GetString("principal_role"), "operations"
 	}
 	_, canManage := resourcePermission(db, station.TenantID, role, resource)
+	if role == "super_admin" {
+		canManage = false
+	}
 	scoped := func() *gorm.DB { return db.Where("tenant_id = ? AND device_id = ?", station.TenantID, station.ID) }
 	var commands []models.DeviceCommandOutbox
-	if err := scoped().Where("generation = ? OR (kind = ? AND result_message_id <> '')", devicecommand.MaintenanceGeneration, "print").
-		Order("created_at DESC").Limit(30).Find(&commands).Error; err != nil {
+	commandFilter := db.Where("generation = ? OR (kind = ? AND result_message_id <> '')", devicecommand.MaintenanceGeneration, "print")
+	if !fieldQRRequired(c) {
+		commandFilter = commandFilter.Or("kind = ? AND payload_json -> 'payload' ->> 'config_scope' = ?", "config_update", "pricing")
+	}
+	if err := scoped().Where(commandFilter).Order("created_at DESC, id DESC").Limit(30).Find(&commands).Error; err != nil {
 		maintenanceLoadError(c, err)
 		return
 	}
@@ -188,9 +206,16 @@ func GetStationMaintenance(c *gin.Context) {
 			faults = append(faults, event.Data)
 		}
 	}
+	packageID := strings.TrimSpace(c.Query("package_id"))
+	findPackage := func(query *gorm.DB) *gorm.DB {
+		if packageID != "" {
+			return query.Where("id = ?", packageID)
+		}
+		return query.Limit(50)
+	}
 	var packages []models.MediaPackage
-	if err := mediaPackagesVisibleTo(db, station.TenantID).Select("id", "name", "version", "manifest").Where("status = ?", "ready").
-		Order("created_at DESC").Limit(50).Find(&packages).Error; err != nil {
+	if err := findPackage(mediaPackagesVisibleTo(db, station.TenantID).Select("id", "name", "version", "manifest").Where("status = ?", "ready")).
+		Order("created_at DESC").Find(&packages).Error; err != nil {
 		maintenanceLoadError(c, err)
 		return
 	}
@@ -202,7 +227,7 @@ func GetStationMaintenance(c *gin.Context) {
 			media = append(media, gin.H{"id": pkg.ID, "name": pkg.Name, "version": pkg.Version, "kind": kind})
 		}
 	}
-	for _, kind := range []string{"app", "screensaver", "photo_templates"} {
+	for _, kind := range []string{"app", "screensaver", "photo_templates", "background"} {
 		targets := policy[kind+".update"]
 		if len(targets) == 0 {
 			continue
@@ -212,7 +237,7 @@ func GetStationMaintenance(c *gin.Context) {
 		if kind == "app" {
 			query = query.Where("component IN ?", targets)
 		}
-		if err := query.Order("created_at DESC, id DESC").Limit(50).Find(&uploads).Error; err != nil {
+		if err := findPackage(query).Order("created_at DESC, id DESC").Find(&uploads).Error; err != nil {
 			maintenanceLoadError(c, err)
 			return
 		}
@@ -227,7 +252,11 @@ func GetStationMaintenance(c *gin.Context) {
 
 func readStationMaintenance(c *gin.Context, db *gorm.DB) (models.Station, bool) {
 	var station models.Station
-	if err := maintenanceStationQuery(c, db).First(&station).Error; err != nil {
+	query := maintenanceStationQuery(c, db)
+	if c.GetString("user_role") == "super_admin" && !fieldQRRequired(c) {
+		query = stationScopeDB(c, stationScopeFromRequest(c)).WithContext(c.Request.Context()).Where("id = ?", c.Param("id"))
+	}
+	if err := query.First(&station).Error; err != nil {
 		maintenanceLoadError(c, err)
 		return station, false
 	}
@@ -482,9 +511,6 @@ func (h *MediaPackageHandler) maintenancePayload(c *gin.Context, tx *gorm.DB, st
 		if err := mediaPackagesVisibleTo(tx, station.TenantID).Where("id = ? AND status = ?", input.PackageID, "ready").First(&pkg).Error; err != nil {
 			if !errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, err
-			}
-			if input.Type == "background.update" {
-				return nil, invalid
 			}
 			result, err := h.maintenanceUploadPayload(c, tx, station, input)
 			if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -21,7 +21,7 @@ const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   operations: ['admin'],
   devices: ['admin', 'super_admin'],
   'device-models': ['super_admin'],
-  'software-packages': ['admin'],
+  'software-packages': ['admin', 'super_admin'],
   'service-health': ['super_admin'],
   locations: ['admin'],
   members: ['admin', 'super_admin'],
@@ -47,15 +47,12 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('analytics', '/analytics'),
   item('settlements', '/settlements'),
   item('orders', '/bookings'),
-  item('configuration', '/configuration'),
   item('payment-settings', '/payment-settings'),
   item('service-health', '/service-health'),
   item('service', '/service'),
   item('supplies', '/supplies'),
   item('operations', '/operations'),
   item('devices', '/devices'),
-  item('device-models', '/device-models'),
-  item('software-packages', '/software-packages'),
   item('locations', '/locations'),
   item('members', '/members'),
   item('platform', '/platform'),
@@ -63,7 +60,6 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('field-bindings', '/field-bindings'),
   item('permissions', '/permissions'),
   item('alert-rules', '/alert-rules'),
-  item('mqtt-activity', '/mqtt/activity'),
   item('events', '/events'),
 ]
 
@@ -100,6 +96,9 @@ function navigationKeyForPath(pathname: string): string {
   if (pathname === '/events' || pathname.startsWith('/events/')) return 'events'
   if (pathname === '/permissions' || pathname.startsWith('/permissions/')) return 'permissions'
   if (pathname === '/mqtt/activity' || pathname.startsWith('/mqtt/activity/')) return 'mqtt-activity'
+  if (pathname === '/device-management/packages' || pathname === '/software-packages') return 'software-packages'
+  if (pathname === '/device-management/pricing' || pathname === '/configuration' || pathname.startsWith('/configuration/')) return 'configuration'
+  if (pathname === '/device-models') return 'device-models'
   if (pathname === '/devices' || pathname.startsWith('/devices/')) return 'devices'
 
   const canonicalItem = legacyNavigation.find(item => pathname === item.path || (item.path !== '/' && pathname.startsWith(`${item.path}/`)))

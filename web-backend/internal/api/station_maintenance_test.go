@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -223,7 +224,7 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 	t.Cleanup(func() { database.DB, database.ConfigDB = previous, previousConfig })
 	require.NoError(t, database.DB.AutoMigrate(&models.DeviceRecord{}))
 	station := models.Station{ID: "station-a", TenantID: "tenant-a", Name: "Shared resource station",
-		Type: "booth", Config: []byte(`{"retro_update_platform":"windows-x64","retro_maintenance":{"app.update":["camera"],"photo_templates.update":["studio"],"screensaver.update":["lobby"]}}`)}
+		Type: "booth", Config: []byte(`{"retro_update_platform":"windows-x64","retro_maintenance":{"app.update":["camera"],"photo_templates.update":["studio"],"screensaver.update":["lobby"],"background.update":["studio"]}}`)}
 	require.NoError(t, database.DB.Create(&station).Error)
 	for _, source := range []struct{ id, tenant, visibility, status, manifest string }{
 		{"shared-templates", "tenant-b", "global", "ready", `{"kind":"photo_templates"}`},
@@ -240,6 +241,7 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 		{"local-camera", "tenant-a", "booth", "camera", "windows-x64", softwareUploadStored},
 		{"shared-screen", "", "booth", "screensaver", "windows-x64", softwareUploadStored},
 		{"local-templates", "tenant-a", "booth", "photo_templates", "windows-x64", softwareUploadStored},
+		{"local-background", "tenant-a", "booth", "background", "windows-x64", softwareUploadStored},
 		{"foreign-camera", "tenant-b", "booth", "camera", "windows-x64", softwareUploadStored},
 		{"wrong-architecture", "tenant-a", "booth", "camera", "windows-arm64", softwareUploadStored},
 		{"wrong-model", "tenant-a", "other", "camera", "windows-x64", softwareUploadStored},
@@ -255,16 +257,69 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 		c.Set("tenant_id", station.TenantID)
 		c.Set("user_role", "admin")
 	}, GetStationMaintenance)
+	router.GET("/platform/stations/:id/maintenance", func(c *gin.Context) {
+		c.Set("user_role", "super_admin")
+	}, GetStationMaintenance)
+	for _, command := range []struct{ tenant, device, id, plan string }{
+		{"tenant-a", station.ID, "price-a", "night"},
+		{"tenant-a", "different-station", "price-b", "weekend"},
+		{"tenant-b", station.ID, "price-c", "standard"},
+	} {
+		require.NoError(t, database.DB.Create(&models.DeviceCommandOutbox{
+			TenantID: command.tenant, DeviceID: command.device, Kind: "config_update", MessageID: command.id, OperationID: command.id,
+			ExpiresAt: time.Now().Add(time.Minute), Status: models.DeviceCommandOutboxApplied,
+			PayloadJSON: []byte(fmt.Sprintf(`{"payload":{"config_scope":"pricing","active_plan":%q}}`, command.plan)),
+		}).Error)
+	}
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	var snapshot struct{ Packages []struct{ ID string } }
+	var snapshot struct {
+		Packages   []struct{ ID string }
+		CanManage  bool `json:"can_manage"`
+		Operations []struct {
+			CommandType string `json:"command_type"`
+			Plan        string `json:"active_plan"`
+			Status      string
+		}
+	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &snapshot))
 	var ids []string
 	for _, pkg := range snapshot.Packages {
 		ids = append(ids, pkg.ID)
 	}
-	require.ElementsMatch(t, []string{"shared-templates", "shared-screensaver", "local-camera", "shared-screen", "local-templates"}, ids)
+	require.ElementsMatch(t, []string{"shared-templates", "shared-screensaver", "local-camera", "shared-screen", "local-templates", "local-background"}, ids)
+	require.True(t, snapshot.CanManage)
+	require.Len(t, snapshot.Operations, 1)
+	require.Equal(t, "pricing.update", snapshot.Operations[0].CommandType)
+	require.Equal(t, "night", snapshot.Operations[0].Plan)
+	require.Equal(t, "applied", snapshot.Operations[0].Status)
+	for _, lookup := range []struct {
+		route, query, id string
+		status           int
+	}{
+		{path, "?package_id=local-background", "local-background", http.StatusOK},
+		{path, "?package_id=foreign-camera", "", http.StatusOK},
+		{path, "?package_id=wrong-architecture", "", http.StatusOK},
+		{"/platform" + path, "?tenant_id=tenant-a&package_id=local-background", "local-background", http.StatusOK},
+		{"/platform" + path, "?tenant_id=tenant-b", "", http.StatusNotFound},
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, lookup.route+lookup.query, nil))
+		require.Equal(t, lookup.status, response.Code, response.Body.String())
+		if lookup.status != http.StatusOK {
+			continue
+		}
+		snapshot.Packages = nil
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &snapshot))
+		require.Equal(t, lookup.route == path, snapshot.CanManage)
+		if lookup.id == "" {
+			require.Empty(t, snapshot.Packages)
+		} else {
+			require.Len(t, snapshot.Packages, 1)
+			require.Equal(t, lookup.id, snapshot.Packages[0].ID)
+		}
+	}
 
 	h := NewMediaPackageHandler(&MockStorage{})
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
@@ -288,6 +343,7 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 		{"app.update", "local-camera", "camera", "target", "software-uploads/local-camera.zip"},
 		{"screensaver.update", "shared-screen", "lobby", "resource_id", "software-uploads/screensaver/shared-screen.zip"},
 		{"photo_templates.update", "local-templates", "studio", "resource_id", "software-uploads/photo_templates/local-templates.zip"},
+		{"background.update", "local-background", "studio", "resource_id", "software-uploads/background/local-background.zip"},
 	} {
 		payload, err := h.maintenancePayload(c, database.DB, station, maintenanceInput{Type: update.command, Target: update.target, PackageID: update.id})
 		require.NoError(t, err)

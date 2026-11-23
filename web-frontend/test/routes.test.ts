@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } from '../src/routes'
+import { deviceReleasePath, internalNavigationPath, nestedDeviceId, nestedOrderId, routeForPath } from '../src/routes'
 
 test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/'), 'dashboard')
@@ -12,6 +12,7 @@ test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/dealer'), 'dealer')
   assert.equal(routeForPath('/devices'), 'devices')
   assert.equal(routeForPath('/devices/device-a/lifecycle'), 'device-lifecycle')
+  assert.equal(routeForPath('/devices/device-a/maintenance#station-operations-title'), 'device-maintenance')
   assert.equal(routeForPath('/devices/device-a/data'), 'device-data')
   assert.equal(routeForPath('/devices/device-a/supplies'), 'supplies')
   assert.equal(routeForPath('/locations'), 'locations')
@@ -23,6 +24,9 @@ test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/operations'), 'operations')
   assert.equal(routeForPath('/supplies'), 'supplies')
   assert.equal(routeForPath('/configuration'), 'configuration')
+  assert.equal(routeForPath('/device-management/pricing'), 'configuration')
+  assert.equal(routeForPath('/software-packages'), 'software-packages')
+  assert.equal(routeForPath('/device-management/packages'), 'software-packages')
   assert.equal(routeForPath('/payment-settings'), 'payment-settings')
   assert.equal(routeForPath('/settlements'), 'settlements')
   assert.equal(routeForPath('/members'), 'members')
@@ -32,6 +36,11 @@ test('maps browser paths to the supported SPA sections', () => {
   assert.equal(routeForPath('/photos'), 'dashboard')
   assert.equal(routeForPath('/photo-delivery'), 'dashboard')
   assert.equal(routeForPath('/images'), 'dashboard')
+})
+
+test('release links preserve the selected ZIP while opening the device list or a device', () => {
+  assert.equal(deviceReleasePath('/devices', 'package?id', 'booth'), '/devices?package_id=package%3Fid&model=booth')
+  assert.equal(deviceReleasePath('/devices/booth-a', 'package?id'), '/devices/booth-a?package_id=package%3Fid')
 })
 
 test('extracts the device id from nested device pages', () => {

@@ -4,13 +4,14 @@ import { type ApiClient } from './api'
 import { Pagination } from './PaginationControl'
 import { useModalDialog } from './useModalDialog'
 import type { DeviceModel } from './DeviceModelsPage'
+import { deviceReleasePath } from './routes'
 import './software-uploads.css'
 
 const uploadsPath = '/api/v1/operator/software-uploads'
 const maxZIPBytes = 512 * 1024 * 1024
 const platforms = { 'windows-x64': 'Windows x64', 'windows-arm64': 'Windows ARM64', 'android-arm64': 'Android ARM64' }
 const components = { camera: 'Camera', trident: 'Trident', 'image-mcp': 'Image MCP', manager: 'Manager' }
-const categories = { app: '软件', screensaver: '屏保', photo_templates: '模板' }
+const categories = { app: '软件', screensaver: '屏保', photo_templates: '模板', background: '背景' }
 type Category = keyof typeof categories
 type Component = keyof typeof components | Exclude<Category, 'app'>
 type Target = { model: string; component: Component; platform: keyof typeof platforms; version: string }
@@ -23,7 +24,7 @@ type UploadPage = { items: Upload[]; total: number }
 type UploadSession = { upload: Upload; upload_url?: string }
 const initialTarget: Target = { model: '', component: 'camera', platform: 'windows-x64', version: '' }
 const packageCategory = (component: Component): Category =>
-  component === 'screensaver' || component === 'photo_templates' ? component : 'app'
+  component === 'screensaver' || component === 'photo_templates' || component === 'background' ? component : 'app'
 
 function writeArchive(url: string, file: File, request: XMLHttpRequest, onProgress: (value: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -171,7 +172,7 @@ export function SoftwareUploads({ client, models, showOwner = false }: { client:
   }
 
   return <section className="page-panel software-uploads" aria-labelledby="software-uploads-title" aria-busy={loading}>
-    <header className="page-heading"><div><h2 id="software-uploads-title">软件包上传历史</h2></div>
+    <header className="page-heading"><h2 id="software-uploads-title">发布包</h2>
       <ActionButton className="primary-button" type="button" disabled={!eligibleModels.length} onClick={event => openUpload(event.currentTarget)}>上传 ZIP</ActionButton>
     </header>
     <label className="software-category-filter">分类 <select value={categoryFilter} onChange={event => {
@@ -180,7 +181,7 @@ export function SoftwareUploads({ client, models, showOwner = false }: { client:
     <p role="status">{notice}</p>
     {listError && <p className="inline-error" role="alert">{listError}</p>}
     {loading ? <p role="status">正在读取上传历史…</p> : data.items.length ? <div className="table-scroll">
-      <table className="legacy-table"><caption className="sr-only">软件包上传历史</caption><thead><tr>
+      <table className="legacy-table"><caption className="sr-only">发布包上传历史</caption><thead><tr>
         <th scope="col">文件</th><th scope="col">型号</th><th scope="col">分类与平台</th><th scope="col">版本</th>
         {showOwner && <th scope="col">归属</th>}<th scope="col">上传人员</th><th scope="col">时间</th><th scope="col">状态</th><th scope="col">操作</th>
       </tr></thead><tbody>{data.items.map(item => <tr key={item.id}>
@@ -190,7 +191,7 @@ export function SoftwareUploads({ client, models, showOwner = false }: { client:
           <small>{platforms[item.platform]}</small></td><td>{item.version}</td>
         {showOwner && <td>{item.operator_name || item.operator_id || '平台'}</td>}
         <td>{item.uploaded_by || (item.shared ? '共享目录' : '—')}</td><td>{new Date(item.uploaded_at ?? item.created_at).toLocaleString('zh-CN')}</td>
-        <td>{item.status === 'uploaded' ? '已上传' : '待完成'}</td>
+        <td>{item.status === 'uploaded' ? '已入库' : '待完成'}</td>
         <td>{item.can_complete && <div className="software-upload-actions">
           <ActionButton className="text-button" type="button" disabled={!!verification || !eligibleModels.some(model => model.code === item.model)}
             onClick={event => openUpload(event.currentTarget, item)}>继续上传</ActionButton>
@@ -199,13 +200,14 @@ export function SoftwareUploads({ client, models, showOwner = false }: { client:
         </div>}
           {item.status === 'uploaded' && item.can_download !== false && <ActionButton className="text-button" type="button" disabled={!!download}
             onClick={() => void downloadFromHistory(item.id)}>{download === item.id ? '正在获取下载地址…' : '下载 ZIP'}</ActionButton>}
+          {!showOwner && item.status === 'uploaded' && <a className="text-button" href={deviceReleasePath('/devices', item.id, item.model)}>选择设备下发</a>}
           {item.sha256 && <details><summary>SHA-256</summary><code className="software-digest">{item.sha256}</code></details>}</td>
       </tr>)}</tbody></table>
-    </div> : !listError && <p className="empty-state">暂无软件包上传记录。</p>}
-    {data.total > 0 && <Pagination label="软件包上传历史分页" page={page} pageSize={pageSize} total={data.total} loading={loading}
+    </div> : !listError && <p className="empty-state">暂无发布包上传记录。</p>}
+    {data.total > 0 && <Pagination label="发布包上传历史分页" page={page} pageSize={pageSize} total={data.total} loading={loading}
       onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1) }} />}
     {open && <div className="dialog-backdrop"><dialog ref={modal.dialogRef} className="inline-dialog" aria-labelledby="software-upload-title" aria-busy={busy}>
-      <div className="dialog-heading"><h3 id="software-upload-title">上传软件 ZIP</h3>
+      <div className="dialog-heading"><h3 id="software-upload-title">上传发布包</h3>
         <ActionButton type="button" className="text-button" disabled={busy} aria-label="关闭软件上传窗口" onClick={() => setOpen(false)}>关闭</ActionButton>
       </div>
       <form className="settings-form compact-form" onSubmit={event => void submit(event)}>

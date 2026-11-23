@@ -38,7 +38,7 @@ test('configuration shows only pricing plans', () => {
     isPlatformAdmin: true,
   }))
 
-  assert.match(markup, />设备定价</)
+  assert.match(markup, />定价发布</)
   for (const label of ['配置草稿', '设备下发', '版本记录', '支付与定价']) assert.doesNotMatch(markup, new RegExp(`>${label}<`))
 })
 
