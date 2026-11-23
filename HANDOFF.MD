@@ -2,6 +2,7 @@
 
 - The retired Node/EJS server and its test suites are available in Git at `1092089b97ef`. Offline SQLite export/recovery and miniapp preflight now run from `tools/`. The root CI builds the React preview and runs the device history and software ZIP browser checks. On Windows, finish root `npm ci` before starting package typechecks, since they can resolve ambient types from root `node_modules` while npm is replacing it.
 - Go runtime uses a dedicated PostgreSQL database for business data and `system_configs`. The EU migration runbook covers both Go SQLite snapshots. The isolated PostgreSQL 17 rehearsal imported 5,996 live-backup rows across 82 source tables. Copy the tables before enforcing deferred foreign keys, then restore their original constraint timing. Reset the PostgreSQL sequence after importing explicit configuration IDs. A second rehearsal verified the next config write and backend startup as the application database owner.
+- EU now runs backend and frontend image tag `git-5e0f5cc99ac4`. The active Compose override and protected SQLite, PostgreSQL, and prior environment backups are under `/root/frame-admin-release-git-5e0f5cc99ac4/`. The final import verified 5,996 rows and the backend returned ready 13 seconds after the write freeze began. Run the EU host's Node smoke with `--dns-result-order=ipv4first` if its HTTPS fetch times out while curl succeeds. The S3 status probe requires a configured test object in `FRAME_HEALTH_S3_KEY`.
 
 ## Frontend review notes
 
