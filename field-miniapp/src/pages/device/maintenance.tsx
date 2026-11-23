@@ -26,6 +26,7 @@ type Host = { cpu_usage_percent?: number; memory?: Capacity; delivery_disk?: Cap
 type Capacity = { available_bytes: number; total_bytes: number }
 type Snapshot = {
   status: string; last_seen?: string; host?: Host; commands: Record<string, string[]>; can_manage: boolean
+  maintenance_enabled?: boolean; mqtt_ready?: boolean; capability_status?: 'not_reported' | 'reported' | 'invalid'
   operations: Operation[]; packages: { id: string; name: string; version: string; kind: string; target?: string; platform?: string }[]
   faults: { fault_id: string; component: string; code: string; state: string; observed_at: number }[]
 }
@@ -86,9 +87,15 @@ export function DeviceMaintenance({ id, name, qr }: { id: string; name: string; 
   const targets = snapshot?.commands[type] ?? []
   const packages = snapshot?.packages.filter(pkg => `${pkg.kind}.update` === type && (type !== 'app.update' || pkg.target === target)) ?? []
   const selectedPackage = packages.find(pkg => pkg.id === packageId)
+  const unavailable = !snapshot ? '' : snapshot.status === 'disabled' ? '设备已停用或被阻止。'
+    : snapshot.maintenance_enabled === false ? '远程运维未启用。'
+    : snapshot.mqtt_ready === false ? '设备 MQTT 身份待同步。'
+    : snapshot.capability_status === 'invalid' ? '设备最近一次运维能力报告无效。'
+    : commands.length === 0 ? (snapshot.capability_status === 'reported' ? '此设备未开放运维命令。' : '尚未收到设备的运维能力报告。') : ''
+  const maySend = !unavailable && commands.includes(type) && (targets.length ? targets.includes(target) : target === '')
 
   async function send() {
-    if (!qr || !type || pending.current) return
+    if (!qr || !maySend || pending.current) return
     if (type.endsWith('.update') && !selectedPackage) { setCommandError('请选择匹配的发布包'); return }
     if ((type === 'print.cancel' || type === 'print.submit') && !printId.trim()) { setCommandError('请输入打印记录 ID'); return }
     if (type === 'print.submit' && reprint && !reason.trim()) { setCommandError('请输入重印原因'); return }
@@ -129,7 +136,8 @@ export function DeviceMaintenance({ id, name, qr }: { id: string; name: string; 
         <View className='row'><Text>内存</Text><Text>{capacity(snapshot.host?.memory)}</Text></View>
         <View className='row'><Text>磁盘</Text><Text>{capacity(snapshot.host?.delivery_disk)}</Text></View>
       </View>
-      {qr && snapshot.can_manage && commands.length > 0 && <View className='card detail'>
+      {qr && snapshot.can_manage && unavailable && <View className='card detail'><Text>{unavailable}</Text></View>}
+      {qr && snapshot.can_manage && !unavailable && <View className='card detail'>
         <Picker mode='selector' range={commands.map(command => names[command])} onChange={event => {
           const next = commands[Number(event.detail.value)] ?? ''
           setType(next); setTarget(snapshot.commands[next]?.[0] ?? ''); setPackageId(''); setPrintId(''); setReason(''); setReprint(false)
@@ -144,7 +152,7 @@ export function DeviceMaintenance({ id, name, qr }: { id: string; name: string; 
         {(type === 'print.cancel' || type === 'print.submit') && <View className='form-field'><Text>{type === 'print.cancel' ? '打印作业 ID' : reprint ? '原打印命令 ID' : '订单 ID'}</Text><Input value={printId} maxlength={reprint || type === 'print.cancel' ? 512 : 128} onInput={event => setPrintId(event.detail.value)} /></View>}
         {type === 'print.submit' && reprint && <View className='form-field'><Text>重印原因</Text><Input value={reason} maxlength={512} onInput={event => setReason(event.detail.value)} /></View>}
         {commandError && <View className='page-error'>{commandError}</View>}
-        {type && <Button className='primary' loading={busy} disabled={busy || (type.endsWith('.update') && !selectedPackage)} onClick={() => void send()}>提交操作</Button>}
+        {type && <Button className='primary' loading={busy} disabled={busy || !maySend || (type.endsWith('.update') && !selectedPackage)} onClick={() => void send()}>提交操作</Button>}
       </View>}
       <DeviceHistory path={path} visible={visible} commands={names} operationStatus={maintenanceStatus} />
       {snapshot.operations.length > 0 && <>

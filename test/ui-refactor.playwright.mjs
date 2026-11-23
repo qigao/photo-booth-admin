@@ -592,14 +592,19 @@ async function reviewDeviceWorkspace(browser) {
 
 async function reviewMaintenanceAccess(browser) {
   let enabled = false
+  let mqttReady = false
+  let reported = false
   const updates = []
   const { context, page } = await reviewedPage(browser, 'admin', '/devices/station-history', { width: 320, height: 800 }, async page => {
     await page.route('**/api/v1/operator/stations?**', route => route.fulfill({ json: { stations: [
       { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online' },
     ] } }))
     await page.route('**/api/v1/operator/stations/station-history/maintenance', route => route.fulfill({ json: {
-      maintenance_enabled: enabled, status: 'online', can_manage: true,
-      commands: enabled ? { 'os.status': [] } : {}, packages: [], operations: [], faults: [],
+      maintenance_enabled: enabled, status: reported ? 'online' : 'unknown', can_manage: true,
+      mqtt_ready: mqttReady, capability_status: reported ? 'reported' : 'not_reported',
+      commands: enabled ? (reported ? {
+        'os.status': [], 'os.restart': [], 'app.restart': ['image_mcp'], 'printer.status': ['pdf-queue'],
+      } : { 'os.status': [] }) : {}, packages: [], operations: [], faults: [],
     } }))
     await page.route('**/api/v1/operator/stations/station-history/maintenance-access', async route => {
       if (route.request().method() === 'PUT') {
@@ -638,6 +643,32 @@ async function reviewMaintenanceAccess(browser) {
     const dialog = page.getByRole('dialog', { name: '测试拍照机 · Windows' })
     await dialog.getByText(/远程运维未启用/).waitFor()
     assert.equal(await dialog.getByRole('combobox').count(), 0)
+    await dialog.getByRole('link', { name: '设备资料' }).click()
+    await enable.press('Enter')
+    await access.getByText('已启用', { exact: true }).waitFor()
+    await page.getByRole('button', { name: /返回设备/ }).click()
+    const open = async (label, title = label) => {
+      await page.getByRole('button', { name: `${label} 测试拍照机` }).press('Enter')
+      return page.getByRole('dialog', { name: `测试拍照机 · ${title}` })
+    }
+    let form = await open('Windows')
+    await form.getByText('设备 MQTT 身份待同步。', { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    mqttReady = true
+    form = await open('应用')
+    await form.getByText('尚未收到设备的运维能力报告。', { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    reported = true
+    form = await open('应用')
+    await form.getByRole('combobox', { name: '操作', exact: true }).selectOption('app.restart')
+    assert.equal(await form.getByLabel('目标').inputValue(), 'image_mcp')
+    await page.keyboard.press('Escape')
+    form = await open('打印')
+    await form.getByRole('combobox', { name: '操作', exact: true }).selectOption('printer.status')
+    assert.equal(await form.getByLabel('目标').inputValue(), 'pdf-queue')
+    await page.keyboard.press('Escape')
+    form = await open('更新', '资源更新')
+    await form.getByText('此设备未开放此类运维命令。', { exact: true }).waitFor()
     assert.equal(dispatches, 0)
   } finally { await context.close() }
   process.stdout.write('Inline device maintenance access, persistence and keyboard checks passed.\n')

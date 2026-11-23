@@ -218,6 +218,94 @@ func TestStationMaintenanceRoundTrip(t *testing.T) {
 	require.Len(t, commands, 2, "withdrawn device grant must freeze the queued command")
 }
 
+func TestStationMaintenanceUsesCurrentAuthenticatedCapabilities(t *testing.T) {
+	setupStationRuntimeTestDB(t)
+	require.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}, &models.DeviceRecord{}))
+	station := models.Station{ID: "station-a", TenantID: "tenant-a", Name: "Test booth",
+		Config: []byte(`{"retro_maintenance_enabled":true}`)}
+	require.NoError(t, database.DB.Create(&station).Error)
+
+	topic := mqttprotocol.ServiceTridentEventTopic(station.ID)
+	now := time.Now().Unix()
+	heartbeat := func(id, data string, timestamp int64) []byte {
+		return []byte(fmt.Sprintf(`{"version":3,"id":%q,"kind":"telemetry","name":"device.heartbeat","time":%d,"data":%s}`, id, timestamp, data))
+	}
+	saveHeartbeat := func(id, data string, timestamp int64) {
+		record, ack, err := processDeviceRecordMessage(topic, heartbeat(id, data, timestamp))
+		require.NoError(t, err)
+		require.NotNil(t, record)
+		require.False(t, ack)
+	}
+	const path = "/stations/station-a/maintenance"
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("tenant_id", station.TenantID)
+		c.Set("user_id", "admin-a")
+		c.Set("user_role", "admin")
+	})
+	router.GET("/stations/:id/maintenance", GetStationMaintenance)
+	router.POST("/stations/:id/maintenance", NewMediaPackageHandler(nil).SendStationMaintenance)
+	snapshot := func(want maintenancePolicy, capabilityStatus string) {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		var result struct {
+			Commands         maintenancePolicy
+			MQTTReady        bool   `json:"mqtt_ready"`
+			CapabilityStatus string `json:"capability_status"`
+		}
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+		require.Equal(t, want, result.Commands)
+		require.True(t, result.MQTTReady)
+		require.Equal(t, capabilityStatus, result.CapabilityStatus)
+	}
+	command := func(target, key string, want int) {
+		response := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(fmt.Sprintf(
+			`{"type":"app.restart","target":%q,"request_key":%q}`, target, key)))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(response, req)
+		require.Equal(t, want, response.Code, response.Body.String())
+	}
+	configure := func(config string) {
+		require.NoError(t, database.DB.Model(&station).Update("config", json.RawMessage(config)).Error)
+	}
+	snapshot(maintenancePolicy{"os.status": {}}, "not_reported")
+	saveHeartbeat("capable", `{"maintenance_commands":{"os.status":[],"app.restart":["image_mcp","camera","camera"],"printer.restart":["queue"],"background.update":["studio"],"future.operation":["unused"]}}`, now-2)
+	require.NoError(t, database.DB.Create(&models.DeviceRecord{
+		TenantID: station.TenantID, DeviceID: station.ID, EventID: "wrong-topic", Topic: mqttprotocol.ServiceTridentEventTopic("wrong"),
+		EventType: "device.heartbeat", Payload: heartbeat("wrong-topic", `{"maintenance_commands":{"os.shutdown":[]}}`, now),
+	}).Error)
+	snapshot(maintenancePolicy{"os.status": {}, "app.restart": {"image_mcp", "camera"},
+		"printer.restart": {"queue"}, "background.update": {"studio"}}, "reported")
+
+	configure(`{"retro_maintenance_enabled":true,"retro_maintenance":{"app.restart":["camera","ghost"],"os.shutdown":[]}}`)
+	snapshot(maintenancePolicy{"app.restart": {"camera"}}, "reported")
+	command("ghost", "invalid-target", http.StatusConflict)
+	command("camera", "valid-target", http.StatusAccepted)
+	var record models.DeviceCommandOutbox
+	require.NoError(t, database.DB.First(&record, "device_id = ?", station.ID).Error)
+	allowed, err := AuthorizeStationMaintenance(context.Background(), record)
+	require.NoError(t, err)
+	require.True(t, allowed)
+
+	saveHeartbeat("reduced", `{"maintenance_commands":{"app.restart":["image_mcp"]}}`, now-1)
+	snapshot(maintenancePolicy{}, "reported")
+	allowed, err = AuthorizeStationMaintenance(context.Background(), record)
+	require.NoError(t, err)
+	require.False(t, allowed)
+	saveHeartbeat("invalid", `{"maintenance_commands":{"app.restart":"camera"}}`, now)
+	snapshot(maintenancePolicy{}, "invalid")
+	command("camera", "invalid-report", http.StatusConflict)
+
+	saveHeartbeat("legacy", `{}`, now+1)
+	snapshot(maintenancePolicy{"app.restart": {"camera", "ghost"}, "os.shutdown": {}}, "not_reported")
+	configure(`{"retro_maintenance_enabled":false,"retro_maintenance":{"app.restart":["camera"]}}`)
+	saveHeartbeat("capable-again", `{"maintenance_commands":{"app.restart":["camera"]}}`, now+2)
+	snapshot(maintenancePolicy{}, "reported")
+	command("camera", "disabled", http.StatusConflict)
+}
+
 func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T) {
 	previous, previousConfig := database.DB, database.ConfigDB
 	setupStationRuntimeTestDB(t)

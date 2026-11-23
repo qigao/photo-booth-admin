@@ -42,7 +42,7 @@ Only public origins belong in `VITE_*` variables. Never put JWT signing keys, MQ
 
 Use **Windows**, **应用**, **打印**, or **更新** on a device row to open a modal with authorized v3 commands. A package or pricing shortcut from its catalog preselects the version or plan for the chosen target. After confirmation the row displays the receipt as an icon. Reopening the list reads each device's latest saved receipt. Device and receipt icons update independently of the list, search and pagination. Select **设备数据** to view the history charts, operation records, faults and MQTT events on a separate page.
 
-Operator administrators with device management permission can enable or disable **远程运维** directly under **设备资料 → 设备信息**. Disabling preserves configured commands and targets. Enabling a device that has no configured commands exposes only the Windows status query. Device operations are submitted from the device list.
+Operator administrators with device management permission can enable or disable **远程运维** under **设备资料 → 设备信息**. Windows, application, print, and update actions use the command targets reported by the device, subject to any existing whitelist. Older devices use the configured whitelist or, if explicitly enabled without usable configured commands, the Windows status query. The device list opens the command dialog and shows its receipt. Full history is under **设备数据**.
 
 Old device print-settings links open **机器运维**. Its print section supports v3 queue and job operations.
 

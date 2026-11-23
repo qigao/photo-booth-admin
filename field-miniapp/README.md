@@ -28,7 +28,7 @@ npm run artifact-check
 
 Web 从设备列表的 Windows、应用、打印或更新按钮进入。现场小程序打开设备详情即可查看授权设备的状态和历史，提交命令前扫描该设备二维码。两端读取相同的操作记录。Windows 重启、关机的成功结果表示系统已接受请求，现场人员可用最后在线时间和启动标识核对。
 
-运营商管理员可在网页「设备资料 → 设备信息」启用或停用远程运维。停用保留已配置的白名单。启用时恢复已配置命令，尚未配置命令的设备只开放 `os.status`。特定命令目标、设备平台及现场账号授权通过设备配置 API 管理。`PUT /api/v1/operator/stations/{id}` 接受合并后的整个 `config` JSON 字符串。保留 `retro_maintenance_enabled` 开关。命令目标使用实际 Trident 应用名、打印队列逻辑 ID 或资源 ID，无目标的 OS 操作使用空数组。`retro_maintenance_users` 使用同一运营商的现场账号 ID，移除 ID 会撤销该账号在此设备上的运维访问。
+运营商管理员可在网页「设备资料 → 设备信息」启用或停用远程运维。启用后，后台根据该设备的 v3 心跳报告开放命令和目标，已有白名单继续约束范围。旧终端沿用已配置命令，显式启用且没有可用旧白名单时开放 `os.status`。特定命令目标、设备平台及现场账号授权通过设备配置 API 管理。`PUT /api/v1/operator/stations/{id}` 接受合并后的整个 `config` JSON 字符串。保留 `retro_maintenance_enabled` 开关。命令目标使用实际 Trident 应用名、打印队列逻辑 ID 或资源 ID，无目标的 OS 操作使用空数组。`retro_maintenance_users` 使用同一运营商的现场账号 ID，移除 ID 会撤销该账号在此设备上的运维访问。
 
 ```json
 {

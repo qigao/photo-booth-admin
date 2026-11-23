@@ -111,19 +111,113 @@ func stationMaintenancePolicy(station models.Station) maintenancePolicy {
 func supportedMaintenancePolicy(configured maintenancePolicy) maintenancePolicy {
 	policy := maintenancePolicy{}
 	for name, targets := range configured {
-		switch name {
-		case "os.status", "os.restart", "os.shutdown":
+		targeted, supported := maintenanceCommandTarget(name)
+		if !supported {
+			continue
+		}
+		if !targeted {
 			policy[name] = []string{}
-		case "app.status", "app.start", "app.stop", "app.restart", "printer.status", "printer.start", "printer.stop", "printer.restart",
-			"print.cancel", "print.submit", "app.update", "photo_templates.update", "background.update", "screensaver.update":
-			for _, target := range targets {
-				if len(target) <= 128 && strings.TrimSpace(target) != "" {
-					policy[name] = append(policy[name], target)
-				}
+			continue
+		}
+		for _, target := range targets {
+			if len(target) <= 128 && strings.TrimSpace(target) != "" {
+				policy[name] = append(policy[name], target)
 			}
 		}
 	}
 	return policy
+}
+
+func maintenanceCommandTarget(name string) (targeted, supported bool) {
+	switch name {
+	case "os.status", "os.restart", "os.shutdown":
+		return false, true
+	case "app.status", "app.start", "app.stop", "app.restart", "printer.status", "printer.start", "printer.stop", "printer.restart",
+		"print.cancel", "print.submit", "app.update", "photo_templates.update", "background.update", "screensaver.update":
+		return true, true
+	default:
+		return false, false
+	}
+}
+
+func latestMaintenanceHeartbeat(db *gorm.DB, station models.Station, topic string) (models.DeviceRecord, error) {
+	var record models.DeviceRecord
+	query := db.Where("tenant_id = ? AND device_id = ? AND status = ? AND event_type = ?",
+		station.TenantID, station.ID, models.DeviceRecordStatusAccepted, "device.heartbeat").
+		Where("CAST(payload ->> 'time' AS BIGINT) <= ?", time.Now().Unix()+stationClockSkewSeconds)
+	if topic == "" {
+		query = query.Where("topic LIKE ?", "%/trident/event")
+	} else {
+		query = query.Where("topic = ?", topic)
+	}
+	err := query.Order("CAST(payload ->> 'time' AS BIGINT) DESC, created_at DESC, id DESC").Take(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = nil
+	}
+	return record, err
+}
+
+func effectiveMaintenancePolicy(station models.Station, heartbeat models.DeviceRecord) (maintenancePolicy, string) {
+	legacy := stationMaintenancePolicy(station)
+	if len(heartbeat.Payload) == 0 {
+		return legacy, "not_reported"
+	}
+	event, err := mqttprotocol.Decode(heartbeat.Payload)
+	if err != nil || event.Kind != "telemetry" || event.Name != "device.heartbeat" {
+		return maintenancePolicy{}, "invalid"
+	}
+	raw, present := event.Data["maintenance_commands"]
+	if !present {
+		return legacy, "not_reported"
+	}
+	report, ok := raw.(map[string]interface{})
+	if !ok {
+		return maintenancePolicy{}, "invalid"
+	}
+	policy := maintenancePolicy{}
+	for name, rawTargets := range report {
+		targeted, supported := maintenanceCommandTarget(name)
+		if !supported {
+			continue
+		}
+		targets, valid := rawTargets.([]interface{})
+		if !valid || (len(targets) > 0) != targeted {
+			return maintenancePolicy{}, "invalid"
+		}
+		policy[name] = []string{}
+		seen := make(map[string]bool, len(targets))
+		for _, rawTarget := range targets {
+			target, valid := rawTarget.(string)
+			if !valid || len(target) > 128 || strings.TrimSpace(target) == "" {
+				return maintenancePolicy{}, "invalid"
+			}
+			if !seen[target] {
+				policy[name] = append(policy[name], target)
+				seen[target] = true
+			}
+		}
+	}
+
+	config, err := readStationMaintenanceConfig(station.Config)
+	if err != nil || !config.enabled() || station.Status == "disabled" || station.Status == "blocked" {
+		return maintenancePolicy{}, "reported"
+	}
+	if config.Policy == nil {
+		return policy, "reported"
+	}
+	configured := supportedMaintenancePolicy(config.Policy)
+	allowed := maintenancePolicy{}
+	for name, targets := range policy {
+		if len(targets) == 0 && allowsMaintenanceTarget(configured, name, "") {
+			allowed[name] = []string{}
+		}
+		for _, target := range targets {
+			if allowsMaintenanceTarget(configured, name, target) {
+				allowed[name] = append(allowed[name], target)
+			}
+		}
+	}
+	return allowed, "reported"
 }
 
 func maintenanceStationQuery(c *gin.Context, tx *gorm.DB) *gorm.DB {
@@ -196,10 +290,14 @@ func GetStationMaintenance(c *gin.Context) {
 	for _, command := range commands {
 		operations = append(operations, maintenanceCommandView(command))
 	}
-	var observations []models.DeviceRecord
-	if err := scoped().Where("event_type = ? AND topic LIKE ? AND CAST(payload ->> 'time' AS BIGINT) <= ?",
-		"device.heartbeat", "%/trident/event", time.Now().Unix()+stationClockSkewSeconds).
-		Order("CAST(payload ->> 'time' AS BIGINT) DESC, created_at DESC").Limit(1).Find(&observations).Error; err != nil {
+	route, err := maintenanceStationRoute(db, station)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		maintenanceLoadError(c, err)
+		return
+	}
+	mqttReady := err == nil
+	observation, err := latestMaintenanceHeartbeat(db, station, route.event)
+	if err != nil {
 		maintenanceLoadError(c, err)
 		return
 	}
@@ -207,10 +305,10 @@ func GetStationMaintenance(c *gin.Context) {
 	var heartbeatAt *time.Time
 	var receivedAt *time.Time
 	status := "unknown"
-	if len(observations) != 0 {
-		if event, err := mqttprotocol.Decode(observations[0].Payload); err == nil {
+	if len(observation.Payload) != 0 {
+		if event, err := mqttprotocol.Decode(observation.Payload); err == nil {
 			observed := time.Unix(event.Time, 0).UTC()
-			heartbeatAt, receivedAt = &observed, &observations[0].CreatedAt
+			heartbeatAt, receivedAt = &observed, &observation.CreatedAt
 			heartbeat, _ = event.Data["host"].(map[string]interface{})
 			status = "offline"
 			if time.Since(observed) <= stationHeartbeatExpiry && time.Since(*receivedAt) <= stationHeartbeatExpiry {
@@ -246,7 +344,11 @@ func GetStationMaintenance(c *gin.Context) {
 		maintenanceLoadError(c, err)
 		return
 	}
-	policy := stationMaintenancePolicy(station)
+	capabilityRecord := observation
+	if !mqttReady {
+		capabilityRecord = models.DeviceRecord{}
+	}
+	policy, capabilityStatus := effectiveMaintenancePolicy(station, capabilityRecord)
 	media := make([]gin.H, 0, len(packages))
 	for _, pkg := range packages {
 		kind := mediaPackageDispatchResourceType(mediaPackageKind(&pkg))
@@ -275,8 +377,8 @@ func GetStationMaintenance(c *gin.Context) {
 	}
 	config, configErr := readStationMaintenanceConfig(station.Config)
 	c.JSON(http.StatusOK, gin.H{"status": status, "last_seen": heartbeatAt, "received_at": receivedAt, "host": heartbeat,
-		"maintenance_enabled": configErr == nil && config.enabled(),
-		"faults":              faults, "commands": policy, "operations": operations, "packages": media, "can_manage": canManage})
+		"maintenance_enabled": configErr == nil && config.enabled(), "mqtt_ready": mqttReady, "capability_status": capabilityStatus,
+		"faults": faults, "commands": policy, "operations": operations, "packages": media, "can_manage": canManage})
 }
 
 func readStationMaintenance(c *gin.Context, db *gorm.DB) (models.Station, bool) {
@@ -340,7 +442,19 @@ func (h *MediaPackageHandler) SendStationMaintenance(c *gin.Context) {
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if !allowsMaintenanceTarget(stationMaintenancePolicy(station), input.Type, input.Target) {
+		route, err := maintenanceStationRoute(tx, station)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return &stationCommandDispatchError{Status: http.StatusConflict, Message: "设备 MQTT 身份待同步"}
+		}
+		if err != nil {
+			return err
+		}
+		observation, err := latestMaintenanceHeartbeat(tx, station, route.event)
+		if err != nil {
+			return err
+		}
+		policy, _ := effectiveMaintenancePolicy(station, observation)
+		if !allowsMaintenanceTarget(policy, input.Type, input.Target) {
 			return &stationCommandDispatchError{Status: http.StatusConflict, Message: "设备尚未启用此操作或目标"}
 		}
 		if err := checkMaintenanceAvailability(tx, station, input.Type); err != nil {
@@ -358,13 +472,6 @@ func (h *MediaPackageHandler) SendStationMaintenance(c *gin.Context) {
 		if orderID, ok := payload["order_id"].(string); ok && input.Type == "print.submit" {
 			envelope.AggregateID = orderID
 		}
-		topic, err := maintenanceStationTopic(tx, station)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return &stationCommandDispatchError{Status: http.StatusConflict, Message: "设备 MQTT 身份待同步"}
-		}
-		if err != nil {
-			return err
-		}
 		body, err := json.Marshal(envelope)
 		if err != nil {
 			return err
@@ -374,7 +481,7 @@ func (h *MediaPackageHandler) SendStationMaintenance(c *gin.Context) {
 			return &stationCommandDispatchError{Status: http.StatusBadRequest, Message: "运维命令参数无效"}
 		}
 		if _, err := deviceoutbox.Enqueue(tx, deviceoutbox.Message{MessageID: envelope.MessageID, OperationID: operationID,
-			TenantID: station.TenantID, DeviceID: station.ID, Topic: topic,
+			TenantID: station.TenantID, DeviceID: station.ID, Topic: route.command,
 			Kind: envelope.Type, PayloadJSON: body, CorrelationID: envelope.CorrelationID, CausationID: envelope.CausationID,
 			AggregateID: envelope.AggregateID, Generation: envelope.Generation, AggregateSequence: envelope.AggregateSequence,
 			ExpiresAt: now.Add(maintenanceCommandTTL)}); err != nil {
@@ -420,8 +527,7 @@ func AuthorizeStationMaintenance(ctx context.Context, record models.DeviceComman
 		return false, maintenanceLookupError(err)
 	}
 	var metadata maintenanceAudit
-	if json.Unmarshal([]byte(audit.Metadata), &metadata) != nil || metadata.MessageID != record.MessageID ||
-		!allowsMaintenanceTarget(stationMaintenancePolicy(station), metadata.Type, metadata.Target) {
+	if json.Unmarshal([]byte(audit.Metadata), &metadata) != nil || metadata.MessageID != record.MessageID {
 		return false, nil
 	}
 	resource := "devices"
@@ -437,28 +543,45 @@ func AuthorizeStationMaintenance(ctx context.Context, record models.DeviceComman
 	if !manage {
 		return false, nil
 	}
-	topic, err := maintenanceStationTopic(db, station)
+	route, err := maintenanceStationRoute(db, station)
 	if err != nil {
 		return false, maintenanceLookupError(err)
 	}
-	return record.Topic == topic, nil
+	if record.Topic != route.command {
+		return false, nil
+	}
+	observation, err := latestMaintenanceHeartbeat(db, station, route.event)
+	if err != nil {
+		return false, err
+	}
+	policy, _ := effectiveMaintenancePolicy(station, observation)
+	return allowsMaintenanceTarget(policy, metadata.Type, metadata.Target), nil
 }
 
-func maintenanceStationTopic(db *gorm.DB, station models.Station) (string, error) {
+type maintenanceRoute struct {
+	command string
+	event   string
+}
+
+func maintenanceStationRoute(db *gorm.DB, station models.Station) (maintenanceRoute, error) {
 	var principal models.MQTTPrincipal
 	if err := db.Where("tenant_id = ? AND owner_type = ? AND owner_id = ? AND enabled = ? AND sync_status = ?",
 		station.TenantID, models.MQTTPrincipalOwnerStation, station.ID, true, models.MQTTPrincipalSyncSynced).First(&principal).Error; err != nil {
-		return "", err
+		return maintenanceRoute{}, err
 	}
 	clientID, err := mqttsync.ClientIDForPrincipal(&principal)
 	if err != nil {
-		return "", err
+		return maintenanceRoute{}, err
 	}
 	scope, err := resourcescope.LoadForTenant(db, station.TenantID)
 	if err != nil {
-		return "", err
+		return maintenanceRoute{}, err
 	}
-	return mqttprotocol.DeviceTridentCommandTopic(scope.GroupID, clientID), nil
+	command, event := mqttprotocol.DeviceTridentCommandTopic(scope.GroupID, clientID), mqttprotocol.ServiceTridentEventTopic(clientID)
+	if command == "" || event == "" {
+		return maintenanceRoute{}, errors.New("invalid station maintenance MQTT topic")
+	}
+	return maintenanceRoute{command: command, event: event}, nil
 }
 
 func maintenanceLookupError(err error) error {

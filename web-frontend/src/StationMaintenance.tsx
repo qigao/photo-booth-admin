@@ -39,6 +39,8 @@ export type Operation = {
 export type Snapshot = {
   status: string; last_seen?: string; received_at?: string; can_manage: boolean
   maintenance_enabled?: boolean
+  mqtt_ready?: boolean
+  capability_status?: 'not_reported' | 'reported' | 'invalid'
   host?: { cpu_usage_percent?: number; memory?: Capacity; delivery_disk?: Capacity }
   commands: Record<string, string[]>
   packages: { id: string; name: string; version: string; kind: string; target?: string; platform?: string }[]
@@ -230,7 +232,13 @@ export function StationCommandForm({ client, deviceId, deviceName, groupId, rele
   const mayManage = snapshot?.can_manage && (pricing ? Boolean(plan) && snapshot.status !== 'disabled'
     : !!type && Object.hasOwn(snapshot.commands, type) && (!resourceUpdate || !!selectedPackage))
   const maySend = mayManage && (targets.length ? targets.includes(target) : target === '')
-  const hasForm = snapshot?.can_manage && (pricing ? Object.keys(plans).length > 0 : releaseId ? mayManage : allowed.length > 0)
+  const hasForm = snapshot?.can_manage && (pricing ? Object.keys(plans).length > 0
+    : snapshot.status !== 'disabled' && snapshot.maintenance_enabled !== false && snapshot.mqtt_ready !== false &&
+      (releaseId ? mayManage : allowed.length > 0))
+  const emptyMessage = releaseId ? '所选发布包不适用于此设备。'
+    : pricing ? '暂无可下发的定价方案。'
+    : snapshot?.capability_status === 'reported' ? '此设备未开放此类运维命令。'
+    : '尚未收到设备的运维能力报告。'
 
   useEffect(() => {
     if (confirming) confirmationHeading.current?.focus()
@@ -288,11 +296,13 @@ export function StationCommandForm({ client, deviceId, deviceName, groupId, rele
   if (loadError) return <p className="inline-error" role="alert">{loadError} <button type="button" onClick={() => setRevision(value => value + 1)}>重试</button></p>
   if (!snapshot) return <p role="status">正在读取运维操作…</p>
   if (!snapshot.can_manage) return <p className="empty-state">当前账号没有设备运维权限。</p>
+  if (!pricing && snapshot.status === 'disabled') return <p className="empty-state" role="status">设备已停用或被阻止。</p>
   if (!pricing && snapshot.maintenance_enabled === false) return <p className="empty-state">
     远程运维未启用。可在<a href={`/devices/${encodeURIComponent(deviceId)}`}>设备资料</a>启用。
   </p>
-  if (!hasForm) return <p className="empty-state">{releaseId ? '所选发布包不适用于此设备。' : '当前没有可执行的运维操作。'}
-  </p>
+  if (!pricing && snapshot.mqtt_ready === false) return <p className="empty-state" role="status">设备 MQTT 身份待同步。</p>
+  if (!pricing && snapshot.capability_status === 'invalid') return <p className="empty-state" role="status">设备最近一次运维能力报告无效。</p>
+  if (!hasForm) return <p className="empty-state" role="status">{emptyMessage}</p>
 
   if (confirming) return <>
     <h3 ref={confirmationHeading} tabIndex={-1}>确认{type === 'print.submit' && reprint ? '重印' : commandLabels[type]}</h3>
