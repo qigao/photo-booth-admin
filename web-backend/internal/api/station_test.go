@@ -128,6 +128,43 @@ func TestListStations(t *testing.T) {
 	require.Equal(t, "s1", resp.Stations[0].ID)
 }
 
+func TestListStationsShowsLatestScopedOperation(t *testing.T) {
+	r, tenantID := setupStationTestRouter(t)
+	r.GET("/stations", withStationActor(tenantID, "admin"), ListStations)
+	require.NoError(t, database.DB.Create(&models.Station{ID: "receipt-station", TenantID: tenantID, Name: "Receipt station"}).Error)
+	now := time.Now().UTC()
+	for _, record := range []models.DeviceCommandOutbox{
+		{MessageID: "old-receipt", OperationID: "old", TenantID: tenantID, Kind: "os.status",
+			Generation: devicecommand.MaintenanceGeneration, CreatedAt: now.Add(-time.Minute), Status: models.DeviceCommandOutboxApplied},
+		{MessageID: "new-receipt", OperationID: "current", TenantID: tenantID, Kind: "os.restart",
+			Generation: devicecommand.MaintenanceGeneration, CreatedAt: now, Status: models.DeviceCommandOutboxApplied,
+			ResultJSON: []byte(`{"result":"succeeded","completion_basis":"windows_restart_request","private":"the list must not project this"}`)},
+		{MessageID: "old-tenant-receipt", OperationID: "foreign", TenantID: "previous-tenant", Kind: "os.shutdown",
+			Generation: devicecommand.MaintenanceGeneration, CreatedAt: now.Add(time.Minute), Status: models.DeviceCommandOutboxApplied},
+	} {
+		record.DeviceID, record.Topic, record.PayloadJSON = "receipt-station", "test/topic", []byte(`{}`)
+		require.NoError(t, database.DB.Create(&record).Error)
+	}
+
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/stations?latest_operation=1", nil))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var payload struct {
+		Stations []struct {
+			Latest struct {
+				OperationID string `json:"operation_id"`
+				Status      string
+				Result      map[string]string
+			} `json:"latest_operation"`
+		}
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+	require.Len(t, payload.Stations, 1)
+	require.Equal(t, "current", payload.Stations[0].Latest.OperationID)
+	require.Equal(t, "succeeded", payload.Stations[0].Latest.Status)
+	require.Equal(t, map[string]string{"completion_basis": "windows_restart_request"}, payload.Stations[0].Latest.Result)
+}
+
 func TestGetStation(t *testing.T) {
 	r, tenantID := setupStationTestRouter(t)
 	r.GET("/api/tenant/stations/:id", withStationActor(tenantID, "admin"), GetStation)

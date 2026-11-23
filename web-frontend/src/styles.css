@@ -439,7 +439,6 @@ h3 { line-height: 1.35; }
 .workspace-tabs :is(button, a):hover { background: #fffaf3; color: #2f5d50; }
 .workspace-tabs :is(button, a).active { background: #fffdf9; border-color: #d6cfc1; box-shadow: 0 2px 7px #26322f10; color: #2f5d50; font-weight: 700; }
 .workspace-tabs :is(button, a):focus-visible { outline: 3px solid #d59f5d; outline-offset: 2px; }
-.device-workspace-nav { flex-wrap: wrap; }
 .device-data-links { display: flex; flex-wrap: wrap; gap: 8px; margin-block-end: 18px; }
 .device-data-links [aria-current="page"] { background: #e4efe7; border-color: #8aa99c; color: #2f5d50; }
 .machine-maintenance > .detail-list { margin-block-end: 22px; }

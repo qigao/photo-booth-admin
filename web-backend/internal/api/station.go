@@ -333,6 +333,8 @@ func GetStationCommandResult(c *gin.Context) {
 		"command_type":      command.Kind,
 		"status":            command.Status,
 		"receipt_status":    maintenanceCommandView(command)["status"],
+		"created_at":        command.CreatedAt,
+		"expires_at":        command.ExpiresAt,
 		"last_error":        command.LastError,
 		"result_message_id": command.ResultMessageID,
 		"result":            result,
@@ -356,8 +358,41 @@ type stationRecentSale struct {
 
 type stationListItem struct {
 	models.Station
-	MQTTStatus  *stationMQTTStatus  `json:"mqtt_status,omitempty"`
-	RecentSales []stationRecentSale `json:"recent_sales,omitempty"`
+	MQTTStatus      *stationMQTTStatus  `json:"mqtt_status,omitempty"`
+	RecentSales     []stationRecentSale `json:"recent_sales,omitempty"`
+	LatestOperation gin.H               `json:"latest_operation,omitempty"`
+}
+
+func latestStationOperations(db *gorm.DB, stationIDs []string) (map[string]gin.H, error) {
+	result := make(map[string]gin.H)
+	if len(stationIDs) == 0 {
+		return result, nil
+	}
+	var rows []models.DeviceCommandOutbox
+	err := db.Raw(`
+		SELECT recent.* FROM (
+			SELECT commands.*, ROW_NUMBER() OVER (
+				PARTITION BY commands.device_id ORDER BY commands.created_at DESC, commands.id DESC
+			) AS position
+			FROM device_command_outboxes AS commands
+			JOIN stations ON stations.id = commands.device_id AND stations.tenant_id = commands.tenant_id
+			WHERE commands.device_id IN ? AND (commands.generation = ?
+				OR (commands.kind = 'config_update' AND commands.payload_json -> 'payload' ->> 'config_scope' = 'pricing'))
+		) AS recent WHERE recent.position = 1`, stationIDs, devicecommand.MaintenanceGeneration).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		view := maintenanceCommandView(row)
+		summary := gin.H{"operation_id": row.OperationID, "command_type": view["command_type"], "status": view["status"], "created_at": row.CreatedAt}
+		if details, ok := view["result"].(map[string]interface{}); ok {
+			if basis, ok := details["completion_basis"].(string); ok {
+				summary["result"] = gin.H{"completion_basis": basis}
+			}
+		}
+		result[row.DeviceID] = summary
+	}
+	return result, nil
 }
 
 type stationRecentSaleRow struct {
@@ -520,6 +555,14 @@ func ListStations(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load station MQTT status"})
 		return
 	}
+	var latestOperations map[string]gin.H
+	if c.Query("latest_operation") == "1" {
+		latestOperations, err = latestStationOperations(database.DB.WithContext(c.Request.Context()), stationIDs)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取设备操作状态"})
+			return
+		}
+	}
 	recentSales := map[string][]stationRecentSale{}
 	if recentSalesCutoff != nil {
 		recentSales, err = recentStationSales(stationIDs, *recentSalesCutoff)
@@ -531,7 +574,7 @@ func ListStations(c *gin.Context) {
 	items := make([]stationListItem, 0, len(stations))
 	for _, station := range stations {
 		station.FieldQR = deviceQR(station.TenantID, station.ID)
-		item := stationListItem{Station: station, RecentSales: recentSales[station.ID]}
+		item := stationListItem{Station: station, RecentSales: recentSales[station.ID], LatestOperation: latestOperations[station.ID]}
 		if status, ok := mqttStatuses[station.ID]; ok {
 			item.MQTTStatus = &status
 		}
@@ -798,7 +841,7 @@ func SendStationCommand(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	station, _, err := dispatchStationCommandForActor(stationCommandActorFromContext(c), c.Param("id"), input)
+	station, envelope, err := dispatchStationCommandForActor(stationCommandActorFromContext(c), c.Param("id"), input)
 	if err != nil {
 		status := http.StatusInternalServerError
 		message := "Failed to dispatch station command"
@@ -812,7 +855,8 @@ func SendStationCommand(c *gin.Context) {
 	}
 
 	LogSecurityEvent(c, "", "", station.TenantID, "station_command", "success", fmt.Sprintf("station_id=%s type=%s", station.ID, input.Type))
-	c.JSON(http.StatusOK, gin.H{"message": "Station command dispatched"})
+	c.JSON(http.StatusOK, gin.H{"message": "Station command dispatched", "operation_id": envelope.OperationID,
+		"message_id": envelope.MessageID, "command_type": mqttprotocol.CommandName(envelope.Type), "status": "pending"})
 }
 
 // BroadcastStationCommand publishes a command to every station in a tenant.

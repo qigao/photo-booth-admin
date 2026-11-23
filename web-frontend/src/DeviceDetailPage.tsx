@@ -11,13 +11,13 @@ import { stationScopeQuery } from './stations'
 import { StationMaintenance } from './StationMaintenance'
 
 type DeviceCredential = { username: string; token: string; client_id: string }
-type DeviceDetailPageProps = { client: ApiClient; deviceId: string; releaseId: string; machineView: boolean; platformOperatorId: string; isPlatformAdmin: boolean; canManage: boolean; onBack: () => void; liveUpdate: string }
+type DeviceDetailPageProps = { client: ApiClient; deviceId: string; machineView: boolean; platformOperatorId: string; isPlatformAdmin: boolean; canManage: boolean; onBack: () => void; liveUpdate: string }
 
 function formatTime(value: string): string {
   return value ? new Date(value).toLocaleString('zh-CN') : '暂无记录'
 }
 
-export function DeviceDetailPage({ client, deviceId, releaseId, machineView, platformOperatorId, isPlatformAdmin, canManage, onBack, liveUpdate }: DeviceDetailPageProps) {
+export function DeviceDetailPage({ client, deviceId, machineView, platformOperatorId, isPlatformAdmin, canManage, onBack, liveUpdate }: DeviceDetailPageProps) {
   const [device, setDevice] = useState<DeviceDetail | null>(null)
   const [credential, setCredential] = useState<DeviceCredential | null>(null)
   const [showToken, setShowToken] = useState(false)
@@ -113,14 +113,14 @@ export function DeviceDetailPage({ client, deviceId, releaseId, machineView, pla
 
   const devicePath = `/devices/${encodeURIComponent(deviceId)}`
   const operatorId = isPlatformAdmin ? device.operatorId || platformOperatorId : ''
-  const maintenance = <StationMaintenance client={client} deviceId={deviceId} deviceName={device.name} canManage={canManage}
-    liveUpdate={liveUpdate} releaseId={releaseId} scopeQuery={stationScopeQuery(isPlatformAdmin, platformOperatorId)} />
+  const maintenance = <StationMaintenance client={client} deviceId={deviceId}
+    liveUpdate={liveUpdate} scopeQuery={stationScopeQuery(isPlatformAdmin, platformOperatorId)} />
 
   return <section className="page-panel device-detail-page" aria-labelledby="device-detail-title" aria-busy={working}>
     <nav className="device-data-links" aria-label="设备导航">
       <ActionButton className="secondary-button" type="button" onClick={onBack}>← 返回设备</ActionButton>
       <a className="secondary-button" href={operatorPath(devicePath, operatorId)} aria-current={!machineView ? 'page' : undefined}>设备资料</a>
-      <a className="secondary-button" href={operatorPath(devicePath + '/maintenance', operatorId)} aria-current={machineView && !releaseId ? 'page' : undefined}>机器运维</a>
+      <a className="secondary-button" href={operatorPath(devicePath + '/maintenance', operatorId)} aria-current={machineView ? 'page' : undefined}>机器运维</a>
       <a className="secondary-button" href={operatorPath(devicePath + '/data', operatorId)}>数据历史</a>
       {isPlatformAdmin && operatorId && <a className="secondary-button" href={platformAnalyticsPath(operatorId, deviceId)}>终端分析</a>}
       {!isPlatformAdmin && <>

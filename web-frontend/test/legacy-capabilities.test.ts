@@ -42,7 +42,7 @@ test('legacy capabilities retain the source route and API ownership', () => {
 test('legacy navigation keeps the product order and canonical paths', () => {
   assert.deepEqual(
     legacyNavigation.map(item => item.path),
-    ['/', '/analytics', '/settlements', '/bookings', '/payment-settings', '/service-health', '/service', '/supplies', '/operations', '/devices', '/locations', '/members', '/platform', '/audit', '/field-bindings', '/permissions', '/alert-rules', '/events'],
+    ['/', '/analytics', '/settlements', '/bookings', '/configuration', '/payment-settings', '/service-health', '/service', '/supplies', '/operations', '/devices', '/device-models', '/software-packages', '/locations', '/members', '/platform', '/audit', '/field-bindings', '/permissions', '/alert-rules', '/mqtt/activity', '/events'],
   )
 })
 

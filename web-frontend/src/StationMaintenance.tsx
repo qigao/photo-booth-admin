@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ActionButton } from './ActionButton'
 import { ApiError, type ApiClient } from './api'
-import { useModalDialog } from './useModalDialog'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
+import { devicePricingCommand } from './devicePricing'
+import { normalizeOperatorSettings, type PricePlan } from './settings'
 
 export const commandLabels: Record<string, string> = {
   'pricing.update': '发布定价',
@@ -13,14 +14,15 @@ export const commandLabels: Record<string, string> = {
   'printer.restart': '重启队列', 'print.cancel': '取消打印', 'print.submit': '提交打印',
   'photo_templates.update': '更新模板', 'background.update': '更新背景', 'screensaver.update': '更新屏保',
 }
-const commandGroups = [
+export const commandGroups = [
   { id: 'windows', label: 'Windows', commands: ['os.status', 'os.restart', 'os.shutdown'] },
   { id: 'apps', label: '应用', commands: ['app.status', 'app.start', 'app.stop', 'app.restart'] },
   { id: 'print', label: '打印', commands: ['printer.status', 'printer.start', 'printer.stop', 'printer.restart', 'print.submit', 'print.cancel'] },
   { id: 'updates', label: '资源更新', commands: ['app.update', 'photo_templates.update', 'background.update', 'screensaver.update'] },
 ] as const
 type MachineGroup = typeof commandGroups[number]
-type MachineGroupId = MachineGroup['id']
+export type MachineGroupId = MachineGroup['id']
+export type CommandGroupId = MachineGroupId | 'pricing'
 const statusLabels: Record<string, string> = {
   online: '在线', offline: '离线', disabled: '禁用', unknown: '未知',
   pending: '后台已受理', sent: '等待设备', accepted: '设备已接受', succeeded: '执行成功',
@@ -77,13 +79,11 @@ function MachineFacts({ group, snapshot }: { group: MachineGroup; snapshot: Snap
       && operation.status === 'succeeded' && typeof operation.result?.boot_id === 'string')
       .sort((first, second) => Date.parse(second.completed_at ?? second.created_at) - Date.parse(first.completed_at ?? first.created_at))
     const [current, previous] = observations
-    const powerRequest = snapshot.operations.find(operation => operation.command_type === 'os.restart' || operation.command_type === 'os.shutdown')
     return <dl className="detail-list machine-facts">
       <div><dt>Windows 版本</dt><dd>{String(current?.result?.os_version ?? '未知')}</dd></div>
       <div><dt>最近查询的启动标识</dt><dd>{String(current?.result?.boot_id ?? '未知')}</dd></div>
       {previous && <div><dt>前一次查询的启动标识</dt><dd>{String(previous.result?.boot_id)}</dd></div>}
       {current && <div><dt>查询回执时间</dt><dd>{recordTime(current.completed_at ?? current.created_at)}</dd></div>}
-      {powerRequest && <div><dt>最近电源请求</dt><dd>{commandLabels[powerRequest.command_type]} · {operationStatus(powerRequest)}</dd></div>}
     </dl>
   }
 
@@ -117,20 +117,77 @@ function MachineFacts({ group, snapshot }: { group: MachineGroup; snapshot: Snap
   </table></div>
 }
 
-export function StationMaintenance({ client, deviceId, deviceName, canManage, liveUpdate = '', releaseId = '', scopeQuery = '', onSubmitted, onBusyChange }: {
-  client: ApiClient; deviceId: string; deviceName: string; canManage: boolean; liveUpdate?: string; releaseId?: string; scopeQuery?: string
-  onSubmitted?: (operation: Operation, commandLabel: string) => void; onBusyChange?: (busy: boolean) => void
+
+export function StationMaintenance({ client, deviceId, liveUpdate, scopeQuery }: {
+  client: ApiClient; deviceId: string; liveUpdate: string; scopeQuery: string
 }) {
-  const quick = Boolean(onSubmitted)
-  const path = `/api/v1/operator/stations/${encodeURIComponent(deviceId)}/maintenance`
-  const query = new URLSearchParams(scopeQuery)
-  if (releaseId) query.set('package_id', releaseId)
-  const snapshotPath = query.size ? `${path}?${query}` : path
+  const path = maintenancePath(deviceId) + scopeQuery
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
+  const [error, setError] = useState('')
+  const [groupId, setGroupId] = useState<MachineGroupId>('windows')
+  const sequence = useRef(0)
+  const refresh = useCallback(async () => {
+    const request = ++sequence.current
+    try {
+      const next = await client.get<Snapshot>(path)
+      if (request === sequence.current) { setSnapshot(next); setError('') }
+    } catch (cause) {
+      if (request !== sequence.current) return
+      if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) setSnapshot(null)
+      setError(cause instanceof Error ? cause.message : '无法获取设备运维状态')
+    }
+  }, [client, path])
+
+  useEffect(() => {
+    void refresh()
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh() }, 10000)
+    return () => { ++sequence.current; window.clearInterval(timer) }
+  }, [refresh])
+
+  useEffect(() => {
+    if (!liveUpdate) return
+    const timer = window.setTimeout(() => { void refresh() }, 250)
+    return () => window.clearTimeout(timer)
+  }, [liveUpdate, refresh])
+
+  const group = commandGroups.find(entry => entry.id === groupId)!
+  return <section className="machine-maintenance" aria-labelledby="station-maintenance-title">
+    <h3 id="station-maintenance-title">机器运维</h3>
+    {error && <p className="inline-error" role="alert">{error} <button type="button" onClick={() => void refresh()}>重试</button></p>}
+    {!snapshot && !error && <p role="status">正在读取运维状态…</p>}
+    {snapshot && <>
+      <dl className="detail-list">
+        <div><dt>设备状态</dt><dd>{statusLabels[snapshot.status]}</dd></div>
+        <div><dt>最后在线</dt><dd>{snapshot.last_seen ? recordTime(snapshot.last_seen) : '暂无心跳'}</dd></div>
+        {snapshot.received_at && <div><dt>后台收到心跳</dt><dd>{recordTime(snapshot.received_at)}</dd></div>}
+        <div><dt>CPU</dt><dd>{snapshot.host?.cpu_usage_percent == null ? '未知' : `${snapshot.host.cpu_usage_percent.toFixed(1)}%`}</dd></div>
+        <div><dt>内存</dt><dd>{capacity(snapshot.host?.memory)}</dd></div>
+        <div><dt>磁盘</dt><dd>{capacity(snapshot.host?.delivery_disk)}</dd></div>
+      </dl>
+      <WorkspaceTabs id="machine-status" label="机器状态" tabs={commandGroups.filter(entry => entry.id !== 'updates')} active={groupId} onChange={setGroupId} />
+      <WorkspaceTabPanel id="machine-status" tab={group.id} label={group.label} active>
+        <MachineFacts group={group} snapshot={snapshot} />
+      </WorkspaceTabPanel>
+    </>}
+  </section>
+}
+
+function maintenancePath(deviceId: string) {
+  return `/api/v1/operator/stations/${encodeURIComponent(deviceId)}/maintenance`
+}
+
+export function StationCommandForm({ client, deviceId, deviceName, groupId, releaseId, planId, onSubmitted, onBusyChange }: {
+  client: ApiClient; deviceId: string; deviceName: string; groupId: CommandGroupId; releaseId: string; planId: string
+  onSubmitted: (operation: Operation) => void; onBusyChange: (busy: boolean) => void
+}) {
+  const path = maintenancePath(deviceId)
+  const snapshotPath = releaseId ? `${path}?${new URLSearchParams({ package_id: releaseId })}` : path
+  const pricing = groupId === 'pricing'
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
+  const [plans, setPlans] = useState<Record<string, PricePlan>>({})
+  const [chosenPlanId, setChosenPlanId] = useState(planId)
   const [loadError, setLoadError] = useState('')
   const [commandError, setCommandError] = useState('')
-  const [announcement, setAnnouncement] = useState('')
-  const [groupId, setGroupId] = useState<MachineGroupId>('windows')
   const [selectedType, setType] = useState('')
   const [selectedTarget, setTarget] = useState('')
   const [packageId, setPackageId] = useState('')
@@ -139,63 +196,45 @@ export function StationMaintenance({ client, deviceId, deviceName, canManage, li
   const [reason, setReason] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
-  const modal = useModalDialog(confirming && !quick, () => { if (!busy) setConfirming(false) })
+  const [revision, setRevision] = useState(0)
   const retry = useRef<{ key: string; signature: string } | null>(null)
-  const quickConfirmation = useRef<HTMLHeadingElement>(null)
-  const quickSelect = useRef<HTMLSelectElement>(null)
-  const sequence = useRef(0)
-  const refresh = useCallback(async () => {
-    const request = ++sequence.current
-    try {
-      const next = await client.get<Snapshot>(snapshotPath)
-      if (request === sequence.current) { setSnapshot(next); setLoadError('') }
-    } catch (error) {
-      if (request !== sequence.current) return
-      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
-        setSnapshot(null)
-        setConfirming(false)
-      }
-      setLoadError(error instanceof Error ? error.message : '无法获取设备运维状态')
-    }
-  }, [client, snapshotPath])
+  const confirmationHeading = useRef<HTMLHeadingElement>(null)
+  const firstField = useRef<HTMLSelectElement>(null)
 
   useEffect(() => {
-    void refresh()
-    if (quick) return () => { ++sequence.current }
-    const poll = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh() }, 10000)
-    window.addEventListener('focus', refresh)
-    return () => { ++sequence.current; window.clearInterval(poll); window.removeEventListener('focus', refresh) }
-  }, [refresh, quick])
-
-  useEffect(() => {
-    if (!liveUpdate) return
-    const timer = window.setTimeout(() => { void refresh() }, 250)
-    return () => window.clearTimeout(timer)
-  }, [liveUpdate, refresh])
-
-  useEffect(() => {
-    if (quick && confirming) quickConfirmation.current?.focus()
-  }, [quick, confirming])
+    const request = new AbortController()
+    setLoadError('')
+    const data = pricing
+      ? Promise.all([client.get<Snapshot>(snapshotPath, request.signal), client.get<unknown>('/api/v1/operator/settings', request.signal)])
+      : Promise.all([client.get<Snapshot>(snapshotPath, request.signal), undefined])
+    data.then(([value, settings]) => {
+      if (request.signal.aborted) return
+      setSnapshot(value)
+      if (pricing) setPlans(normalizeOperatorSettings(settings).price_plans)
+    }).catch(cause => {
+      if (!request.signal.aborted) setLoadError(cause instanceof Error ? cause.message : '无法读取运维操作')
+    })
+    return () => request.abort()
+  }, [client, snapshotPath, pricing, revision])
 
   const release = releaseId ? snapshot?.packages.find(pkg => pkg.id === releaseId) : undefined
-  const group = commandGroups.find(entry => entry.id === groupId)!
-  const groupCommands = group.commands.filter(name => snapshot && Object.hasOwn(snapshot.commands, name))
-  const quickGroups = quick ? commandGroups.map(entry => ({
-    ...entry, commands: entry.commands.filter(name => snapshot && Object.hasOwn(snapshot.commands, name)),
-  })).filter(entry => entry.commands.length > 0) : []
-  const type = releaseId ? release ? `${release.kind}.update` : '' : selectedType
+  const allowed = commandGroups.find(group => group.id === groupId)?.commands.filter(name => snapshot && Object.hasOwn(snapshot.commands, name)) ?? []
+  const type = pricing ? 'pricing.update' : releaseId ? release ? `${release.kind}.update` : '' : selectedType
   const targets = snapshot?.commands[type] ?? []
   const target = type === 'app.update' && release ? release.target ?? '' : selectedTarget
-  const resourceUpdate = type.endsWith('.update')
+  const resourceUpdate = !pricing && type.endsWith('.update')
   const packages = snapshot?.packages.filter(pkg => `${pkg.kind}.update` === type && (type !== 'app.update' || pkg.target === target)) ?? []
   const selectedPackage = packages.find(pkg => pkg.id === (releaseId || packageId))
-  const mayManage = canManage && snapshot?.can_manage && !!type && Object.hasOwn(snapshot.commands, type)
-    && (!resourceUpdate || !!selectedPackage)
+  const plan = Object.hasOwn(plans, chosenPlanId) ? plans[chosenPlanId] : undefined
+  const mayManage = snapshot?.can_manage && (pricing ? Boolean(plan) && snapshot.status !== 'disabled'
+    : !!type && Object.hasOwn(snapshot.commands, type) && (!resourceUpdate || !!selectedPackage))
   const maySend = mayManage && (targets.length ? targets.includes(target) : target === '')
-  const showingQuickForm = quick && !confirming && canManage && snapshot?.can_manage && quickGroups.length > 0
+  const hasForm = snapshot?.can_manage && (pricing ? Object.keys(plans).length > 0 : releaseId ? mayManage : allowed.length > 0)
+
   useEffect(() => {
-    if (showingQuickForm) quickSelect.current?.focus()
-  }, [showingQuickForm])
+    if (confirming) confirmationHeading.current?.focus()
+    else if (hasForm) firstField.current?.focus()
+  }, [confirming, hasForm])
 
   function chooseCommand(name: string) {
     const availableTargets = snapshot?.commands[name] ?? []
@@ -210,114 +249,76 @@ export function StationMaintenance({ client, deviceId, deviceName, canManage, li
   function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!maySend) return
-    const button = event.currentTarget.querySelector<HTMLButtonElement>('button[type="submit"]')
-    if (button) modal.rememberTrigger(button)
     setCommandError('')
     setConfirming(true)
   }
 
   async function send() {
-    if (busy) return
-    if (!maySend) { setCommandError('当前操作已不可用'); return }
+    if (busy || !maySend) return
     const payload = { type, target, package_id: selectedPackage?.id ?? '',
       job_id: type === 'print.cancel' ? printId.trim() : '',
       order_id: type === 'print.submit' && !reprint ? printId.trim() : '',
       reprint_of: type === 'print.submit' && reprint ? printId.trim() : '', reason: type === 'print.submit' && reprint ? reason.trim() : '' }
-    const signature = JSON.stringify(payload)
+    const signature = pricing ? chosenPlanId : JSON.stringify(payload)
     if (retry.current?.signature !== signature) retry.current = { signature, key: crypto.randomUUID() }
     setBusy(true)
-    onBusyChange?.(true)
+    onBusyChange(true)
     setCommandError('')
     try {
-      const operation = await client.post<Operation>(path, { ...payload, request_key: retry.current.key })
-      retry.current = null
-      setConfirming(false)
-      if (onSubmitted) onSubmitted(operation, commandLabels[type] ?? type)
-      else {
-        setAnnouncement(operationStatus(operation))
-        await refresh()
+      const key = retry.current.key
+      let operation: Operation
+      if (pricing) {
+        const command = devicePricingCommand(chosenPlanId)
+        operation = await client.post<Operation>(`/api/v1/operator/stations/${encodeURIComponent(deviceId)}/command`, {
+          ...command, payload: { ...command.payload, id: key },
+        })
+      } else {
+        operation = await client.post<Operation>(path, { ...payload, request_key: key })
       }
+      onSubmitted(operation)
     } catch (error) {
       setCommandError(error instanceof Error ? error.message : '操作提交失败，请重试')
     } finally {
       setBusy(false)
-      onBusyChange?.(false)
+      onBusyChange(false)
     }
   }
 
-  const commandForm = (releaseId ? mayManage : canManage && snapshot?.can_manage && (quick ? quickGroups.length : groupCommands.length) > 0)
-    ? <form className="settings-form compact-form machine-command-form" onSubmit={confirm}>
-        {release ? <p className="field-wide"><strong>{commandLabels[type]}</strong> · {release.name} · {release.version}{release.platform ? ` · ${release.platform}` : ''}</p> : <label>操作<select ref={quick ? quickSelect : undefined} required value={type} onChange={event => chooseCommand(event.target.value)}>
-          <option value="">选择操作</option>{quick ? quickGroups.map(entry => <optgroup key={entry.id} label={entry.label}>
-            {entry.commands.map(name => <option key={name} value={name}>{commandLabels[name]}</option>)}
-          </optgroup>) : groupCommands.map(name => <option key={name} value={name}>{commandLabels[name]}</option>)}
-        </select></label>}
-        {targets.length > 0 && (release && type === 'app.update'
-          ? <p>目标 · {target}</p>
-          : <label>目标<select required value={target} onChange={event => { setTarget(event.target.value); setPackageId('') }}>
-            <option value="">选择目标</option>{targets.map(value => <option key={value}>{value}</option>)}</select></label>)}
-        {resourceUpdate && !release && <label>{type === 'app.update' ? '软件包' : '资源包'}<select required value={packageId} onChange={event => setPackageId(event.target.value)}>
-          <option value="">{packages.length ? '选择发布包' : '暂无匹配的已上传发布包'}</option>
-          {packages.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name} · {pkg.version}{pkg.platform ? ` · ${pkg.platform}` : ''}</option>)}</select></label>}
-        {type === 'print.submit' && <label>打印方式<select value={reprint ? 'reprint' : 'submit'} onChange={event => { setReprint(event.target.value === 'reprint'); setPrintId('') }}><option value="submit">首次打印</option><option value="reprint">重印</option></select></label>}
-        {(type === 'print.cancel' || type === 'print.submit') && <label>{type === 'print.cancel' ? '打印作业 ID' : reprint ? '原打印命令 ID' : '订单 ID'}<input required maxLength={reprint || type === 'print.cancel' ? 512 : 128} value={printId} onChange={event => setPrintId(event.target.value)} /></label>}
-        {type === 'print.submit' && reprint && <label>重印原因<input required maxLength={512} value={reason} onChange={event => setReason(event.target.value)} /></label>}
-        <div><ActionButton className="primary-button" type="submit" disabled={!!type && !maySend}>{release ? '核对并下发' : '提交操作'}</ActionButton></div>
-      </form> : null
+  if (loadError) return <p className="inline-error" role="alert">{loadError} <button type="button" onClick={() => setRevision(value => value + 1)}>重试</button></p>
+  if (!snapshot) return <p role="status">正在读取运维操作…</p>
+  if (!hasForm) return <p className="empty-state">{releaseId ? '所选发布包不适用于此设备，或当前账号没有下发权限。' : '当前没有可执行的运维操作。'}</p>
 
-  const confirmation = confirming && <>
-    <h3 id="station-maintenance-confirm" ref={quick ? quickConfirmation : undefined} tabIndex={quick ? -1 : undefined}>确认{type === 'print.submit' && reprint ? '重印' : commandLabels[type]}</h3>
+  if (confirming) return <>
+    <h3 ref={confirmationHeading} tabIndex={-1}>确认{type === 'print.submit' && reprint ? '重印' : commandLabels[type]}</h3>
     <p>{deviceName}{target ? ` · ${target}` : ''}</p>
     {selectedPackage && <p>{selectedPackage.name} · {selectedPackage.version}</p>}
+    {pricing && <p>{plan?.note || chosenPlanId}</p>}
     {type.startsWith('os.') && type !== 'os.status' && <p>操作可能中断设备服务。请根据在线状态和启动标识人工核对执行情况。</p>}
     {commandError && <p className="inline-error" role="alert">{commandError}</p>}
     <div className="dialog-actions">
-      <ActionButton type="button" className="secondary-button" disabled={busy} onClick={() => setConfirming(false)}>{quick ? '返回选择' : '取消'}</ActionButton>
+      <ActionButton type="button" className="secondary-button" disabled={busy} onClick={() => setConfirming(false)}>返回选择</ActionButton>
       <ActionButton type="button" className="primary-button" disabled={busy} onClick={() => void send()}>确认提交</ActionButton>
     </div>
   </>
 
-  const loadingState = <>
-    {loadError && <p className="inline-error" role="alert">{loadError} <button type="button" onClick={() => void refresh()}>重试</button></p>}
-    {!snapshot && !loadError && <p role="status">正在读取运维状态…</p>}
-  </>
-
-  if (quick) return <>{loadingState}{confirming ? confirmation : commandForm}
-    {snapshot && !commandForm && <p className="empty-state">当前没有可执行的运维操作。</p>}
-  </>
-
-  return <section className="machine-maintenance" aria-labelledby="station-maintenance-title">
-    <div className="section-heading"><h3 id="station-maintenance-title">机器运维</h3>
-      {releaseId && canManage && <a className="text-button" href="/device-management/packages">查看发布包</a>}
-    </div>
-    <p role="status">{announcement}</p>
-    {loadingState}
-    {snapshot && <>
-      <dl className="detail-list">
-        <div><dt>设备状态</dt><dd>{statusLabels[snapshot.status]}</dd></div>
-        <div><dt>最后在线</dt><dd>{snapshot.last_seen ? new Date(snapshot.last_seen).toLocaleString() : '暂无心跳'}</dd></div>
-        {snapshot.received_at && <div><dt>后台收到心跳</dt><dd>{recordTime(snapshot.received_at)}</dd></div>}
-        <div><dt>CPU</dt><dd>{snapshot.host?.cpu_usage_percent == null ? '未知' : `${snapshot.host.cpu_usage_percent.toFixed(1)}%`}</dd></div>
-        <div><dt>内存</dt><dd>{capacity(snapshot.host?.memory)}</dd></div>
-        <div><dt>磁盘</dt><dd>{capacity(snapshot.host?.delivery_disk)}</dd></div>
-      </dl>
-      {releaseId && !mayManage && <p className="inline-info" role="status">所选发布包不适用于此设备，或当前账号没有下发权限。</p>}
-      {releaseId ? commandForm : <>
-        <WorkspaceTabs id="machine-actions" label="机器运维分类" tabs={[...commandGroups]} active={groupId} onChange={id => {
-          if (id === groupId) return
-          setGroupId(id)
-          chooseCommand('')
-        }} />
-        <WorkspaceTabPanel id="machine-actions" tab={group.id} label={group.label} active>
-          <MachineFacts group={group} snapshot={snapshot} />
-          {commandForm}
-          {canManage && snapshot.can_manage && !groupCommands.length && <p className="empty-state">此设备未启用这类操作。</p>}
-          {group.id === 'updates' && canManage && <p><a className="text-button" href="/device-management/packages">查看发布包</a></p>}
-        </WorkspaceTabPanel>
-      </>}
-    </>}
-    {confirming && <div className="dialog-backdrop" role="presentation"><dialog ref={modal.dialogRef} className="inline-dialog" aria-labelledby="station-maintenance-confirm" aria-busy={busy}>
-      {confirmation}
-    </dialog></div>}
-  </section>
+  return <form className="settings-form compact-form machine-command-form" onSubmit={confirm}>
+    {pricing ? <label>定价方案<select ref={firstField} required value={chosenPlanId} onChange={event => setChosenPlanId(event.target.value)}>
+      <option value="">选择方案</option>{Object.entries(plans).map(([id, value]) => <option key={id} value={id}>{value.note || id}</option>)}
+    </select></label> : release
+      ? <p className="field-wide"><strong>{commandLabels[type]}</strong> · {release.name} · {release.version}{release.platform ? ` · ${release.platform}` : ''}</p>
+      : <label>操作<select ref={firstField} required value={type} onChange={event => chooseCommand(event.target.value)}>
+        <option value="">选择操作</option>{allowed.map(name => <option key={name} value={name}>{commandLabels[name]}</option>)}
+      </select></label>}
+    {targets.length > 0 && (release && type === 'app.update'
+      ? <p>目标 · {target}</p>
+      : <label>目标<select ref={release ? firstField : undefined} required value={target} onChange={event => { setTarget(event.target.value); setPackageId('') }}>
+        <option value="">选择目标</option>{targets.map(value => <option key={value}>{value}</option>)}</select></label>)}
+    {resourceUpdate && !release && <label>{type === 'app.update' ? '软件包' : '资源包'}<select required value={packageId} onChange={event => setPackageId(event.target.value)}>
+      <option value="">{packages.length ? '选择发布包' : '暂无匹配的已上传发布包'}</option>
+      {packages.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name} · {pkg.version}{pkg.platform ? ` · ${pkg.platform}` : ''}</option>)}</select></label>}
+    {type === 'print.submit' && <label>打印方式<select value={reprint ? 'reprint' : 'submit'} onChange={event => { setReprint(event.target.value === 'reprint'); setPrintId('') }}><option value="submit">首次打印</option><option value="reprint">重印</option></select></label>}
+    {(type === 'print.cancel' || type === 'print.submit') && <label>{type === 'print.cancel' ? '打印作业 ID' : reprint ? '原打印命令 ID' : '订单 ID'}<input required maxLength={reprint || type === 'print.cancel' ? 512 : 128} value={printId} onChange={event => setPrintId(event.target.value)} /></label>}
+    {type === 'print.submit' && reprint && <label>重印原因<input required maxLength={512} value={reason} onChange={event => setReason(event.target.value)} /></label>}
+    <div><ActionButton className="primary-button" type="submit" disabled={!!type && !maySend}>核对并下发</ActionButton></div>
+  </form>
 }

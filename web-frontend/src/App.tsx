@@ -12,7 +12,6 @@ import { AlertBar, isAlertBarEvent } from './AlertBar'
 import { AdminPageHeader } from './AdminPageHeader'
 import { StatusDock } from './StatusDock'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
-import { DeviceWorkspaceNavigation, isDeviceWorkspaceRoute } from './DeviceWorkspaceNavigation'
 import { Pagination } from './PaginationControl'
 import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
 import { operatorPath } from './operators'
@@ -236,21 +235,22 @@ export function App() {
   const canReadSettings = user?.role === 'admin'
   const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const canReadSettlements = ['admin', 'accountant'].includes(user?.role ?? '')
-  const inDeviceWorkspace = isDeviceWorkspaceRoute(route)
-  const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === (inDeviceWorkspace ? 'devices' : route))
+  const deviceRoute = ['device-maintenance', 'device-data', 'device-lifecycle'].includes(route)
+  const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === (deviceRoute ? 'devices' : route))
   const displayUsername = usernameFromStoredIdentifier(user?.username ?? user?.email ?? '')
   const isPlatformAdmin = user?.role === 'super_admin'
   const routeQuery = new URLSearchParams(window.location.search)
   const platformOperatorId = isPlatformAdmin ? routeQuery.get('operator_id')?.trim() ?? '' : ''
   const releaseId = user?.role === 'admin' ? routeQuery.get('package_id')?.trim() ?? '' : ''
   const releaseModel = releaseId ? routeQuery.get('model')?.trim() ?? '' : ''
+  const planId = user?.role === 'admin' && !releaseId ? routeQuery.get('plan_id')?.trim() ?? '' : ''
   const deviceListPath = releaseId ? deviceReleasePath('/devices', releaseId, releaseModel) : operatorPath('/devices', platformOperatorId)
   const analyticsDeviceId = isPlatformAdmin ? routeQuery.get('device_id')?.trim() ?? '' : ''
   const workspaceName = displayUsername || 'Frame Admin'
   const workspaceKind = 'Operator workspace'
   const devicePathId = nestedDeviceId(window.location.pathname)
-  const deviceDetailId = route === 'devices' || route === 'device-maintenance' ? devicePathId : ''
-  const machineView = route === 'device-maintenance' || !!releaseId
+  const deviceDetailId = !releaseId && !planId && (route === 'devices' || route === 'device-maintenance') ? devicePathId : ''
+  const machineView = route === 'device-maintenance'
   const supplyDeviceId = route === 'supplies' ? devicePathId : ''
   const lifecycleDeviceId = route === 'device-lifecycle' ? devicePathId : ''
   const deviceDataId = route === 'device-data' ? devicePathId : ''
@@ -292,7 +292,6 @@ export function App() {
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
       <AdminPageHeader title={pageTitle} titleHidden={!['dashboard', 'dealer'].includes(route)} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} />
-      {inDeviceWorkspace && pathAllowedForRole(activePath, user.role) && <DeviceWorkspaceNavigation role={user.role ?? ''} route={route} operatorId={platformOperatorId} />}
       <Suspense fallback={<div className="page-panel route-skeleton skeleton" role="status">正在加载页面…</div>}>
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} canRequestRefund={canRequestRefund} canReviewRefund={canReviewRefund} currentUserId={user?.id ?? ''} orderId={orderDetailId || undefined} onOpen={id => navigate(`/bookings/${encodeURIComponent(id)}`)} onBack={() => navigate('/bookings')} />}
@@ -320,13 +319,13 @@ export function App() {
       {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} isPlatformAdmin={isPlatformAdmin} operatorId={platformOperatorId} deviceId={analyticsDeviceId} onNavigate={navigate} />}
 
       {(route === 'devices' || route === 'device-maintenance') && (deviceDetailId
-        ? <DeviceDetailPage key={deviceDetailId + ':' + platformOperatorId + ':' + releaseId} client={client} deviceId={deviceDetailId} releaseId={releaseId}
+        ? <DeviceDetailPage key={deviceDetailId + ':' + platformOperatorId} client={client} deviceId={deviceDetailId}
           machineView={machineView}
           platformOperatorId={platformOperatorId} isPlatformAdmin={isPlatformAdmin}
           liveUpdate={connected ? state.messages.find(message => message.deviceId === deviceDetailId)?.id ?? 'connected' : ''}
           canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(deviceListPath)} />
-        : <DevicesPage key={releaseId + ':' + releaseModel} client={client} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={isPlatformAdmin}
-          releaseId={releaseId} releaseModel={releaseModel}
+        : <DevicesPage key={releaseId + ':' + releaseModel + ':' + planId} client={client} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={isPlatformAdmin}
+          releaseId={releaseId} releaseModel={releaseModel} planId={planId}
           platformOperatorId={platformOperatorId} onSelectOperator={id => navigate(operatorPath('/devices', id))} />)}
 
       {route === 'device-data' && <DeviceDataPage key={deviceDataId + ':' + platformOperatorId}

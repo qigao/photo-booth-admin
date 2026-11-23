@@ -1,3 +1,5 @@
+import type { Operation } from './StationMaintenance'
+
 export type LegacyDevice = {
   id: string
   name: string
@@ -12,6 +14,7 @@ export type LegacyDevice = {
   lifecycleState: string
   fieldQR?: string
   operatorId?: string
+  latestOperation?: Operation
 }
 
 export type DeviceFilters = {
@@ -172,6 +175,11 @@ function normalizeDevice(value: unknown): LegacyDevice | null {
   const status = text(value.status || value.readiness || value.lifecycleState) || 'unknown'
   const lastSeen = text(value.lastSeen || value.last_seen)
   const operatorId = text(value.operator_id || value.tenant_id)
+  const operation = isRecord(value.latest_operation) ? value.latest_operation : {}
+  const latestOperation = text(operation.operation_id) && text(operation.status) ? {
+    operation_id: text(operation.operation_id), command_type: text(operation.command_type), status: text(operation.status),
+    created_at: text(operation.created_at), message_id: '', result: objectValue(operation.result),
+  } : undefined
   return {
     id,
     ...(operatorId ? { operatorId } : {}),
@@ -186,6 +194,7 @@ function normalizeDevice(value: unknown): LegacyDevice | null {
     ...(lastSeen ? { lastSeen } : {}),
     lifecycleState: text(value.lifecycleState || value.lifecycle_state) || (status === 'inactive' ? 'disabled' : 'active'),
     ...(text(value.field_qr || value.fieldQR) ? { fieldQR: text(value.field_qr || value.fieldQR) } : {}),
+    ...(latestOperation ? { latestOperation } : {}),
   }
 }
 

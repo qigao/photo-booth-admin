@@ -47,12 +47,15 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('analytics', '/analytics'),
   item('settlements', '/settlements'),
   item('orders', '/bookings'),
+  item('configuration', '/configuration'),
   item('payment-settings', '/payment-settings'),
   item('service-health', '/service-health'),
   item('service', '/service'),
   item('supplies', '/supplies'),
   item('operations', '/operations'),
   item('devices', '/devices'),
+  item('device-models', '/device-models'),
+  item('software-packages', '/software-packages'),
   item('locations', '/locations'),
   item('members', '/members'),
   item('platform', '/platform'),
@@ -60,6 +63,7 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('field-bindings', '/field-bindings'),
   item('permissions', '/permissions'),
   item('alert-rules', '/alert-rules'),
+  item('mqtt-activity', '/mqtt/activity'),
   item('events', '/events'),
 ]
 
