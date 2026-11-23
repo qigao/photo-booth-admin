@@ -45,6 +45,29 @@ func TestMigrateRemovesUnusedTenantBillingPlan(t *testing.T) {
 	assert.Equal(t, "Legacy", tenant.Name)
 }
 
+func TestMigrateAddsDisplayNameToExistingFieldBindingRequests(t *testing.T) {
+	previousDB := DB
+	t.Cleanup(func() { DB = previousDB })
+	db, err := NewTestConnection()
+	require.NoError(t, err)
+	DB = db
+	require.NoError(t, db.AutoMigrate(&models.FieldWechatBindingRequest{}))
+	require.NoError(t, db.Migrator().DropColumn(&models.FieldWechatBindingRequest{}, "DisplayName"))
+	require.NoError(t, db.Exec(`INSERT INTO field_wechat_binding_requests
+		(id, issuer, subject, status, tenant_id) VALUES ('legacy-binding', 'wechat', 'legacy-subject', 'pending', 'operator-a')`).Error)
+	require.False(t, db.Migrator().HasColumn(&models.FieldWechatBindingRequest{}, "display_name"))
+
+	require.NoError(t, Migrate())
+	require.NoError(t, Migrate())
+	var binding models.FieldWechatBindingRequest
+	require.NoError(t, db.First(&binding, "id = ?", "legacy-binding").Error)
+	require.Equal(t, "legacy-subject", binding.Subject)
+	require.Empty(t, binding.DisplayName)
+	require.NoError(t, db.Model(&binding).Update("display_name", "现场运维").Error)
+	require.NoError(t, db.First(&binding, "id = ?", "legacy-binding").Error)
+	require.Equal(t, "现场运维", binding.DisplayName)
+}
+
 func TestSeedDevUserUsesExplicitUsernameAndPassword(t *testing.T) {
 	previousDB := DB
 	t.Cleanup(func() { DB = previousDB })

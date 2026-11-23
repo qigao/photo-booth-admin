@@ -208,6 +208,11 @@ func Migrate() error {
 	if err := ensureMediaJoinTables(); err != nil {
 		return err
 	}
+	if !DB.Migrator().HasColumn(&models.FieldWechatBindingRequest{}, "display_name") {
+		if err := DB.Migrator().AddColumn(&models.FieldWechatBindingRequest{}, "DisplayName"); err != nil {
+			return fmt.Errorf("failed to add field_wechat_binding_requests.display_name: %w", err)
+		}
+	}
 
 	if !DB.Migrator().HasColumn(&models.Image{}, "thumbnail_storage_key") {
 		if err := DB.Migrator().AddColumn(&models.Image{}, "ThumbnailStorageKey"); err != nil {
