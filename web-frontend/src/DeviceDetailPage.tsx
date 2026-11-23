@@ -3,7 +3,7 @@ import { DeviceModelSelect } from './DeviceModelSelect'
 import { ActionButton } from './ActionButton'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
-import { deviceCredentialDialogCopy, deviceDeleteDialogCopy, normalizeDeviceDetail, type DeviceDetail } from './devices'
+import { deviceCredentialDialogCopy, deviceDeleteDialogCopy, normalizeDeviceDetail, normalizeDeviceMQTT, type DeviceDetail } from './devices'
 import { useModalDialog } from './useModalDialog'
 import { operatorPath } from './operators'
 import { platformAnalyticsPath } from './dealerOverview'
@@ -13,6 +13,7 @@ import { DeviceMaintenanceAccess } from './DeviceMaintenanceAccess'
 
 type DeviceCredential = { username: string; token: string; client_id: string }
 type DeviceDetailPageProps = { client: ApiClient; deviceId: string; machineView: boolean; platformOperatorId: string; isPlatformAdmin: boolean; canManage: boolean; onBack: () => void; liveUpdate: string }
+const mqttStatusLabels: Record<string, string> = { pending: '待同步', synced: '已同步', error: '同步失败', disabled: '已停用' }
 
 function formatTime(value: string): string {
   return value ? new Date(value).toLocaleString('zh-CN') : '暂无记录'
@@ -30,6 +31,11 @@ export function DeviceDetailPage({ client, deviceId, machineView, platformOperat
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   const [credentialError, setCredentialError] = useState('')
+  const [mqttSyncing, setMQTTSyncing] = useState(false)
+  const [mqttSyncError, setMQTTSyncError] = useState('')
+  const [mqttSyncNotice, setMQTTSyncNotice] = useState('')
+  const credentialTrigger = useRef<HTMLButtonElement>(null)
+  const mqttTitleRef = useRef<HTMLHeadingElement>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const managementModal = useModalDialog(dialog !== null, () => { if (!working) setDialog(null) })
   const credentialModal = useModalDialog(credentialDialogOpen, () => { if (!credentialLoading) closeCredentialDialog() })
@@ -53,8 +59,14 @@ export function DeviceDetailPage({ client, deviceId, machineView, platformOperat
   useEffect(() => { void load() }, [client, deviceId, isPlatformAdmin, platformOperatorId])
 
   useEffect(() => {
-    if (machineView && !loading) titleRef.current?.focus()
+    if (loading) return
+    if (machineView) titleRef.current?.focus()
+    else if (window.location.hash === '#device-mqtt') mqttTitleRef.current?.focus()
   }, [machineView, loading])
+
+  useEffect(() => {
+    if (mqttSyncNotice) credentialTrigger.current?.focus()
+  }, [mqttSyncNotice])
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -91,13 +103,35 @@ export function DeviceDetailPage({ client, deviceId, machineView, platformOperat
     setCredentialError('')
     setCredentialLoading(true)
     try {
-      const response = await client.get<{ mqtt?: DeviceCredential }>(`/api/v1/operator/stations/${encodeURIComponent(deviceId)}/mqtt-credentials`)
+      const response = await client.get<{ mqtt?: DeviceCredential }>(`/api/v1/operator/stations/${encodeURIComponent(deviceId)}/mqtt-credentials${stationScopeQuery(isPlatformAdmin, platformOperatorId)}`)
       if (!response.mqtt?.username || !response.mqtt.token) throw new Error('凭据响应不完整')
       setCredential(response.mqtt)
     } catch (cause) {
       setCredentialError(cause instanceof ApiError && cause.status === 409 ? '凭据尚未同步到 MQTT 服务，请稍后重试。' : '当前没有可用的 MQTT 凭据。')
     } finally {
       setCredentialLoading(false)
+    }
+  }
+
+  const syncMQTT = async () => {
+    setMQTTSyncError('')
+    setMQTTSyncNotice('')
+    setMQTTSyncing(true)
+    const replaceStatus = (mqtt: NonNullable<DeviceDetail['mqtt']>) => {
+      setDevice(current => current?.id === deviceId ? { ...current, mqtt } : current)
+    }
+    try {
+      const response = await client.post<unknown>(`/api/v1/operator/stations/${encodeURIComponent(deviceId)}/mqtt-sync${stationScopeQuery(isPlatformAdmin, platformOperatorId)}`, {})
+      const mqtt = normalizeDeviceMQTT(response)
+      if (!mqtt || mqtt.syncStatus !== 'synced') throw new Error('无法确认 MQTT 凭据同步状态。')
+      replaceStatus(mqtt)
+      setMQTTSyncNotice('MQTT 凭据已同步。')
+    } catch (cause) {
+      const mqtt = normalizeDeviceMQTT(cause instanceof ApiError ? cause.data : null)
+      if (mqtt) replaceStatus(mqtt)
+      setMQTTSyncError(cause instanceof ApiError ? cause.details || cause.message : 'MQTT 凭据同步失败，请重试。')
+    } finally {
+      setMQTTSyncing(false)
     }
   }
 
@@ -141,7 +175,24 @@ export function DeviceDetailPage({ client, deviceId, machineView, platformOperat
         <div><dt>更新时间</dt><dd>{formatTime(device.updatedAt)}</dd></div>
         {canManage && <DeviceMaintenanceAccess key={deviceId} client={client} deviceId={deviceId} />}
       </dl></section>
-      <section className="detail-card"><h3>MQTT 连接</h3><dl className="detail-list"><div><dt>同步状态</dt><dd>{device.mqtt?.syncStatus || '未创建'}</dd></div><div><dt>凭据状态</dt><dd>{device.mqtt?.enabled ? '已启用' : '未启用'}</dd></div><div><dt>最后同步</dt><dd>{formatTime(device.mqtt?.lastSyncedAt ?? '')}</dd></div>{device.mqtt?.lastError && <div><dt>同步错误</dt><dd className="inline-error">{device.mqtt.lastError}</dd></div>}</dl>{canManage && <div className="detail-actions"><ActionButton className="secondary-button" type="button" onClick={event => { credentialModal.rememberTrigger(event.currentTarget); void loadCredential() }}>在安全窗口获取凭据</ActionButton></div>}</section>
+      <section className="detail-card" id="device-mqtt" aria-labelledby="device-mqtt-title" aria-busy={mqttSyncing}>
+        <h3 id="device-mqtt-title" ref={mqttTitleRef} tabIndex={-1}>MQTT 连接</h3>
+        <dl className="detail-list">
+          <div><dt>同步状态</dt><dd>{device.mqtt ? mqttStatusLabels[device.mqtt.syncStatus] ?? '未知' : '未创建'}</dd></div>
+          <div><dt>凭据状态</dt><dd>{device.mqtt?.enabled ? '已启用' : '未启用'}</dd></div>
+          <div><dt>最后同步</dt><dd>{formatTime(device.mqtt?.lastSyncedAt ?? '')}</dd></div>
+          {(mqttSyncError || device.mqtt?.lastError) && <div><dt>同步错误</dt><dd className="inline-error">{mqttSyncError || device.mqtt?.lastError}</dd></div>}
+        </dl>
+        <p role="status" className={mqttSyncNotice ? 'inline-info' : 'sr-only'}>{mqttSyncing ? '正在同步 MQTT 凭据…' : mqttSyncNotice || (mqttSyncError ? 'MQTT 凭据同步失败' : '')}</p>
+        {canManage && <div className="detail-actions">
+          {(!device.mqtt || device.mqtt.enabled && device.mqtt.syncStatus !== 'synced') && device.status !== 'disabled' && device.status !== 'blocked' &&
+            <ActionButton className="secondary-button" type="button" disabled={mqttSyncing} onClick={() => void syncMQTT()}>
+              {mqttSyncing ? '同步中…' : device.mqtt?.syncStatus === 'error' ? '重试 MQTT 同步' : '同步 MQTT 凭据'}
+            </ActionButton>}
+          {device.mqtt?.enabled && device.mqtt.syncStatus === 'synced' &&
+            <ActionButton ref={credentialTrigger} className="secondary-button" type="button" onClick={event => { credentialModal.rememberTrigger(event.currentTarget); void loadCredential() }}>在安全窗口获取凭据</ActionButton>}
+        </div>}
+      </section>
     </div>}
     {canManage && !machineView && <section className="detail-card detail-actions-panel" aria-label="设备资料操作">
       <div className="detail-actions">

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -442,6 +443,60 @@ func TestCreateStation(t *testing.T) {
 		assert.NotEmpty(t, principal.ID)
 		assert.NotEqual(t, principal.Username, principal.ID)
 	})
+}
+
+func TestStationMQTTSyncRecoversCreatedStation(t *testing.T) {
+	router, tenantID := setupStationTestRouter(t)
+	const path = "/stations"
+	router.POST(path, withStationActor(tenantID, "admin"), CreateStation)
+	router.POST(path+"/:id/mqtt-sync", withStationActor(tenantID, "admin"), PermissionMiddleware("devices", true), SyncStationMQTTCredentials)
+	router.POST("/foreign"+path+"/:id/mqtt-sync", withStationActor("foreign-tenant", "admin"), PermissionMiddleware("devices", true), SyncStationMQTTCredentials)
+	router.POST("/readonly"+path+"/:id/mqtt-sync", withStationActor(tenantID, "operations"), PermissionMiddleware("devices", true), SyncStationMQTTCredentials)
+	router.GET(path+"/:id/mqtt-credentials", withStationActor(tenantID, "admin"), GetStationMQTTCredentials)
+	request := func(method, route, payload string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		response := httptest.NewRecorder()
+		req := httptest.NewRequest(method, route, strings.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(response, req)
+		require.Equal(t, status, response.Code, response.Body.String())
+		return response
+	}
+
+	mockURL := os.Getenv("FLOWIE_CONTROL_URL")
+	t.Setenv("FLOWIE_CONTROL_URL", "")
+	created := request(http.MethodPost, path, `{"name":"sync-recovery","serial":"RETRY-1","type":"booth"}`, http.StatusBadGateway)
+	var partial struct {
+		StationID string `json:"station_id"`
+	}
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &partial))
+	require.NotEmpty(t, partial.StationID)
+	station := path + "/" + partial.StationID
+	failed := request(http.MethodPost, station+"/mqtt-sync", "", http.StatusBadGateway)
+	require.Contains(t, failed.Body.String(), `"sync_status":"error"`)
+	request(http.MethodGet, station+"/mqtt-credentials", "", http.StatusConflict)
+	request(http.MethodPost, "/foreign"+station+"/mqtt-sync?tenant_id="+tenantID, "", http.StatusNotFound)
+	request(http.MethodPost, "/readonly"+station+"/mqtt-sync", "", http.StatusForbidden)
+
+	t.Setenv("FLOWIE_CONTROL_URL", mockURL)
+	var identity models.MQTTPrincipal
+	require.NoError(t, database.DB.First(&identity, "owner_id = ?", partial.StationID).Error)
+	success := request(http.MethodPost, station+"/mqtt-sync", "", http.StatusOK)
+	require.NoError(t, database.DB.First(&identity, "owner_id = ?", partial.StationID).Error)
+	require.NotEmpty(t, identity.Password)
+	require.Equal(t, models.MQTTPrincipalSyncSynced, identity.SyncStatus)
+	require.Nil(t, identity.LastSyncError)
+	require.NotContains(t, success.Body.String(), identity.Password)
+	require.Contains(t, success.Body.String(), `"sync_status":"synced"`)
+	require.Contains(t, request(http.MethodGet, station+"/mqtt-credentials", "", http.StatusOK).Body.String(), identity.ID)
+	t.Setenv("FLOWIE_CONTROL_URL", "")
+	request(http.MethodPost, station+"/mqtt-sync", "", http.StatusOK)
+	var unchanged models.MQTTPrincipal
+	require.NoError(t, database.DB.First(&unchanged, "owner_id = ?", partial.StationID).Error)
+	require.Equal(t, identity.ID, unchanged.ID)
+	require.Equal(t, identity.Password, unchanged.Password)
+	require.NoError(t, database.DB.Model(&identity).Update("enabled", false).Error)
+	request(http.MethodPost, station+"/mqtt-sync", "", http.StatusConflict)
 }
 
 func TestCreateStationPreservesLegacySerialAndRejectsDuplicates(t *testing.T) {

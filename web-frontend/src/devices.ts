@@ -136,17 +136,21 @@ function credentialStatus(value: RecordValue): LegacyDevice['credentialStatus'] 
   return 'not-issued'
 }
 
+export function normalizeDeviceMQTT(value: unknown): DeviceDetail['mqtt'] {
+  if (!isRecord(value) || !isRecord(value.mqtt)) return null
+  return {
+    enabled: value.mqtt.enabled === true,
+    syncStatus: text(value.mqtt.sync_status),
+    lastError: text(value.mqtt.last_sync_error),
+    lastSyncedAt: text(value.mqtt.last_synced_at),
+  }
+}
+
 export function normalizeDeviceDetail(value: unknown): DeviceDetail | null {
   const source = isRecord(value) && isRecord(value.station) ? value.station : value
   if (!isRecord(source)) return null
   const device = normalizeDevice(source)
   if (!device) return null
-  const mqtt = isRecord(source.mqtt) ? {
-    enabled: source.mqtt.enabled === true,
-    syncStatus: text(source.mqtt.sync_status),
-    lastError: text(source.mqtt.last_sync_error),
-    lastSyncedAt: text(source.mqtt.last_synced_at),
-  } : null
   return {
     ...device,
     operatorId: device.operatorId ?? '',
@@ -155,7 +159,7 @@ export function normalizeDeviceDetail(value: unknown): DeviceDetail | null {
     longitude: typeof source.longitude === 'number' ? source.longitude : null,
     createdAt: text(source.created_at),
     updatedAt: text(source.updated_at),
-    mqtt,
+    mqtt: normalizeDeviceMQTT(source),
   }
 }
 

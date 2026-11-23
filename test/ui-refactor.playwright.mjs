@@ -274,6 +274,7 @@ try {
     await reviewDeviceWorkspace(browser)
   }
   if (!focus || focus === '--admin-settings') {
+    await reviewDeviceMQTTSync(browser)
     await reviewMaintenanceAccess(browser)
     await reviewAdminSettings(browser)
     await reviewPlatformAnalytics(browser)
@@ -652,7 +653,7 @@ async function reviewMaintenanceAccess(browser) {
       return page.getByRole('dialog', { name: `测试拍照机 · ${title}` })
     }
     let form = await open('Windows')
-    await form.getByText('设备 MQTT 身份待同步。', { exact: true }).waitFor()
+    await form.getByText(/设备 MQTT 身份待同步/).waitFor()
     await page.keyboard.press('Escape')
     mqttReady = true
     form = await open('应用')
@@ -672,6 +673,65 @@ async function reviewMaintenanceAccess(browser) {
     assert.equal(dispatches, 0)
   } finally { await context.close() }
   process.stdout.write('Inline device maintenance access, persistence and keyboard checks passed.\n')
+}
+
+async function reviewDeviceMQTTSync(browser) {
+  const stationId = 'recovery-station'
+  const station = { id: stationId, name: 'lobby-01', serial: 'BOOTH-01', status: 'active', type: 'booth' }
+  const path = '/api/v1/operator/stations'
+  const conflict = 'Flowie group "demo" is not an enabled child of region "cn-south" in Domain "booth"'
+  let created = 0
+  let retries = 0
+  let mqtt = { enabled: true, sync_status: 'error', last_sync_error: conflict }
+  const { context, page } = await reviewedPage(browser, 'admin', '/devices', { width: 390, height: 844 }, async page => {
+    await page.route(url => url.pathname === path, async route => {
+      if (route.request().method() === 'POST') {
+        created++
+        await route.fulfill({ status: 502, json: { error: 'Station created but MQTT sync failed', details: conflict, station_id: stationId } })
+      } else {
+        await route.fulfill({ json: { stations: created ? [{ ...station, mqtt }] : [] } })
+      }
+    })
+    await page.route(url => url.pathname === `${path}/${stationId}`, route => route.fulfill({ json: { ...station, mqtt } }))
+    await page.route(url => url.pathname === `${path}/${stationId}/mqtt-sync`, async route => {
+      assert.equal(route.request().method(), 'POST')
+      if (++retries === 1) {
+        mqtt = { ...mqtt, last_sync_error: 'Flowie management connection timed out' }
+        await route.fulfill({ status: 502, json: { error: 'MQTT 凭据同步失败', details: mqtt.last_sync_error, mqtt } })
+      } else {
+        mqtt = { enabled: true, sync_status: 'synced', last_synced_at: '2026-11-24T04:00:00Z' }
+        await route.fulfill({ json: { mqtt } })
+      }
+    })
+  })
+  try {
+    await page.getByRole('button', { name: '注册设备' }).click()
+    const modal = page.getByRole('dialog', { name: '注册设备' })
+    await modal.getByRole('textbox', { name: '设备名称' }).fill(station.name)
+    await modal.getByRole('textbox', { name: '序列号' }).fill(station.serial)
+    await modal.getByRole('button', { name: '注册设备' }).click()
+    await modal.waitFor({ state: 'hidden' })
+    await page.getByRole('link', { name: '打开设备的 MQTT 设置' }).click()
+    const settings = page.getByRole('region', { name: 'MQTT 连接' })
+    await settings.getByText(conflict, { exact: true }).waitFor()
+    assert.equal(await settings.getByRole('heading', { name: 'MQTT 连接' }).evaluate(element => element === document.activeElement), true)
+    assert.equal(await settings.getByRole('button', { name: '在安全窗口获取凭据' }).count(), 0)
+    const retry = settings.getByRole('button', { name: '重试 MQTT 同步' })
+    await retry.press('Enter')
+    await settings.getByText('Flowie management connection timed out', { exact: true }).waitFor()
+    await retry.press('Enter')
+    await settings.getByText('已同步', { exact: true }).waitFor()
+    const credential = settings.getByRole('button', { name: '在安全窗口获取凭据' })
+    await credential.waitFor()
+    await credential.evaluate(element => new Promise(resolve => {
+      if (element === document.activeElement) resolve(true)
+      else requestAnimationFrame(() => resolve(element === document.activeElement))
+    })).then(focused => assert.equal(focused, true))
+    assert.equal(await retry.count(), 0)
+    assert.equal(created, 1)
+    assert.equal(retries, 2)
+  } finally { await context.close() }
+  process.stdout.write('Device registration recovery and in-place MQTT sync passed.\n')
 }
 
 async function reviewAdminSettings(browser) {

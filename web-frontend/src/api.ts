@@ -1,7 +1,7 @@
 export type Fetcher = typeof fetch
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly details?: string) {
+  constructor(message: string, public readonly status: number, public readonly details?: string, public readonly data?: Record<string, unknown>) {
     super(message)
     this.name = 'ApiError'
   }
@@ -95,7 +95,8 @@ export class ApiClient {
         ? body.error
         : `Request failed (${response.status})`
       const details = typeof body === 'object' && body !== null && 'details' in body && typeof body.details === 'string' ? body.details : undefined
-      throw new ApiError(message, response.status, details)
+      const data = typeof body === 'object' && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : undefined
+      throw new ApiError(message, response.status, details, data)
     }
     return body as T
   }

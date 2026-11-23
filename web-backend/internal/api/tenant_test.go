@@ -813,6 +813,27 @@ func TestDistributorManagementAllowsSuperAdmin(t *testing.T) {
 	assert.Equal(t, "tenant-renamed", tenant.Slug)
 }
 
+func TestOperatorMQTTGroupIDsAreUniqueAcrossRegions(t *testing.T) {
+	router, tenantID, _ := setupTenantTestRouter()
+	router.POST("/operators", withStationActor("", "super_admin"), CreateTenant)
+	router.PUT("/operators/:id", withStationActor("", "super_admin"), UpdateDistributor)
+	call := func(method, path, body string, status int) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		request.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(response, request)
+		assert.Equal(t, status, response.Code, response.Body.String())
+	}
+	call(http.MethodPost, "/operators", `{"name":"East","slug":"demo-east","region_id":"cn-east","group_id":"demo"}`, http.StatusCreated)
+	call(http.MethodPost, "/operators", `{"name":"South","slug":"demo-south","region_id":"cn-south","group_id":"demo"}`, http.StatusConflict)
+	call(http.MethodPost, "/operators", `{"name":"South","slug":"demo-south","region_id":"cn-south","group_id":"cn-east"}`, http.StatusConflict)
+	call(http.MethodPost, "/operators", `{"name":"South","slug":"demo-south","region_id":"demo","group_id":"demo-south"}`, http.StatusConflict)
+	call(http.MethodPost, "/operators", `{"name":"South","slug":"demo-south","region_id":"cn-east","group_id":"demo-south"}`, http.StatusCreated)
+	call(http.MethodPut, "/operators/"+tenantID, `{"region_id":"cn-south","group_id":"demo"}`, http.StatusConflict)
+	call(http.MethodPut, "/operators/"+tenantID, `{"region_id":"cn-south","group_id":"demo-south-2"}`, http.StatusOK)
+}
+
 func TestListTenantsExcludesSoftDeletedUsersFromCounts(t *testing.T) {
 	r, tenantID, _ := setupTenantTestRouter()
 	r.GET("/api/tenants", func(c *gin.Context) {

@@ -38,6 +38,7 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
   const [registering, setRegistering] = useState(false)
   const [registerError, setRegisterError] = useState('')
   const [notice, setNotice] = useState('')
+  const [registeredDevice, setRegisteredDevice] = useState('')
   const [storageSyncEnabled, setStorageSyncEnabled] = useState<boolean | null>(null)
   const [form, setForm] = useState({ name: '', serial: '', model: 'booth', location: '' })
   const startRequest = useLatestRequest()
@@ -126,6 +127,7 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
     setRegistering(true)
     setRegisterError('')
     setNotice('')
+    setRegisteredDevice('')
     try {
       await client.post('/api/v1/operator/stations', { name: form.name.trim(), type: form.model, location: form.location.trim(), serial: form.serial.trim(), ...(isPlatformAdmin && operatorId ? { tenant_id: operatorId } : {}) })
       setNotice(storageSyncEnabled === true ? '设备已注册，MQTT 与照片存储凭据已同步。' : storageSyncEnabled === false ? '设备已注册，MQTT 凭据已同步；照片存储账号同步尚未启用。' : '设备已注册。请查看设备凭据状态。')
@@ -133,8 +135,17 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
       setForm({ name: '', serial: '', model: 'booth', location: '' })
       load()
     } catch (cause) {
-      setRegisterError(cause instanceof ApiError && cause.status === 502 ? '设备已创建，但凭据同步失败。请查看设备列表中的同步错误，不要重复注册。' : cause instanceof ApiError ? cause.message : '设备注册失败，请稍后重试。')
-      load()
+      const id = cause instanceof ApiError ? cause.data?.station_id : undefined
+      if (cause instanceof ApiError && cause.status === 502 && typeof id === 'string' && id) {
+        setRegisteredDevice(id)
+        setNotice('设备已创建，凭据同步失败。请在设备资料中重试 MQTT 同步。')
+        setRegisterOpen(false)
+        setForm({ name: '', serial: '', model: 'booth', location: '' })
+        load()
+      } else {
+        setRegisterError(cause instanceof ApiError && cause.status === 502 ? '注册结果暂无法确认。请先刷新设备列表核对序列号。'
+          : cause instanceof ApiError ? cause.message : '设备注册失败，请稍后重试。')
+      }
     } finally {
       setRegistering(false)
     }
@@ -149,7 +160,8 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
     {releaseId && <p className="inline-info">选择{releaseModel ? `型号为 ${releaseModel} 的` : ''}目标设备，随后核对版本并确认下发。</p>}
     {planId && <p className="inline-info">选择目标设备后核对定价方案。</p>}
     <p className="sr-only">设备状态图标每 10 秒更新。</p>
-    {notice && <p className="inline-info" role="status">{notice}</p>}
+    {notice && <p className="inline-info" role="status">{notice}{registeredDevice &&
+      <> <a href={operatorPath(`/devices/${encodeURIComponent(registeredDevice)}`, isPlatformAdmin ? operatorId : '') + '#device-mqtt'}>打开设备的 MQTT 设置</a></>}</p>}
     {canManage && storageSyncEnabled === false && <p className="inline-error" role="status">照片存储账号同步未启用：注册设备仅同步 MQTT，RustFS 上传账号尚未同步。</p>}
     {canManage && isPlatformAdmin && !operatorId && <p className="inline-info">请先在左侧选择运营商，再注册设备。</p>}
     <div className="device-filters" role="search">

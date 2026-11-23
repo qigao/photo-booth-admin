@@ -20,7 +20,31 @@ import (
 var (
 	errPublicGalleryAlbumRequired = errors.New("album is required")
 	errPublicGalleryAccessDenied  = errors.New("public gallery access denied")
+	errOperatorMQTTScopeConflict  = errors.New("MQTT 组 ID 在整个域内唯一，且不能与区域 ID 重名")
 )
+
+func validateNewOperatorMQTTScope(tx *gorm.DB, scope resourcescope.Scope) error {
+	if scope.GroupID == scope.RegionID {
+		return errOperatorMQTTScopeConflict
+	}
+	// Keep the check and assignment atomic in PostgreSQL, including when
+	// either new ID is not yet present in the tenant table.
+	if tx.Dialector.Name() == "postgres" {
+		if err := tx.Exec("LOCK TABLE tenants IN SHARE ROW EXCLUSIVE MODE").Error; err != nil {
+			return err
+		}
+	}
+	var count int64
+	if err := tx.Unscoped().Model(&models.Tenant{}).
+		Where("group_id IN ? OR region_id = ?", []string{scope.GroupID, scope.RegionID}, scope.GroupID).
+		Count(&count).Error; err != nil {
+		return err
+	}
+	if count != 0 {
+		return errOperatorMQTTScopeConflict
+	}
+	return nil
+}
 
 func canManageTenantSettings(role string) bool {
 	switch role {
@@ -277,18 +301,6 @@ func CreateTenant(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	var scopeCount int64
-	if err := database.DB.Model(&models.Tenant{}).
-		Where("region_id = ? AND group_id = ?", scope.RegionID, scope.GroupID).
-		Count(&scopeCount).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate region/group scope"})
-		return
-	}
-	if scopeCount > 0 {
-		c.JSON(http.StatusConflict, gin.H{"error": "Region/group scope is already assigned"})
-		return
-	}
-
 	tenant := models.Tenant{
 		Name:               strings.TrimSpace(input.Name),
 		Slug:               slug,
@@ -308,6 +320,9 @@ func CreateTenant(c *gin.Context) {
 	}
 
 	if err := database.DB.Transaction(func(tx *gorm.DB) error {
+		if err := validateNewOperatorMQTTScope(tx, scope); err != nil {
+			return err
+		}
 		if err := tx.Create(&tenant).Error; err != nil {
 			return err
 		}
@@ -322,7 +337,11 @@ func CreateTenant(c *gin.Context) {
 		}
 		return nil
 	}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create tenant"})
+		if errors.Is(err, errOperatorMQTTScopeConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		} else {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create tenant"})
+		}
 		return
 	}
 
@@ -644,6 +663,7 @@ func UpdateDistributor(c *gin.Context) {
 		}
 		updates["slug"] = slug
 	}
+	var newScope *resourcescope.Scope
 	if strings.TrimSpace(input.RegionID) != "" || strings.TrimSpace(input.GroupID) != "" {
 		scope, err := resourcescope.New(input.RegionID, input.GroupID)
 		if err != nil {
@@ -656,17 +676,7 @@ func UpdateDistributor(c *gin.Context) {
 				return
 			}
 		} else {
-			var scopeCount int64
-			if err := database.DB.Model(&models.Tenant{}).
-				Where("id <> ? AND region_id = ? AND group_id = ?", id, scope.RegionID, scope.GroupID).
-				Count(&scopeCount).Error; err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to validate region/group scope"})
-				return
-			}
-			if scopeCount > 0 {
-				c.JSON(http.StatusConflict, gin.H{"error": "Region/group scope is already assigned"})
-				return
-			}
+			newScope = &scope
 			updates["region_id"] = scope.RegionID
 			updates["group_id"] = scope.GroupID
 		}
@@ -700,7 +710,25 @@ func UpdateDistributor(c *gin.Context) {
 		return
 	}
 
-	if err := database.DB.Model(&models.Tenant{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+	save := func(tx *gorm.DB) error {
+		query := tx.Model(&models.Tenant{}).Where("id = ?", id)
+		if newScope == nil {
+			return query.Updates(updates).Error
+		}
+		if err := validateNewOperatorMQTTScope(tx, *newScope); err != nil {
+			return err
+		}
+		result := query.Where("COALESCE(region_id, '') = '' AND COALESCE(group_id, '') = ''").Updates(updates)
+		if result.Error == nil && result.RowsAffected == 0 {
+			return errOperatorMQTTScopeConflict
+		}
+		return result.Error
+	}
+	if err := database.DB.Transaction(save); err != nil {
+		if errors.Is(err, errOperatorMQTTScopeConflict) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update distributor details"})
 		return
 	}

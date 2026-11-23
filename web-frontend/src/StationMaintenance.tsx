@@ -300,7 +300,9 @@ export function StationCommandForm({ client, deviceId, deviceName, groupId, rele
   if (!pricing && snapshot.maintenance_enabled === false) return <p className="empty-state">
     远程运维未启用。可在<a href={`/devices/${encodeURIComponent(deviceId)}`}>设备资料</a>启用。
   </p>
-  if (!pricing && snapshot.mqtt_ready === false) return <p className="empty-state" role="status">设备 MQTT 身份待同步。</p>
+  if (!pricing && snapshot.mqtt_ready === false) return <p className="empty-state" role="status">
+    设备 MQTT 身份待同步。可在<a href={`/devices/${encodeURIComponent(deviceId)}#device-mqtt`}>设备资料</a>同步。
+  </p>
   if (!pricing && snapshot.capability_status === 'invalid') return <p className="empty-state" role="status">设备最近一次运维能力报告无效。</p>
   if (!hasForm) return <p className="empty-state" role="status">{emptyMessage}</p>
 

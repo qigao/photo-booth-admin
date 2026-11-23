@@ -22,6 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -664,6 +665,65 @@ func GetStationMQTTCredentials(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"mqtt": credential})
 }
 
+// SyncStationMQTTCredentials provisions or retries the MQTT identity of an existing station.
+func SyncStationMQTTCredentials(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+
+	var principal *models.MQTTPrincipal
+	var syncErr error
+	err := stationScopeDB(c, stationScopeFromRequest(c)).Transaction(func(tx *gorm.DB) error {
+		var station models.Station
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&station, "id = ?", c.Param("id")).Error; err != nil {
+			return err
+		}
+		if station.Status == "disabled" || station.Status == "blocked" {
+			return &stationCommandDispatchError{Status: http.StatusConflict, Message: "设备已停用或被阻止"}
+		}
+
+		// Start a fresh query on the same transaction so the station scope does
+		// not carry across to the principal or tenant tables.
+		db := tx.Session(&gorm.Session{NewDB: true})
+		var existing models.MQTTPrincipal
+		err := db.First(&existing, "owner_type = ? AND owner_id = ?", models.MQTTPrincipalOwnerStation, station.ID).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			principal, err = mqttsync.EnsurePrincipalForStation(db, station)
+			if err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		case existing.TenantID != station.TenantID:
+			return errors.New("station MQTT principal tenant mismatch")
+		case !existing.Enabled:
+			return &stationCommandDispatchError{Status: http.StatusConflict, Message: "设备 MQTT 凭据已停用"}
+		default:
+			principal = &existing
+		}
+		if principal.SyncStatus != models.MQTTPrincipalSyncSynced {
+			// The sync service records a newly issued token and failure details
+			// for recovery even if Flowie or storage only completed part of it.
+			syncErr = mqttsync.SyncPrincipal(c.Request.Context(), db, principal)
+		}
+		return nil
+	})
+	var failure *stationCommandDispatchError
+	switch {
+	case errors.As(err, &failure):
+		c.JSON(failure.Status, gin.H{"error": failure.Message})
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "Station not found"})
+	case err != nil:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法准备设备 MQTT 凭据"})
+	case syncErr != nil:
+		c.JSON(http.StatusBadGateway, gin.H{"error": "MQTT 凭据同步失败", "details": syncErr.Error(), "mqtt": sanitizeMQTTPrincipal(principal)})
+	default:
+		c.JSON(http.StatusOK, gin.H{"mqtt": sanitizeMQTTPrincipal(principal)})
+	}
+}
+
 // CreateStation adds a new station to the tenant
 func CreateStation(c *gin.Context) {
 	if !requireStationManager(c) {
@@ -750,7 +810,7 @@ func CreateStation(c *gin.Context) {
 	}
 	if principal != nil {
 		if err := mqttsync.SyncPrincipal(c.Request.Context(), database.DB, principal); err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"error": "Station created but MQTT sync failed", "details": err.Error()})
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Station created but MQTT sync failed", "details": err.Error(), "station_id": station.ID})
 			return
 		}
 		station.MQTT = principal
@@ -812,26 +872,29 @@ func DeleteStation(c *gin.Context) {
 		return
 	}
 
-	db := stationScopeDB(c, "all")
-	id := c.Param("id")
-	var station models.Station
-	if err := db.Select("id").Where("id = ?", id).First(&station).Error; err != nil {
+	var revokeErr error
+	err := stationScopeDB(c, "all").Transaction(func(tx *gorm.DB) error {
+		var station models.Station
+		if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).First(&station, "id = ?", c.Param("id")).Error; err != nil {
+			return err
+		}
+		db := tx.Session(&gorm.Session{NewDB: true})
+		revokeErr = mqttsync.DeletePrincipalForOwner(c.Request.Context(), db, models.MQTTPrincipalOwnerStation, station.ID)
+		if revokeErr != nil {
+			return nil // Keep any sync failure status recorded by the revocation attempt.
+		}
+		return db.Delete(&station).Error
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "Station not found"})
-		return
-	}
-
-	if err := mqttsync.DeletePrincipalForOwner(c.Request.Context(), database.DB, models.MQTTPrincipalOwnerStation, id); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to revoke station MQTT credentials", "details": err.Error()})
-		return
-	}
-
-	result := db.Where("id = ?", station.ID).Delete(&models.Station{})
-	if result.Error != nil {
+	case err != nil:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to delete station"})
-		return
+	case revokeErr != nil:
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to revoke station MQTT credentials", "details": revokeErr.Error()})
+	default:
+		c.JSON(http.StatusOK, gin.H{"message": "Station deleted successfully"})
 	}
-
-	c.JSON(http.StatusOK, gin.H{"message": "Station deleted successfully"})
 }
 
 // SendStationCommand publishes a command to a single station.

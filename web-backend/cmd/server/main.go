@@ -682,6 +682,7 @@ func main() {
 				admin.GET("/stations/:id", api.GetStation)
 				admin.GET("/stations/:id/data", api.GetStationData)
 				admin.GET("/stations/:id/mqtt-credentials", api.GetStationMQTTCredentials)
+				admin.POST("/stations/:id/mqtt-sync", api.PermissionMiddleware("devices", true), api.SyncStationMQTTCredentials)
 				admin.GET("/stations/:id/field-qr", api.RoleMiddleware("admin", "super_admin"), api.GetStationFieldQR)
 				admin.GET("/stations/:id/field-qr/image", api.RoleMiddleware("admin", "super_admin"), api.GetStationFieldQRImage)
 				admin.GET("/printer/devices/:id/field-qr", api.RoleMiddleware("admin", "super_admin"), api.GetPrinterFieldQR)

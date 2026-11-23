@@ -44,6 +44,8 @@ Use **Windows**, **应用**, **打印**, or **更新** on a device row to open a
 
 Operator administrators with device management permission can enable or disable **远程运维** under **设备资料 → 设备信息**. Windows, application, print, and update actions use the command targets reported by the device, subject to any existing whitelist. Older devices use the configured whitelist or, if explicitly enabled without usable configured commands, the Windows status query. The device list opens the command dialog and shows its receipt. Full history is under **设备数据**.
 
+If a station registers and its MQTT sync fails, open the station's **MQTT 连接** card from the registration notice and choose **重试 MQTT 同步**. Once it succeeds, **在安全窗口获取凭据** displays the existing station credentials. MQTT sync uses the operator's fixed region and group. Group IDs are unique throughout the Flowie domain.
+
 Old device print-settings links open **机器运维**. Its print section supports v3 queue and job operations.
 
 Select **机器状态** to open `/devices/{id}/maintenance` and read Windows, application, and print status. Windows shows the boot identifiers from the last two successful queries. Use the heartbeat and the reported boot identifiers to verify power operations. Application and print views show the latest state observed in a successful receipt for each target. Platform administrators can read these records.
