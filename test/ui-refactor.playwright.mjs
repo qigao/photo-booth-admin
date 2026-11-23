@@ -208,7 +208,10 @@ try {
     process.stdout.write('Station history browser checks passed.\n')
   }
 
-  if (!focus || focus === '--software-upload') await reviewSoftwareUpload(browser)
+  if (!focus || focus === '--software-upload') {
+    await reviewSoftwareUpload(browser)
+    await reviewPlatformUploadHistory(browser)
+  }
   if (!focus || focus === '--admin-settings') {
     await reviewAdminSettings(browser)
     await reviewPlatformAnalytics(browser)
@@ -311,6 +314,35 @@ async function reviewSoftwareUpload(browser) {
   assert.equal(startCount, 2)
   await context.close()
   process.stdout.write('Software ZIP upload browser checks passed.\n')
+}
+
+async function reviewPlatformUploadHistory(browser) {
+  const uploads = [
+    { id: 'platform', component: 'camera', filename: 'camera.zip', can_download: true },
+    { id: 'operator', component: 'screensaver', filename: 'screensaver.zip', can_download: false,
+      operator_id: 'operator-1', operator_name: '北区运营商' },
+  ].map(upload => ({ model: 'booth', platform: 'windows-x64', version: '2', status: 'uploaded',
+    created_at: '2026-09-14T04:00:00Z', size_bytes: 512, ...upload }))
+  const { context, page } = await reviewedPage(browser, 'super_admin', '/device-models', { width: 390, height: 844 }, async page => {
+    await page.route('**/api/v1/operator/software-uploads?**', route => {
+      const kind = new URL(route.request().url()).searchParams.get('kind')
+      const items = kind === 'screensaver' ? uploads.filter(upload => upload.component === kind) : uploads
+      return route.fulfill({ json: { items, total: items.length } })
+    })
+  })
+  try {
+    const table = page.getByRole('region', { name: '软件包上传历史' }).getByRole('table')
+    const shared = table.getByRole('row').filter({ hasText: 'camera.zip' })
+    await shared.getByText('平台', { exact: true }).waitFor()
+    await shared.getByRole('button', { name: '下载 ZIP' }).waitFor()
+    const screen = table.getByRole('row').filter({ hasText: 'screensaver.zip' })
+    await screen.getByText('北区运营商', { exact: true }).waitFor()
+    assert.equal(await screen.getByRole('button', { name: '下载 ZIP' }).count(), 0)
+    await page.getByLabel('分类').selectOption('screensaver')
+    await shared.waitFor({ state: 'detached' })
+    await screen.waitFor()
+  } finally { await context.close() }
+  process.stdout.write('Platform release history shows operator ownership and keeps file permissions.\n')
 }
 
 async function reviewAdminSettings(browser) {

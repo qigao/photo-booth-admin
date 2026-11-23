@@ -17,6 +17,7 @@ type Target = { model: string; component: Component; platform: keyof typeof plat
 type Upload = Target & {
   id: string; filename: string; size_bytes: number; uploaded_by: string; status: 'pending' | 'uploaded'
   created_at: string; uploaded_at?: string; sha256?: string; can_complete?: boolean; shared?: boolean
+  can_download?: boolean; operator_id?: string; operator_name?: string
 }
 type UploadPage = { items: Upload[]; total: number }
 type UploadSession = { upload: Upload; upload_url?: string }
@@ -45,7 +46,7 @@ function writeArchive(url: string, file: File, request: XMLHttpRequest, onProgre
   })
 }
 
-export function SoftwareUploads({ client, models }: { client: ApiClient; models: DeviceModel[] }) {
+export function SoftwareUploads({ client, models, showOwner = false }: { client: ApiClient; models: DeviceModel[]; showOwner?: boolean }) {
   const [data, setData] = useState<UploadPage>({ items: [], total: 0 })
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -181,12 +182,13 @@ export function SoftwareUploads({ client, models }: { client: ApiClient; models:
     {loading ? <p role="status">正在读取上传历史…</p> : data.items.length ? <div className="table-scroll">
       <table className="legacy-table"><caption className="sr-only">软件包上传历史</caption><thead><tr>
         <th scope="col">文件</th><th scope="col">型号</th><th scope="col">分类与平台</th><th scope="col">版本</th>
-        <th scope="col">上传人员</th><th scope="col">时间</th><th scope="col">状态</th><th scope="col">操作</th>
+        {showOwner && <th scope="col">归属</th>}<th scope="col">上传人员</th><th scope="col">时间</th><th scope="col">状态</th><th scope="col">操作</th>
       </tr></thead><tbody>{data.items.map(item => <tr key={item.id}>
         <th scope="row"><span className="software-file-name">{item.filename}</span><small>{(item.size_bytes / 1024 ** 2).toFixed(2)} MiB</small></th>
         <td>{models.find(model => model.code === item.model)?.name ?? item.model}</td>
         <td>{categories[packageCategory(item.component)]}{item.component in components ? ` · ${components[item.component as keyof typeof components]}` : ''}
           <small>{platforms[item.platform]}</small></td><td>{item.version}</td>
+        {showOwner && <td>{item.operator_name || item.operator_id || '平台'}</td>}
         <td>{item.uploaded_by || (item.shared ? '共享目录' : '—')}</td><td>{new Date(item.uploaded_at ?? item.created_at).toLocaleString('zh-CN')}</td>
         <td>{item.status === 'uploaded' ? '已上传' : '待完成'}</td>
         <td>{item.can_complete && <div className="software-upload-actions">
@@ -195,7 +197,7 @@ export function SoftwareUploads({ client, models }: { client: ApiClient; models:
           <ActionButton className="text-button" type="button" disabled={!!verification}
             onClick={() => void verifyFromHistory(item.id)}>{verification === item.id ? '正在核验…' : '核验已上传文件'}</ActionButton>
         </div>}
-          {item.status === 'uploaded' && <ActionButton className="text-button" type="button" disabled={!!download}
+          {item.status === 'uploaded' && item.can_download !== false && <ActionButton className="text-button" type="button" disabled={!!download}
             onClick={() => void downloadFromHistory(item.id)}>{download === item.id ? '正在获取下载地址…' : '下载 ZIP'}</ActionButton>}
           {item.sha256 && <details><summary>SHA-256</summary><code className="software-digest">{item.sha256}</code></details>}</td>
       </tr>)}</tbody></table>

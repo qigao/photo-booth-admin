@@ -169,8 +169,11 @@ func TestSoftwareZIPUploadHistoryAndScope(t *testing.T) {
 	var sharedHistory struct {
 		Items []struct {
 			models.SoftwareUpload
-			Shared      bool `json:"shared"`
-			CanComplete bool `json:"can_complete"`
+			Shared       bool   `json:"shared"`
+			CanComplete  bool   `json:"can_complete"`
+			CanDownload  bool   `json:"can_download"`
+			OperatorID   string `json:"operator_id"`
+			OperatorName string `json:"operator_name"`
 		} `json:"items"`
 		Total int `json:"total"`
 	}
@@ -181,6 +184,7 @@ func TestSoftwareZIPUploadHistoryAndScope(t *testing.T) {
 	require.True(t, sharedHistory.Items[0].Shared)
 	require.Empty(t, sharedHistory.Items[0].UploadedBy)
 	require.False(t, sharedHistory.Items[0].CanComplete)
+	require.True(t, sharedHistory.Items[0].CanDownload)
 	call(http.MethodPost, "/foreign/uploads/"+platformPackage.ID+"/complete", nil, http.StatusNotFound, nil)
 	var download struct {
 		URL string `json:"download_url"`
@@ -195,6 +199,27 @@ func TestSoftwareZIPUploadHistoryAndScope(t *testing.T) {
 	call(http.MethodGet, "/viewer/uploads/"+platformPackage.ID+"/download-url", nil, http.StatusForbidden, nil)
 	call(http.MethodGet, "/own/uploads", nil, http.StatusOK, &sharedHistory)
 	require.Equal(t, 2, sharedHistory.Total)
+
+	foreignScreen := completeRecord
+	foreignScreen.ID, foreignScreen.TenantID, foreignScreen.Component = uuid.NewString(), "tenant-b", "screensaver"
+	require.NoError(t, database.DB.Create(&models.Tenant{ID: "tenant-b", Slug: "tenant-b", Name: "Tenant B"}).Error)
+	require.NoError(t, database.DB.Create(&foreignScreen).Error)
+	call(http.MethodGet, "/platform/uploads", nil, http.StatusOK, &sharedHistory)
+	require.Equal(t, 4, sharedHistory.Total)
+	call(http.MethodGet, "/platform/uploads?kind=app&page_size=1", nil, http.StatusOK, &sharedHistory)
+	require.Equal(t, 3, sharedHistory.Total)
+	require.Len(t, sharedHistory.Items, 1)
+	call(http.MethodGet, "/platform/uploads?kind=screensaver", nil, http.StatusOK, &sharedHistory)
+	require.Equal(t, 1, sharedHistory.Total)
+	require.Len(t, sharedHistory.Items, 1)
+	require.Equal(t, foreignScreen.ID, sharedHistory.Items[0].ID)
+	require.Equal(t, "tenant-b", sharedHistory.Items[0].OperatorID)
+	require.Equal(t, "Tenant B", sharedHistory.Items[0].OperatorName)
+	require.False(t, sharedHistory.Items[0].CanDownload)
+	require.False(t, sharedHistory.Items[0].CanComplete)
+	call(http.MethodGet, "/platform/uploads/"+foreignScreen.ID+"/download-url", nil, http.StatusNotFound, nil)
+	call(http.MethodGet, "/own/uploads?kind=screensaver", nil, http.StatusOK, &sharedHistory)
+	require.Zero(t, sharedHistory.Total)
 }
 
 func TestSoftwareZIPChecksumRejectsBadHeaderAndMismatchedSize(t *testing.T) {

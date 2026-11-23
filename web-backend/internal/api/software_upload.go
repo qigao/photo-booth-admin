@@ -99,7 +99,10 @@ func (h *SoftwareUploadHandler) List(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "上传历史页码超出范围"})
 		return
 	}
-	db := visibleSoftwareUploads(database.DB.WithContext(c.Request.Context()).Model(&models.SoftwareUpload{}), scope)
+	db := database.DB.WithContext(c.Request.Context()).Model(&models.SoftwareUpload{})
+	if scope != "" {
+		db = visibleSoftwareUploads(db, scope)
+	}
 	switch kind := c.Query("kind"); kind {
 	case "app", "screensaver", "photo_templates":
 		db = filterSoftwarePackageKind(db, kind)
@@ -109,28 +112,40 @@ func (h *SoftwareUploadHandler) List(c *gin.Context) {
 		return
 	}
 	var total int64
-	var items []models.SoftwareUpload
 	if err := db.Count(&total).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取软件上传历史"})
-		return
-	}
-	if err := db.Order("created_at DESC, id DESC").Offset((page - 1) * size).Limit(size).Find(&items).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取软件上传历史"})
 		return
 	}
 	type uploadHistoryRow struct {
 		models.SoftwareUpload
-		CanComplete bool `json:"can_complete"`
-		Shared      bool `json:"shared"`
+		OperatorID   string `gorm:"-" json:"operator_id,omitempty"`
+		OperatorName string `json:"operator_name,omitempty"`
+		CanComplete  bool   `json:"can_complete"`
+		CanDownload  bool   `json:"can_download"`
+		Shared       bool   `json:"shared"`
 	}
-	history := make([]uploadHistoryRow, 0, len(items))
-	for _, item := range items {
-		shared := item.TenantID == "" && item.Status == softwareUploadStored
-		if shared && scope != "" {
+	if scope == "" {
+		db = db.Select("software_uploads.*, COALESCE(tenants.name, '') AS operator_name").
+			Joins("LEFT JOIN tenants ON tenants.id = software_uploads.tenant_id AND tenants.deleted_at IS NULL")
+	} else {
+		db = db.Select("software_uploads.*")
+	}
+	history := make([]uploadHistoryRow, 0)
+	if err := db.Order("software_uploads.created_at DESC, software_uploads.id DESC").Offset((page - 1) * size).Limit(size).Find(&history).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取软件上传历史"})
+		return
+	}
+	for i := range history {
+		item := &history[i]
+		item.Shared = item.TenantID == "" && item.Status == softwareUploadStored
+		if scope == "" {
+			item.OperatorID = item.TenantID
+		}
+		if item.Shared && scope != "" {
 			item.UploadedBy = ""
 		}
-		history = append(history, uploadHistoryRow{SoftwareUpload: item, Shared: shared,
-			CanComplete: item.TenantID == scope && item.Status == softwareUploadPending && item.UserID == c.GetString("user_id")})
+		item.CanComplete = item.TenantID == scope && item.Status == softwareUploadPending && item.UserID == c.GetString("user_id")
+		item.CanDownload = item.Status == softwareUploadStored && (item.TenantID == scope || (scope != "" && item.Shared))
 	}
 	c.JSON(http.StatusOK, gin.H{"items": history, "total": total, "page": page, "page_size": size})
 }
