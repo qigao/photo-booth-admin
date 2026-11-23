@@ -187,6 +187,7 @@ try {
   if (!focus || focus === '--admin-settings') {
     await reviewAdminSettings(browser)
     await reviewPlatformAnalytics(browser)
+    await reviewAlertRuleEditor(browser)
   }
   if (!focus) await reviewExistingPages(browser)
 } finally {
@@ -469,6 +470,56 @@ async function reviewPlatformAnalytics(browser) {
     await context.close()
   }
   process.stdout.write('Platform operator and terminal analytics browser checks passed.\n')
+}
+
+async function reviewAlertRuleEditor(browser) {
+  const initial = [
+    '// 已保存的测试规则',
+    'RULE DeviceFault "设备故障" SALIENCE 15 {',
+    '  WHEN MF.Status == "error"',
+    '  THEN MF.Alert = TRUE; Retract("DeviceFault");',
+    '}',
+  ].join('\n')
+  const comment = '// 保留纯文本，包括 <b>标签</b>'
+  let rule = { id: 'rule-1', name: '设备告警', content: initial, enabled: true, version: 1 }
+  const { context, page } = await reviewedPage(browser, 'admin', '/alert-rules', { width: 390, height: 844 }, async page => {
+    await page.route('**/api/v1/operator/alert-rules', route => route.fulfill({ json: { items: [rule] } }))
+    await page.route('**/api/v1/operator/alert-rules/rule-1', async route => {
+      assert.equal(route.request().method(), 'PUT')
+      const body = route.request().postDataJSON()
+      assert.deepEqual(body, { name: rule.name, enabled: rule.enabled, content: initial + '\n' + comment })
+      rule = { ...rule, ...body, version: 2 }
+      await route.fulfill({ json: rule })
+    })
+  })
+  try {
+    const editor = page.getByRole('textbox', { name: '规则内容' })
+    await editor.locator('.grule-keyword', { hasText: /^RULE$/ }).waitFor()
+    await editor.locator('.grule-literal', { hasText: /^15$/ }).waitFor()
+    await editor.locator('.grule-property', { hasText: /^Status$/ }).waitFor()
+    await editor.locator('.grule-function', { hasText: /^Retract$/ }).waitFor()
+    await editor.locator('.grule-string', { hasText: /^"error"$/ }).waitFor()
+    await editor.locator('.grule-comment', { hasText: '// 已保存的测试规则' }).waitFor()
+    await editor.press('Control+End')
+    await editor.press('Enter')
+    await page.keyboard.insertText(comment)
+    const inserted = editor.locator('.grule-comment', { hasText: comment })
+    await inserted.waitFor()
+    assert.equal(await editor.locator('b').count(), 0)
+    await editor.press('Control+z')
+    await inserted.waitFor({ state: 'detached' })
+    await editor.press('Control+y')
+    await inserted.waitFor()
+    await editor.press('Tab')
+    assert.equal(await page.getByRole('checkbox', { name: '启用规则' }).evaluate(element => element === document.activeElement), true)
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await page.getByRole('status').filter({ hasText: '告警规则已保存' }).waitFor()
+    await page.getByText('当前版本：v2').waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+  } finally {
+    await context.close()
+  }
+  process.stdout.write('Alert rule editor highlighting, keyboard editing and plain text save passed.\n')
 }
 
 async function reviewExistingPages(browser) {
