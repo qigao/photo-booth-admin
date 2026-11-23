@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/devicecommand"
 	"github.com/besscroft/picimpact/backend/internal/services/metrics"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
+	"github.com/besscroft/picimpact/backend/internal/services/observability"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
@@ -25,6 +27,7 @@ const (
 	DefaultFlushInterval            = time.Second
 	DefaultApplicationRetryInterval = 30 * time.Second
 	CommandExpiredError             = "device command expired before application result"
+	MaintenanceAuthorizationRevoked = "station maintenance authorization revoked"
 )
 
 type PublishFunc func(ctx context.Context, topic string, payload []byte) error
@@ -41,6 +44,7 @@ type Options struct {
 	TTL                      time.Duration
 	OnSent                   SentObserver
 	OnFailed                 FailedObserver
+	AuthorizeMaintenance     func(context.Context, models.DeviceCommandOutbox) (bool, error)
 }
 
 type Message struct {
@@ -56,6 +60,7 @@ type Message struct {
 	AggregateID       string
 	Generation        string
 	AggregateSequence uint64
+	ExpiresAt         time.Time
 }
 
 type EnqueueResult string
@@ -265,6 +270,13 @@ func (s *Service) Enqueue(tx *gorm.DB, message Message) (EnqueueResult, error) {
 	}
 
 	now := time.Now()
+	expiresAt := now.Add(s.options.TTL)
+	if !message.ExpiresAt.IsZero() && message.ExpiresAt.Before(expiresAt) {
+		expiresAt = message.ExpiresAt
+	}
+	if expiresAt.Unix() <= now.Unix() {
+		return "", errors.New("command expiry must be in the future")
+	}
 	record := models.DeviceCommandOutbox{
 		MessageID: message.MessageID, OperationID: message.OperationID,
 		TenantID: message.TenantID, DeviceID: message.DeviceID,
@@ -273,7 +285,7 @@ func (s *Service) Enqueue(tx *gorm.DB, message Message) (EnqueueResult, error) {
 		CorrelationID: message.CorrelationID, CausationID: message.CausationID,
 		AggregateID: message.AggregateID, Generation: message.Generation,
 		AggregateSequence: message.AggregateSequence,
-		Status:            models.DeviceCommandOutboxPending, ExpiresAt: now.Add(s.options.TTL),
+		Status:            models.DeviceCommandOutboxPending, ExpiresAt: expiresAt,
 	}
 	if err := db.Create(&record).Error; err != nil {
 		return "", fmt.Errorf("create device command outbox message: %w", err)
@@ -285,6 +297,7 @@ func (s *Service) Enqueue(tx *gorm.DB, message Message) (EnqueueResult, error) {
 }
 
 func (s *Service) FlushPending(ctx context.Context, limit int) error {
+	requestedAt := time.Now()
 	if ctx == nil {
 		return errors.New("device command outbox flush context is required")
 	}
@@ -298,6 +311,7 @@ func (s *Service) FlushPending(ctx context.Context, limit int) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	ownedAt := time.Now()
 
 	if limit <= 0 {
 		limit = DefaultFlushBatchSize
@@ -309,16 +323,16 @@ func (s *Service) FlushPending(ctx context.Context, limit int) error {
 	flushErr := s.finalizePublishedCommands(ctx, cutoff, limit)
 	var retryIDs []string
 	if err := s.db.WithContext(ctx).Model(&models.DeviceCommandOutbox{}).
-		Where("status = ? AND kind IN ? AND sent_at <= ? AND expires_at > ?",
-			models.DeviceCommandOutboxSent, []string{"print"}, cutoff.Add(-s.options.ApplicationRetryInterval), cutoff).
+		Where("status = ? AND (kind = ? OR generation = ?) AND sent_at <= ? AND expires_at > ?",
+			models.DeviceCommandOutboxSent, "print", devicecommand.MaintenanceGeneration, cutoff.Add(-s.options.ApplicationRetryInterval), cutoff).
 		Order("sent_at ASC").Limit(limit).Pluck("id", &retryIDs).Error; err != nil {
-		return errors.Join(flushErr, fmt.Errorf("load unconfirmed print commands: %w", err))
+		return errors.Join(flushErr, fmt.Errorf("load unconfirmed device commands: %w", err))
 	}
 	if len(retryIDs) != 0 {
 		if err := s.db.WithContext(ctx).Model(&models.DeviceCommandOutbox{}).
 			Where("id IN ? AND status = ?", retryIDs, models.DeviceCommandOutboxSent).
 			Updates(map[string]interface{}{"status": models.DeviceCommandOutboxPending, "sent_at": nil}).Error; err != nil {
-			return errors.Join(flushErr, fmt.Errorf("schedule unconfirmed print commands: %w", err))
+			return errors.Join(flushErr, fmt.Errorf("schedule unconfirmed device commands: %w", err))
 		}
 	}
 
@@ -338,9 +352,33 @@ func (s *Service) FlushPending(ctx context.Context, limit int) error {
 			}
 			continue
 		}
+		if record.Generation == devicecommand.MaintenanceGeneration {
+			var authorized bool
+			if s.options.AuthorizeMaintenance != nil {
+				var err error
+				authorized, err = s.options.AuthorizeMaintenance(ctx, record)
+				if err != nil {
+					return errors.Join(flushErr, err)
+				}
+			}
+			if !authorized {
+				if err := s.failCommand(ctx, record, time.Now(), MaintenanceAuthorizationRevoked, false); err != nil {
+					return errors.Join(flushErr, err)
+				}
+				continue
+			}
+		}
+		publishAt := time.Now()
 		payload, err := mqttprotocol.EncodeOutbound(record.PayloadJSON, record.CreatedAt, record.ExpiresAt)
 		if err == nil {
 			err = s.publish(ctx, record.Topic, payload)
+		}
+		if record.Kind == "order.ready" || record.Kind == "payment_update" || record.Kind == "order.failed" {
+			observability.LogEvent("payment.outbox_publish", map[string]any{
+				"message_id": record.MessageID, "kind": record.Kind,
+				"outbox_age_ms": publishAt.Sub(record.CreatedAt).Milliseconds(),
+				"flush_wait_ms": ownedAt.Sub(requestedAt).Milliseconds(),
+				"publish_ms":    time.Since(publishAt).Milliseconds(), "success": err == nil})
 		}
 		now := time.Now()
 		updates := map[string]interface{}{"attempts": record.Attempts + 1, "updated_at": now}

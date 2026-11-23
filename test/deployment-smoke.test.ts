@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { promisify } from 'node:util'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { root } from '../legacy-node/src/paths.js'
+import { root } from './repo-root.js'
 
 const run = promisify(execFile)
 const script = join(root, 'deploy/eu/smoke.mjs')

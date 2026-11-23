@@ -68,6 +68,19 @@ func normalizePayload(payload []byte) datatypes.JSON {
 		return datatypes.JSON([]byte("{}"))
 	}
 	if len(payload) <= maxStoredPayloadBytes && json.Valid(payload) {
+		var body map[string]interface{}
+		if json.Unmarshal(payload, &body) == nil && body["version"] == float64(3) {
+			data, _ := body["data"].(map[string]interface{})
+			artifact, _ := data["artifact"].(map[string]interface{})
+			if url, ok := artifact["url"].(string); ok {
+				artifact["url"], _, _ = strings.Cut(url, "?")
+				redacted, err := json.Marshal(body)
+				if err == nil {
+					return datatypes.JSON(redacted)
+				}
+				return datatypes.JSON([]byte("{}"))
+			}
+		}
 		return datatypes.JSON(append([]byte(nil), payload...))
 	}
 

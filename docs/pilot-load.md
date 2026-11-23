@@ -1,5 +1,7 @@
 # Isolated MQTT load rehearsal
 
+The fixtures and commands below apply to the historical Node checkout at `1092089b97ef`. Current MQTT tests live in [the Go backend](../web-backend/README.md).
+
 > Simulation runtime retired: device simulator services, manual payment/refund simulation endpoints and demo CLIs have been removed. The descriptions below of those paths are historical. Go dummy automatic payment remains supported; test-only fixtures and historical records are retained.
 
 Run from the repository with Node and installed dependencies:

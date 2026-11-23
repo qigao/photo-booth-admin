@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -194,4 +195,35 @@ func (s *S3Storage) GeneratePresignedPutURL(ctx context.Context, value, contentT
 		return "", errors.New("S3 upload signing failed")
 	}
 	return result.URL, nil
+}
+
+// PresignNewZIP keeps a recorded upload's object immutable and binds the size
+// before sending the write permission to the browser.
+func (s *S3Storage) PresignNewZIP(ctx context.Context, value string, size int64) (string, error) {
+	bucket, key, err := s.object(value)
+	if err != nil {
+		return "", err
+	}
+	result, err := s.presign.PresignPutObject(ctx, &s3.PutObjectInput{Bucket: &bucket, Key: &key,
+		ContentType: aws.String("application/zip"), ContentLength: aws.Int64(size), IfNoneMatch: aws.String("*")}, s3.WithPresignExpires(s.config.PutTTL))
+	if err != nil {
+		return "", errors.New("S3 software upload signing failed")
+	}
+	if result.SignedHeader.Get("If-None-Match") != "*" || result.SignedHeader.Get("Content-Length") == "" {
+		return "", errors.New("S3 software upload requires signed write preconditions")
+	}
+	return result.URL, nil
+}
+
+// OpenObject transfers ownership of the S3 response body to the caller.
+func (s *S3Storage) OpenObject(ctx context.Context, value string) (io.ReadCloser, error) {
+	bucket, key, err := s.object(value)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &bucket, Key: &key})
+	if err != nil {
+		return nil, errors.New("S3 object read failed")
+	}
+	return result.Body, nil
 }

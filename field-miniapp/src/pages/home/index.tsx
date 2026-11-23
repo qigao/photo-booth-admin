@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import Taro from '@tarojs/taro'
 import { Button, Map, Text, View } from '@tarojs/components'
-import { api, Device, statusLabel, Ticket, SupplyRecord, logout, token, parseFieldScan, bindDeviceQR } from '../../api'
+import { api, Device, statusLabel, Ticket, SupplyRecord, logout, token, parseFieldScan, bindDeviceQR, scanFieldQR } from '../../api'
 import { Shell, useAction, go } from '../../ui'
 import markerIcon from '../../assets/device-marker.svg'
 
@@ -9,11 +9,11 @@ export default function Home() {
   const [devices, setDevices] = useState<Device[]>([]), [tickets, setTickets] = useState<Ticket[]>([]), [supplies, setSupplies] = useState<SupplyRecord[]>([]), [page, setPage] = useState(1), [error, setError] = useState('')
   const action = useAction()
   const scanFieldTarget = () => action.run(async () => {
-    const result = await Taro.scanCode({ scanType: ['qrCode'] })
-    const parsed = parseFieldScan(result.result || '')
+    const result = await scanFieldQR()
+    const parsed = parseFieldScan(result)
     if (parsed.kind === 'operator') throw new Error('运营商二维码请在登录页使用')
     if (parsed.kind === 'printer') throw new Error('打印机二维码请使用打印小程序')
-    const binding = await bindDeviceQR(result.result || '')
+    const binding = await bindDeviceQR(result)
     go('/pages/device/index?id=' + encodeURIComponent(binding.deviceId) + '&bound=1')
   })
   const locatedDevices = devices.map((d, index) => ({ d, index, latitude: Number(d.latitude), longitude: Number(d.longitude) })).filter(item => Number.isFinite(item.latitude) && Number.isFinite(item.longitude))

@@ -1,0 +1,270 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/besscroft/picimpact/backend/internal/database"
+	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
+	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
+	mqtt "github.com/eclipse/paho.mqtt.golang"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+func TestStationMaintenanceRoundTrip(t *testing.T) {
+	setupStationRuntimeTestDB(t)
+	require.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}, &models.DeviceRecord{}))
+	clientID := strings.TrimSpace(os.Getenv("RETRO_MAINTENANCE_TEST_CLIENT"))
+	if clientID == "" {
+		clientID = "station-a"
+	}
+	require.NoError(t, database.DB.Model(&models.MQTTPrincipal{}).Where("id = ?", "station-a").Update("id", clientID).Error)
+	require.NoError(t, database.DB.Create(&models.Station{ID: "station-a", TenantID: "tenant-a", Name: "Test booth",
+		Config: []byte(`{"retro_maintenance":{"os.status":[],"app.restart":["fixture"]},"retro_maintenance_users":["field-a"]}`)}).Error)
+	require.NoError(t, database.DB.Create(&models.User{ID: "field-a", Email: "field-a@example.test", TenantID: "tenant-a", Role: "operations"}).Error)
+	const path = "/stations/station-a/maintenance"
+	withActor := func(tenant, user, role string, field bool) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			c.Set("tenant_id", tenant)
+			c.Set("user_id", user)
+			c.Set("user_role", role)
+			c.Set("principal_role", role)
+			c.Set(fieldQRContextKey, field)
+		}
+	}
+	router := gin.New()
+	handler := NewMediaPackageHandler(nil)
+	for _, actor := range []struct {
+		prefix, tenant, user, role string
+		field                      bool
+	}{
+		{"/web", "tenant-a", "admin-a", "admin", false}, {"/field", "tenant-a", "field-a", "operations", true},
+		{"/foreign", "tenant-b", "foreign", "operations", true}, {"/ungranted", "tenant-a", "field-other", "operations", true},
+	} {
+		group := router.Group(actor.prefix, withActor(actor.tenant, actor.user, actor.role, actor.field))
+		group.POST("/stations/:id/maintenance", handler.SendStationMaintenance)
+		group.GET("/stations/:id/maintenance", GetStationMaintenance)
+		group.GET("/stations/:id/maintenance/history", GetStationMaintenanceHistory)
+	}
+	call := func(method, route, body string, status int) map[string]interface{} {
+		t.Helper()
+		req := httptest.NewRequest(method, route, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		require.Equal(t, status, response.Code, response.Body.String())
+		var payload map[string]interface{}
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+		return payload
+	}
+	call(http.MethodGet, "/foreign"+path, "", http.StatusNotFound)
+	call(http.MethodGet, "/ungranted"+path, "", http.StatusForbidden)
+	call(http.MethodPost, "/field"+path, `{"type":"os.status","request_key":"wrong-qr"}`, http.StatusForbidden)
+	call(http.MethodPost, "/web"+path, `{"type":"printer.restart","request_key":"unknown"}`, http.StatusConflict)
+	request := `{"type":"os.status","request_key":"test-web"}`
+	first := call(http.MethodPost, "/web"+path, request, http.StatusAccepted)
+	duplicate := call(http.MethodPost, "/web"+path, request, http.StatusAccepted)
+	require.Equal(t, first["operation_id"], duplicate["operation_id"])
+	call(http.MethodPost, "/web"+path, `{"type":"os.status","target":"different input","request_key":"test-web"}`, http.StatusConflict)
+	fieldInput := maintenanceInput{Type: "app.restart", Target: "fixture", RequestKey: "test-miniapp", QR: deviceQR("tenant-a", "station-a")}
+	brokerURL := os.Getenv("RETRO_MAINTENANCE_TEST_BROKER")
+	fixturePID, _ := strconv.Atoi(os.Getenv("RETRO_MAINTENANCE_TEST_FIXTURE_PID"))
+	if brokerURL != "" && fixturePID == 0 {
+		fieldInput.Type, fieldInput.Target = "os.status", ""
+	}
+	fieldRequest, err := json.Marshal(fieldInput)
+	require.NoError(t, err)
+	second := call(http.MethodPost, "/field"+path, string(fieldRequest), http.StatusAccepted)
+	var persisted int64
+	require.NoError(t, database.DB.Model(&models.AuditLog{}).Where("action = ?", "station.maintenance").Count(&persisted).Error)
+	require.EqualValues(t, 2, persisted)
+	var commands []mqttprotocol.Envelope
+	acks := make(map[string]bool)
+	eventTopic := mqttprotocol.ServiceTridentEventTopic(clientID)
+	var broker mqtt.Client
+	arrived := make(chan []byte, 20)
+	if brokerURL != "" {
+		require.NotEmpty(t, os.Getenv("RETRO_MAINTENANCE_TEST_CLIENT"), "use an isolated Trident client ID")
+		broker = mqtt.NewClient(mqtt.NewClientOptions().AddBroker(brokerURL).SetClientID("retro-tests-" + uuid.NewString()).SetConnectTimeout(3 * time.Second))
+		connected := broker.Connect()
+		require.True(t, connected.WaitTimeout(5*time.Second))
+		require.NoError(t, connected.Error())
+		t.Cleanup(func() { broker.Disconnect(200) })
+		subscribed := broker.Subscribe(eventTopic, 1, func(_ mqtt.Client, msg mqtt.Message) {
+			select {
+			case arrived <- append([]byte(nil), msg.Payload()...):
+			default:
+			}
+		})
+		require.True(t, subscribed.WaitTimeout(5*time.Second))
+		require.NoError(t, subscribed.Error())
+	}
+	publish := func(topic string, payload []byte) error {
+		if broker == nil {
+			return nil
+		}
+		published := broker.Publish(topic, 1, false, payload)
+		if !published.WaitTimeout(5 * time.Second) {
+			return context.DeadlineExceeded
+		}
+		return published.Error()
+	}
+	require.NoError(t, deviceoutbox.Configure(database.DB, func(_ context.Context, topic string, payload []byte) error {
+		command, err := mqttprotocol.Decode(payload)
+		if err != nil {
+			return err
+		}
+		require.Equal(t, mqttprotocol.DeviceTridentCommandTopic("great-wall", clientID), topic)
+		require.Contains(t, []string{"os.status", fieldInput.Type}, command.Name)
+		commands = append(commands, command)
+		return publish(topic, payload)
+	}, deviceoutbox.Options{AuthorizeMaintenance: AuthorizeStationMaintenance}))
+	previousACK := publishDeviceRecordACK
+	t.Cleanup(func() { publishDeviceRecordACK = previousACK })
+	publishDeviceRecordACK = func(topic string, value interface{}) error {
+		ack := value.(mqttprotocol.Envelope)
+		acks[ack.ReplyTo] = true
+		payload, err := mqttprotocol.Encode(ack)
+		if err != nil {
+			return err
+		}
+		return publish(topic, payload)
+	}
+	require.NoError(t, deviceoutbox.FlushPending(context.Background(), 10))
+	require.Len(t, commands, 2)
+	if broker == nil {
+		for _, command := range commands {
+			accepted := mqttprotocol.Envelope{Version: 3, ID: command.ID + ":accepted", Name: command.Name, Kind: "result", ReplyTo: command.ID, Time: time.Now().Unix(),
+				Data: map[string]interface{}{"status": "accepted"}}
+			wire, err := mqttprotocol.Encode(accepted)
+			require.NoError(t, err)
+			require.NoError(t, processAndAckStationEvent(eventTopic, wire))
+			require.True(t, acks[accepted.ID])
+			result := accepted
+			result.ID = command.ID + ":result"
+			result.Data = map[string]interface{}{"status": "succeeded", "boot_id": "test-boot"}
+			wire, err = mqttprotocol.Encode(result)
+			require.NoError(t, err)
+			require.NoError(t, processAndAckStationEvent(eventTopic, wire))
+			require.NoError(t, processAndAckStationEvent(eventTopic, wire))
+		}
+	} else {
+		seen := make(map[string]bool)
+		var firstHeartbeat, nextHeartbeat int64
+		expected := make(map[string]string)
+		for _, command := range commands {
+			expected[command.ID] = command.Name
+		}
+		deadline := time.After(15 * time.Second)
+		for len(seen) < len(commands) || nextHeartbeat <= firstHeartbeat {
+			select {
+			case payload := <-arrived:
+				envelope, err := mqttprotocol.Decode(payload)
+				require.NoError(t, err)
+				require.NoError(t, processAndAckStationEvent(eventTopic, payload))
+				if envelope.Kind == "telemetry" && envelope.Name == "device.heartbeat" {
+					if firstHeartbeat == 0 {
+						firstHeartbeat = envelope.Time
+					}
+					nextHeartbeat = max(nextHeartbeat, envelope.Time)
+				}
+				if envelope.Kind == "result" && expected[envelope.ReplyTo] == envelope.Name && envelope.Data["status"] != "accepted" {
+					require.Equal(t, "succeeded", envelope.Data["status"])
+					if envelope.Name == "app.restart" {
+						pid, err := strconv.Atoi(detailString(envelope.Data, "pid"))
+						require.NoError(t, err)
+						require.Positive(t, pid)
+						require.NotEqual(t, fixturePID, pid)
+					} else {
+						require.NotEmpty(t, envelope.Data["boot_id"])
+					}
+					seen[envelope.ReplyTo] = true
+				}
+			case <-deadline:
+				t.Fatalf("received %d of %d live Trident results; heartbeat observations %d–%d", len(seen), len(commands), firstHeartbeat, nextHeartbeat)
+			}
+		}
+		history := call(http.MethodGet, "/field"+path+"/history?range=1h", "", http.StatusOK)
+		webHistory := call(http.MethodGet, "/web"+path+"/history?range=1h", "", http.StatusOK)
+		if history["to"] == webHistory["to"] {
+			require.Equal(t, history["summary"], webHistory["summary"])
+		}
+		require.Greater(t, history["summary"].(map[string]interface{})["online_seconds"].(float64), 0.0)
+		require.Greater(t, webHistory["summary"].(map[string]interface{})["online_seconds"].(float64), 0.0)
+	}
+	snapshot := call(http.MethodGet, "/field"+path, "", http.StatusOK)
+	require.Equal(t, snapshot["operations"], call(http.MethodGet, "/web"+path, "", http.StatusOK)["operations"])
+	require.Len(t, snapshot["operations"], 2)
+	for _, value := range snapshot["operations"].([]interface{}) {
+		operation := value.(map[string]interface{})
+		require.Equal(t, "succeeded", operation["status"])
+		require.Contains(t, []interface{}{first["operation_id"], second["operation_id"]}, operation["operation_id"])
+	}
+	call(http.MethodPost, "/field"+path, strings.Replace(string(fieldRequest), "test-miniapp", "will-be-revoked", 1), http.StatusAccepted)
+	require.NoError(t, database.DB.Model(&models.Station{}).Where("id = ?", "station-a").Update("config", `{"retro_maintenance":{"os.status":[]}}`).Error)
+	require.NoError(t, deviceoutbox.FlushPending(context.Background(), 10))
+	require.Len(t, commands, 2, "withdrawn device grant must freeze the queued command")
+}
+
+func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T) {
+	previous, previousConfig := database.DB, database.ConfigDB
+	setupStationRuntimeTestDB(t)
+	t.Cleanup(func() { database.DB, database.ConfigDB = previous, previousConfig })
+	require.NoError(t, database.DB.AutoMigrate(&models.DeviceRecord{}))
+	station := models.Station{ID: "station-a", TenantID: "tenant-a", Name: "Shared resource station",
+		Config: []byte(`{"retro_maintenance":{"photo_templates.update":["studio"],"screensaver.update":["lobby"]}}`)}
+	require.NoError(t, database.DB.Create(&station).Error)
+	for _, source := range []struct{ id, tenant, visibility, status, manifest string }{
+		{"shared-templates", "tenant-b", "global", "ready", `{"kind":"photo_templates"}`},
+		{"shared-screensaver", "tenant-b", "global", "ready", `{"kind":"screensaver"}`},
+		{"private-other", "tenant-b", "tenant", "ready", `{"kind":"photo_templates"}`},
+		{"shared-draft", "tenant-b", "global", "draft", `{"kind":"screensaver"}`},
+	} {
+		require.NoError(t, database.DB.Create(&models.MediaPackage{ID: source.id, Name: source.id, Version: "2", TenantID: source.tenant,
+			VisibilityScope: source.visibility, Status: source.status, Manifest: []byte(source.manifest), CreatedByUserID: "uploader",
+			ZipStorageKey: "shared/" + source.id + ".zip", ZipURL: "https://storage.example.test/shared/zip", ZipSize: 24,
+			SHA256: strings.Repeat("a", 64)}).Error)
+	}
+	const path = "/stations/station-a/maintenance"
+	router := gin.New()
+	router.GET("/stations/:id/maintenance", func(c *gin.Context) {
+		c.Set("tenant_id", station.TenantID)
+		c.Set("user_role", "admin")
+	}, GetStationMaintenance)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var snapshot struct{ Packages []struct{ ID string } }
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &snapshot))
+	require.Len(t, snapshot.Packages, 2)
+	require.ElementsMatch(t, []string{"shared-templates", "shared-screensaver"}, []string{snapshot.Packages[0].ID, snapshot.Packages[1].ID})
+
+	h := NewMediaPackageHandler(&MockStorage{})
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, path, nil)
+	for _, request := range []maintenanceInput{
+		{Type: "photo_templates.update", Target: "studio", PackageID: "shared-templates"},
+		{Type: "screensaver.update", Target: "lobby", PackageID: "shared-screensaver"},
+	} {
+		payload, err := h.maintenancePayload(c, database.DB, station, request)
+		require.NoError(t, err)
+		require.Equal(t, request.Target, payload["resource_id"])
+		require.Equal(t, "2", payload["version"])
+	}
+	for _, id := range []string{"private-other", "shared-draft", "shared-screensaver"} {
+		_, err := h.maintenancePayload(c, database.DB, station, maintenanceInput{Type: "photo_templates.update", Target: "studio", PackageID: id})
+		var dispatchError *stationCommandDispatchError
+		require.ErrorAs(t, err, &dispatchError)
+		require.Equal(t, http.StatusBadRequest, dispatchError.Status)
+	}
+}

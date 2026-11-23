@@ -160,6 +160,23 @@ func TestPublishContextClassifiesDisconnectedClientAsNetworkFailure(t *testing.T
 	require.True(t, err.(interface{ RetryableNetwork() bool }).RetryableNetwork())
 }
 
+func TestPublishBoundsMissingAcknowledgementWithoutCallerDeadline(t *testing.T) {
+	t.Setenv("PICIMPACT_DOMAIN", "booth")
+	token := &controlledMQTTToken{done: make(chan struct{})}
+	service := &MQTTService{client: &controlledMQTTClient{token: token}, operationTimeout: 25 * time.Millisecond}
+	service.connected.Store(true)
+	started := time.Now()
+	err := service.Publish(mqttprotocol.DeviceCameraCommandTopic("great-wall", "device-a"),
+		mqttprotocol.Envelope{Version: 3, ID: "ack-1", Kind: "ack", ReplyTo: "event-1", Time: 1780000000, Data: map[string]interface{}{}})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Less(t, time.Since(started), time.Second)
+	require.True(t, err.(interface{ RetryableNetwork() bool }).RetryableNetwork())
+	// The same service can publish a subsequent response after the timeout.
+	close(token.done)
+	require.NoError(t, service.Publish("booth/service/device-a/camera/event",
+		mqttprotocol.Envelope{Version: 3, ID: "ack-2", Kind: "ack", ReplyTo: "event-2", Time: 1780000000, Data: map[string]interface{}{}}))
+}
+
 func TestValidateInboundMessageExpiryRejectsExpiredAndMalformedMessages(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	require.ErrorContains(t, validateInboundMessageExpiry([]byte(`{"expires_at":999}`), now), "expired")

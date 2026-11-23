@@ -17,7 +17,11 @@ export function createApi(origin: string, transport: Transport, readToken: () =>
     if (authenticated && readToken() !== session) { onAuthLost(); throw new ApiError('登录账户已变化，请重新打开页面', 401) }
     if (response.statusCode === 401) { if (authenticated) { clearToken(); onAuthLost() }; throw new ApiError('登录已过期，请重新登录', 401) }
     if (response.statusCode === 403) throw new ApiError('当前账号没有现场运维权限', 403)
-    if (response.statusCode < 200 || response.statusCode >= 300) { const body = response.data as { error?: { message?: string } }; throw new ApiError(body?.error?.message || '操作未完成，请刷新后重试', response.statusCode) }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      const body = response.data as { error?: string | { message?: string } }
+      const message = typeof body?.error === 'string' ? body.error : body?.error?.message
+      throw new ApiError(message || '操作未完成，请刷新后重试', response.statusCode)
+    }
     return response.data as T
   }
 }

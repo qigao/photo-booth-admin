@@ -67,7 +67,7 @@ Each platform needs its own registered app, developer-tool import, configured HT
 From the repository root, run `npm run miniapp:preflight` with the server environment already loaded. To load a protected local environment file explicitly:
 
 ```powershell
-node --env-file=C:/projects/photo-booth/admin/data/miniapp.env --import tsx src/miniapp-preflight-cli.ts
+node --env-file=C:/projects/photo-booth/admin/data/miniapp.env --import tsx tools/miniapp-preflight-cli.ts
 ```
 
 The file stays outside source control. Alongside the server credentials listed above, set `FRAME_MINIAPP_API_ORIGIN` to the same HTTPS origin as `FRAME_PUBLIC_ORIGIN`, and `FRAME_MINIAPP_PHOTO_ORIGIN` to the actual origin returned by signed-photo URLs (for example `https://files.my-photo.xyz`). The photo origin can differ from `FRAME_S3_ENDPOINT`; this check does not assume a bucket addressing style. These release-preparation checks require DNS domains and the default HTTPS port.

@@ -160,6 +160,7 @@ func Migrate() error {
 		&models.Tag{},
 		&models.Album{},
 		&models.MediaPackage{},
+		&models.SoftwareUpload{},
 		&models.MediaPackageDispatch{},
 		&models.DeviceRecord{},
 		&models.DeviceCommandOutbox{},
@@ -247,6 +248,9 @@ func Migrate() error {
 		return err
 	}
 	if err := ensureLegacyDevicePrintSchema(); err != nil {
+		return err
+	}
+	if err := ensureLegacyOrderLifecycleSchema(); err != nil {
 		return err
 	}
 
@@ -422,6 +426,39 @@ func ensureLegacyDevicePrintSchema() error {
 	}
 	if err := DB.AutoMigrate(&models.DevicePrintSetting{}); err != nil {
 		return fmt.Errorf("failed to migrate device_print_settings: %w", err)
+	}
+	return nil
+}
+
+// Existing tables are not recreated by Migrate; add fields required by current
+// order, fulfillment and refund writes without changing historical records.
+func ensureLegacyOrderLifecycleSchema() error {
+	columns := []struct {
+		model any
+		field string
+	}{
+		{&models.PrintOrder{}, "PrintMode"},
+		{&models.PrintOrder{}, "PrintCopies"},
+		{&models.PrintOrder{}, "PrintSettingsRevision"},
+		{&models.PrintFulfillment{}, "RequestedCopies"},
+		{&models.PrintFulfillment{}, "PrintedCopies"},
+		{&models.PrintFulfillment{}, "WastedCopies"},
+		{&models.PaymentRefundRequest{}, "RequestKey"},
+		{&models.PaymentRefundRequest{}, "EarlyRefund"},
+		{&models.PaymentRefundRequest{}, "EarlyAcknowledged"},
+	}
+	for _, column := range columns {
+		if DB.Migrator().HasColumn(column.model, column.field) {
+			continue
+		}
+		if err := DB.Migrator().AddColumn(column.model, column.field); err != nil {
+			return fmt.Errorf("failed to add order lifecycle field %T.%s: %w", column.model, column.field, err)
+		}
+	}
+	if !DB.Migrator().HasIndex(&models.PaymentRefundRequest{}, "RequestKey") {
+		if err := DB.Migrator().CreateIndex(&models.PaymentRefundRequest{}, "RequestKey"); err != nil {
+			return fmt.Errorf("failed to index payment refund request key: %w", err)
+		}
 	}
 	return nil
 }

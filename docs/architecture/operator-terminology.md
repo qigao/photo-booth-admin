@@ -2,7 +2,7 @@
 
 The product concept previously presented as “tenant” or “租户” is called “operator” or “运营商” in the new admin design.
 
-`legacy-node` is the source of truth for the product model and UI semantics. The React web frontend must use “运营商” in visible labels, headings, permissions, empty states, and documentation intended for operators.
+The Go backend owns the operator model, and the React web frontend owns the web UI. Use “运营商” in visible labels, headings, permissions, empty states, and documentation intended for operators.
 
 During the migration, these implementation identifiers remain stable for data and rollback compatibility:
 

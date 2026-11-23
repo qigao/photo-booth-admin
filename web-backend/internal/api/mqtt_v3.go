@@ -87,6 +87,9 @@ func decodeRuntimeV3(topic string, payload []byte) (stationStatusPayload, error)
 			event.Data["error_code"] = wire.Error.Code
 		}
 	case "event":
+		if camera && name == "maintenance.fault" {
+			return event, errors.New("maintenance faults require Trident")
+		}
 		if strings.HasPrefix(name, "device.command.") || name == "order.add_request" || strings.HasPrefix(name, "print.invoke.") || strings.HasPrefix(name, "print.observed.") || strings.HasPrefix(name, "refund.") {
 			return event, errors.New("legacy mutation event is not a v3 event")
 		}

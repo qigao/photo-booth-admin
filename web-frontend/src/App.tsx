@@ -314,7 +314,7 @@ export function App() {
 
       {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} isPlatformAdmin={user?.role === 'super_admin'} />}
 
-      {route === 'devices' && (deviceDetailId ? <DeviceDetailPage client={client} deviceId={deviceDetailId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate('/devices')} onCommand={sendStationCommand} /> : <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} onCommand={sendStationCommand} />)}
+      {route === 'devices' && (deviceDetailId ? <DeviceDetailPage key={deviceDetailId} client={client} deviceId={deviceDetailId} liveUpdate={connected ? state.messages.find(message => message.deviceId === deviceDetailId)?.id ?? "connected" : ""} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate('/devices')} onCommand={sendStationCommand} /> : <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} onCommand={sendStationCommand} />)}
 
       {route === 'device-data' && <DeviceDataPage client={client} deviceId={deviceDataId} onBack={() => navigate(`/devices/${encodeURIComponent(deviceDataId)}`)} />}
 

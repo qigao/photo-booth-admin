@@ -1,0 +1,7 @@
+.software-uploads { margin-block-start: 1rem; }
+.software-uploads td small, .software-uploads th small { display: block; margin-block-start: .2rem; color: var(--ink-muted); font-weight: 400; }
+.software-file-name, .software-digest { overflow-wrap: anywhere; }
+.software-digest { display: block; max-inline-size: 20ch; font-size: .8rem; }
+.software-uploads form p { margin: 0; }
+.software-uploads form progress { inline-size: 100%; accent-color: var(--accent); }
+.software-upload-actions { display: flex; flex-wrap: wrap; gap: .3rem .5rem; }

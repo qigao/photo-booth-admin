@@ -1,0 +1,23 @@
+.device-history { display: flex; flex-direction: column; gap: 16px; }
+.history-toolbar, .history-totals, .history-axis { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.history-toolbar .section-title { margin: 0; }
+.history-totals { align-items: flex-start; }
+.history-state { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-xs); }
+.history-key { width: 18px; height: 18px; border-radius: 4px; }
+.history-number { font-weight: 650; }
+.device-history .online { background-color: #267762; }
+.device-history .offline { background-color: #ae573f; }
+.device-history .unknown { background: #d5ddd9; }
+.history-timeline { display: flex; height: 46px; border-radius: 8px; overflow: hidden; background: #edf2ef; }
+.history-timeline .history-bucket { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; }
+.history-timeline .history-span { flex-basis: 0; }
+.history-timeline .selected { z-index: 1; outline: 1px solid #192d24; outline-offset: -1px; }
+.history-picker { display: flex; align-items: center; min-height: 72px; padding: 0 16px; border: 1px solid var(--gray-4); border-radius: var(--border-radius-sm); font-size: var(--font-size-sm); }
+.history-refresh { margin: 0; }
+.history-axis, .history-plot-axis { font-size: var(--font-size-xs); color: var(--gray-8); }
+.history-selection { display: flex; flex-direction: column; gap: 8px; font-size: var(--font-size-sm); }
+.history-selection slider { margin: 12px 0; }
+.history-plot { display: flex; align-items: stretch; gap: 8px; height: 160px; }
+.history-plot-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
+.history-canvas { display: block; flex: 1; width: 100%; min-width: 0; height: 100%; }
+.history-event { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: flex-start; gap: 8px; height: auto; min-height: 72px; padding: 12px; margin: 0; text-align: left; line-height: 1.4; overflow-wrap: anywhere; white-space: normal; }

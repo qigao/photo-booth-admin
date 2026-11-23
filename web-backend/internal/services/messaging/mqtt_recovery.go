@@ -208,6 +208,7 @@ func (s *MQTTService) Close() {
 		return
 	}
 	s.closed.Store(true)
+	s.stopInbound()
 	s.recoveryMu.Lock()
 	if s.recoveryCancel != nil {
 		s.recoveryCancel()

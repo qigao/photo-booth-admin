@@ -1,5 +1,7 @@
 # Overview and event windows
 
+The implementation and test commands below describe the historical Node checkout. See [the current web frontend](../web-frontend/README.md) for the React overview.
+
 Overview is the single landing page; /dealer redirects there. Its income metric is today's CNY MQTT-reported payments in Asia/Shanghai, before refunds/fees/reconciliation. Analytics retains aggregate comparisons; transaction history stays on device data and order/photo pages. Previous dealer report/detail APIs remain available for financial evidence links.
 
 The floating dock contains only accessible icons and counts. MQTT activity, operations notifications, locations and devices open native dialogs. MQTT/notification entries open a second message dialog. Escape and close controls restore focus. The dock can be hidden and reopened. On map pages, the location icon opens the map's list dialog; selecting map actions closes that list first.

@@ -17,10 +17,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run typecheck
       - run: npm test
+      - run: npm ci --prefix web-frontend
+      - run: npm run build --prefix web-frontend
       - run: npx playwright-core install --with-deps chromium
-      - run: npm run test:browser
+      - name: Test the React admin in Chromium
+        run: |
+          node web-frontend/node_modules/vite/bin/vite.js preview web-frontend --host 127.0.0.1 --port 4178 --strictPort &
+          preview_pid=$!
+          trap 'kill "$preview_pid"' EXIT
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 --silent http://127.0.0.1:4178/ -o /dev/null
+          npm run test:browser
 
   miniapp:
     runs-on: ubuntu-latest

@@ -1,14 +1,14 @@
 # Database recovery operator guide
 
-The recovery CLI creates and verifies a consistent SQLite snapshot, including committed WAL transactions. It does not switch the running server, replace an existing database, copy deployment secrets or restore S3 objects.
+The recovery CLI preserves historical Node-era SQLite databases and verifies consistent snapshots, including committed WAL transactions. For the current Go deployment, use the backup procedure for its configured database. The legacy utility does not switch a running server, replace an existing database, copy deployment secrets or restore S3 objects.
 
 ```powershell
-npx tsx src/recovery-cli.ts backup C:/secure/admin.sqlite C:/secure/backups/new-bundle
-npx tsx src/recovery-cli.ts restore C:/secure/backups/new-bundle C:/secure/rehearsal.sqlite
-npx tsx src/recovery-cli.ts inspect C:/secure/rehearsal.sqlite
+npm run db:recovery -- backup C:/secure/admin.sqlite C:/secure/backups/new-bundle
+npm run db:recovery -- restore C:/secure/backups/new-bundle C:/secure/rehearsal.sqlite
+npm run db:recovery -- inspect C:/secure/rehearsal.sqlite
 ```
 
-Builds also provide `node dist/recovery-cli.js` with the same arguments. The bundle parent must exist; the bundle itself and the restore destination must not. A restore refuses an existing target or its SQLite WAL/SHM sidecars. Failed bundles or restored targets must remain offline for investigation; the tool does not delete or overwrite them automatically.
+The bundle parent must exist; the bundle itself and the restore destination must not. A restore refuses an existing target or its SQLite WAL/SHM sidecars. Failed bundles or restored targets must remain offline for investigation; the tool does not delete or overwrite them automatically.
 
 The bundle contains `database.sqlite` and `manifest.json`. The manifest includes the schema version, byte length, file SHA256 and per-table row counts/content hashes. Verification runs SQLite integrity and foreign-key checks. The file checksum covers the whole database, including SQLite internal metadata; logical hashes cover all application tables. A matching manifest establishes consistency, not authenticity against an attacker able to replace both files. Store bundles in a protected backup location with independent retention and access controls. Unix directory permissions are restricted on creation; Windows operators must use an appropriately restricted directory ACL.
 

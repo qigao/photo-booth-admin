@@ -48,6 +48,8 @@ type MQTTService struct {
 	recoveryDone     chan struct{}
 	operationTimeout time.Duration
 	retryDelay       time.Duration
+	inboundMu        sync.Mutex
+	inbound          *mqttInboundDispatcher
 }
 
 const (
@@ -188,7 +190,15 @@ func runOnConnectHandlers() {
 }
 
 func (s *MQTTService) Publish(topic string, payload interface{}) error {
-	return s.PublishContext(context.Background(), topic, payload)
+	// This facade is also called from inbound application handlers. A missing
+	// PUBACK must not retain the ordered receiver forever and starve checkout.
+	timeout := 10 * time.Second
+	if s != nil {
+		timeout = s.attemptTimeout()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return s.PublishContext(ctx, topic, payload)
 }
 
 func (s *MQTTService) PublishContext(ctx context.Context, topic string, payload interface{}) error {
@@ -204,12 +214,22 @@ func (s *MQTTService) PublishContext(ctx context.Context, topic string, payload 
 	if err != nil {
 		return classifyPublishError(err)
 	}
-	if _, err := mqttprotocol.Decode(data); err != nil {
+	wire, err := mqttprotocol.Decode(data)
+	if err != nil {
 		return classifyPublishError(err)
 	}
 
+	publishAt := time.Now()
 	token := client.Publish(topic, publishQoS(topic), false, data)
-	if err := waitMQTTToken(ctx, token); err != nil {
+	admittedAt := time.Now()
+	waitErr := waitMQTTToken(ctx, token)
+	if wire.Name == "order.create" || wire.Name == "payment.completed" || wire.Name == "order.failed" {
+		observability.LogEvent("mqtt.payment_publish", map[string]any{
+			"message_id": wire.ID, "name": wire.Name,
+			"admission_ms": admittedAt.Sub(publishAt).Milliseconds(),
+			"puback_ms":    time.Since(admittedAt).Milliseconds(), "success": waitErr == nil})
+	}
+	if err := waitErr; err != nil {
 		return classifyPublishError(err)
 	}
 	metrics.ObserveMQTTOutbound()
@@ -302,13 +322,13 @@ func (s *MQTTService) Subscribe(topic string, handler func(string, []byte)) erro
 	replaced := false
 	for i := range next {
 		if next[i].topic == topic {
-			next[i].handler = mqttMessageHandler(handler)
+			next[i].handler = s.inboundHandler(handler)
 			replaced = true
 			break
 		}
 	}
 	if !replaced {
-		next = append(next, mqttSubscription{topic: topic, qos: 1, handler: mqttMessageHandler(handler)})
+		next = append(next, mqttSubscription{topic: topic, qos: 1, handler: s.inboundHandler(handler)})
 	}
 	err := s.replaceDesiredSubscriptions(next)
 	s.reconnectMu.Unlock()
@@ -333,7 +353,7 @@ func (s *MQTTService) ReplaceSubscriptions(topics []string, handler func(string,
 			return fmt.Errorf("MQTT topic is required")
 		}
 		if !seen[topic] {
-			next = append(next, mqttSubscription{topic: topic, qos: 1, handler: mqttMessageHandler(handler)})
+			next = append(next, mqttSubscription{topic: topic, qos: 1, handler: s.inboundHandler(handler)})
 			seen[topic] = true
 		}
 	}
@@ -346,18 +366,21 @@ func (s *MQTTService) ReplaceSubscriptions(topics []string, handler func(string,
 
 func mqttMessageHandler(handler func(string, []byte)) mqtt.MessageHandler {
 	return func(_ mqtt.Client, message mqtt.Message) {
-		payload := append([]byte(nil), message.Payload()...)
-		metrics.ObserveMQTTInbound()
-		if err := validateInboundMessageExpiry(payload, time.Now()); err != nil {
-			metrics.ObserveMQTTRejected()
-			observability.LogEvent("mqtt.message_rejected", map[string]any{"topic": message.Topic(), "error": err.Error()})
-			return
-		}
-		if err := mqtttrace.RecordMessage(database.DB, message.Topic(), models.DeviceTopicTraceDirectionInbound, payload); err != nil {
-			observability.LogEvent("mqtt.trace_failed", map[string]any{"direction": "inbound", "topic": message.Topic(), "error": err.Error()})
-		}
-		handler(message.Topic(), payload)
+		processMQTTInbound(message.Topic(), append([]byte(nil), message.Payload()...), handler)
 	}
+}
+
+func processMQTTInbound(topic string, payload []byte, handler func(string, []byte)) {
+	metrics.ObserveMQTTInbound()
+	if err := validateInboundMessageExpiry(payload, time.Now()); err != nil {
+		metrics.ObserveMQTTRejected()
+		observability.LogEvent("mqtt.message_rejected", map[string]any{"topic": topic, "error": err.Error()})
+		return
+	}
+	if err := mqtttrace.RecordMessage(database.DB, topic, models.DeviceTopicTraceDirectionInbound, payload); err != nil {
+		observability.LogEvent("mqtt.trace_failed", map[string]any{"direction": "inbound", "topic": topic, "error": err.Error()})
+	}
+	handler(topic, payload)
 }
 
 func isTransientSubscribeError(err error) bool {

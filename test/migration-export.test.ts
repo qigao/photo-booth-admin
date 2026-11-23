@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveOperatorSlug, deriveUsername, exportLegacySnapshot } from '../legacy-node/src/migration-export.js';
+import { deriveOperatorSlug, deriveUsername, exportLegacySnapshot } from '../tools/migration-export.js';
 
 test('migration exporter derives username without exporting account email', () => {
   assert.equal(deriveUsername('Disty@example.com'), 'disty');

@@ -142,6 +142,10 @@ func canTenantAccessMediaPackage(pkg *models.MediaPackage, tenantID string) bool
 	return pkg.TenantID == tenantID
 }
 
+func mediaPackagesVisibleTo(db *gorm.DB, tenantID string) *gorm.DB {
+	return db.Where("(tenant_id = ? OR visibility_scope = ?)", tenantID, "global")
+}
+
 func (h *MediaPackageHandler) requireMediaPackageManager(c *gin.Context) bool {
 	if canManageMediaPackages(c.GetString("user_role")) {
 		return true
@@ -199,7 +203,7 @@ func (h *MediaPackageHandler) scopedMediaPackages(c *gin.Context) *gorm.DB {
 		}
 		return query
 	}
-	return query.Where("(tenant_id = ? OR visibility_scope = ?)", GetTenantID(c), "global")
+	return mediaPackagesVisibleTo(query, GetTenantID(c))
 }
 
 func (h *MediaPackageHandler) findPackageForMutation(c *gin.Context, id string, tenantID string) (*models.MediaPackage, error) {
@@ -221,7 +225,7 @@ func (h *MediaPackageHandler) findPackageForPublish(c *gin.Context, id string) (
 	query := database.DB.Preload("CreatedByUser").Where("id = ?", id)
 	if c.GetString("user_role") != "super_admin" {
 		tenantID := GetTenantID(c)
-		query = query.Where("(tenant_id = ? OR visibility_scope = ?)", tenantID, "global")
+		query = mediaPackagesVisibleTo(query, tenantID)
 	}
 	if err := query.First(&pkg).Error; err != nil {
 		return nil, err

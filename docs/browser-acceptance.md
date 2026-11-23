@@ -1,5 +1,7 @@
 # Real browser acceptance
 
+This record covers the historical Node and EJS checkout. The current React suite uses the [repository verification commands](../README.md#repository-tools-and-verification).
+
 The user explicitly selected standalone Playwright on 2026-09-09. Browser verification can now run directly against Chrome; it does not depend on the unavailable ChatGPT browser extension. Tests use isolated SQLite stores and browser contexts. Login scenarios use the actual sign-in form; other workflow scenarios create test sessions and set their cookies. Fixtures use test-only passwords or unused password hashes. They do not use the operator's Chrome profile, production database or S3 credentials.
 
 ## Reproduce

@@ -34,6 +34,7 @@ type recoveryBroker struct {
 	firstConnectionSkipsPing atomic.Bool
 	authFailure              atomic.Bool
 	unavailableUntil         atomic.Int32
+	onSubscribeMessages      []*packets.PublishPacket
 }
 
 func newRecoveryBroker(t *testing.T) *recoveryBroker {
@@ -110,6 +111,19 @@ func (b *recoveryBroker) serve(conn net.Conn, sequence int32) {
 			}
 			if reply.Write(conn) != nil {
 				return
+			}
+			for _, message := range b.onSubscribeMessages {
+				if message.Write(conn) != nil {
+					return
+				}
+			}
+		case *packets.PublishPacket:
+			if p.Qos == 1 {
+				reply := packets.NewControlPacket(packets.Puback).(*packets.PubackPacket)
+				reply.MessageID = p.MessageID
+				if reply.Write(conn) != nil {
+					return
+				}
 			}
 		case *packets.UnsubscribePacket:
 			if b.skipUnsuback.Load() {

@@ -62,6 +62,52 @@ func (deviceCommandOutboxBeforeCanonicalResult) TableName() string {
 	return "device_command_outboxes"
 }
 
+func TestMigrateUpgradesLegacyOrderLifecycleWithoutLosingRows(t *testing.T) {
+	previousDB := DB
+	t.Cleanup(func() { DB = previousDB })
+	db, err := NewTestConnection()
+	require.NoError(t, err)
+	DB = db
+	require.NoError(t, Migrate())
+	require.NoError(t, db.Exec(`INSERT INTO print_orders (id, tenant_id, status, total_amount) VALUES ('legacy-order', 'tenant-a', 'paid', 8)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO payment_refund_requests (id, payment_id, tenant_id, provider, requested_by) VALUES ('legacy-refund', 'payment-a', 'tenant-a', 'dummy', 'user-a')`).Error)
+	require.NoError(t, db.Migrator().DropIndex(&models.PaymentRefundRequest{}, "RequestKey"))
+	for table, fields := range map[string][]string{
+		"print_orders":            {"print_mode", "print_copies", "print_settings_revision"},
+		"print_fulfillments":      {"requested_copies", "printed_copies", "wasted_copies"},
+		"payment_refund_requests": {"request_key", "early_refund", "early_acknowledged"},
+	} {
+		for _, field := range fields {
+			require.NoError(t, db.Exec("ALTER TABLE "+table+" DROP COLUMN "+field).Error)
+		}
+	}
+	require.NoError(t, Migrate())
+	require.NoError(t, Migrate(), "upgrade must be idempotent")
+	var order models.PrintOrder
+	require.NoError(t, db.First(&order, "id = ?", "legacy-order").Error)
+	assert.Equal(t, "paid", order.Status)
+	assert.Equal(t, 8.0, order.TotalAmount)
+	assert.Equal(t, "immediate", order.PrintMode)
+	assert.Zero(t, order.PrintCopies)
+	order.PrintCopies = 2
+	order.PrintSettingsRevision = 1
+	require.NoError(t, db.Save(&order).Error)
+	var refund models.PaymentRefundRequest
+	require.NoError(t, db.First(&refund, "id = ?", "legacy-refund").Error)
+	assert.False(t, refund.EarlyRefund)
+	assert.False(t, refund.EarlyAcknowledged)
+	refund.RequestKey = "retry-key"
+	require.NoError(t, db.Save(&refund).Error)
+	fulfillment := models.PrintFulfillment{ID: "new-fulfillment", TenantID: "tenant-a", OrderID: order.ID, SourceDeviceID: "device-a", TargetDeviceID: "device-a", TargetOwnerType: "station", SourceEventID: "event-a", CommandMessageID: "command-a", OperationID: "operation-a", Generation: "1", Status: "pending", RequestedCopies: 2, Manifest: []byte(`{}`)}
+	require.NoError(t, db.Create(&fulfillment).Error)
+	var loaded models.PrintFulfillment
+	require.NoError(t, db.First(&loaded, "id = ?", fulfillment.ID).Error)
+	assert.Equal(t, 2, loaded.RequestedCopies)
+	assert.Nil(t, loaded.PrintedCopies)
+	assert.Nil(t, loaded.WastedCopies)
+	assert.True(t, db.Migrator().HasIndex(&models.PaymentRefundRequest{}, "RequestKey"))
+}
+
 func TestMigrateAddsStorageAssetStatusToExistingTable(t *testing.T) {
 	previousDB := DB
 	t.Cleanup(func() {

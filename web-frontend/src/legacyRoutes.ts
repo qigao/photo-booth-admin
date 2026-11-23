@@ -40,7 +40,7 @@ const item = (key: string, path: string, capability = key): LegacyNavigationItem
   return { key, path, label: capabilityInfo.label, group: capabilityInfo.group, capability }
 }
 
-// Keep this order aligned with legacy-node/views/partials/sidebar.ejs. The
+// Preserve the current product navigation order. The
 // React app can change its renderer without changing the admin's mental model.
 export const legacyNavigation: readonly LegacyNavigationItem[] = [
   { key: 'dashboard', path: '/', label: '运营概览', group: '平台功能', capability: 'dealer-home' },

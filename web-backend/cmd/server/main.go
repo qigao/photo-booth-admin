@@ -423,9 +423,10 @@ func main() {
 		}
 		return messaging.GlobalMQTT.PublishContext(ctx, topic, json.RawMessage(payload))
 	}, deviceoutbox.Options{
-		TTL:      deviceCommandTTL,
-		OnSent:   api.MarkPrintFulfillmentDispatched,
-		OnFailed: api.MarkPrintFulfillmentFailed,
+		TTL:                  deviceCommandTTL,
+		OnSent:               api.MarkPrintFulfillmentDispatched,
+		OnFailed:             api.MarkPrintFulfillmentFailed,
+		AuthorizeMaintenance: api.AuthorizeStationMaintenance,
 	}); err != nil {
 		log.Fatal("Failed to configure device command outbox:", err)
 	}
@@ -454,6 +455,7 @@ func main() {
 	// Initialize Handlers
 	imageHandler := api.NewImageHandler(storageSvc)
 	mediaPackageHandler := api.NewMediaPackageHandler(storageSvc)
+	softwareUploadHandler := api.NewSoftwareUploadHandler(storageSvc)
 	shareLinkHandler := api.NewShareLinkHandler(storageSvc)
 	api.SetPrintJobDownloadStorage(storageSvc)
 	api.SetPhotoDeliveryStorage(storageSvc)
@@ -581,6 +583,7 @@ func main() {
 		// verified and bound their WeChat identity to an existing staff account.
 		fieldAuth := apiGroup.Group("/tenant/field")
 		fieldAuth.POST("/wechat-login", fieldWechatHandler.Login)
+		fieldAuth.POST("/alipay-login", fieldWechatHandler.AlipayLogin)
 		fieldAuth.POST("/wechat-bind", fieldWechatHandler.BindWithOperatorQR)
 		fieldBinding := apiGroup.Group("/tenant/field/wechat-bindings")
 		fieldBinding.Use(api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin"))
@@ -628,6 +631,9 @@ func main() {
 				field.POST("/supplies/devices/:id/:action", api.PermissionMiddleware("supplies", true), api.SaveSupplyLoad)
 				field.GET("/stations/:id/lifecycle", api.GetDeviceLifecycle)
 				field.POST("/stations/:id/lifecycle/:action", api.UpdateDeviceLifecycle)
+				field.GET("/stations/:id/maintenance", api.PermissionMiddleware("devices", false), api.GetStationMaintenance)
+				field.GET("/stations/:id/maintenance/history", api.PermissionMiddleware("devices", false), api.GetStationMaintenanceHistory)
+				field.POST("/stations/:id/maintenance", api.PermissionMiddleware("operations", true), mediaPackageHandler.SendStationMaintenance)
 			}
 
 			// Operator Admin routes (Disty managing their own operator)
@@ -692,6 +698,10 @@ func main() {
 				// Station management
 				admin.GET("/device-models", api.ListDeviceModels)
 				admin.PUT("/device-models/:code", api.SaveDeviceModel)
+				admin.GET("/software-uploads", softwareUploadHandler.List)
+				admin.POST("/software-uploads", softwareUploadHandler.Start)
+				admin.POST("/software-uploads/:id/complete", softwareUploadHandler.Complete)
+				admin.GET("/software-uploads/:id/download-url", softwareUploadHandler.DownloadURL)
 				admin.GET("/stations", api.ListStations)
 				admin.GET("/stations/:id", api.GetStation)
 				admin.GET("/stations/:id/data", api.GetStationData)
@@ -706,6 +716,9 @@ func main() {
 				admin.PUT("/stations/:id/print-settings", api.UpdateStationPrintSettings)
 				admin.DELETE("/stations/:id", api.DeleteStation)
 				admin.POST("/stations/:id/command", api.SendStationCommand)
+				admin.GET("/stations/:id/maintenance", api.PermissionMiddleware("devices", false), api.GetStationMaintenance)
+				admin.GET("/stations/:id/maintenance/history", api.PermissionMiddleware("devices", false), api.GetStationMaintenanceHistory)
+				admin.POST("/stations/:id/maintenance", api.PermissionMiddleware("devices", true), mediaPackageHandler.SendStationMaintenance)
 				admin.GET("/stations/:id/commands/:operation_id", api.GetStationCommandResult)
 				admin.POST("/stations/commands/broadcast", api.BroadcastStationCommand)
 			}

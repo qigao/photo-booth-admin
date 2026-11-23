@@ -11,10 +11,12 @@ import (
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
+	"github.com/besscroft/picimpact/backend/internal/services/devicecommand"
 	"github.com/besscroft/picimpact/backend/internal/services/deviceoutbox"
 	"github.com/besscroft/picimpact/backend/internal/services/messaging"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
+	"github.com/besscroft/picimpact/backend/internal/services/observability"
 	"github.com/besscroft/picimpact/backend/internal/services/resourcescope"
 	"github.com/besscroft/picimpact/backend/internal/services/rules"
 	"github.com/gin-gonic/gin"
@@ -75,6 +77,7 @@ func handleStationStatusMessage(topic string, payload []byte) {
 }
 
 func processAndAckStationEvent(topic string, payload []byte) error {
+	startedAt := time.Now()
 	record, shouldAck, err := processDeviceRecordMessage(topic, payload)
 	if err != nil {
 		return err
@@ -87,10 +90,19 @@ func processAndAckStationEvent(topic string, payload []byte) error {
 	if err != nil {
 		return err
 	}
+	recordAt := time.Now()
 	if err := processRuntimeSnapshot(topic, view); err != nil {
 		return err
 	}
-	return publishProcessedDeviceRecordACK(record, shouldAck)
+	preparedAt := time.Now()
+	err = publishProcessedDeviceRecordACK(record, shouldAck)
+	if event.EventType == "order.add_request" {
+		observability.LogEvent("payment.checkout_processed", map[string]any{
+			"message_id": event.MessageID, "record_ms": recordAt.Sub(startedAt).Milliseconds(),
+			"prepare_ms":         preparedAt.Sub(recordAt).Milliseconds(),
+			"application_ack_ms": time.Since(preparedAt).Milliseconds(), "ack_success": err == nil})
+	}
+	return err
 }
 
 func processRuntimeSnapshot(topic string, payload []byte) error {
@@ -201,8 +213,8 @@ func processRuntimeSnapshot(topic string, payload []byte) error {
 		runtimeModel = &models.PrinterDevice{}
 	}
 	if err := database.DB.Model(runtimeModel).
-		Where("id = ? AND tenant_id = ?", owner.OwnerID, owner.TenantID).
-		Updates(updates).Error; err != nil {
+		Where("id = ? AND tenant_id = ? AND (last_seen IS NULL OR last_seen <= ?)", owner.OwnerID, owner.TenantID, seenAt).
+		Where("status NOT IN ?", []string{"disabled", "blocked"}).Updates(updates).Error; err != nil {
 		return fmt.Errorf("failed to update station runtime state: %w", err)
 	}
 	if err := evaluateRuntimeAlert(owner, event, status, details); err != nil {
@@ -339,9 +351,13 @@ func reconcileStationCommandApplication(owner resourcescope.DeviceOwner, eventTy
 		if eventType == "device.command.accepted" && (command.Status == models.DeviceCommandOutboxApplied || command.Status == models.DeviceCommandOutboxFailed || command.Status == models.DeviceCommandOutboxUncertain) {
 			return nil
 		}
+		if command.Generation == devicecommand.MaintenanceGeneration && eventType == "device.command.accepted" {
+			return tx.Model(&command).Where("status IN ?", []string{models.DeviceCommandOutboxPending, models.DeviceCommandOutboxSent}).
+				Update("result_json", datatypes.JSON(resultJSON)).Error
+		}
 		// Expiry is an uncertainty boundary, not evidence of printer failure.
 		// Preserve late device evidence for operators without reopening dispatch.
-		if command.Kind == "print" && command.Status == models.DeviceCommandOutboxFailed &&
+		if command.Kind == "print" && command.Generation != devicecommand.MaintenanceGeneration && command.Status == models.DeviceCommandOutboxFailed &&
 			command.LastError == deviceoutbox.CommandExpiredError {
 			if command.ResultMessageID != "" && command.ResultMessageID != resultMessageID {
 				return errors.New("conflicting late print result")
@@ -357,6 +373,15 @@ func reconcileStationCommandApplication(owner resourcescope.DeviceOwner, eventTy
 			}
 			if dispatchStatus == "uncertain" {
 				terminalStatus = models.DeviceCommandOutboxUncertain
+			}
+			if command.Generation == devicecommand.MaintenanceGeneration && command.Status == models.DeviceCommandOutboxFailed && command.ResultMessageID == "" &&
+				(command.LastError == deviceoutbox.CommandExpiredError || command.LastError == deviceoutbox.MaintenanceAuthorizationRevoked && command.Attempts > 0) {
+				update := tx.Model(&command).Where("status = ? AND last_error = ? AND result_message_id = ''", command.Status, command.LastError).
+					Updates(map[string]interface{}{"status": terminalStatus, "result_message_id": resultMessageID,
+						"result_json": datatypes.JSON(resultJSON), "last_error": detailString(details, "error"), "applied_at": time.Now()})
+				if update.Error != nil || update.RowsAffected != 0 {
+					return update.Error
+				}
 			}
 			if err := deviceoutbox.RecordResultTx(
 				tx, commandMessageID, resultMessageID, terminalStatus, resultJSON,

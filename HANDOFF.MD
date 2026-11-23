@@ -1,5 +1,7 @@
 # HANDOFF
 
+- The retired Node/EJS server and its test suites are available in Git at `1092089b97ef`. Offline SQLite export/recovery and miniapp preflight now run from `tools/`. The root CI builds the React preview and runs the device history and software ZIP browser checks. On Windows, finish root `npm ci` before starting package typechecks, since they can resolve ambient types from root `node_modules` while npm is replacing it.
+
 ## Frontend review notes
 
 - `web-frontend` dependencies are not installed in a fresh checkout. Run `npm ci` before `npm test` or `npm run build`; otherwise `tsx` and `tsc` are reported as missing.
@@ -19,3 +21,7 @@
 - The standalone admin photo/gallery workspace was removed after order management took ownership of order-photo preview. Keep upload/storage APIs for device and client workflows, but do not restore `/photos`, `/images`, or `/photo-delivery` to the admin navigation.
 - Password management has two distinct API paths: signed-in users change their own password through `/api/v1/auth/password`, while an authorized manager resets another account through `/api/v1/auth/users/:id`. Platform admins must retain `/members` navigation and frontend read/manage permission so they can reset an operator administrator without impersonating that operator.
 - Session bootstrap must never rewrite the browser URL. Render a neutral session-checking state before `/auth/me` resolves, show login in place only for a confirmed 401, and keep transport/server failures in a retry state instead of treating them as logout.
+- Operator login input is always an operator slug plus a username; never expose or ask for an email-shaped storage identifier. Do not add compatibility fallbacks for obsolete demo/imported account domains—delete unusable legacy accounts and create clean accounts through normal management flows.
+- On this Windows checkout, the local Flowie and Retro Trident binaries require different runtime DLL directories. Start Flowie with its MSVC bootstrap dependency bins, then switch `PATH` before starting Trident. The staged Trident uses `yaml-cpp.dll` and `kubazip.dll` from the MSVC Retro runtime. The isolated MQTT test uses the `booth` domain set by the Go package's `TestMain` and a fresh Trident client ID.
+- `field-miniapp` has pre-existing npm lockfile mismatches under npm 11 on this Windows checkout. `npm install --no-package-lock` installed the local verification dependencies without updating the tracked lockfile.
+- Device history queries on SQLite must compare `unixepoch(created_at)` and `unixepoch(applied_at)` with Unix-second bounds. The live Trident integration writes timestamps with a local UTC offset, which text comparisons against UTC accidentally excluded. The mixed-offset API test and local Flowie round trip cover this case. The PostgreSQL queries compare native timestamps.

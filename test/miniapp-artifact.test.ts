@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { root } from '../legacy-node/src/paths.js'
+import { root } from './repo-root.js'
 
 const run = promisify(execFile)
 const script = join(root, 'miniapp/check-artifacts.mjs')

@@ -31,11 +31,17 @@ const maxIdentityBytes = 512
 const maxMessageBytes = 1024 * 1024
 const envelopeFields = new Set(['version', 'id', 'kind', 'name', 'time', 'reply_to', 'trace_id', 'expires_at', 'data', 'error'])
 const kinds = new Set<MQTTV3Kind>(['action', 'command', 'result', 'event', 'telemetry', 'ack'])
+const commandNames = new Set([
+  'order.create', 'app.start', 'app.stop', 'app.restart', 'app.status', 'os.status', 'os.restart', 'os.shutdown',
+  'print.submit', 'print.fulfill', 'print.cancel', 'printer.status', 'printer.start', 'printer.stop', 'printer.restart',
+  'printer.spooler.restart', 'pricing.update', 'photo_templates.delete', 'screensaver.list', 'screensaver.delete',
+  'background.list', 'background.delete', 'app.update', 'photo_templates.update', 'screensaver.update', 'background.update',
+])
 const namesByKind: Record<Exclude<MQTTV3Kind, 'ack'>, ReadonlySet<string>> = {
   action: new Set(['photo.capture', 'photo.select', 'photo.deselect', 'checkout.start']),
-  command: new Set(['order.create', 'app.start', 'app.stop', 'app.restart', 'app.status', 'print.submit', 'print.fulfill', 'pricing.update', 'photo_templates.delete', 'screensaver.list', 'screensaver.delete', 'background.list', 'background.delete']),
-  result: new Set(['order.create', 'app.start', 'app.stop', 'app.restart', 'app.status', 'print.submit', 'print.fulfill', 'pricing.update', 'photo_templates.delete', 'screensaver.list', 'screensaver.delete', 'background.list', 'background.delete']),
-  event: new Set(['session.started', 'session.timed_out', 'photo.captured', 'order.ready_applied', 'payment.applied', 'payment.failure_applied', 'payment.pending', 'payment.completed', 'payment.failed', 'payment.refunded', 'photo.prepare', 'photo.thumbnail_uploaded', 'photo.original_uploaded', 'print.completed', 'print.failed', 'station.status', 'worker.error', 'command.parse_failed', 'app.started', 'app.stopping', 'camera.event', 'device.status']),
+  command: commandNames,
+  result: commandNames,
+  event: new Set(['session.started', 'session.timed_out', 'photo.captured', 'order.ready_applied', 'payment.applied', 'payment.failure_applied', 'payment.pending', 'payment.completed', 'payment.failed', 'payment.refunded', 'photo.prepare', 'photo.thumbnail_uploaded', 'photo.original_uploaded', 'print.completed', 'print.failed', 'station.status', 'worker.error', 'command.parse_failed', 'app.started', 'app.stopping', 'camera.event', 'device.status', 'maintenance.fault']),
   telemetry: new Set(['device.heartbeat', 'payment.observed', 'ui.transition']),
 }
 const canonicalNamePattern = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/
@@ -62,7 +68,7 @@ function nonBlankStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(identity)
 }
 
-function validKnownData(envelope: Pick<MQTTV3Envelope, 'kind' | 'name' | 'data'>): boolean {
+function validKnownData(envelope: MQTTV3Envelope): boolean {
   if (envelope.kind === 'command' && envelope.name === 'order.create') {
     const photoCount = envelope.data.photo_count
     if (!requiredDataString(envelope.data, 'order_id') || !requiredDataString(envelope.data, 'currency') ||
@@ -73,6 +79,36 @@ function validKnownData(envelope: Pick<MQTTV3Envelope, 'kind' | 'name' | 'data'>
   }
   if (envelope.kind === 'command' && envelope.name === 'print.submit') {
     if (!requiredDataString(envelope.data, 'order_id') || !nonBlankStringArray(envelope.data.image_ids) || envelope.data.image_ids.length === 0) return false
+    if ('target' in envelope.data && !requiredDataString(envelope.data, 'target')) return false
+    if ('reprint_of' in envelope.data || 'reason' in envelope.data) {
+      if (!requiredDataString(envelope.data, 'reprint_of') || !requiredDataString(envelope.data, 'reason') || envelope.data.reprint_of === envelope.id) return false
+    }
+  }
+  if (envelope.kind === 'command') {
+    const { name, data } = envelope
+    switch (name) {
+      case 'os.status': case 'os.restart': case 'os.shutdown': case 'printer.spooler.restart':
+        return Object.keys(data).length === 0
+      case 'printer.status': case 'printer.start': case 'printer.stop': case 'printer.restart':
+        return requiredDataString(data, 'target')
+      case 'print.cancel':
+        return requiredDataString(data, 'target') && requiredDataString(data, 'job_id')
+      case 'app.update': case 'photo_templates.update': case 'background.update': case 'screensaver.update': {
+        const artifact = data.artifact
+        return requiredDataString(data, name === 'app.update' ? 'target' : 'resource_id') && requiredDataString(data, 'version') &&
+          isObject(artifact) && typeof artifact.url === 'string' && artifact.url.startsWith('https://') &&
+          artifact.url.length > 8 && byteLength(artifact.url) <= 8192 && !/[\s#\x00]/.test(artifact.url) &&
+          typeof artifact.size_bytes === 'number' && Number.isSafeInteger(artifact.size_bytes) && artifact.size_bytes > 0 &&
+          typeof artifact.sha256 === 'string' && /^[0-9a-f]{64}$/.test(artifact.sha256)
+      }
+    }
+  }
+  if (envelope.kind === 'event' && envelope.name === 'maintenance.fault') {
+    const { data } = envelope
+    return ['fault_id', 'component', 'code'].every(field => requiredDataString(data, field)) &&
+      (data.severity === 'warning' || data.severity === 'error' || data.severity === 'critical') &&
+      (data.state === 'raised' || data.state === 'cleared') &&
+      typeof data.observed_at === 'number' && Number.isSafeInteger(data.observed_at) && data.observed_at > 0
   }
   return true
 }

@@ -13,7 +13,7 @@ remain mandatory.
 | Miniapp | `miniapp/` → `dist/weapp`, `dist/alipay` | Customer UI and public Go API calls |
 | Web frontend | `web-frontend/` → `dist/` | Static admin SPA, API client and WebSocket reducer |
 | Web backend | `web-backend/` → Go binary/container from `cmd/server` | HTTP API, database, storage, payment, MQTT, outbox and realtime |
-| Legacy rollback | `legacy-node/` | Legacy EJS/HTMX/Alpine source and rollback runtime only |
+| Historical Node data | `tools/` | Offline migration export and SQLite recovery. Legacy source is in Git history. |
 
 The migration inventory, compatibility matrix and source hashes are frozen in
 `docs/architecture/migration-inventory.md`. The canonical MQTT and payment

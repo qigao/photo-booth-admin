@@ -1,6 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": { "rootDir": ".", "noEmit": true },
-  "include": ["legacy-node/src/**/*.ts", "test/**/*.ts"],
-  "exclude": ["legacy-node/src/client"]
-}

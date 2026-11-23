@@ -1,8 +1,8 @@
 # Legacy data migration runbook
 
-The Node and Go services do not share a live database. Migration is an
-explicit, reviewable snapshot exchange and is never run automatically by the
-Go server.
+The retired Node application and the current Go service use separate databases.
+The repository retains an offline exporter and a Go importer. Migration is an
+explicit, reviewable snapshot exchange.
 
 ## Scope
 

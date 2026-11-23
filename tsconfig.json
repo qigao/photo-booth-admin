@@ -7,13 +7,9 @@
     "types": ["node"],
     "strict": true,
     "verbatimModuleSyntax": true,
-    "noEmitOnError": true,
+    "noEmit": true,
     "forceConsistentCasingInFileNames": true,
-    "skipLibCheck": true,
-    "rootDir": "legacy-node/src",
-    "outDir": "legacy-node/dist",
-    "sourceMap": true
+    "skipLibCheck": true
   },
-  "include": ["legacy-node/src/**/*.ts"],
-  "exclude": ["legacy-node/src/client"]
+  "include": ["tools/**/*.ts", "test/**/*.ts"]
 }

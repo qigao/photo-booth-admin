@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	Schema     = "picimpact.station.command.v1"
-	Generation = "station-command-v1"
+	Schema                = "picimpact.station.command.v1"
+	Generation            = "station-command-v1"
+	MaintenanceGeneration = "station-maintenance-v3"
 )
 
 var supportedTypes = map[string]struct{}{
@@ -23,6 +24,17 @@ var supportedTypes = map[string]struct{}{
 	"screensaver.delete":     {},
 	"background.list":        {},
 	"background.delete":      {},
+	"os.status":              {},
+	"os.restart":             {},
+	"os.shutdown":            {},
+	"printer.status":         {},
+	"printer.start":          {},
+	"printer.stop":           {},
+	"printer.restart":        {},
+	"print.cancel":           {},
+	"photo_templates.update": {},
+	"background.update":      {},
+	"screensaver.update":     {},
 }
 
 func SupportedType(commandType string) bool {

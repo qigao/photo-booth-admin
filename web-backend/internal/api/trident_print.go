@@ -14,35 +14,45 @@ import (
 	"gorm.io/gorm"
 )
 
-// Called inside the winning payment transaction. The immutable selected image
-// IDs are resolved against image-mcp's local journal by the originating Trident.
-func enqueuePaidStationPrint(tx *gorm.DB, order models.PrintOrder, paymentID string) error {
-	if order.DeviceID == "" {
-		return nil
-	}
+func paidCameraPrintImages(tx *gorm.DB, orderID string) ([]string, error) {
 	var items []models.PrintOrderItem
-	if err := tx.Where("print_order_id=?", order.ID).Order("id ASC").Limit(cameraMaxSelectedPhotos + 1).Find(&items).Error; err != nil {
-		return err
-	}
-	// Legacy orders without a Camera photo selection retain their existing flow.
-	if len(items) == 0 {
-		return nil
+	if err := tx.Where("print_order_id=?", orderID).Order("id ASC").Limit(cameraMaxSelectedPhotos + 1).Find(&items).Error; err != nil {
+		return nil, err
 	}
 	cameraSelection := false
 	for _, item := range items {
 		cameraSelection = cameraSelection || strings.HasPrefix(item.ImageID, "camera-")
 	}
 	if !cameraSelection {
-		return nil
+		return nil, nil
 	}
 	imageIDs := make([]string, 0, len(items))
 	for _, item := range items {
 		if !strings.HasPrefix(item.ImageID, "camera-") || len(item.ImageID) != len("camera-")+64 || item.Quantity <= 0 || item.Quantity > cameraMaxSelectedPhotos-len(imageIDs) {
-			return errors.New("invalid paid Camera photo selection")
+			return nil, errors.New("invalid paid Camera photo selection")
 		}
 		for copy := 0; copy < item.Quantity; copy++ {
 			imageIDs = append(imageIDs, item.ImageID)
 		}
+	}
+	return imageIDs, nil
+}
+
+// Called inside the winning payment transaction. The immutable selected image
+// IDs are resolved against image-mcp's local journal by the originating Trident.
+func enqueuePaidStationPrint(tx *gorm.DB, order models.PrintOrder, paymentID string) error {
+	if order.DeviceID == "" {
+		return nil
+	}
+	imageIDs, err := paidCameraPrintImages(tx, order.ID)
+	if err != nil || len(imageIDs) == 0 {
+		return err
+	}
+	// Operator-initiated first submissions share the paid order's identity.
+	var prior int64
+	if err := tx.Model(&models.DeviceCommandOutbox{}).Where("tenant_id = ? AND device_id = ? AND kind = ? AND aggregate_id = ? AND generation = ?",
+		order.TenantID, order.DeviceID, "print", order.ID, devicecommand.MaintenanceGeneration).Count(&prior).Error; err != nil || prior > 0 {
+		return err
 	}
 	var payment models.Payment
 	if err := tx.Where("id=? AND tenant_id=? AND order_id=? AND status=?", paymentID, order.TenantID, order.ID, "success").First(&payment).Error; err != nil {

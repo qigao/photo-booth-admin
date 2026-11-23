@@ -1,5 +1,7 @@
 # Admin migration inventory
 
+This inventory preserves the Node-era comparison baseline. Legacy source paths refer to the repository history.
+
 This document freezes the cross-product contract for the independent admin
 packages. `legacy-node/` is the product and UI semantics reference. The Go
 service is the runtime and MQTT protocol reference only; it does not redefine

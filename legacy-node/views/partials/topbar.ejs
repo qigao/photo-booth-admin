@@ -1,3 +1,0 @@
-<header class="topbar"><div class="breadcrumb"><button type="button" class="btn btn-ghost btn-square mobile-toggle icon-button" @click.stop="mobileOpen = !mobileOpen" :aria-expanded="mobileOpen" aria-controls="main-navigation" aria-label="Toggle navigation">☰</button><span>Workspace</span><span class="slash">/</span><strong><%= pageTitle %></strong></div><form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn btn-ghost" type="submit">Sign out</button></form></header>
-
-<%- include('event-center') %>

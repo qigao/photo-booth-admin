@@ -4,7 +4,7 @@
 
 Go backend 的 `mqttsync.SyncPrincipal` 在 Flowie 创建或确认凭据后调用 RustFS 原生 IAM API。`MQTTPrincipal.Password` 是凭据的唯一事实源：RustFS access key = MQTT username，secret key = MQTT token；不截断、不派生、不另发密码。签名使用 Apache-2.0 的 AWS SDK for Go v2；SDK 类型仅存在于适配层。
 
-配置使用进程环境变量，修改后重启服务。后端只接受 `STORAGE_DRIVER=s3`；缺少 RustFS 配置时启动失败，不退回本地存储。文件字节由客户端与 RustFS 直接传输，后端仅负责鉴权、元数据、签名 URL、对象 HEAD 校验和删除，不上传、下载或转发文件正文。
+配置使用进程环境变量，修改后重启服务。后端只接受 `STORAGE_DRIVER=s3`；缺少 RustFS 配置时启动失败。上传与下载由客户端直接访问 RustFS。后端负责鉴权、元数据、签名 URL 和对象校验。软件 ZIP 入库时后台流式读取对象计算 SHA-256。
 
 ```dotenv
 RUSTFS_ADMIN_SYNC_ENABLED=true
@@ -25,6 +25,12 @@ PRESIGNED_PUT_TTL=10m
 签名 region 读取现有 MQTT business domain。S3_ENDPOINT 必须能被浏览器和小程序访问；小程序需要配置相应下载/图片域名。生产环境使用 HTTPS。管理凭据需具有 CreatePolicy、CreateUser、DeleteUser 权限；数据服务凭据按部署授予所需存储桶读写权限。服务端凭据不返回给前端。
 
 `S3_BUCKET` 仅是现有图库普通 key 的默认桶，不改变 Camera 的 bucket=order_id 约定。存储适配器同时支持显式 `s3://<order_id>/<key>`。Trident 通过 `photo.prepare` 申请订单桶，由 Go 服务的 S3 凭据执行 CreateBucket；普通图库默认桶由部署配置。数据服务凭据只需约定范围内的 CreateBucket、HeadObject、DeleteObject 及签名所需权限，文件 PUT/GET 由客户端使用签名 URL 或自身凭据完成。
+
+## 共用升级包与私有照片
+
+平台应用 ZIP、模板和屏保可由各代理商共用同一个 S3 对象。代理商管理员登录后台后可查看平台已入库的软件 ZIP，并通过短期签名链接下载。模板和屏保由平台以 `visibility_scope=global` 发布，进入 `ready` 后可用于授权设备。后台验证代理商对目标设备的权限及设备支持的操作，再签发下载 URL。共享包的上传和发布按平台权限管理。既有代理商自有包按所属代理商授权，切换媒体包的共享范围沿用现有发布入口，无需迁移对象键。
+
+订单照片的缩略图和原图都从订单 bucket 读取。Trident 的 S3 写权限限定在本机前缀。客户通过已授权相册取得短期读取链接。管理端通过订单权限读取，软件和资源目录只查询对应的包记录。
 
 ## 同步顺序和失败状态
 

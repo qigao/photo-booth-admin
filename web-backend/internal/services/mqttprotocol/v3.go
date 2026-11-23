@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -76,15 +77,17 @@ func knownNameForKind(kind, name string) bool {
 		return oneOf(name, "photo.capture", "photo.select", "photo.deselect", "checkout.start")
 	case "command", "result":
 		return oneOf(name, "order.create", "app.start", "app.stop", "app.restart", "app.status",
-			"print.submit", "print.fulfill", "pricing.update", "photo_templates.delete",
-			"screensaver.list", "screensaver.delete", "background.list", "background.delete")
+			"os.status", "os.restart", "os.shutdown", "print.submit", "print.fulfill", "print.cancel",
+			"printer.status", "printer.start", "printer.stop", "printer.restart", "printer.spooler.restart",
+			"pricing.update", "photo_templates.delete", "screensaver.list", "screensaver.delete", "background.list", "background.delete",
+			"app.update", "photo_templates.update", "screensaver.update", "background.update")
 	case "event":
 		return oneOf(name, "session.started", "session.timed_out", "photo.captured",
 			"order.ready_applied", "payment.applied", "payment.failure_applied",
 			"payment.pending", "payment.completed", "payment.failed", "payment.refunded",
 			"photo.prepare", "photo.thumbnail_uploaded", "photo.original_uploaded",
 			"print.completed", "print.failed", "station.status", "worker.error",
-			"command.parse_failed", "app.started", "app.stopping", "camera.event", "device.status")
+			"command.parse_failed", "app.started", "app.stopping", "camera.event", "device.status", "maintenance.fault")
 	case "telemetry":
 		return oneOf(name, "device.heartbeat", "payment.observed", "ui.transition")
 	case "ack":
@@ -212,6 +215,73 @@ func (e Envelope) validateKnownData() error {
 		if !ok || len(imageIDs) == 0 {
 			return errors.New("print.submit data.image_ids must be a non-empty array")
 		}
+		if _, exists := e.Data["target"]; exists {
+			if err := requiredDataString(e.Data, "target", e.Name); err != nil {
+				return err
+			}
+		}
+		_, reprint := e.Data["reprint_of"]
+		_, reason := e.Data["reason"]
+		if reprint || reason {
+			for _, key := range []string{"reprint_of", "reason"} {
+				if err := requiredDataString(e.Data, key, e.Name); err != nil {
+					return err
+				}
+			}
+			if e.Data["reprint_of"] == e.ID {
+				return errors.New("reprint requires a new command id")
+			}
+		}
+	}
+	if e.Kind == "command" {
+		switch e.Name {
+		case "os.status", "os.restart", "os.shutdown", "printer.spooler.restart":
+			if len(e.Data) != 0 {
+				return fmt.Errorf("%s requires empty data", e.Name)
+			}
+		case "printer.status", "printer.start", "printer.stop", "printer.restart", "print.cancel":
+			if err := requiredDataString(e.Data, "target", e.Name); err != nil {
+				return err
+			}
+			if e.Name == "print.cancel" {
+				return requiredDataString(e.Data, "job_id", e.Name)
+			}
+		case "app.update", "photo_templates.update", "background.update", "screensaver.update":
+			return e.validateArtifact()
+		}
+	}
+	if e.Kind == "event" && e.Name == "maintenance.fault" {
+		for _, key := range []string{"fault_id", "component", "code"} {
+			if err := requiredDataString(e.Data, key, e.Name); err != nil {
+				return err
+			}
+		}
+		severity, _ := e.Data["severity"].(string)
+		state, _ := e.Data["state"].(string)
+		if _, valid := positiveInteger(e.Data["observed_at"]); !valid || !oneOf(severity, "warning", "error", "critical") || !oneOf(state, "raised", "cleared") {
+			return errors.New("invalid maintenance fault observation")
+		}
+	}
+	return nil
+}
+
+func (e Envelope) validateArtifact() error {
+	target := "resource_id"
+	if e.Name == "app.update" {
+		target = "target"
+	}
+	for _, key := range []string{target, "version"} {
+		if err := requiredDataString(e.Data, key, e.Name); err != nil {
+			return err
+		}
+	}
+	artifact, _ := e.Data["artifact"].(map[string]interface{})
+	url, _ := artifact["url"].(string)
+	digest, _ := artifact["sha256"].(string)
+	size, valid := positiveInteger(artifact["size_bytes"])
+	if !strings.HasPrefix(url, "https://") || len(url) <= len("https://") || len(url) > 8192 || strings.ContainsAny(url, " \r\n\t#\x00") ||
+		len(digest) != 64 || strings.Trim(digest, "0123456789abcdef") != "" || !valid || size > 9007199254740991 {
+		return errors.New("invalid maintenance artifact")
 	}
 	return nil
 }
@@ -365,7 +435,9 @@ func EncodeOutbound(payload []byte, created, expiry time.Time) ([]byte, error) {
 		e.Name = CommandName(str("type"))
 		e.ExpiresAt = expiry.Unix()
 		switch e.Name {
-		case "app.start", "app.stop", "app.restart", "app.status", "print.submit", "pricing.update", "photo_templates.delete", "screensaver.list", "screensaver.delete", "background.list", "background.delete":
+		case "app.start", "app.stop", "app.restart", "app.status", "print.submit", "pricing.update", "photo_templates.delete", "screensaver.list", "screensaver.delete", "background.list", "background.delete",
+			"os.status", "os.restart", "os.shutdown", "printer.status", "printer.start", "printer.stop", "printer.restart", "print.cancel",
+			"photo_templates.update", "background.update", "screensaver.update":
 		default:
 			return nil, fmt.Errorf("removed or unsupported command %q", e.Name)
 		}

@@ -5,6 +5,8 @@ import { chromium } from 'playwright-core'
 
 const baseUrl = process.env.UI_REVIEW_URL || 'http://127.0.0.1:4178'
 const outputDir = join(process.env.TEMP || process.cwd(), 'frame-admin-ui-review')
+const [focus, ...extraArgs] = process.argv.slice(2)
+assert.ok(!extraArgs.length && (focus === undefined || ['--station-history', '--software-upload'].includes(focus)), 'Expected --station-history or --software-upload')
 await mkdir(outputDir, { recursive: true })
 
 const overview = {
@@ -59,10 +61,32 @@ const auditReview = {
   total: 1, page: 1, page_size: 20,
 }
 
+function stationHistoryReview(range) {
+  const [count, step] = { '1h': [60, 60], '24h': [96, 900], '7d': [84, 7200] }[range]
+  const to = 1789358400
+  const from = to - count * step
+  const buckets = Array.from({ length: count }, (_, index) => ({
+    from: from + index * step, online_seconds: index > 12 ? step : 0,
+    offline_seconds: index >= 6 && index <= 12 ? step : 0, unknown_seconds: index < 6 ? step : 0,
+    cpu_percent: index <= 12 ? null : 30 + index % 10,
+    memory_used_percent: index <= 12 ? null : 40 + index % 20,
+    disk_used_percent: index <= 12 ? null : 50,
+  }))
+  return {
+    from, to, step_seconds: step, buckets,
+    summary: { online_seconds: (count - 13) * step, offline_seconds: 7 * step, unknown_seconds: 6 * step },
+    events: [{ id: 'restart-result', at: from + 18 * step, kind: 'command', name: 'os.restart', status: 'succeeded', completion_basis: 'windows_restart_request' }],
+  }
+}
+
 function responseFor(pathname, role, searchParams = new URLSearchParams()) {
   if (pathname.endsWith('/auth/me')) return { id: `${role}-1`, username: `${role}_review`, role, operator_id: role === 'super_admin' ? '' : 'operator-1' }
   if (pathname.endsWith('/operator/distributors')) return { operators: [{ id: 'operator-1', name: '演示运营商', slug: 'demo', region_id: 'cn-east', group_id: 'default', subscription_status: 'active', billing_plan: 'starter', user_count: 2, station_count: 0 }] }
   if (pathname.endsWith('/operator/stations')) return { stations: searchParams.has('recent_sales_minutes') ? overviewStations.slice(0, 1) : overviewStations }
+  if (pathname.endsWith('/operator/stations/station-history')) return { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online' }
+  if (pathname.endsWith('/operator/stations/station-history/maintenance')) return { status: 'online', commands: { 'os.status': [] }, can_manage: true, operations: [], faults: [], packages: [] }
+  if (pathname.endsWith('/operator/stations/station-history/maintenance/history')) return stationHistoryReview(searchParams.get('range'))
+  if (pathname.endsWith('/operator/device-models')) return { items: [{ code: 'booth', name: 'Booth', description: '', enabled: true }] }
   if (pathname.endsWith('/operator/operations')) return operationReview
   if (pathname.endsWith('/operator/configuration')) return configurationReview
   if (pathname.endsWith('/operator/configuration/drafts')) return configurationReview.drafts[0]
@@ -79,14 +103,15 @@ function responseFor(pathname, role, searchParams = new URLSearchParams()) {
   return {}
 }
 
-async function reviewedPage(browser, role, path, viewport) {
+async function reviewedPage(browser, role, path, viewport, setup) {
   const context = await browser.newContext({ viewport })
   const page = await context.newPage()
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url())
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(responseFor(url.pathname, role, url.searchParams)) })
   })
-  if (typeof page.routeWebSocket === 'function') await page.routeWebSocket('**/api/v1/operator/ws', () => undefined)
+  await page.routeWebSocket(/\/api\/v1\/(?:operator\/)?ws(?:\?.*)?$/, () => undefined)
+  if (setup) await setup(page)
   await page.goto(`${baseUrl}${path}`)
   await page.locator('.page-intro h1').waitFor()
   return { context, page }
@@ -122,8 +147,136 @@ async function assertMobileModal(page, name) {
   return dialog
 }
 
-const browser = await chromium.launch({ headless: true, executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' })
+const browser = await chromium.launch({ headless: true, executablePath: process.env.UI_REVIEW_CHROME })
 try {
+  if (!focus || focus === '--station-history') {
+    const { context, page } = await reviewedPage(browser, 'admin', '/devices/station-history', { width: 390, height: 844 })
+    const panel = page.getByRole('region', { name: '运行历史' })
+    const time = panel.getByRole('slider', { name: '查看时段' })
+    await time.waitFor()
+    assert.equal(await time.getAttribute('max'), '95')
+    const result = panel.getByRole('button', { name: /Windows 已接受请求/ })
+    await result.click()
+    assert.equal(await time.inputValue(), '18')
+    assert.equal(await time.evaluate(element => element === document.activeElement), true)
+    await page.keyboard.press('ArrowLeft')
+    assert.equal(await time.inputValue(), '17')
+    assert.equal(await panel.locator('.station-history-metric strong').first().textContent(), '37.0%')
+    await time.press('Home')
+    assert.equal(await panel.locator('.station-history-metric strong').first().textContent(), '无采样')
+    await panel.getByLabel('时间范围').selectOption('1h')
+    await panel.locator('input[max="59"]').waitFor()
+    await page.waitForFunction(() => {
+      const charts = [...document.querySelectorAll('.station-history canvas')]
+      return charts.length === 3 && charts.every(canvas => {
+        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+        return pixels.some((value, index) => index % 4 === 3 && value !== 0)
+      })
+    })
+    const widths = await panel.evaluate(element => ({ scroll: element.scrollWidth, client: element.clientWidth }))
+    assert.ok(widths.scroll <= widths.client, `station history exceeds the mobile panel: ${JSON.stringify(widths)}`)
+    await panel.screenshot({ path: join(outputDir, 'station-history-mobile.png') })
+    await panel.getByLabel('时间范围').selectOption('7d')
+    await panel.locator('input[max="83"]').waitFor()
+    await context.close()
+    process.stdout.write('Station history browser checks passed.\n')
+  }
+
+  if (!focus || focus === '--software-upload') await reviewSoftwareUpload(browser)
+  if (!focus) await reviewExistingPages(browser)
+} finally {
+  await browser.close()
+}
+
+async function reviewSoftwareUpload(browser) {
+  let upload
+  let startCount = 0
+  let putCount = 0
+  const file = { name: 'retro-camera.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\x03\x04'.padEnd(96, '0')) }
+  const shared = { id: 'shared-release', model: 'booth', component: 'camera', platform: 'windows-x64', version: '1.2.2', filename: 'retro-shared.zip',
+    size_bytes: file.buffer.length, shared: true, status: 'uploaded', created_at: '2026-09-14T04:00:00Z' }
+  const { context, page } = await reviewedPage(browser, 'admin', '/device-models', { width: 390, height: 844 }, async page => {
+    await page.route(/\/api\/v1\/operator\/software-uploads(?:\/.*|\?.*)?$/, async route => {
+      const request = route.request()
+      const path = new URL(request.url()).pathname
+      if (path.endsWith('/download-url')) {
+        assert.equal(path.split('/').at(-2), shared.id)
+        assert.equal(request.method(), 'GET')
+        await route.fulfill({ json: { download_url: `${baseUrl}/software-download-zip` } })
+        return
+      }
+      if (request.method() === 'GET') {
+        const items = upload ? [upload, shared] : [shared]
+        await route.fulfill({ json: { items, total: items.length } })
+        return
+      }
+      if (path.endsWith('/complete')) {
+        assert.equal(putCount, 2)
+        upload = { ...upload, status: 'uploaded', can_complete: false, sha256: 'a'.repeat(64) }
+        await route.fulfill({ json: upload })
+        return
+      }
+      const form = request.postDataJSON()
+      assert.equal(form.model, 'booth')
+      assert.equal(form.component, 'camera')
+      assert.equal(form.platform, 'android-arm64')
+      assert.equal(form.version, '1.2.3')
+      assert.equal(form.size_bytes, file.buffer.length)
+      if (upload) assert.equal(form.id, upload.id)
+      startCount++
+      upload = { ...form, uploaded_by: 'admin_review', status: 'pending', can_complete: true, created_at: '2026-09-14T04:00:00Z' }
+      await route.fulfill({ json: { upload, upload_url: `${baseUrl}/software-upload-zip` } })
+    })
+    await page.route('**/software-upload-zip', async route => {
+      assert.equal(route.request().method(), 'PUT')
+      assert.equal(await route.request().headerValue('if-none-match'), '*')
+      assert.deepEqual(route.request().postDataBuffer(), file.buffer)
+      putCount++
+      await route.fulfill({ status: putCount === 1 ? 503 : 200 })
+    })
+    await page.route('**/software-download-zip', async route => {
+      assert.equal(route.request().method(), 'GET')
+      await route.fulfill({ headers: { 'Content-Disposition': `attachment; filename="${shared.filename}"` }, contentType: 'application/zip', body: file.buffer })
+    })
+  })
+  const panel = page.getByRole('region', { name: '软件包上传历史' })
+  const sharedRow = panel.getByRole('row').filter({ hasText: shared.filename })
+  await sharedRow.getByText('共享目录', { exact: true }).waitFor()
+  const downloadEvent = page.waitForEvent('download')
+  await sharedRow.getByRole('button', { name: '下载 ZIP' }).click()
+  const download = await downloadEvent
+  assert.equal(download.suggestedFilename(), shared.filename)
+  assert.equal(await download.failure(), null)
+  const trigger = panel.getByRole('button', { name: '上传 ZIP', exact: true })
+  await trigger.click()
+  const dialog = await assertMobileModal(page, '上传软件 ZIP')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+  await trigger.click()
+  await dialog.getByLabel('平台').selectOption('android-arm64')
+  await dialog.getByLabel('版本').fill('1.2.3')
+  await dialog.getByLabel('ZIP 文件').setInputFiles(file)
+  await dialog.getByRole('button', { name: '上传 ZIP', exact: true }).click()
+  await dialog.getByRole('alert').filter({ hasText: '503' }).waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await panel.getByText('待完成', { exact: true }).waitFor()
+  await panel.getByRole('button', { name: '继续上传' }).click()
+  assert.equal(await dialog.getByLabel('版本').isDisabled(), true)
+  await dialog.getByLabel('ZIP 文件').setInputFiles(file)
+  await dialog.getByRole('button', { name: '上传 ZIP', exact: true }).click()
+  await dialog.waitFor({ state: 'detached' })
+  const row = panel.getByRole('row').filter({ hasText: file.name })
+  await row.getByText('已上传', { exact: true }).waitFor()
+  assert.equal(await row.getByText('Android ARM64', { exact: true }).count(), 1)
+  assert.equal(await row.getByText('SHA-256', { exact: true }).count(), 1)
+  assert.equal(startCount, 2)
+  await context.close()
+  process.stdout.write('Software ZIP upload browser checks passed.\n')
+}
+
+async function reviewExistingPages(browser) {
   {
     const { context, page } = await reviewedPage(browser, 'user', '/', { width: 390, height: 844 })
     assert.equal(new URL(page.url()).pathname, '/bookings')
@@ -517,6 +670,4 @@ try {
   }
 
   process.stdout.write(`Playwright role/UI review passed. Screenshots: ${outputDir}\n`)
-} finally {
-  await browser.close()
 }

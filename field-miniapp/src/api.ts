@@ -13,13 +13,28 @@ export const authApi = createApi(origin, transport, token, () => Taro.removeStor
 
 export type AuthUser = { id: string; username: string; role: string; tenant_id?: string; operator_id?: string; operator_name?: string }
 export type LoginResult = { token: string; user: AuthUser }
-export type WechatLoginResult = LoginResult | { status: 'pending'; request_id: string; message: string }
-export async function wechatLogin() {
-  const result = await Taro.login()
-  if (!result.code) throw new Error('微信登录未返回 code，请重试')
-  const response = await authApi<WechatLoginResult>('/tenant/field/wechat-login', 'POST', { code: result.code }, false)
+export type FieldLoginResult = LoginResult | { status: 'pending'; request_id: string; message: string }
+export const isAlipay = process.env.TARO_ENV === 'alipay'
+declare const my: {
+  getAuthCode(options: { scopes: string[]; success(result: { authCode?: string }): void; fail(): void }): void
+  scan(options: { type: string; success(result: { code?: string }): void; fail(): void }): void
+}
+export async function fieldLogin() {
+  const code = isAlipay ? await new Promise<string>((resolve, reject) => {
+    const fail = () => reject(new Error('支付宝授权未完成，请重试'))
+    my.getAuthCode({ scopes: ['auth_base'], success: result => result.authCode ? resolve(result.authCode) : fail(), fail })
+  }) : (await Taro.login()).code
+  if (!code) throw new Error('平台登录未返回授权码，请重试')
+  const response = await authApi<FieldLoginResult>(`/tenant/field/${isAlipay ? 'alipay' : 'wechat'}-login`, 'POST', { code }, false)
   if ('token' in response) Taro.setStorageSync(storageKey, response.token)
   return response
+}
+export async function scanFieldQR(): Promise<string> {
+  if (isAlipay) return new Promise((resolve, reject) => {
+    const fail = () => reject(new Error('扫码未完成，请重试'))
+    my.scan({ type: 'qr', success: result => result.code ? resolve(result.code) : fail(), fail })
+  })
+  return (await Taro.scanCode({ scanType: ['qrCode'] })).result
 }
 export async function scanOperatorAndBind() {
   const scan = await Taro.scanCode({ scanType: ['qrCode'] })

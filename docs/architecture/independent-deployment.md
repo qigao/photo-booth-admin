@@ -31,7 +31,7 @@ web-backend              --->  MQTT broker, database, object storage
 miniapp native runtime   --->  web-backend HTTP /api/v1/customer (customer contract)
 ```
 
-The copied Go baseline `/api` paths remain as a rollback alias. The SPA and miniapp now target `/api/v1`; both clients use the Go contract while the legacy Node service and rollback alias remain available until runtime parity evidence is complete.
+The copied Go baseline `/api` paths remain as a compatibility alias. Current clients target `/api/v1`. The retired Node service is available in Git history.
 
 ## Deployment checklist
 

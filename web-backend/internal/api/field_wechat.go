@@ -38,42 +38,50 @@ type fieldWechatBindRequest struct {
 // Login verifies wx.login on the server. An unbound identity is recorded as a
 // pending request; only an administrator can approve it for an existing user.
 func (h *FieldWechatHandler) Login(c *gin.Context) {
+	h.login(c, customeridentity.ProviderWechat, "微信")
+}
+
+func (h *FieldWechatHandler) AlipayLogin(c *gin.Context) {
+	h.login(c, customeridentity.ProviderAlipay, "支付宝")
+}
+
+func (h *FieldWechatHandler) login(c *gin.Context, provider, label string) {
 	var req fieldWechatLoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Code) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "微信登录 code 无效"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": label + "登录 code 无效"})
 		return
 	}
-	if h.auth == nil || !h.auth.Configured(customeridentity.ProviderWechat) {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "微信登录尚未配置"})
+	if h.auth == nil || !h.auth.Configured(provider) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": label + "登录尚未配置"})
 		return
 	}
-	verified, err := h.auth.Exchange(c.Request.Context(), customeridentity.ProviderWechat, strings.TrimSpace(req.Code))
+	verified, err := h.auth.Exchange(c.Request.Context(), provider, strings.TrimSpace(req.Code))
 	if err != nil || verified.Subject == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "微信身份验证失败"})
+		c.JSON(http.StatusUnauthorized, gin.H{"error": label + "身份验证失败"})
 		return
 	}
 	var account models.OpenIDAccount
-	err = h.db.Where("issuer = ? AND subject = ?", customeridentity.ProviderWechat, verified.Subject).First(&account).Error
+	err = h.db.Where("issuer = ? AND subject = ?", provider, verified.Subject).First(&account).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		var pending models.FieldWechatBindingRequest
-		pendingErr := h.db.Where("issuer = ? AND subject = ? AND status = ?", customeridentity.ProviderWechat, verified.Subject, models.FieldWechatBindingPending).First(&pending).Error
+		pendingErr := h.db.Where("issuer = ? AND subject = ? AND status = ?", provider, verified.Subject, models.FieldWechatBindingPending).First(&pending).Error
 		if pendingErr != nil && !errors.Is(pendingErr, gorm.ErrRecordNotFound) {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取微信绑定申请失败"})
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取" + label + "绑定申请失败"})
 			return
 		}
 		if errors.Is(pendingErr, gorm.ErrRecordNotFound) {
-			pending = models.FieldWechatBindingRequest{Issuer: customeridentity.ProviderWechat, Subject: verified.Subject, Status: models.FieldWechatBindingPending}
+			pending = models.FieldWechatBindingRequest{Issuer: provider, Subject: verified.Subject, Status: models.FieldWechatBindingPending}
 			if err := h.db.Create(&pending).Error; err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "创建微信绑定申请失败"})
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "创建" + label + "绑定申请失败"})
 				return
 			}
 		}
 		c.Header("Cache-Control", "no-store")
-		c.JSON(http.StatusAccepted, gin.H{"status": models.FieldWechatBindingPending, "request_id": pending.ID, "message": "微信身份已提交，等待管理员绑定运维账号"})
+		c.JSON(http.StatusAccepted, gin.H{"status": models.FieldWechatBindingPending, "request_id": pending.ID, "message": label + "身份已提交，等待管理员绑定运维账号"})
 		return
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取微信绑定失败"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取" + label + "绑定失败"})
 		return
 	}
 	var user models.User
@@ -91,7 +99,7 @@ func (h *FieldWechatHandler) Login(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, gin.H{"token": jwtToken, "user": authUserResponse(user), "wechat_bound": true})
+	c.JSON(http.StatusOK, gin.H{"token": jwtToken, "user": authUserResponse(user), "wechat_bound": provider == customeridentity.ProviderWechat})
 }
 
 // BindWithOperatorQR verifies a WeChat login and binds it to the operator encoded

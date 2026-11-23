@@ -1,5 +1,7 @@
 # Integrated dealer pilot evidence
 
+The commands and results below apply to the historical Node checkout at `1092089b97ef`. Current verification uses the [repository verification commands](../README.md#repository-tools-and-verification).
+
 Run the isolated simulation suite from the repository:
 
 ```
