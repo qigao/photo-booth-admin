@@ -19,7 +19,6 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/observability"
 	"github.com/besscroft/picimpact/backend/internal/services/resourcescope"
 	"github.com/besscroft/picimpact/backend/internal/services/rules"
-	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
@@ -218,7 +217,7 @@ func processRuntimeSnapshot(topic string, payload []byte) error {
 		return fmt.Errorf("failed to update station runtime state: %w", err)
 	}
 	if err := evaluateRuntimeAlert(owner, event, status, details); err != nil {
-		// Rules are an operator-configurable extension point. A malformed rule
+		// Rules are a platform-configurable extension point. A malformed rule
 		// must never make MQTT acknowledgement fail, so retain the event state
 		// and log the rule error instead.
 		log.Printf("failed to evaluate device alert rule tenant=%s device=%s: %v", owner.TenantID, owner.OwnerID, err)
@@ -242,7 +241,8 @@ func evaluateRuntimeAlert(owner resourcescope.DeviceOwner, event stationStatusPa
 	contents := []string{""}
 	if database.DB.Migrator().HasTable(&models.AlertRule{}) {
 		var configured []models.AlertRule
-		if err := database.DB.Where("tenant_id = ? AND enabled = ?", owner.TenantID, true).Order("created_at ASC").Find(&configured).Error; err != nil {
+		if err := database.DB.Where("tenant_id IN ? AND enabled = ?", []string{owner.TenantID, ""}, true).
+			Order("CASE WHEN tenant_id = '' THEN 1 ELSE 0 END, created_at ASC, id ASC").Find(&configured).Error; err != nil {
 			return err
 		}
 		if len(configured) > 0 {
@@ -252,6 +252,9 @@ func evaluateRuntimeAlert(owner resourcescope.DeviceOwner, event stationStatusPa
 			}
 		}
 	}
+	type match struct{ kind, reason string }
+	var matches []match
+	seenKinds := make(map[string]bool)
 	for _, content := range contents {
 		candidate := *fact
 		if err := rules.Evaluate(content, &candidate); err != nil {
@@ -267,39 +270,67 @@ func evaluateRuntimeAlert(owner resourcescope.DeviceOwner, event stationStatusPa
 		if kind == "" {
 			kind = "device_fault"
 		}
+		if seenKinds[kind] {
+			continue
+		}
 		reason := strings.TrimSpace(candidate.AlertReason)
 		if reason == "" {
 			reason = message
 		}
-		locationID, deviceName := "", owner.DeviceName
-		if owner.OwnerType == models.MQTTPrincipalOwnerPrinter {
-			var printer models.PrinterDevice
-			if err := database.DB.Select("name", "store_id").Where("id = ? AND tenant_id = ?", owner.OwnerID, owner.TenantID).First(&printer).Error; err == nil {
-				deviceName, locationID = printer.Name, printer.StoreID
+		matches = append(matches, match{kind, reason})
+		seenKinds[kind] = true
+	}
+	if len(matches) == 0 {
+		return nil
+	}
+	locationID, deviceName := "", owner.DeviceName
+	if owner.OwnerType == models.MQTTPrincipalOwnerPrinter {
+		var printer models.PrinterDevice
+		if err := database.DB.Select("name", "store_id").Where("id = ? AND tenant_id = ?", owner.OwnerID, owner.TenantID).First(&printer).Error; err == nil {
+			deviceName, locationID = printer.Name, printer.StoreID
+		}
+	} else {
+		var station models.Station
+		if err := database.DB.Select("name", "location").Where("id = ? AND tenant_id = ?", owner.OwnerID, owner.TenantID).First(&station).Error; err == nil {
+			deviceName, locationID = station.Name, station.Location
+		}
+	}
+	now := time.Now().UTC()
+	type openedAlert struct {
+		alert        models.OperationAlert
+		notification models.OperationNotification
+	}
+	opened := make([]openedAlert, 0, len(matches))
+	err := database.DB.Transaction(func(tx *gorm.DB) error {
+		for _, match := range matches {
+			var alert models.OperationAlert
+			find := tx.Where("tenant_id = ? AND device_id = ? AND kind = ? AND source = ? AND status <> ?", owner.TenantID, owner.OwnerID, match.kind, owner.OwnerType, "resolved").First(&alert)
+			if find.Error == nil {
+				continue
 			}
-		} else {
-			var station models.Station
-			if err := database.DB.Select("name", "location").Where("id = ? AND tenant_id = ?", owner.OwnerID, owner.TenantID).First(&station).Error; err == nil {
-				deviceName, locationID = station.Name, station.Location
+			if !errors.Is(find.Error, gorm.ErrRecordNotFound) {
+				return find.Error
+			}
+			alert = models.OperationAlert{TenantID: owner.TenantID, LocationID: locationID, LocationName: locationID, DeviceID: owner.OwnerID, DeviceName: deviceName,
+				Kind: match.kind, Source: owner.OwnerType, Status: "open", Reason: match.reason, CreatedAt: now, UpdatedAt: now}
+			if err := tx.Create(&alert).Error; err != nil {
+				return err
+			}
+			notification, err := insertOperationNotification(tx, alert, "opened", "opened", now)
+			if err != nil {
+				return err
+			}
+			if notification != nil {
+				opened = append(opened, openedAlert{alert: alert, notification: *notification})
 			}
 		}
-		var alert models.OperationAlert
-		find := database.DB.Where("tenant_id = ? AND device_id = ? AND kind = ? AND source = ? AND status <> ?", owner.TenantID, owner.OwnerID, kind, owner.OwnerType, "resolved").First(&alert)
-		if find.Error == nil {
-			return nil
-		}
-		if !errors.Is(find.Error, gorm.ErrRecordNotFound) {
-			return find.Error
-		}
-		now := time.Now().UTC()
-		alert = models.OperationAlert{TenantID: owner.TenantID, LocationID: locationID, LocationName: locationID, DeviceID: owner.OwnerID, DeviceName: deviceName, Kind: kind, Source: owner.OwnerType, Status: "open", Reason: reason, CreatedAt: now, UpdatedAt: now}
-		if err := database.DB.Create(&alert).Error; err != nil {
-			return err
-		}
-		ctx := &gin.Context{}
-		ctx.Set("user_id", "system:mqtt-rules")
-		ctx.Set("user_role", "super_admin")
-		return operationNotification(ctx, alert, "opened", "opened", now)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, entry := range opened {
+		broadcastOperationNotificationToRealtime(entry.notification, entry.alert)
 	}
 	return nil
 }

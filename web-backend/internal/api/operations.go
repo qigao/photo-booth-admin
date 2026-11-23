@@ -117,18 +117,23 @@ func operationSettingFor(c *gin.Context, tenantID, locationID string) models.Ope
 }
 
 func operationNotification(c *gin.Context, alert models.OperationAlert, kind, key string, now time.Time) error {
-	if !database.DB.Migrator().HasTable(&models.OperationNotification{}) {
-		return nil
+	notification, err := insertOperationNotification(database.DB, alert, kind, key, now)
+	if notification != nil {
+		broadcastOperationNotificationToRealtime(*notification, alert)
+	}
+	return err
+}
+
+func insertOperationNotification(db *gorm.DB, alert models.OperationAlert, kind, key string, now time.Time) (*models.OperationNotification, error) {
+	if !db.Migrator().HasTable(&models.OperationNotification{}) {
+		return nil, nil
 	}
 	notification := models.OperationNotification{TenantID: alert.TenantID, LocationID: alert.LocationID, AlertID: alert.ID, Kind: kind, DedupeKey: alert.ID + ":" + key, CreatedAt: now}
-	result := database.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&notification)
-	if result.Error != nil {
-		return result.Error
+	result := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&notification)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil, result.Error
 	}
-	if result.RowsAffected > 0 {
-		broadcastOperationNotificationToRealtime(notification, alert)
-	}
-	return nil
+	return &notification, nil
 }
 
 type operationNotificationView struct {

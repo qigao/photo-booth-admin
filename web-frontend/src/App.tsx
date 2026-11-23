@@ -341,7 +341,7 @@ export function App() {
 
       {route === 'field-bindings' && <FieldWechatBindingsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
 
-      {route === 'alert-rules' && <AlertRulesPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
+      {route === 'alert-rules' && (isPlatformAdmin ? <AlertRulesPage client={client} /> : accessDenied)}
       {route === 'device-models' && (isPlatformAdmin ? <DeviceModelsPage client={client} canManage /> : accessDenied)}
       {route === 'software-packages' && (user.role === 'admin' ? <DeviceModelsPage client={client} canManage={false} /> : accessDenied)}
       {route === 'service-health' && (isPlatformAdmin ? <ServiceHealthPage client={client} /> : accessDenied)}

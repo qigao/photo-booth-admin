@@ -549,18 +549,40 @@ async function reviewAlertRuleEditor(browser) {
   ].join('\n')
   const comment = '// 保留纯文本，包括 <b>标签</b>'
   let rule = { id: 'rule-1', name: '设备告警', content: initial, enabled: true, version: 1 }
-  const { context, page } = await reviewedPage(browser, 'admin', '/alert-rules', { width: 390, height: 844 }, async page => {
-    await page.route('**/api/v1/operator/alert-rules', route => route.fulfill({ json: { items: [rule] } }))
+  const legacy = { id: 'legacy', name: '已有门店规则', content: initial, enabled: true, version: 4, tenant_id: 'operator-1', tenant_name: '演示运营商' }
+  let draft
+  const { context, page } = await reviewedPage(browser, 'super_admin', '/alert-rules', { width: 390, height: 844 }, async page => {
+    await page.route('**/api/v1/operator/alert-rules?**', route => {
+      const items = draft ? [draft, rule, legacy] : [rule, legacy]
+      return route.fulfill({ json: { items, total: items.length } })
+    })
+    await page.route('**/api/v1/operator/alert-rules', async route => {
+      assert.equal(route.request().method(), 'POST')
+      const body = route.request().postDataJSON()
+      assert.equal(body.name, '打印故障测试')
+      assert.equal(body.enabled, false)
+      draft = { ...body, id: 'rule-2', version: 1, tenant_id: '' }
+      await route.fulfill({ status: 201, json: draft })
+    })
     await page.route('**/api/v1/operator/alert-rules/rule-1', async route => {
       assert.equal(route.request().method(), 'PUT')
       const body = route.request().postDataJSON()
-      assert.deepEqual(body, { name: rule.name, enabled: rule.enabled, content: initial + '\n' + comment })
+      assert.deepEqual(body, { name: rule.name, enabled: rule.enabled, content: initial + '\n' + comment, version: 1 })
       rule = { ...rule, ...body, version: 2 }
       await route.fulfill({ json: rule })
     })
+    await page.route('**/api/v1/operator/alert-rules/rule-2', async route => {
+      assert.equal(route.request().method(), 'DELETE')
+      draft = undefined
+      await route.fulfill({ status: 204 })
+    })
   })
   try {
-    const editor = page.getByRole('textbox', { name: '规则内容' })
+    const list = page.getByRole('table', { name: '告警规则列表' })
+    await list.getByText('演示运营商', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '编辑规则 设备告警' }).click()
+    const edit = await assertMobileModal(page, '编辑告警规则')
+    const editor = edit.getByRole('textbox', { name: '规则内容' })
     await editor.locator('.grule-keyword', { hasText: /^RULE$/ }).waitFor()
     await editor.locator('.grule-literal', { hasText: /^15$/ }).waitFor()
     await editor.locator('.grule-property', { hasText: /^Status$/ }).waitFor()
@@ -579,14 +601,30 @@ async function reviewAlertRuleEditor(browser) {
     await inserted.waitFor()
     await editor.press('Tab')
     assert.equal(await page.getByRole('checkbox', { name: '启用规则' }).evaluate(element => element === document.activeElement), true)
-    await page.getByRole('button', { name: '保存', exact: true }).click()
+    await edit.getByRole('button', { name: '保存', exact: true }).click()
     await page.getByRole('status').filter({ hasText: '告警规则已保存' }).waitFor()
-    await page.getByText('当前版本：v2').waitFor()
+    await list.getByRole('row').filter({ hasText: '设备告警' }).getByText('v2', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('button', { name: '编辑规则 设备告警' }).evaluate(element => element === document.activeElement), true)
+    const newRule = page.getByRole('button', { name: '新增规则' })
+    await newRule.click()
+    const create = await assertMobileModal(page, '新增告警规则')
+    await create.getByLabel('规则名称').fill('打印故障测试')
+    await create.getByRole('checkbox', { name: '启用规则' }).uncheck()
+    await create.getByRole('button', { name: '保存', exact: true }).click()
+    const created = list.getByRole('row').filter({ hasText: '打印故障测试' })
+    await created.getByText('全平台', { exact: true }).waitFor()
+    await created.getByText('停用', { exact: true }).waitFor()
+    await list.getByText('已有门店规则', { exact: true }).waitFor()
+    await created.getByRole('button', { name: '删除规则 打印故障测试' }).click()
+    await page.getByRole('dialog', { name: '删除告警规则' }).getByRole('button', { name: '确认删除' }).click()
+    await page.getByRole('status').filter({ hasText: '告警规则已删除' }).waitFor()
+    await created.waitFor({ state: 'detached' })
+    assert.equal(await newRule.evaluate(element => element === document.activeElement), true)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
   } finally {
     await context.close()
   }
-  process.stdout.write('Alert rule editor highlighting, keyboard editing and plain text save passed.\n')
+  process.stdout.write('Platform alert rule list, multiple records, highlighting and keyboard editing passed.\n')
 }
 
 async function reviewManagementUpdates(browser) {

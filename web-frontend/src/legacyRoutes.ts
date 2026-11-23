@@ -29,7 +29,7 @@ const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   audit: ['super_admin'],
   'field-bindings': ['admin'],
   permissions: ['admin'],
-  'alert-rules': ['admin'],
+  'alert-rules': ['super_admin'],
   'mqtt-activity': ['admin'],
   events: ['admin'],
 }

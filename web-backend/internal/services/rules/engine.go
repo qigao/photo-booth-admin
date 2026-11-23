@@ -9,18 +9,18 @@ import (
 	"github.com/hyperjumptech/grule-rule-engine/pkg"
 )
 
-// DeviceEventFact is the only object exposed to tenant-authored GRL rules.
+// DeviceEventFact is the only object exposed to platform-managed GRL rules.
 // It intentionally contains no methods, pointers to application state, or
 // persistence handles so rules cannot mutate anything outside this fact.
 type DeviceEventFact struct {
-	EventType string
-	Category  string
-	Status    string
-	Message   string
-	Source    string
-	IsFault   bool
-	Alert     bool
-	AlertKind string
+	EventType   string
+	Category    string
+	Status      string
+	Message     string
+	Source      string
+	IsFault     bool
+	Alert       bool
+	AlertKind   string
 	AlertReason string
 }
 

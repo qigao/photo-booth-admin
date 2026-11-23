@@ -1,63 +1,80 @@
 package api
 
 import (
+	"math"
 	"net/http"
 	"strings"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-func alertRuleTenantID(c *gin.Context) string {
-	if c.GetString("user_role") == "super_admin" {
-		return strings.TrimSpace(c.Query("tenant_id"))
+func alertRuleQuery(c *gin.Context) *gorm.DB {
+	query := database.DB.WithContext(c.Request.Context()).Model(&models.AlertRule{})
+	if tenantID := strings.TrimSpace(c.Query("tenant_id")); tenantID != "" {
+		query = query.Where("alert_rules.tenant_id = ?", tenantID)
 	}
-	return strings.TrimSpace(GetTenantID(c))
+	return query
 }
 
 func ListAlertRules(c *gin.Context) {
-	tenantID := alertRuleTenantID(c)
-	if tenantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择运营商"})
+	type row struct {
+		models.AlertRule
+		TenantName string `json:"tenant_name,omitempty"`
+	}
+	page, size := boundedPageQuery(c, 20, 100)
+	if page > math.MaxInt/size {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "告警规则页码超出范围"})
 		return
 	}
-	var items []models.AlertRule
-	if err := database.DB.Where("tenant_id = ?", tenantID).Order("created_at ASC").Find(&items).Error; err != nil {
+	query := alertRuleQuery(c)
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取告警规则失败"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"items": items, "total": len(items), "tenant_id": tenantID})
+	items := make([]row, 0)
+	if err := query.Select("alert_rules.*, COALESCE(tenants.name, '') AS tenant_name").
+		Joins("LEFT JOIN tenants ON tenants.id = alert_rules.tenant_id AND tenants.deleted_at IS NULL").
+		Order("alert_rules.created_at DESC, alert_rules.id DESC").Offset((page - 1) * size).Limit(size).Find(&items).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取告警规则失败"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "total": total, "page": page, "page_size": size})
 }
 
 type alertRuleInput struct {
 	Name    string `json:"name"`
 	Content string `json:"content"`
 	Enabled *bool  `json:"enabled"`
+	Version *int   `json:"version" binding:"omitempty,gte=1"`
 }
 
-func SaveAlertRule(c *gin.Context) {
-	tenantID := alertRuleTenantID(c)
-	if tenantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择运营商"})
-		return
-	}
+func readAlertRuleInput(c *gin.Context) (alertRuleInput, bool) {
 	var input alertRuleInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "告警规则格式无效"})
-		return
+		return input, false
 	}
 	input.Name, input.Content = strings.TrimSpace(input.Name), strings.TrimSpace(input.Content)
 	if input.Name == "" || len(input.Name) > 120 || input.Content == "" || len(input.Content) > 32768 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "规则名称或内容长度无效"})
+		return input, false
+	}
+	return input, true
+}
+
+func SaveAlertRule(c *gin.Context) {
+	input, ok := readAlertRuleInput(c)
+	if !ok {
 		return
 	}
-	enabled := true
-	if input.Enabled != nil {
-		enabled = *input.Enabled
-	}
-	rule := models.AlertRule{TenantID: tenantID, Name: input.Name, Content: input.Content, Enabled: enabled, UpdatedBy: c.GetString("user_id")}
-	if err := database.DB.Create(&rule).Error; err != nil {
+	rule := models.AlertRule{TenantID: strings.TrimSpace(c.Query("tenant_id")), Name: input.Name,
+		Content: input.Content, Enabled: input.Enabled == nil || *input.Enabled, UpdatedBy: c.GetString("user_id")}
+	if err := database.DB.WithContext(c.Request.Context()).Create(&rule).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建告警规则失败"})
 		return
 	}
@@ -65,45 +82,40 @@ func SaveAlertRule(c *gin.Context) {
 }
 
 func UpdateAlertRule(c *gin.Context) {
-	tenantID := alertRuleTenantID(c)
-	if tenantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择运营商"})
+	input, ok := readAlertRuleInput(c)
+	if !ok {
 		return
 	}
-	var input alertRuleInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "告警规则格式无效"})
-		return
+	updates := map[string]interface{}{
+		"name": input.Name, "content": input.Content, "updated_by": c.GetString("user_id"),
+		"version": gorm.Expr("version + 1"),
 	}
-	input.Name, input.Content = strings.TrimSpace(input.Name), strings.TrimSpace(input.Content)
-	if input.Name == "" || len(input.Name) > 120 || input.Content == "" || len(input.Content) > 32768 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "规则名称或内容长度无效"})
-		return
+	if input.Enabled != nil {
+		updates["enabled"] = *input.Enabled
 	}
 	var rule models.AlertRule
-	if err := database.DB.Where("id = ? AND tenant_id = ?", c.Param("id"), tenantID).First(&rule).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "告警规则不存在"})
+	query := alertRuleQuery(c).Model(&rule).Where("id = ?", c.Param("id"))
+	if input.Version != nil {
+		query = query.Where("version = ?", *input.Version)
+	}
+	result := query.Clauses(clause.Returning{}).Updates(updates)
+	if result.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新告警规则失败"})
 		return
 	}
-	rule.Name, rule.Content, rule.UpdatedBy = input.Name, input.Content, c.GetString("user_id")
-	rule.Version++
-	if input.Enabled != nil {
-		rule.Enabled = *input.Enabled
-	}
-	if err := database.DB.Save(&rule).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "更新告警规则失败"})
+	if result.RowsAffected == 0 {
+		if input.Version != nil {
+			c.JSON(http.StatusConflict, gin.H{"error": "告警规则已变更，请刷新后重新编辑"})
+		} else {
+			c.JSON(http.StatusNotFound, gin.H{"error": "告警规则不存在"})
+		}
 		return
 	}
 	c.JSON(http.StatusOK, rule)
 }
 
 func DeleteAlertRule(c *gin.Context) {
-	tenantID := alertRuleTenantID(c)
-	if tenantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择运营商"})
-		return
-	}
-	result := database.DB.Where("id = ? AND tenant_id = ?", c.Param("id"), tenantID).Delete(&models.AlertRule{})
+	result := alertRuleQuery(c).Where("id = ?", c.Param("id")).Delete(&models.AlertRule{})
 	if result.Error != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "删除告警规则失败"})
 		return
