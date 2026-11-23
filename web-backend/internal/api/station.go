@@ -774,6 +774,10 @@ func UpdateStation(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Station not found"})
 		return
 	}
+	if _, canManage := resourcePermission(database.DB, station.TenantID, c.GetString("user_role"), "devices"); !canManage {
+		c.JSON(http.StatusForbidden, gin.H{"error": "当前角色没有设备管理权限"})
+		return
+	}
 
 	var input map[string]interface{}
 	if err := c.ShouldBindJSON(&input); err != nil {

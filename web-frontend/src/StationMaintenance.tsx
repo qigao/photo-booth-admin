@@ -38,6 +38,7 @@ export type Operation = {
 }
 export type Snapshot = {
   status: string; last_seen?: string; received_at?: string; can_manage: boolean
+  maintenance_enabled?: boolean
   host?: { cpu_usage_percent?: number; memory?: Capacity; delivery_disk?: Capacity }
   commands: Record<string, string[]>
   packages: { id: string; name: string; version: string; kind: string; target?: string; platform?: string }[]
@@ -286,7 +287,12 @@ export function StationCommandForm({ client, deviceId, deviceName, groupId, rele
 
   if (loadError) return <p className="inline-error" role="alert">{loadError} <button type="button" onClick={() => setRevision(value => value + 1)}>重试</button></p>
   if (!snapshot) return <p role="status">正在读取运维操作…</p>
-  if (!hasForm) return <p className="empty-state">{releaseId ? '所选发布包不适用于此设备，或当前账号没有下发权限。' : '当前没有可执行的运维操作。'}</p>
+  if (!snapshot.can_manage) return <p className="empty-state">当前账号没有设备运维权限。</p>
+  if (!pricing && snapshot.maintenance_enabled === false) return <p className="empty-state">
+    远程运维未启用。可在<a href={`/devices/${encodeURIComponent(deviceId)}`}>设备资料</a>启用。
+  </p>
+  if (!hasForm) return <p className="empty-state">{releaseId ? '所选发布包不适用于此设备。' : '当前没有可执行的运维操作。'}
+  </p>
 
   if (confirming) return <>
     <h3 ref={confirmationHeading} tabIndex={-1}>确认{type === 'print.submit' && reprint ? '重印' : commandLabels[type]}</h3>

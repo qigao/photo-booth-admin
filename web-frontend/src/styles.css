@@ -453,6 +453,9 @@ h3 { line-height: 1.35; }
 .device-state-icon.pending { color: #6b590a; }
 .device-state-icon.unknown { color: #626962; }
 .device-operation-status { display: inline-flex; flex: 0 0 1.4rem; }
+.device-maintenance-access { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.device-maintenance-access button[aria-disabled="true"] { opacity: .7; cursor: wait; }
+.device-maintenance-access .inline-error { flex-basis: 100%; }
 .workspace-tab-count { background: #e8e4dc; border-radius: 999px; color: #666e68; font-size: .68rem; font-weight: 800; min-width: 22px; padding: 2px 6px; text-align: center; }
 .workspace-tabs button.active .workspace-tab-count { background: #dfece3; color: #2f5d50; }
 .workspace-tab-panel { min-width: 0; }

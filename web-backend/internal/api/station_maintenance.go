@@ -40,6 +40,27 @@ type maintenanceInput struct {
 
 type maintenancePolicy map[string][]string
 
+type stationMaintenanceConfig struct {
+	Enabled *bool             `json:"retro_maintenance_enabled"`
+	Policy  maintenancePolicy `json:"retro_maintenance"`
+}
+
+func readStationMaintenanceConfig(raw []byte) (stationMaintenanceConfig, error) {
+	var config stationMaintenanceConfig
+	if len(raw) == 0 {
+		return config, nil
+	}
+	err := json.Unmarshal(raw, &config)
+	return config, err
+}
+
+func (config stationMaintenanceConfig) enabled() bool {
+	if config.Enabled != nil {
+		return *config.Enabled
+	}
+	return len(supportedMaintenancePolicy(config.Policy)) > 0
+}
+
 type maintenanceAudit struct {
 	Fingerprint string `json:"fingerprint"`
 	Source      string `json:"source"`
@@ -76,14 +97,20 @@ func allowsMaintenanceTarget(policy maintenancePolicy, name, target string) bool
 }
 
 func stationMaintenancePolicy(station models.Station) maintenancePolicy {
-	var config struct {
-		Maintenance maintenancePolicy `json:"retro_maintenance"`
-	}
-	if json.Unmarshal(station.Config, &config) != nil || station.Status == "disabled" || station.Status == "blocked" {
+	config, err := readStationMaintenanceConfig(station.Config)
+	if err != nil || station.Status == "disabled" || station.Status == "blocked" || config.Enabled != nil && !*config.Enabled {
 		return maintenancePolicy{}
 	}
+	policy := supportedMaintenancePolicy(config.Policy)
+	if config.Enabled != nil && *config.Enabled && len(policy) == 0 {
+		policy["os.status"] = []string{}
+	}
+	return policy
+}
+
+func supportedMaintenancePolicy(configured maintenancePolicy) maintenancePolicy {
 	policy := maintenancePolicy{}
-	for name, targets := range config.Maintenance {
+	for name, targets := range configured {
 		switch name {
 		case "os.status", "os.restart", "os.shutdown":
 			policy[name] = []string{}
@@ -246,8 +273,10 @@ func GetStationMaintenance(c *gin.Context) {
 				"kind": kind, "target": upload.Component, "platform": upload.Platform})
 		}
 	}
+	config, configErr := readStationMaintenanceConfig(station.Config)
 	c.JSON(http.StatusOK, gin.H{"status": status, "last_seen": heartbeatAt, "received_at": receivedAt, "host": heartbeat,
-		"faults": faults, "commands": policy, "operations": operations, "packages": media, "can_manage": canManage})
+		"maintenance_enabled": configErr == nil && config.enabled(),
+		"faults":              faults, "commands": policy, "operations": operations, "packages": media, "can_manage": canManage})
 }
 
 func readStationMaintenance(c *gin.Context, db *gorm.DB) (models.Station, bool) {

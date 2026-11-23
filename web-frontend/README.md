@@ -42,6 +42,8 @@ Only public origins belong in `VITE_*` variables. Never put JWT signing keys, MQ
 
 Use **Windows**, **应用**, **打印**, or **更新** on a device row to open a modal with authorized v3 commands. A package or pricing shortcut from its catalog preselects the version or plan for the chosen target. After confirmation the row displays the receipt as an icon. Reopening the list reads each device's latest saved receipt. Device and receipt icons update independently of the list, search and pagination. Select **设备数据** to view the history charts, operation records, faults and MQTT events on a separate page.
 
+Operator administrators with device management permission can enable or disable **远程运维** directly under **设备资料 → 设备信息**. Disabling preserves configured commands and targets. Enabling a device that has no configured commands exposes only the Windows status query. Device operations are submitted from the device list.
+
 Old device print-settings links open **机器运维**. Its print section supports v3 queue and job operations.
 
 Select **机器状态** to open `/devices/{id}/maintenance` and read Windows, application, and print status. Windows shows the boot identifiers from the last two successful queries. Use the heartbeat and the reported boot identifiers to verify power operations. Application and print views show the latest state observed in a successful receipt for each target. Platform administrators can read these records.

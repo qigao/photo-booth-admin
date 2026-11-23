@@ -692,6 +692,8 @@ func main() {
 				admin.DELETE("/stations/:id", api.DeleteStation)
 				admin.POST("/stations/:id/command", api.SendStationCommand)
 				admin.GET("/stations/:id/maintenance", api.PermissionMiddleware("devices", false), api.GetStationMaintenance)
+				admin.GET("/stations/:id/maintenance-access", api.TenantAdminMiddleware(), api.PermissionMiddleware("devices", false), api.GetStationMaintenanceAccess)
+				admin.PUT("/stations/:id/maintenance-access", api.TenantAdminMiddleware(), api.PermissionMiddleware("devices", true), api.UpdateStationMaintenanceAccess)
 				admin.GET("/stations/:id/maintenance/history", api.PermissionMiddleware("devices", false), api.GetStationMaintenanceHistory)
 				admin.POST("/stations/:id/maintenance", api.PermissionMiddleware("devices", true), mediaPackageHandler.SendStationMaintenance)
 				admin.GET("/stations/:id/commands/:operation_id", api.GetStationCommandResult)

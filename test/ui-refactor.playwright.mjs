@@ -274,6 +274,7 @@ try {
     await reviewDeviceWorkspace(browser)
   }
   if (!focus || focus === '--admin-settings') {
+    await reviewMaintenanceAccess(browser)
     await reviewAdminSettings(browser)
     await reviewPlatformAnalytics(browser)
     await reviewAlertRuleEditor(browser)
@@ -587,6 +588,59 @@ async function reviewDeviceWorkspace(browser) {
     assert.equal(pricingCommands, 1)
   } finally { await context.close() }
   process.stdout.write('Device workspace release and pricing receipt checks passed.\n')
+}
+
+async function reviewMaintenanceAccess(browser) {
+  let enabled = false
+  const updates = []
+  const { context, page } = await reviewedPage(browser, 'admin', '/devices/station-history', { width: 320, height: 800 }, async page => {
+    await page.route('**/api/v1/operator/stations?**', route => route.fulfill({ json: { stations: [
+      { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online' },
+    ] } }))
+    await page.route('**/api/v1/operator/stations/station-history/maintenance', route => route.fulfill({ json: {
+      maintenance_enabled: enabled, status: 'online', can_manage: true,
+      commands: enabled ? { 'os.status': [] } : {}, packages: [], operations: [], faults: [],
+    } }))
+    await page.route('**/api/v1/operator/stations/station-history/maintenance-access', async route => {
+      if (route.request().method() === 'PUT') {
+        const body = route.request().postDataJSON()
+        assert.deepEqual(body, { enabled: !enabled })
+        enabled = body.enabled
+        updates.push(enabled)
+      }
+      await route.fulfill({ json: { enabled, can_manage: true } })
+    })
+  })
+  try {
+    let dispatches = 0
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/maintenance')) dispatches++
+    })
+    const info = page.locator('.detail-card').filter({ has: page.getByRole('heading', { name: '设备信息' }) })
+    const access = info.getByRole('status')
+    const enable = info.getByRole('button', { name: '启用远程运维' })
+    const disable = info.getByRole('button', { name: '停用远程运维' })
+    await access.getByText('已停用', { exact: true }).waitFor()
+    await enable.press('Enter')
+    await access.getByText('已启用', { exact: true }).waitFor()
+    assert.equal(await disable.evaluate(element => element === document.activeElement), true)
+    assert.equal(await page.getByRole('dialog').count(), 0)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+    const url = page.url()
+    await page.reload()
+    await access.getByText('已启用', { exact: true }).waitFor()
+    await disable.press('Enter')
+    await access.getByText('已停用', { exact: true }).waitFor()
+    assert.equal(page.url(), url)
+    assert.deepEqual(updates, [true, false])
+    await page.getByRole('button', { name: /返回设备/ }).click()
+    await page.getByRole('button', { name: 'Windows 测试拍照机' }).press('Enter')
+    const dialog = page.getByRole('dialog', { name: '测试拍照机 · Windows' })
+    await dialog.getByText(/远程运维未启用/).waitFor()
+    assert.equal(await dialog.getByRole('combobox').count(), 0)
+    assert.equal(dispatches, 0)
+  } finally { await context.close() }
+  process.stdout.write('Inline device maintenance access, persistence and keyboard checks passed.\n')
 }
 
 async function reviewAdminSettings(browser) {

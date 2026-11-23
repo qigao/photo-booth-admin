@@ -9,6 +9,7 @@ import { operatorPath } from './operators'
 import { platformAnalyticsPath } from './dealerOverview'
 import { stationScopeQuery } from './stations'
 import { StationMaintenance } from './StationMaintenance'
+import { DeviceMaintenanceAccess } from './DeviceMaintenanceAccess'
 
 type DeviceCredential = { username: string; token: string; client_id: string }
 type DeviceDetailPageProps = { client: ApiClient; deviceId: string; machineView: boolean; platformOperatorId: string; isPlatformAdmin: boolean; canManage: boolean; onBack: () => void; liveUpdate: string }
@@ -131,10 +132,30 @@ export function DeviceDetailPage({ client, deviceId, machineView, platformOperat
     <header className="page-heading"><div><h2 id="device-detail-title" ref={titleRef} tabIndex={-1}>{device.name}</h2><p className="page-description">{device.model} · {device.serial}</p></div></header>
     {error && <p className="inline-error" role="alert">{error}</p>}
     {machineView ? maintenance : <div className="device-detail-grid">
-      <section className="detail-card"><h3>设备信息</h3><dl className="detail-list"><div><dt>设备 ID</dt><dd>{device.id}</dd></div><div><dt>位置</dt><dd>{device.locationName || '未设置'}</dd></div><div><dt>序列号</dt><dd>{device.serial}</dd></div><div><dt>型号</dt><dd>{device.model}</dd></div><div><dt>最近心跳</dt><dd>{formatTime(device.lastSeen ?? '')}</dd></div><div><dt>更新时间</dt><dd>{formatTime(device.updatedAt)}</dd></div></dl></section>
+      <section className="detail-card"><h3>设备信息</h3><dl className="detail-list">
+        <div><dt>设备 ID</dt><dd>{device.id}</dd></div>
+        <div><dt>位置</dt><dd>{device.locationName || '未设置'}</dd></div>
+        <div><dt>序列号</dt><dd>{device.serial}</dd></div>
+        <div><dt>型号</dt><dd>{device.model}</dd></div>
+        <div><dt>最近心跳</dt><dd>{formatTime(device.lastSeen ?? '')}</dd></div>
+        <div><dt>更新时间</dt><dd>{formatTime(device.updatedAt)}</dd></div>
+        {canManage && <DeviceMaintenanceAccess key={deviceId} client={client} deviceId={deviceId} />}
+      </dl></section>
       <section className="detail-card"><h3>MQTT 连接</h3><dl className="detail-list"><div><dt>同步状态</dt><dd>{device.mqtt?.syncStatus || '未创建'}</dd></div><div><dt>凭据状态</dt><dd>{device.mqtt?.enabled ? '已启用' : '未启用'}</dd></div><div><dt>最后同步</dt><dd>{formatTime(device.mqtt?.lastSyncedAt ?? '')}</dd></div>{device.mqtt?.lastError && <div><dt>同步错误</dt><dd className="inline-error">{device.mqtt.lastError}</dd></div>}</dl>{canManage && <div className="detail-actions"><ActionButton className="secondary-button" type="button" onClick={event => { credentialModal.rememberTrigger(event.currentTarget); void loadCredential() }}>在安全窗口获取凭据</ActionButton></div>}</section>
     </div>}
-    {canManage && !machineView && <section className="detail-card detail-actions-panel" aria-label="设备资料操作"><div className="detail-actions"><ActionButton className="secondary-button" type="button" onClick={event => { managementModal.rememberTrigger(event.currentTarget); setForm({ name: device.name, serial: device.serial, type: device.model, location: device.locationName }); setDialog('edit') }}>编辑设备</ActionButton><ActionButton className="secondary-button danger-text" type="button" disabled={working} onClick={event => { managementModal.rememberTrigger(event.currentTarget); setDialog('delete') }}>删除设备</ActionButton></div></section>}
+    {canManage && !machineView && <section className="detail-card detail-actions-panel" aria-label="设备资料操作">
+      <div className="detail-actions">
+        <ActionButton className="secondary-button" type="button" onClick={event => {
+          managementModal.rememberTrigger(event.currentTarget)
+          setForm({ name: device.name, serial: device.serial, type: device.model, location: device.locationName })
+          setDialog('edit')
+        }}>编辑设备</ActionButton>
+        <ActionButton className="secondary-button danger-text" type="button" disabled={working} onClick={event => {
+          managementModal.rememberTrigger(event.currentTarget)
+          setDialog('delete')
+        }}>删除设备</ActionButton>
+      </div>
+    </section>}
     {canManage && dialog && <div className="dialog-backdrop" role="presentation"><dialog ref={managementModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="device-management-dialog-title" aria-busy={working}><div className="dialog-heading"><h3 id="device-management-dialog-title">{dialog === 'edit' ? '编辑设备' : deviceDeleteDialogCopy.title}</h3><ActionButton className="text-button" type="button" onClick={() => setDialog(null)} disabled={working} aria-label="关闭设备操作">×</ActionButton></div>{error && <p className="inline-error" role="alert">{error}</p>}{dialog === 'edit' ? <form className="settings-form compact-form" onSubmit={save}><p>更新设备基础信息后，系统会保留 MQTT 凭据和历史记录。</p><label>设备名称<input required maxLength={100} value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} autoFocus /></label><label>序列号<input required maxLength={64} value={form.serial} onChange={event => setForm(current => ({ ...current, serial: event.target.value }))} /></label><label>型号<DeviceModelSelect client={client} value={form.type} allowCurrent onChange={type => setForm(current => ({ ...current, type }))} /></label><StationLocationSelect client={client} value={form.location} onChange={location => setForm(current => ({ ...current, location }))} disabled={working} /><div className="dialog-actions"><ActionButton className="secondary-button" type="button" onClick={() => setDialog(null)} disabled={working}>取消</ActionButton><ActionButton className="primary-button" type="submit" disabled={working}>{working ? '保存中…' : '保存设备'}</ActionButton></div></form> : <><p>{deviceDeleteDialogCopy.description}</p><p className="notice">设备删除后无法恢复，重新接入需要再次注册并交付新凭据。</p><div className="dialog-actions"><ActionButton className="secondary-button" type="button" onClick={() => setDialog(null)} disabled={working}>取消</ActionButton><ActionButton className="primary-button danger-button" type="button" onClick={() => void remove()} disabled={working}>{working ? '处理中…' : deviceDeleteDialogCopy.confirmLabel}</ActionButton></div></>}</dialog></div>}
     {credentialDialogOpen && <div className="dialog-backdrop" role="presentation"><dialog ref={credentialModal.dialogRef} className="inline-dialog" aria-modal="true" aria-labelledby="device-credentials-title" aria-busy={credentialLoading}><div className="dialog-heading"><h3 id="device-credentials-title">{deviceCredentialDialogCopy().title}</h3><ActionButton className="text-button" type="button" onClick={closeCredentialDialog} disabled={credentialLoading} aria-label="关闭设备凭据窗口">×</ActionButton></div><p>{deviceCredentialDialogCopy().description}</p>{credentialLoading && <p className="inline-info" role="status">正在获取设备凭据…</p>}{credentialError && <p className="inline-error" role="alert">{credentialError}</p>}{credential && <div className="credential-box"><p><strong>用户名</strong><code>{credential.username}</code></p><p><strong>Client ID</strong><code>{credential.client_id}</code></p><p><strong>Token</strong><code>{showToken ? credential.token : '••••••••'}</code></p><ActionButton className="text-button" type="button" onClick={() => setShowToken(current => !current)}>{showToken ? '隐藏 Token' : deviceCredentialDialogCopy().tokenLabel}</ActionButton><p className="inline-info">Token 仅用于当前设备接入，请通过安全渠道交付给现场设备。</p></div>}<div className="dialog-actions"><ActionButton className="secondary-button" type="button" onClick={closeCredentialDialog} disabled={credentialLoading}>关闭</ActionButton></div></dialog></div>}
   </section>
