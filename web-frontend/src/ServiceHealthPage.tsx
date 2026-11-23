@@ -10,7 +10,7 @@ const services = [
   { id: 'database', label: '应用数据库' },
   { id: 'mqtt', label: 'MQTT' },
   { id: 'flowie', label: 'Flowie 管理' },
-  { id: 's3', label: 'S3 对象访问' },
+  { id: 's3', label: 'S3 访问' },
   { id: 'rustfs', label: 'RustFS 管理' },
 ] as const
 type ServiceID = (typeof services)[number]['id']
@@ -35,11 +35,9 @@ const messages: Record<string, string> = {
   flowie_acl_unconfirmed: '服务账号凭据有效，ACL 发布尚未确认。',
   flowie_verified: '服务账号凭据有效，ACL 已发布。',
   s3_not_configured: 'S3 客户端尚未初始化。',
-  s3_probe_not_configured: '尚未指定用于检查的 S3 对象。',
-  s3_probe_accessible: '业务账号可以读取探针对象的元数据。',
-  s3_probe_forbidden: '探针对象返回 HTTP 403。请核对对象是否存在及业务账号的读取权限。',
-  s3_probe_not_found: '探针对象未找到（HTTP 404）。',
-  s3_probe_check_failed: 'S3 对象访问检查失败。',
+  s3_accessible: '已连接，业务账号通过访问检查。',
+  s3_access_denied: 'S3 拒绝业务账号访问。',
+  s3_check_failed: 'S3 访问检查失败。',
   rustfs_configuration_invalid: '管理连接配置无效。',
   rustfs_disabled: '设备账号同步已停用。',
   rustfs_management_ready: '管理接口检查通过。',

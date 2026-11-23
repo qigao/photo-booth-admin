@@ -63,13 +63,9 @@ func (s *S3Storage) EnsureOrderBucket(ctx context.Context, bucket string) error 
 	return nil
 }
 
-// CheckObjectAccess reads metadata for a known object using the application's S3 credentials.
-func (s *S3Storage) CheckObjectAccess(ctx context.Context, value string) error {
-	bucket, key, err := s.object(value)
-	if err != nil {
-		return err
-	}
-	_, err = s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &bucket, Key: &key})
+// CheckAccess verifies a signed service request with the application's S3 credentials.
+func (s *S3Storage) CheckAccess(ctx context.Context) error {
+	_, err := s.client.ListBuckets(ctx, &s3.ListBucketsInput{MaxBuckets: aws.Int32(1)})
 	return err
 }
 

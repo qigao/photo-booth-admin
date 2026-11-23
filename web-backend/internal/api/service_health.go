@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -32,7 +30,6 @@ type serviceHealthResult struct {
 }
 
 func CheckServiceHealth(store *storage.S3Storage) gin.HandlerFunc {
-	probeObject := strings.TrimSpace(os.Getenv("FRAME_HEALTH_S3_KEY"))
 	return func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), serviceHealthTimeout)
 		defer cancel()
@@ -44,7 +41,7 @@ func CheckServiceHealth(store *storage.S3Storage) gin.HandlerFunc {
 			{"database", func(ctx context.Context) serviceHealthState { return checkDatabaseHealth(ctx, database.DB) }},
 			{"mqtt", checkMQTTHealth},
 			{"flowie", checkFlowieHealth},
-			{"s3", func(ctx context.Context) serviceHealthState { return checkS3Health(ctx, store, probeObject) }},
+			{"s3", func(ctx context.Context) serviceHealthState { return checkS3Health(ctx, store) }},
 			{"rustfs", checkRustFSHealth},
 		}
 		c.Header("Cache-Control", "no-store")
@@ -113,22 +110,19 @@ func checkFlowieHealth(ctx context.Context) serviceHealthState {
 	}
 }
 
-func checkS3Health(ctx context.Context, store *storage.S3Storage, probeObject string) serviceHealthState {
+func checkS3Health(ctx context.Context, store *storage.S3Storage) serviceHealthState {
 	if store == nil {
 		return serviceHealthState{"disabled", "s3_not_configured"}
 	}
-	if probeObject == "" {
-		return serviceHealthState{"disabled", "s3_probe_not_configured"}
+	err := store.CheckAccess(ctx)
+	if err == nil {
+		return serviceHealthState{"ok", "s3_accessible"}
 	}
-	switch err := store.CheckObjectAccess(ctx, probeObject); {
-	case err == nil:
-		return serviceHealthState{"ok", "s3_probe_accessible"}
-	case serviceHTTPStatus(err) == http.StatusForbidden:
-		return serviceHealthState{"failed", "s3_probe_forbidden"}
-	case serviceHTTPStatus(err) == http.StatusNotFound:
-		return serviceHealthState{"failed", "s3_probe_not_found"}
+	switch serviceHTTPStatus(err) {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return serviceHealthState{"failed", "s3_access_denied"}
 	default:
-		return serviceHealthState{"failed", "s3_probe_check_failed"}
+		return serviceHealthState{"failed", "s3_check_failed"}
 	}
 }
 

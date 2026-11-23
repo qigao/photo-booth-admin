@@ -65,12 +65,12 @@ created; all persistent runtime credentials remain server-side.
 
 The backend reads MQTT, Flowie, S3 and RustFS settings from `deploy/eu/.env`.
 The platform administrator's **服务检查** page probes the deployed services.
-Set `FRAME_HEALTH_S3_KEY` to an existing stable object in a dealer bucket using
-`s3://bucket/key` notation. The S3 row sends `HeadObject` using the application's
-S3 data client and the `s3:GetObject` permission on the probe. An empty setting
-reports the check as disabled. The RustFS management row checks the IAM API with its configured
-credential. Health results are independent so a storage failure still leaves
-the MQTT and PostgreSQL results visible.
+The S3 row uses the application's data account to send a signed `ListBuckets`
+request with `max-buckets=1`. A successful response, including an empty list,
+confirms service access. This uses `s3:ListAllMyBuckets` and requires only the
+existing S3 connection settings. The RustFS management row checks the IAM API
+with its configured credential. A failed storage check leaves the MQTT and
+PostgreSQL results visible.
 
 Device ACL rules are managed on the server. For a custom plain-text Go
 template, place a backend-readable file in the persistent `/data` volume,
