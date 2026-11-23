@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 var dealerOverviewTZ = time.FixedZone("Asia/Shanghai", 8*60*60)
@@ -21,6 +23,7 @@ type dealerOverviewFilter struct {
 	Source     string
 	TenantID   string
 	LocationID string
+	DeviceID   string
 	Start      time.Time
 	End        time.Time
 	Labels     []string
@@ -98,6 +101,10 @@ func GetDealerOverview(c *gin.Context) {
 func getDealerOverview(c *gin.Context, now time.Time) {
 	response, err := buildDealerOverview(c, now)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Operator or device not found in the requested scope"})
+			return
+		}
 		if strings.HasPrefix(err.Error(), "invalid dealer overview") {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
@@ -111,7 +118,8 @@ func getDealerOverview(c *gin.Context, now time.Time) {
 func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse, error) {
 	tenantID := GetTenantID(c)
 	allOperators := false
-	if c.GetString("user_role") == "super_admin" {
+	platform := c.GetString("user_role") == "super_admin"
+	if platform {
 		if requested := strings.TrimSpace(c.Query("operator_id")); requested != "" {
 			tenantID = requested
 		} else {
@@ -133,14 +141,23 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	if err != nil {
 		return dealerOverviewResponse{}, err
 	}
+	if filter.DeviceID != "" && allOperators {
+		return dealerOverviewResponse{}, fmt.Errorf("invalid dealer overview device: operator_id is required with device_id")
+	}
 
 	var stations []models.Station
 	stationQuery := database.DB
 	if !allOperators {
 		stationQuery = stationQuery.Where("tenant_id = ?", tenantID)
 	}
+	if filter.DeviceID != "" {
+		stationQuery = stationQuery.Where("id = ?", filter.DeviceID)
+	}
 	if err := stationQuery.Find(&stations).Error; err != nil {
 		return dealerOverviewResponse{}, err
+	}
+	if filter.DeviceID != "" && len(stations) == 0 {
+		return dealerOverviewResponse{}, gorm.ErrRecordNotFound
 	}
 	stationByID := make(map[string]models.Station, len(stations))
 	for _, station := range stations {
@@ -150,6 +167,9 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	orderQuery := database.DB
 	if !allOperators {
 		orderQuery = orderQuery.Where("tenant_id = ?", tenantID)
+	}
+	if filter.DeviceID != "" {
+		orderQuery = orderQuery.Where("device_id = ?", filter.DeviceID)
 	}
 	if err := orderQuery.Find(&orders).Error; err != nil {
 		return dealerOverviewResponse{}, err
@@ -163,6 +183,11 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	paymentQuery := database.DB.Where("status IN ? AND currency = ?", []string{"success", "refunded"}, filter.Currency)
 	if !allOperators {
 		paymentQuery = paymentQuery.Where("tenant_id = ?", tenantID)
+	}
+	if filter.DeviceID != "" {
+		deviceOrders := database.DB.Model(&models.PrintOrder{}).Select("id").
+			Where("tenant_id = ? AND device_id = ?", tenantID, filter.DeviceID)
+		paymentQuery = paymentQuery.Where("order_id IN (?)", deviceOrders)
 	}
 	if err := paymentQuery.Find(&payments).Error; err != nil {
 		return dealerOverviewResponse{}, err
@@ -189,6 +214,10 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	if !allOperators {
 		refundQuery = refundQuery.Where("tenant_id = ?", tenantID)
 	}
+	if filter.DeviceID != "" {
+		paymentIDs := paymentQuery.Session(&gorm.Session{}).Model(&models.Payment{}).Select("id")
+		refundQuery = refundQuery.Where("payment_id IN (?)", paymentIDs)
+	}
 	if err := refundQuery.Find(&refunds).Error; err != nil {
 		return dealerOverviewResponse{}, err
 	}
@@ -198,16 +227,8 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	// while the gross payment slice remains bounded to the selected window.
 	paymentByID := make(map[string]models.Payment)
 	if len(refunds) > 0 {
-		var attributionPayments []models.Payment
-		attributionQuery := database.DB.Where("status IN ? AND currency = ?", []string{"success", "refunded"}, filter.Currency)
-		if !allOperators {
-			attributionQuery = attributionQuery.Where("tenant_id = ?", tenantID)
-		}
-		if err := attributionQuery.Find(&attributionPayments).Error; err != nil {
-			return dealerOverviewResponse{}, err
-		}
-		paymentByID = make(map[string]models.Payment, len(attributionPayments))
-		for _, payment := range attributionPayments {
+		paymentByID = make(map[string]models.Payment, len(payments))
+		for _, payment := range payments {
 			if dealerOverviewPaymentSource(payment) != filter.Source || !dealerOverviewLocationAllowed(payment, orderByID, stationByID, filter.LocationID) {
 				continue
 			}
@@ -244,11 +265,19 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	}
 	response.Finance = dealerOverviewFinancialTotals(filteredPayments, filteredRefunds, paymentByID, orderByID)
 	comparisonLevel := "device"
+	operatorNames := make(map[string]string)
 	if allOperators {
 		comparisonLevel = "operator"
+		var tenants []models.Tenant
+		if err := database.DB.Select("id", "name").Find(&tenants).Error; err != nil {
+			return dealerOverviewResponse{}, err
+		}
+		for _, tenant := range tenants {
+			operatorNames[tenant.ID] = tenant.Name
+		}
 	}
 	response.ComparisonLevel = comparisonLevel
-	response.Comparisons = dealerOverviewComparisonsFor(comparisonLevel, filteredPayments, filteredRefunds, paymentByID, orderByID, stations, hasSourceEvidence, now)
+	response.Comparisons = dealerOverviewComparisonsFor(comparisonLevel, filteredPayments, filteredRefunds, paymentByID, orderByID, stations, hasSourceEvidence || platform, operatorNames, now)
 	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence, paymentByID, now)
 	for _, payment := range filteredPayments {
 		index := dealerOverviewBucketIndex(dealerOverviewPaymentTime(payment), filter)
@@ -273,17 +302,11 @@ type dealerOverviewComparisonTotals struct {
 	refunds  []models.PaymentRefundRequest
 }
 
-func dealerOverviewComparisonsFor(level string, payments []models.Payment, refunds []models.PaymentRefundRequest, paymentByID map[string]models.Payment, orderByID map[string]models.PrintOrder, stations []models.Station, hasSourceEvidence bool, now time.Time) []dealerOverviewComparison {
+func dealerOverviewComparisonsFor(level string, payments []models.Payment, refunds []models.PaymentRefundRequest, paymentByID map[string]models.Payment, orderByID map[string]models.PrintOrder, stations []models.Station, includeIdleDevices bool, operatorNames map[string]string, now time.Time) []dealerOverviewComparison {
 	totals := make(map[string]*dealerOverviewComparisonTotals)
 	stationByID := make(map[string]models.Station, len(stations))
-	operatorNames := make(map[string]string)
-	if level == "operator" {
-		var tenants []models.Tenant
-		if err := database.DB.Find(&tenants).Error; err == nil {
-			for _, tenant := range tenants {
-				operatorNames[tenant.ID] = tenant.Name
-			}
-		}
+	for id, name := range operatorNames {
+		totals[id] = &dealerOverviewComparisonTotals{id: id, name: name}
 	}
 	for _, station := range stations {
 		stationByID[station.ID] = station
@@ -294,7 +317,7 @@ func dealerOverviewComparisonsFor(level string, payments []models.Payment, refun
 		if name == "" {
 			name = id
 		}
-		if hasSourceEvidence && id != "" {
+		if includeIdleDevices && id != "" {
 			if totals[id] == nil {
 				totals[id] = &dealerOverviewComparisonTotals{id: id, name: name}
 			}
@@ -393,8 +416,9 @@ func parseDealerOverviewFilter(c *gin.Context, tenant models.Tenant, tenantID st
 		return dealerOverviewFilter{}, fmt.Errorf("invalid dealer overview source %q", source)
 	}
 	locationID := strings.TrimSpace(c.Query("location_id"))
+	deviceID := strings.TrimSpace(c.Query("device_id"))
 	start, end, labels := dealerOverviewWindow(period, now)
-	return dealerOverviewFilter{Period: period, Currency: currency, Source: source, TenantID: tenantID, LocationID: locationID, Start: start, End: end, Labels: labels}, nil
+	return dealerOverviewFilter{Period: period, Currency: currency, Source: source, TenantID: tenantID, LocationID: locationID, DeviceID: deviceID, Start: start, End: end, Labels: labels}, nil
 }
 
 func dealerOverviewWindow(period string, now time.Time) (time.Time, time.Time, []string) {

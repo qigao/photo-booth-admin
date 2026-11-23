@@ -197,9 +197,9 @@ func stationScopeDBForActor(actor stationCommandActor, scope string) *gorm.DB {
 	}
 	db := database.DB
 	if strings.TrimSpace(actor.TenantID) != "" {
-		db = db.Where("tenant_id = ?", actor.TenantID)
+		return db.Where("tenant_id = ?", actor.TenantID)
 	}
-	return db
+	return db.Where("1 = 0")
 }
 
 func isValidStationCommandType(commandType string) bool {

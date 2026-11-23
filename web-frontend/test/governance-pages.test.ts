@@ -24,7 +24,7 @@ test('both routes preserve administrator access boundaries', () => {
   }
 })
 
-test('shared ACL and service checks are visible only to super administrators', () => {
+test('service checks and their previous settings URLs are visible only to super administrators', () => {
   for (const path of ['/acl-settings', '/service-health', '/mqtt-settings', '/storage-settings']) {
     assert.equal(pathAllowedForRole(path, 'super_admin'), true)
     for (const role of ['admin', 'operations', 'user', 'printer_store', 'accountant', '']) {

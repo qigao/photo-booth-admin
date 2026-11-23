@@ -41,7 +41,7 @@ Run the Go service migrations on the target database first. Then validate the
 snapshot without writing:
 
 ```text
-go run ./cmd/migrate-legacy -snapshot migration.json -database picimpact.db
+go run ./cmd/migrate-legacy -snapshot migration.json -database "$DATABASE_URL"
 ```
 
 The importer is idempotent by source IDs and refuses conflicts in names,
@@ -49,7 +49,7 @@ slugs, usernames, serials, ownership, or locations. To write, use the
 explicit apply switch only after reviewing the dry-run report:
 
 ```text
-go run ./cmd/migrate-legacy -snapshot migration.json -database picimpact.db -apply
+go run ./cmd/migrate-legacy -snapshot migration.json -database "$DATABASE_URL" -apply
 ```
 
 Imported users have no copied password hash and are marked

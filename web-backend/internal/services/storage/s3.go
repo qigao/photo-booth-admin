@@ -63,9 +63,13 @@ func (s *S3Storage) EnsureOrderBucket(ctx context.Context, bucket string) error 
 	return nil
 }
 
-// CheckDefaultBucket verifies access to the configured bucket without modifying it.
-func (s *S3Storage) CheckDefaultBucket(ctx context.Context) error {
-	_, err := s.client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: &s.config.Bucket})
+// CheckObjectAccess reads metadata for a known object using the application's S3 credentials.
+func (s *S3Storage) CheckObjectAccess(ctx context.Context, value string) error {
+	bucket, key, err := s.object(value)
+	if err != nil {
+		return err
+	}
+	_, err = s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &bucket, Key: &key})
 	return err
 }
 
@@ -85,7 +89,7 @@ func (s *S3Storage) VerifyPhotoObject(ctx context.Context, value string, maxByte
 }
 
 // NewS3Storage uses the browser-reachable endpoint for both requests and signatures.
-// Bare keys address the configured bucket; s3://bucket/key addresses an order bucket.
+// Bare keys address the configured bucket. An s3://bucket/key reference names the bucket explicitly.
 // Authorization belongs to the caller and must occur before signing or reading.
 func NewS3Storage(config S3Config) (*S3Storage, error) {
 	endpoint, err := url.Parse(config.Endpoint)

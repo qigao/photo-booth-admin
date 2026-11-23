@@ -52,8 +52,8 @@ export class ApiClient {
     this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis)
   }
 
-  async get<T>(path: string): Promise<T> {
-    return this.request<T>(path, { method: 'GET' })
+  async get<T>(path: string, signal?: AbortSignal): Promise<T> {
+    return this.request<T>(path, { method: 'GET', signal })
   }
 
   async getBlob(path: string): Promise<Blob> {

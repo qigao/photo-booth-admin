@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
@@ -21,29 +21,8 @@ import (
 
 var (
 	DB       *gorm.DB // Main Application DB
-	ConfigDB *gorm.DB // Persistent local SQLite for settings
+	ConfigDB *gorm.DB // Shares the application PostgreSQL connection
 )
-
-const DefaultMainDatabaseDSN = "picimpact.db"
-
-// InitConfigDB initializes the local SQLite database for settings
-func InitConfigDB() error {
-	dsn := os.Getenv("CONFIG_DATABASE_URL")
-	if dsn == "" {
-		dsn = "picimpact_config.db"
-	}
-
-	var err error
-	ConfigDB, err = gorm.Open(sqlite.Open(dsn), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
-	})
-	if err != nil {
-		return fmt.Errorf("failed to connect to config database: %w", err)
-	}
-
-	// Migrate only the config model here
-	return ConfigDB.AutoMigrate(&models.SystemConfig{})
-}
 
 // Connect establishes the main application database connection
 func Connect(dsn string) error {
@@ -51,7 +30,7 @@ func Connect(dsn string) error {
 	if err != nil {
 		return err
 	}
-	DB = db
+	DB, ConfigDB = db, db
 	log.Printf("Application database connected: driver=%s", db.Dialector.Name())
 	return nil
 }
@@ -61,74 +40,36 @@ func Open(dsn string) (*gorm.DB, error) {
 		return nil, err
 	}
 
-	trimmed := strings.TrimSpace(dsn)
-	var dialector gorm.Dialector = postgres.Open(trimmed)
-	if IsSQLiteDSN(trimmed) {
-		sqliteDSN, err := normalizeSQLiteDSN(trimmed)
-		if err != nil {
-			return nil, err
-		}
-		dialector = sqlite.Open(sqliteDSN)
-	}
-
-	db, err := gorm.Open(dialector, &gorm.Config{
-		Logger: logger.New(log.New(os.Stderr, "", log.LstdFlags), logger.Config{
-			LogLevel:                  logger.Warn,
-			SlowThreshold:             time.Second,
-			IgnoreRecordNotFoundError: true,
-			ParameterizedQueries:      true,
-			Colorful:                  false,
-		}),
-	})
+	db, err := gorm.Open(postgres.Open(strings.TrimSpace(dsn)), &gorm.Config{Logger: applicationLogger()})
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to application database: %w", err)
 	}
 	return db, nil
 }
 
-func IsSQLiteDSN(dsn string) bool {
-	trimmed := strings.ToLower(strings.TrimSpace(dsn))
-	if trimmed == ":memory:" || strings.HasPrefix(trimmed, "file:") || strings.HasPrefix(trimmed, "sqlite:") {
-		return true
-	}
-
-	path := strings.SplitN(trimmed, "?", 2)[0]
-	switch filepath.Ext(path) {
-	case ".db", ".sqlite", ".sqlite3":
-		return true
-	default:
-		return false
-	}
+func applicationLogger() logger.Interface {
+	return logger.New(log.New(os.Stderr, "", log.LstdFlags), logger.Config{
+		LogLevel:                  logger.Warn,
+		SlowThreshold:             time.Second,
+		IgnoreRecordNotFoundError: true,
+		ParameterizedQueries:      true,
+		Colorful:                  false,
+	})
 }
 
 func ValidateMainDatabaseDSN(dsn string) error {
-	trimmed := strings.TrimSpace(dsn)
-	if trimmed == "" {
-		return errors.New("DATABASE_URL is required for the main application database")
+	if strings.TrimSpace(dsn) == "" {
+		return errors.New("DATABASE_URL is required for the application PostgreSQL database")
 	}
-	if strings.HasPrefix(strings.ToLower(trimmed), "sqlite:") {
-		_, err := normalizeSQLiteDSN(trimmed)
-		return err
+	parsed, err := url.Parse(strings.TrimSpace(dsn))
+	if err != nil || (parsed.Scheme != "postgresql" && parsed.Scheme != "postgres") ||
+		parsed.Hostname() == "" || parsed.Path == "" || parsed.Path == "/" || parsed.Fragment != "" {
+		return errors.New("DATABASE_URL must be a PostgreSQL URL with a host and database name")
 	}
 	return nil
 }
 
-func normalizeSQLiteDSN(dsn string) (string, error) {
-	trimmed := strings.TrimSpace(dsn)
-	lower := strings.ToLower(trimmed)
-	switch {
-	case strings.HasPrefix(lower, "sqlite://"):
-		trimmed = trimmed[len("sqlite://"):]
-	case strings.HasPrefix(lower, "sqlite:"):
-		trimmed = trimmed[len("sqlite:"):]
-	}
-	if strings.TrimSpace(trimmed) == "" {
-		return "", errors.New("SQLite DATABASE_URL must include a database path")
-	}
-	return trimmed, nil
-}
-
-// GetConfigValue helper to fetch a config string from the local config DB
+// GetConfigValue helper to fetch a config string from the application configuration table
 func GetConfigValue(key string) string {
 	var cfg models.SystemConfig
 	if err := ConfigDB.Where("key = ?", key).First(&cfg).Error; err != nil {
@@ -140,6 +81,7 @@ func GetConfigValue(key string) string {
 // Migrate runs main application migrations
 func Migrate() error {
 	modelList := []any{
+		&models.SystemConfig{},
 		&models.Tenant{},
 		&models.User{},
 		&models.Passkey{},

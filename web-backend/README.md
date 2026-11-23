@@ -32,6 +32,13 @@ Device troubleshooting history is available to station managers at
 canonical `DeviceRecord` MQTT events by the current tenant and station; it
 does not feed raw payloads into Overview or Analytics aggregates.
 
+Platform analytics uses `GET /api/v1/auth/dealer-overview`. Omit
+`operator_id` for a platform comparison, set it for one operator, and
+add `device_id` for one registered terminal. A terminal must belong to
+the selected operator. Dealer sessions keep their authenticated scope.
+Platform station and history reads accept the same operator identifier
+under the existing `tenant_id` parameter.
+
 Operator member accounts use a username and password. The versioned `/api/v1` contract requires `username` for login, member creation, profile updates, and member-name changes; it rejects email-only account requests. The rollback `/api` routes temporarily accept legacy `email` request keys and store a normalized email-shaped compatibility identifier in the existing user record. The new frontend never asks for or sends an account email. Contact email fields in service records are business contacts, not login credentials.
 
 The operator operations contract is available under `/api/v1/operator/operations`: a one-second evaluator persists per-location alert conditions, applies delay/recovery/escalation/reminder settings, and emits deduplicated in-app notifications. The API supports scoped work-order creation, assignment, state transitions, acknowledgement, silence deadlines, immutable history, notes, and bounded PNG/JPEG/PDF attachments. It is deliberately separate from the payment/MQTT message contract; payment uplink/downlink behavior remains owned by the existing Go payment implementation.
@@ -49,6 +56,10 @@ Versioned configuration publication is available under `/api/v1/operator/configu
 ## Configuration
 
 `.env.example` is a deployment shape reference; `.env.dev.example` is for disposable local development. Production values belong in server-side environment/secret injection. `DATABASE_URL`, storage credentials, payment credentials, JWT/OIDC secrets, Flowie management credentials, and MQTT credentials must never be committed or bundled into frontend assets.
+
+Set `DATABASE_URL` to the PostgreSQL URL before starting the server, including for local development. `system_configs` and business tables use the same PostgreSQL connection. SQLite is used by automated tests. `cmd/migrate-sqlite` can read old Go SQLite snapshots offline. See the [EU migration procedure](../deploy/eu/README.md#migrate-an-existing-go-sqlite-deployment).
+
+Set `FLOWIE_DEVICE_ACL_TEMPLATE_FILE` to load a plain-text device ACL template at startup. The file takes precedence over any existing `FLOWIE_DEVICE_ACL_TEMPLATE` environment override. With neither set, built-in photo booth and printer rules apply. To publish changes to existing device principals after a restart, call `POST /api/v1/mqtt/service-account/acl-template/sync` using a platform administrator session. This endpoint also runs the configured device storage-account synchronization.
 
 `/health` is a process liveness probe. `/ready` is a core readiness probe: it returns 200 only when the application database, local storage, Flowie management configuration, and MQTT connection are ready, otherwise it returns 503 with separate non-sensitive component statuses. `/metrics` exposes low-cardinality API, MQTT, outbox, and command-completion counters for deployment monitoring; it never includes IDs or credentials. HTTP and MQTT boundary events are emitted as JSON logs with credential-like fields redacted.
 

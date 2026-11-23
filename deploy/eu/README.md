@@ -35,10 +35,12 @@ addressable public API for miniapp and non-browser integrations.
    Flowie/MQTT identities from the intended environment. Set
    `PICIMPACT_DOMAIN` to the business domain provisioned in Flowie. Do not
    invent or reuse credentials from another application.
+   Provision a separate `frame_admin` PostgreSQL database and login, and set
+   `DATABASE_URL` with that login, `sslmode=verify-full` and the mounted CA.
    Configure `STORAGE_DRIVER=s3` and the `S3_*` values for the RustFS data
-   account. Provision the bucket named by `S3_BUCKET` and grant the data
-   account `s3:ListBucket` on that bucket. The data account also needs permission
-   to create `ord-*` buckets and read/write/delete their objects for Trident uploads.
+   account. Provision the bucket named by `S3_BUCKET`. The data account needs
+   permission to create `ord-*` buckets and read/write/delete their objects for
+   Trident uploads.
    When device uploads use RustFS-managed identities, set `RUSTFS_ADMIN_SYNC_ENABLED=true`
    and the `RUSTFS_ADMIN_ENDPOINT`, `RUSTFS_ADMIN_ACCESS_KEY` and
    `RUSTFS_ADMIN_SECRET_KEY` values for a separate IAM management account.
@@ -50,7 +52,7 @@ cd /root/dev/incoming/photo-booth-admin
 cp deploy/eu/.env.example deploy/eu/.env
 chmod 600 deploy/eu/.env
 node deploy/eu/validate-config.mjs --config-file deploy/eu/.env
-docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml config
+docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml config --quiet
 ```
 
 The configuration check is read-only and never prints secret values. It
@@ -63,11 +65,22 @@ created; all persistent runtime credentials remain server-side.
 
 The backend reads MQTT, Flowie, S3 and RustFS settings from `deploy/eu/.env`.
 The platform administrator's **服务检查** page probes the deployed services.
-The S3 row sends a read-only `HeadBucket` using the same data client as the
-application. The RustFS management row checks the IAM API with its configured
+Set `FRAME_HEALTH_S3_KEY` to an existing stable object in a dealer bucket using
+`s3://bucket/key` notation. The S3 row sends `HeadObject` using the application's
+S3 data client and the `s3:GetObject` permission on the probe. An empty setting
+reports the check as disabled. The RustFS management row checks the IAM API with its configured
 credential. Health results are independent so a storage failure still leaves
-the MQTT and database results visible. Device account synchronization is
-available from **访问规则**.
+the MQTT and PostgreSQL results visible.
+
+Device ACL rules are managed on the server. For a custom plain-text Go
+template, place a backend-readable file in the persistent `/data` volume,
+set `FLOWIE_DEVICE_ACL_TEMPLATE_FILE=/data/flowie-device-acl.conf` and
+recreate the backend. A missing or invalid configured file stops startup.
+Use the built-in policy by leaving this setting empty when there is no
+existing `FLOWIE_DEVICE_ACL_TEMPLATE` override. To update existing principals,
+call `POST /api/v1/mqtt/service-account/acl-template/sync` as a platform
+administrator after checking service readiness. This operation also runs
+device storage-account synchronization when it is configured.
 
 Before upgrading a deployment that used Web-managed settings, put the intended
 active values for `MQTT_BROKER`, Flowie management, and RustFS account sync into
@@ -76,6 +89,65 @@ rows in `system_configs`. The new backend uses the file values after recreation.
 Retain the earlier database backup and the previous image for rollback. A
 rollback to a release with Web-managed settings uses the old configuration
 database rows again. Verify the new service checks before running device sync.
+
+## Provision the application database
+
+Start the PostgreSQL service with its existing TLS directory mounted.
+Open `psql` as the cluster bootstrap administrator, for example
+`docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml exec postgres psql -U flowie_control -d postgres`.
+Create the Admin login and database once. `\password` prompts without putting
+the password in shell or SQL history.
+
+```sql
+CREATE ROLE frame_admin LOGIN;
+\password frame_admin
+CREATE DATABASE frame_admin OWNER frame_admin;
+REVOKE CONNECT ON DATABASE frame_admin FROM PUBLIC;
+```
+
+Set the percent-encoded Admin password in the protected `DATABASE_URL` entry
+in `deploy/eu/.env`. The TLS hostname must match the database certificate.
+Keep credentials for `flowie_control` in the existing Flowie settings.
+
+## Migrate an existing Go SQLite deployment
+
+1. Rehearse against consistent copies of both SQLite files and a fresh,
+   dedicated PostgreSQL database. Before the actual migration, stop the old
+   backend and create new consistent backups of `picimpact.db` and
+   `picimpact_config.db` using the SQLite backup API. Keep archives available
+   to the old image and restrict access to the backups. Preserve the prior
+   deployment configuration and image.
+2. If the old `system_configs` has a nonempty `FLOWIE_DEVICE_ACL_TEMPLATE`,
+   export its value verbatim to the protected template file, set
+   `FLOWIE_DEVICE_ACL_TEMPLATE_FILE`, and pass `-acl-file <path>` to the
+   importer. Move active infrastructure values to the server environment
+   before importing. Business configuration remains in `system_configs`.
+3. Run the importer with `DATABASE_URL` supplied via protected environment
+   injection. From the host, use the host path of the PostgreSQL CA in the
+   URL. The backend container uses `/run/secrets/postgres-ca.pem`.
+
+```sh
+cd web-backend
+go run ./cmd/migrate-sqlite -main /secure/copy/picimpact.db -config /secure/copy/picimpact_config.db
+go run ./cmd/migrate-sqlite -main /secure/copy/picimpact.db -config /secure/copy/picimpact_config.db -apply
+```
+
+The first command validates the import in a transaction and rolls it back.
+The second commits only if the destination is empty, all rows are accepted,
+row counts agree, and foreign keys validate. The importer omits former
+infrastructure settings and the ACL template. Their originals are retained in
+the SQLite backup. Deprecated columns removed by application migrations
+are also omitted.
+
+4. Remove `CONFIG_DATABASE_URL` from the EU environment. Apply the new
+   backend and frontend after validating the Compose configuration. Verify
+   `/health`, the PostgreSQL result on **服务检查**, operator login, device
+   history and representative order and photo records. Confirm PostgreSQL
+   backup and restore before retiring the old runtime.
+5. For rollback, stop writes and preserve the PostgreSQL state first.
+   Restore the previous deployment configuration and SQLite backups with
+   the matching old image. Reconcile changes committed to PostgreSQL after
+   switching before resuming writes on the old backend.
 
 ## Obtain the first certificate
 

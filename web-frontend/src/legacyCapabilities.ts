@@ -26,7 +26,6 @@ export const legacyCapabilities: readonly LegacyCapability[] = [
   { key: 'events', label: '事件分析', group: '消息事件', sourceRoute: '/events', apiOwner: 'go-backend' },
   { key: 'operations', label: '运维工单', group: '客户成员', sourceRoute: '/operations', apiOwner: 'go-backend' },
   { key: 'supplies', label: '耗材管理', group: '设备运行', sourceRoute: '/supplies', apiOwner: 'go-backend' },
-  { key: 'acl-settings', label: '访问规则', group: '配置财务', sourceRoute: '/acl-settings', apiOwner: 'go-backend' },
   { key: 'payment-settings', label: '支付设定', group: '配置财务', sourceRoute: '/payment-settings', apiOwner: 'go-backend' },
   { key: 'configuration', label: '配置发布', group: '配置财务', sourceRoute: '/configuration', apiOwner: 'go-backend' },
   { key: 'settlements', label: '财务结算', group: '配置财务', sourceRoute: '/settlements', apiOwner: 'go-backend' },

@@ -347,7 +347,24 @@ func TestFlowieDeviceACLTemplateRuntimeOverrideWinsOverEnvironment(t *testing.T)
 	require.Contains(t, spec.Document, "/trident/event")
 	require.NotContains(t, spec.Document, "/camera/event")
 	require.Equal(t, runtimeTemplate, DeviceACLTemplateOverride())
-	require.Equal(t, DeviceACLTemplateSourceRuntime, DeviceACLTemplateSource())
+}
+
+func TestLoadDeviceACLTemplateFile(t *testing.T) {
+	t.Cleanup(func() { require.NoError(t, SetDeviceACLTemplateOverride("")) })
+	path := filepath.Join(t.TempDir(), "device-acl.conf")
+	require.ErrorIs(t, LoadDeviceACLTemplateFile(path), os.ErrNotExist)
+
+	templateText := "user {{.Username}} allow {\n  write topic {{.Domain}}/service/{{.ClientID}}/trident/event\n}"
+	require.NoError(t, os.WriteFile(path, []byte(strings.ReplaceAll(templateText+"\n", "\n", "\r\n")), 0600))
+	require.NoError(t, LoadDeviceACLTemplateFile(path))
+	require.Equal(t, templateText, DeviceACLTemplateOverride())
+
+	require.NoError(t, os.WriteFile(path, []byte("invalid rules\n"), 0600))
+	require.ErrorContains(t, LoadDeviceACLTemplateFile(path), "invalid device ACL template file")
+	require.Equal(t, templateText, DeviceACLTemplateOverride())
+
+	require.NoError(t, LoadDeviceACLTemplateFile(""))
+	require.Empty(t, DeviceACLTemplateOverride())
 }
 
 func TestFlowieDeviceACLTemplateRejectsInvalidRuntimeOverrideWithoutReplacingCurrent(t *testing.T) {

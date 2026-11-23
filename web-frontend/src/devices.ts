@@ -11,6 +11,7 @@ export type LegacyDevice = {
   lastSeen?: string
   lifecycleState: string
   fieldQR?: string
+  operatorId?: string
 }
 
 export type DeviceFilters = {
@@ -157,7 +158,7 @@ export function normalizeDeviceDetail(value: unknown): DeviceDetail | null {
   } : null
   return {
     ...device,
-    operatorId: text(source.operator_id || source.tenant_id),
+    operatorId: device.operatorId ?? '',
     group: text(source.group),
     latitude: typeof source.latitude === 'number' ? source.latitude : null,
     longitude: typeof source.longitude === 'number' ? source.longitude : null,
@@ -182,8 +183,10 @@ function normalizeDevice(value: unknown): LegacyDevice | null {
   const locationName = text(value.locationName || value.location_name || value.location)
   const status = text(value.status || value.readiness || value.lifecycleState) || 'unknown'
   const lastSeen = text(value.lastSeen || value.last_seen)
+  const operatorId = text(value.operator_id || value.tenant_id)
   return {
     id,
+    ...(operatorId ? { operatorId } : {}),
     name,
     serial: text(value.serial) || id,
     model: text(value.model || value.type) || 'booth',

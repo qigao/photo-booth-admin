@@ -11,7 +11,6 @@ const REQUIRED_KEYS = [
   'PUBLIC_BASE_DOMAIN',
   'ACME_EMAIL',
   'DATABASE_URL',
-  'CONFIG_DATABASE_URL',
   'STORAGE_DRIVER',
   'S3_ENDPOINT',
   'S3_ACCESS_KEY',
@@ -134,6 +133,21 @@ function ensureImmutableImage(values, key) {
 export function validateConfig(values) {
   for (const key of REQUIRED_KEYS) {
     if (!values[key]) throw new ConfigError(`${key} is required`)
+  }
+  if (values.CONFIG_DATABASE_URL) throw new ConfigError('Remove CONFIG_DATABASE_URL after migrating the configuration database')
+  let databaseUrl
+  try {
+    databaseUrl = new URL(values.DATABASE_URL)
+  } catch {
+    throw new ConfigError('DATABASE_URL must be a PostgreSQL URL')
+  }
+  if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
+      !databaseUrl.hostname || !databaseUrl.username || !databaseUrl.password ||
+      !/^\/[a-zA-Z_][a-zA-Z0-9_]*$/.test(databaseUrl.pathname) || databaseUrl.hash ||
+      databaseUrl.pathname === '/flowie_control' || databaseUrl.username === 'flowie_control' ||
+      databaseUrl.searchParams.get('sslmode') !== 'verify-full' ||
+      databaseUrl.searchParams.get('sslrootcert') !== '/run/secrets/postgres-ca.pem') {
+    throw new ConfigError('DATABASE_URL must use a dedicated Admin PostgreSQL database and login with sslmode=verify-full and sslrootcert=/run/secrets/postgres-ca.pem')
   }
   if (values.STORAGE_DRIVER !== 's3') throw new ConfigError('STORAGE_DRIVER must be s3 for EU photo delivery')
   for (const [key, value] of Object.entries(values)) {

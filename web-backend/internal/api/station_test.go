@@ -150,6 +150,8 @@ func TestGetStation(t *testing.T) {
 func TestGetStationDataReturnsScopedPaginatedDeviceRecords(t *testing.T) {
 	r, tenantID := setupStationTestRouter(t)
 	r.GET("/api/tenant/stations/:id/data", withStationActor(tenantID, "admin"), GetStationData)
+	r.GET("/platform/stations/:id/data", withStationActor("", "super_admin"), GetStationData)
+	r.GET("/unscoped/stations/:id/data", withStationActor("", "admin"), GetStationData)
 
 	assert.NoError(t, database.DB.Create(&models.Station{ID: "s1", Name: "Lobby booth", TenantID: tenantID}).Error)
 	assert.NoError(t, database.DB.Create(&models.Station{ID: "foreign", Name: "Foreign booth", TenantID: "foreign-tenant"}).Error)
@@ -190,10 +192,23 @@ func TestGetStationDataReturnsScopedPaginatedDeviceRecords(t *testing.T) {
 		assert.NotContains(t, string(record.Payload), "must-not-leak")
 	}
 
-	foreignRequest := httptest.NewRequest(http.MethodGet, "/api/tenant/stations/foreign/data", nil)
+	foreignRequest := httptest.NewRequest(http.MethodGet, "/api/tenant/stations/foreign/data?tenant_id=foreign-tenant", nil)
 	foreignResponse := httptest.NewRecorder()
 	r.ServeHTTP(foreignResponse, foreignRequest)
 	assert.Equal(t, http.StatusNotFound, foreignResponse.Code)
+
+	for _, view := range []struct {
+		path string
+		code int
+	}{
+		{"/platform/stations/foreign/data?tenant_id=foreign-tenant", http.StatusOK},
+		{"/platform/stations/foreign/data?tenant_id=" + tenantID, http.StatusNotFound},
+		{"/unscoped/stations/foreign/data", http.StatusNotFound},
+	} {
+		result := httptest.NewRecorder()
+		r.ServeHTTP(result, httptest.NewRequest(http.MethodGet, view.path, nil))
+		assert.Equal(t, view.code, result.Code, view.path)
+	}
 }
 
 func TestGetStationMQTTCredentials(t *testing.T) {

@@ -45,10 +45,7 @@ func readConfigOrEnv(keys ...string) string {
 	return ""
 }
 
-func initializeApplicationData(appDSN string) error {
-	if err := database.Connect(appDSN); err != nil {
-		return fmt.Errorf("connect to application database: %w", err)
-	}
+func initializeApplicationData() error {
 	if err := database.Migrate(); err != nil {
 		return fmt.Errorf("run application database migrations: %w", err)
 	}
@@ -363,30 +360,17 @@ func main() {
 		log.Println("No .env file found, using system environment variables")
 	}
 
-	// 1. Initialize Config Store (Local SQLite)
-	if err := database.InitConfigDB(); err != nil {
-		log.Fatal("Failed to initialize config store:", err)
+	if strings.TrimSpace(os.Getenv("CONFIG_DATABASE_URL")) != "" {
+		log.Fatal("CONFIG_DATABASE_URL has been retired. Migrate the settings database to PostgreSQL and remove this variable.")
 	}
-	if err := mqttsync.SetDeviceACLTemplateOverride(database.GetConfigValue(mqttsync.DeviceACLTemplateConfigKey)); err != nil {
-		log.Fatal("Invalid persisted Flowie device ACL template:", err)
+	if err := mqttsync.LoadDeviceACLTemplateFile(os.Getenv("FLOWIE_DEVICE_ACL_TEMPLATE_FILE")); err != nil {
+		log.Fatal("Failed to load Flowie device ACL template: ", err)
 	}
-
-	// 2. Resolve Main Application DB URL
-	appDSN := database.GetConfigValue("DATABASE_URL")
-	if appDSN == "" {
-		appDSN = os.Getenv("DATABASE_URL")
+	if err := database.Connect(os.Getenv("DATABASE_URL")); err != nil {
+		log.Fatal("Failed to connect to application PostgreSQL: ", err)
 	}
-	if appDSN == "" {
-		appDSN = database.DefaultMainDatabaseDSN
-		log.Printf("DATABASE_URL is not set; using local SQLite database %q", appDSN)
-	}
-	if err := database.ValidateMainDatabaseDSN(appDSN); err != nil {
-		log.Fatal("Invalid main application database configuration:", err)
-	}
-
-	// 3. Connect to Main App DB
-	if err := initializeApplicationData(appDSN); err != nil {
-		log.Fatal("Failed to initialize application database:", err)
+	if err := initializeApplicationData(); err != nil {
+		log.Fatal("Failed to initialize application database: ", err)
 	}
 	retentionOptions, err := messageretention.LoadOptions(os.Getenv)
 	if err != nil {
@@ -861,9 +845,6 @@ func main() {
 			mqttServiceAccount.GET("/policy", api.GetMQTTServiceAccountPolicy)
 			mqttServiceAccount.PUT("/policy", api.UpdateMQTTServiceAccountPolicy)
 			mqttServiceAccount.POST("/policy/dry-run", api.DryRunMQTTServiceAccountPolicy)
-			mqttServiceAccount.GET("/acl-template", api.GetMQTTDeviceACLTemplate)
-			mqttServiceAccount.PUT("/acl-template", api.UpdateMQTTDeviceACLTemplate)
-			mqttServiceAccount.POST("/acl-template/dry-run", api.DryRunMQTTDeviceACLTemplate)
 			mqttServiceAccount.POST("/acl-template/sync", api.SyncMQTTDeviceACLTemplate)
 		}
 

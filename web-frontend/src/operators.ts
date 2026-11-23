@@ -21,6 +21,10 @@ export type OperatorForm = {
   ownerPassword: string
 }
 
+export function operatorPath(path: string, operatorId: string): string {
+  return operatorId ? `${path}?${new URLSearchParams({ operator_id: operatorId })}` : path
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }

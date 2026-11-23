@@ -1,7 +1,6 @@
 package database
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -243,20 +242,10 @@ func TestImageThumbnailURLAlwaysTracksURL(t *testing.T) {
 }
 
 func TestValidateMainDatabaseDSN(t *testing.T) {
-	t.Run("accepts sqlite file path", func(t *testing.T) {
-		err := ValidateMainDatabaseDSN("./picimpact.db")
-		assert.NoError(t, err)
-	})
-
-	t.Run("accepts sqlite scheme", func(t *testing.T) {
-		err := ValidateMainDatabaseDSN("sqlite:///tmp/picimpact.db")
-		assert.NoError(t, err)
-	})
-
-	t.Run("accepts postgres dsn", func(t *testing.T) {
-		err := ValidateMainDatabaseDSN("postgresql://picimpact:secret@localhost:5432/picimpact?sslmode=disable")
-		assert.NoError(t, err)
-	})
+	for _, dsn := range []string{"", "./picimpact.db", "file:test?mode=memory", "sqlite:///tmp/picimpact.db", "postgres:///"} {
+		assert.Error(t, ValidateMainDatabaseDSN(dsn))
+	}
+	assert.NoError(t, ValidateMainDatabaseDSN("postgresql://picimpact:secret@localhost:5432/picimpact?sslmode=disable"))
 }
 
 func TestPostgresBindVariableIgnoresQueryModeControlArgument(t *testing.T) {
@@ -266,17 +255,4 @@ func TestPostgresBindVariableIgnoresQueryModeControlArgument(t *testing.T) {
 	postgres.Dialector{}.BindVarTo(&placeholder, stmt, 1)
 
 	assert.Equal(t, "$1", placeholder.String())
-}
-
-func TestOpenSupportsSQLiteMainDatabase(t *testing.T) {
-	db, err := Open(filepath.Join(t.TempDir(), "picimpact.db"))
-	assert.NoError(t, err)
-	if assert.NotNil(t, db) {
-		assert.Equal(t, "sqlite", db.Dialector.Name())
-		sqlDB, sqlErr := db.DB()
-		assert.NoError(t, sqlErr)
-		if sqlErr == nil {
-			assert.NoError(t, sqlDB.Close())
-		}
-	}
 }

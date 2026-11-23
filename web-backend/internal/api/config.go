@@ -156,13 +156,6 @@ func upsertConfigs(c *gin.Context, allowed map[string]struct{}) error {
 			c.JSON(http.StatusForbidden, gin.H{"error": "This configuration key is not writable from this endpoint"})
 			return errForbiddenConfigKey
 		}
-		if key == "DATABASE_URL" {
-			if err := database.ValidateMainDatabaseDSN(value); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-				return err
-			}
-		}
-
 		cfg := models.SystemConfig{Key: key, Value: value}
 		err := database.ConfigDB.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "key"}},

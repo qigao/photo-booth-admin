@@ -39,11 +39,20 @@ export type DealerOverview = {
   locations: Array<DealerOverviewFinancial & DealerOverviewDevices & { locationId: string; name: string }>
 }
 
-export function createDealerOverviewQuery(input: { period: DealerOverviewPeriod; currency: DealerOverview['currency']; operatorId?: string; locationId?: string }): string {
+export function createDealerOverviewQuery(input: { period: DealerOverviewPeriod; currency: DealerOverview['currency']; operatorId?: string; locationId?: string; deviceId?: string; source?: 'channel' | 'simulation' | '' }): string {
   const query = new URLSearchParams({ period: input.period, currency: input.currency })
   if (input.operatorId?.trim()) query.set('operator_id', input.operatorId.trim())
   if (input.locationId?.trim()) query.set('location_id', input.locationId.trim())
+  if (input.deviceId?.trim()) query.set('device_id', input.deviceId.trim())
+  if (input.source) query.set('source', input.source)
   return query.toString()
+}
+
+export function platformAnalyticsPath(operatorId: string, deviceId = ''): string {
+  const query = new URLSearchParams()
+  if (operatorId) query.set('operator_id', operatorId)
+  if (deviceId) query.set('device_id', deviceId)
+  return query.size > 0 ? `/analytics?${query}` : '/analytics'
 }
 
 export type DealerOverviewDetailTarget = 'orders' | 'settlements' | 'operations'

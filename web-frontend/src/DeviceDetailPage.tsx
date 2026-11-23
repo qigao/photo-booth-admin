@@ -5,16 +5,19 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, type ApiClient } from './api'
 import { deviceCredentialDialogCopy, deviceManagementDialogCopy, normalizeDeviceDetail, type DeviceDetail, type DeviceManagementDialog } from './devices'
 import { useModalDialog } from './useModalDialog'
+import { operatorPath } from './operators'
+import { platformAnalyticsPath } from './dealerOverview'
+import { stationScopeQuery } from './stations'
 import { StationMaintenance } from './StationMaintenance'
 
 type DeviceCredential = { username: string; token: string; client_id: string }
-type DeviceDetailPageProps = { client: ApiClient; deviceId: string; canManage: boolean; onBack: () => void; onCommand: (deviceId: string, type: string) => Promise<void>; liveUpdate: string }
+type DeviceDetailPageProps = { client: ApiClient; deviceId: string; platformOperatorId: string; isPlatformAdmin: boolean; canManage: boolean; onBack: () => void; onCommand: (deviceId: string, type: string) => Promise<void>; liveUpdate: string }
 
 function formatTime(value: string): string {
   return value ? new Date(value).toLocaleString('zh-CN') : '暂无记录'
 }
 
-export function DeviceDetailPage({ client, deviceId, canManage, onBack, onCommand, liveUpdate }: DeviceDetailPageProps) {
+export function DeviceDetailPage({ client, deviceId, platformOperatorId, isPlatformAdmin, canManage, onBack, onCommand, liveUpdate }: DeviceDetailPageProps) {
   const [device, setDevice] = useState<DeviceDetail | null>(null)
   const [credential, setCredential] = useState<DeviceCredential | null>(null)
   const [showToken, setShowToken] = useState(false)
@@ -33,7 +36,7 @@ export function DeviceDetailPage({ client, deviceId, canManage, onBack, onComman
     setLoading(true)
     setError('')
     try {
-      const response = await client.get<unknown>(`/api/v1/operator/stations/${encodeURIComponent(deviceId)}`)
+      const response = await client.get<unknown>(`/api/v1/operator/stations/${encodeURIComponent(deviceId)}${stationScopeQuery(isPlatformAdmin, platformOperatorId)}`)
       const next = normalizeDeviceDetail(response)
       if (!next) throw new ApiError('Station not found', 404)
       setDevice(next)
@@ -45,7 +48,7 @@ export function DeviceDetailPage({ client, deviceId, canManage, onBack, onComman
     }
   }
 
-  useEffect(() => { void load() }, [client, deviceId])
+  useEffect(() => { void load() }, [client, deviceId, isPlatformAdmin, platformOperatorId])
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -117,7 +120,7 @@ export function DeviceDetailPage({ client, deviceId, canManage, onBack, onComman
   if (!device) return <section className="page-panel" aria-labelledby="device-detail-title"><ActionButton className="secondary-button" type="button" onClick={onBack}>返回设备</ActionButton><h2 id="device-detail-title">设备详情</h2><p className="inline-error" role="alert">{error || '设备不存在。'}</p></section>
 
   return <section className="page-panel device-detail-page" aria-labelledby="device-detail-title" aria-busy={working}>
-    <nav className="device-data-links" aria-label="设备导航"><ActionButton className="secondary-button" type="button" onClick={onBack}>← 返回设备</ActionButton><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/data`}>数据历史</a><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/print-settings`}>打印设置</a><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/supplies`}>耗材</a><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/lifecycle`}>生命周期</a></nav>
+    <nav className="device-data-links" aria-label="设备导航"><ActionButton className="secondary-button" type="button" onClick={onBack}>← 返回设备</ActionButton><a className="secondary-button" href={operatorPath(`/devices/${encodeURIComponent(deviceId)}/data`, isPlatformAdmin ? device.operatorId : '')}>数据历史</a>{isPlatformAdmin && device.operatorId && <a className="secondary-button" href={platformAnalyticsPath(device.operatorId, deviceId)}>终端分析</a>}{!isPlatformAdmin && <><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/print-settings`}>打印设置</a><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/supplies`}>耗材</a><a className="secondary-button" href={`/devices/${encodeURIComponent(deviceId)}/lifecycle`}>生命周期</a></>}</nav>
     <header className="page-heading"><div><p className="eyebrow">DEVICE</p><h2 id="device-detail-title">{device.name}</h2><p className="page-description">{device.model} · {device.serial}</p></div><span className={`status-badge ${device.status === 'online' ? 'online' : device.status === 'fault' ? 'attention' : 'unknown'}`}>{device.status || 'unknown'}</span></header>
     {error && <p className="inline-error" role="alert">{error}</p>}
     <div className="device-detail-grid">

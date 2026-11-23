@@ -16,8 +16,7 @@ API_DOMAIN=api.frame.local
 PUBLIC_BASE_DOMAIN=frame.local
 WEBAUTHN_RP_NAME=Frame Admin
 ACME_EMAIL=ops@frame.local
-DATABASE_URL=/data/picimpact.db
-CONFIG_DATABASE_URL=/data/picimpact_config.db
+DATABASE_URL=postgresql://frame_admin:dedicated-test-secret@localhost:5432/frame_admin?sslmode=verify-full&sslrootcert=/run/secrets/postgres-ca.pem
 STORAGE_DRIVER=s3
 S3_ENDPOINT=https://files.frame.local
 S3_ACCESS_KEY=frame-admin-data
@@ -67,7 +66,24 @@ test('EU deployment config accepts a complete server-only environment without ec
   assert.doesNotMatch(result.stdout, /0123456789abcdef/)
   assert.doesNotMatch(result.stdout, /another-long-bootstrap-password/)
   assert.doesNotMatch(result.stdout, /long-unique-rustfs-data-secret/)
+  assert.doesNotMatch(result.stdout, /dedicated-test-secret/)
   assert.match(result.stdout, /admin\.frame\.local/)
+})
+
+test('EU deployment requires dedicated PostgreSQL with verified TLS and rejects the old settings database', async () => {
+  for (const changed of [
+    validEnv.replace(/^DATABASE_URL=.*$/m, 'DATABASE_URL=/data/picimpact.db'),
+    validEnv.replace('/frame_admin?', '/flowie_control?'),
+    validEnv.replace('sslmode=verify-full', 'sslmode=disable'),
+    validEnv + 'CONFIG_DATABASE_URL=/data/picimpact_config.db\n',
+  ]) {
+    await assert.rejects(withEnv(changed), (error: any) => {
+      assert.equal(error.code, 1)
+      assert.match(error.stderr, /DATABASE_URL/)
+      assert.doesNotMatch(error.stderr, /dedicated-test-secret/)
+      return true
+    })
+  }
 })
 
 test('EU deployment config requires RustFS S3 and an HTTPS origin without exposing credentials', async () => {

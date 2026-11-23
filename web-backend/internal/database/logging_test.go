@@ -3,9 +3,11 @@ package database
 import (
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestApplicationDatabaseLogsErrorsWithoutRoutineQueriesOrBoundValues(t *testing.T) {
@@ -19,7 +21,7 @@ func TestApplicationDatabaseLogsErrorsWithoutRoutineQueriesOrBoundValues(t *test
 	// running queries so the assertion covers the production logger alone.
 	original := os.Stderr
 	os.Stderr = writer
-	db, err := Open(filepath.Join(t.TempDir(), "logging.db"))
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: applicationLogger()})
 	os.Stderr = original
 	if err != nil {
 		t.Fatal(err)

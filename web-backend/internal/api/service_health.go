@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +32,7 @@ type serviceHealthResult struct {
 }
 
 func CheckServiceHealth(store *storage.S3Storage) gin.HandlerFunc {
+	probeObject := strings.TrimSpace(os.Getenv("FRAME_HEALTH_S3_KEY"))
 	return func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), serviceHealthTimeout)
 		defer cancel()
@@ -39,12 +42,24 @@ func CheckServiceHealth(store *storage.S3Storage) gin.HandlerFunc {
 			run     func(context.Context) serviceHealthState
 		}{
 			{"database", func(ctx context.Context) serviceHealthState { return checkDatabaseHealth(ctx, database.DB) }},
-			{"config_database", func(ctx context.Context) serviceHealthState { return checkDatabaseHealth(ctx, database.ConfigDB) }},
 			{"mqtt", checkMQTTHealth},
 			{"flowie", checkFlowieHealth},
-			{"s3", func(ctx context.Context) serviceHealthState { return checkS3Health(ctx, store) }},
+			{"s3", func(ctx context.Context) serviceHealthState { return checkS3Health(ctx, store, probeObject) }},
 			{"rustfs", checkRustFSHealth},
 		}
+		c.Header("Cache-Control", "no-store")
+		if service := c.Query("service"); service != "" {
+			for _, check := range checks {
+				if check.service == service {
+					result := serviceHealthResult{Service: service, serviceHealthState: check.run(ctx)}
+					c.JSON(http.StatusOK, gin.H{"checked_at": time.Now().UTC(), "services": []serviceHealthResult{result}})
+					return
+				}
+			}
+			c.JSON(http.StatusNotFound, gin.H{"error": "Unknown service"})
+			return
+		}
+
 		var results [len(checks)]serviceHealthResult
 		var pending sync.WaitGroup
 		// Each probe owns one result slot. The handler publishes after all probes return.
@@ -55,7 +70,6 @@ func CheckServiceHealth(store *storage.S3Storage) gin.HandlerFunc {
 		}
 		pending.Wait()
 
-		c.Header("Cache-Control", "no-store")
 		c.JSON(http.StatusOK, gin.H{"checked_at": time.Now().UTC(), "services": results})
 	}
 }
@@ -99,19 +113,22 @@ func checkFlowieHealth(ctx context.Context) serviceHealthState {
 	}
 }
 
-func checkS3Health(ctx context.Context, store *storage.S3Storage) serviceHealthState {
+func checkS3Health(ctx context.Context, store *storage.S3Storage, probeObject string) serviceHealthState {
 	if store == nil {
 		return serviceHealthState{"disabled", "s3_not_configured"}
 	}
-	switch err := store.CheckDefaultBucket(ctx); {
+	if probeObject == "" {
+		return serviceHealthState{"disabled", "s3_probe_not_configured"}
+	}
+	switch err := store.CheckObjectAccess(ctx, probeObject); {
 	case err == nil:
-		return serviceHealthState{"ok", "s3_bucket_accessible"}
+		return serviceHealthState{"ok", "s3_probe_accessible"}
 	case serviceHTTPStatus(err) == http.StatusForbidden:
-		return serviceHealthState{"failed", "s3_bucket_forbidden"}
+		return serviceHealthState{"failed", "s3_probe_forbidden"}
 	case serviceHTTPStatus(err) == http.StatusNotFound:
-		return serviceHealthState{"failed", "s3_bucket_not_found"}
+		return serviceHealthState{"failed", "s3_probe_not_found"}
 	default:
-		return serviceHealthState{"failed", "s3_bucket_check_failed"}
+		return serviceHealthState{"failed", "s3_probe_check_failed"}
 	}
 }
 

@@ -11,16 +11,15 @@ export type LegacyNavigationItem = {
 
 const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   dashboard: ['admin', 'accountant'],
-  analytics: ['admin', 'accountant'],
+  analytics: ['admin', 'accountant', 'super_admin'],
   settlements: ['admin', 'accountant'],
   orders: ['admin', 'printer_store', 'user'],
   configuration: ['admin'],
-  'acl-settings': ['super_admin'],
   'payment-settings': ['admin'],
   service: ['admin'],
   supplies: ['admin'],
   operations: ['admin'],
-  devices: ['admin'],
+  devices: ['admin', 'super_admin'],
   'device-models': ['super_admin'],
   'software-packages': ['admin'],
   'service-health': ['super_admin'],
@@ -50,7 +49,6 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('orders', '/bookings'),
   item('configuration', '/configuration'),
   item('payment-settings', '/payment-settings'),
-  item('acl-settings', '/acl-settings'),
   item('service-health', '/service-health'),
   item('service', '/service'),
   item('supplies', '/supplies'),
@@ -93,7 +91,7 @@ export function pathAllowedForRole(path: string, role: string | undefined): bool
 }
 
 function navigationKeyForPath(pathname: string): string {
-  if (pathname === '/mqtt-settings' || pathname === '/storage-settings') return 'service-health'
+  if (pathname === '/mqtt-settings' || pathname === '/storage-settings' || pathname === '/acl-settings') return 'service-health'
   if (pathname === '/dealer' || pathname.startsWith('/dealer/')) return 'dashboard'
   if (pathname === '/orders' || pathname.startsWith('/orders/') || pathname === '/bookings' || pathname.startsWith('/bookings/')) return 'orders'
   if (pathname === '/photo-delivery' || pathname.startsWith('/photo-delivery/') || pathname === '/photos' || pathname.startsWith('/photos/') || pathname === '/images' || pathname.startsWith('/images/')) return 'photos'

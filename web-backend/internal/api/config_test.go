@@ -222,7 +222,7 @@ func TestTestProviderConnectionAPI(t *testing.T) {
 	r := setupConfigTestRouter()
 	r.POST("/api/config/provider/test", TestProviderConnection)
 
-	t.Run("Database test accepts sqlite", func(t *testing.T) {
+	t.Run("Database test rejects sqlite", func(t *testing.T) {
 		input := map[string]interface{}{
 			"type": "database",
 			"settings": map[string]string{
@@ -236,8 +236,8 @@ func TestTestProviderConnectionAPI(t *testing.T) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 
-		assert.Equal(t, http.StatusOK, w.Code)
-		assert.Contains(t, w.Body.String(), "Database connection successful")
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "PostgreSQL URL")
 	})
 
 	t.Run("Database test accepts postgres dsn", func(t *testing.T) {

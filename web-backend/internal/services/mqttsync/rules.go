@@ -171,13 +171,6 @@ const defaultPrinterACLTemplate = `user {{.Username}} allow {
   read topic {{.Domain}}/groups/{{.Group}}/devices/{{.ClientID}}/trident/command
 }`
 
-const (
-	DeviceACLTemplateConfigKey         = "FLOWIE_DEVICE_ACL_TEMPLATE"
-	DeviceACLTemplateSourceRuntime     = "super_admin"
-	DeviceACLTemplateSourceEnvironment = "environment"
-	DeviceACLTemplateSourceBuiltIn     = "built_in"
-)
-
 var deviceACLTemplateRuntime = struct {
 	sync.RWMutex
 	template string
@@ -206,7 +199,26 @@ func ValidateDeviceACLTemplate(templateText string) error {
 	return err
 }
 
-// SetDeviceACLTemplateOverride 更新由持久化配置派生出的进程内快照。
+// LoadDeviceACLTemplateFile loads and validates a configured text file at startup.
+func LoadDeviceACLTemplateFile(path string) error {
+	if path == "" {
+		return SetDeviceACLTemplateOverride("")
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	templateText := strings.TrimSuffix(strings.ReplaceAll(string(content), "\r\n", "\n"), "\n")
+	if templateText == "" {
+		return errors.New("configured device ACL template file is empty")
+	}
+	if err := SetDeviceACLTemplateOverride(templateText); err != nil {
+		return fmt.Errorf("invalid device ACL template file: %w", err)
+	}
+	return nil
+}
+
+// SetDeviceACLTemplateOverride updates the validated file snapshot.
 // 空字符串清除快照，使环境变量或内置模板重新生效。
 func SetDeviceACLTemplateOverride(templateText string) error {
 	if err := ValidateDeviceACLTemplate(templateText); err != nil {
@@ -224,17 +236,7 @@ func DeviceACLTemplateOverride() string {
 	return deviceACLTemplateRuntime.template
 }
 
-func DeviceACLTemplateSource() string {
-	if DeviceACLTemplateOverride() != "" {
-		return DeviceACLTemplateSourceRuntime
-	}
-	if strings.TrimSpace(os.Getenv(DeviceACLTemplateConfigKey)) != "" {
-		return DeviceACLTemplateSourceEnvironment
-	}
-	return DeviceACLTemplateSourceBuiltIn
-}
-
-// deviceACLTemplateSource 按 SuperAdmin 持久化配置、环境变量、内置模板的顺序解析模板。
+// deviceACLTemplateSource 按文件、环境变量、内置模板的顺序解析模板。
 func deviceACLTemplateSource(principal *models.MQTTPrincipal) string {
 	if raw := DeviceACLTemplateOverride(); raw != "" {
 		return raw
@@ -243,7 +245,7 @@ func deviceACLTemplateSource(principal *models.MQTTPrincipal) string {
 }
 
 func inheritedDeviceACLTemplate(principal *models.MQTTPrincipal) string {
-	if raw := os.Getenv(DeviceACLTemplateConfigKey); strings.TrimSpace(raw) != "" {
+	if raw := os.Getenv("FLOWIE_DEVICE_ACL_TEMPLATE"); strings.TrimSpace(raw) != "" {
 		return raw
 	}
 	if principal != nil && principal.PolicyKind == principalPolicyPrinter {
@@ -712,13 +714,4 @@ func topicFiltersForPrincipal(principal *models.MQTTPrincipal, domainID string) 
 		return nil, nil, fmt.Errorf("mqtt principal policy is unresolved for %s/%s",
 			principal.OwnerType, principal.OwnerID)
 	}
-}
-
-// EffectiveDeviceACLTemplates exposes the same templates used by device synchronization.
-func EffectiveDeviceACLTemplates() (string, string) {
-	return deviceACLTemplateSource(nil), deviceACLTemplateSource(&models.MQTTPrincipal{PolicyKind: principalPolicyPrinter})
-}
-
-func InheritedDeviceACLTemplates() (string, string) {
-	return inheritedDeviceACLTemplate(nil), inheritedDeviceACLTemplate(&models.MQTTPrincipal{PolicyKind: principalPolicyPrinter})
 }

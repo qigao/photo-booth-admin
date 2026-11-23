@@ -184,7 +184,10 @@ try {
   }
 
   if (!focus || focus === '--software-upload') await reviewSoftwareUpload(browser)
-  if (!focus || focus === '--admin-settings') await reviewAdminSettings(browser)
+  if (!focus || focus === '--admin-settings') {
+    await reviewAdminSettings(browser)
+    await reviewPlatformAnalytics(browser)
+  }
   if (!focus) await reviewExistingPages(browser)
 } finally {
   await browser.close()
@@ -280,68 +283,85 @@ async function reviewSoftwareUpload(browser) {
 
 async function reviewAdminSettings(browser) {
   const mobile = { width: 390, height: 844 }
-  const printer = 'user {{.Username}} allow {\n  write topic {{.Domain}}/service/{{.ClientID}}/trident/event\n}'
-  const station = printer.replace('\n}', '\n  write topic {{.Domain}}/service/{{.ClientID}}/camera/event\n}')
-  const rule = '{{.Domain}}/groups/{{.Group}}/devices/{{.ClientID}}/camera/command'
-  const endpoint = '/api/v1/mqtt/service-account'
-  let serviceChecks = 0
-  let savedTemplate = ''
-  const acl = () => ({ template: savedTemplate, inherited_station_template: station, inherited_printer_template: printer,
-    source: savedTemplate ? 'super_admin' : 'built_in', pending_principals: savedTemplate ? 1 : 0 })
-  const platform = await reviewedPage(browser, 'super_admin', '/acl-settings', mobile, async page => {
-    await page.route(`**${endpoint}/acl-template`, async route => {
-      if (route.request().method() === 'PUT') savedTemplate = route.request().postDataJSON().template
-      await route.fulfill({ json: { acl_template: acl() } })
+  const serviceOrder = []
+  let releaseFirstDatabaseCheck
+  const firstDatabaseCheck = new Promise(resolve => { releaseFirstDatabaseCheck = resolve })
+  let s3Checks = 0
+  let releaseFirstS3Check
+  const firstS3Check = new Promise(resolve => { releaseFirstS3Check = resolve })
+  const platform = await reviewedPage(browser, 'super_admin', '/acl-settings', { width: 320, height: 844 }, async page => {
+    await page.addInitScript(() => {
+      const requestFrame = window.requestAnimationFrame.bind(window)
+      const resumeEvent = 'release-service-health-frame'
+      let holdHealthFrame = true
+      window.addEventListener(resumeEvent, () => { holdHealthFrame = false }, { once: true })
+      window.requestAnimationFrame = callback => requestFrame(time => {
+        if (holdHealthFrame && document.getElementById('service-health-title')) {
+          window.addEventListener(resumeEvent, () => callback(time), { once: true })
+        } else {
+          callback(time)
+        }
+      })
     })
-    await page.route(`**${endpoint}/acl-template/dry-run`, async route => {
-      assert.equal(route.request().postDataJSON().template, '{{if eq .DeviceType "printer"}}' + printer + '{{else}}' + station.replace('\n}', '\n  read topic ' + rule + '\n}') + '{{end}}')
-      await route.fulfill({ json: { dry_run: { valid: true, summary: { principal_count: 1, change_count: 1, rule_count: 3 },
-        remote: { checked: true }, diagnostics: [], previews: [] } } })
-    })
-    await page.route('**/api/v1/service-health', async route => {
+    await page.route(url => url.pathname === '/api/v1/service-health', async route => {
       assert.equal(route.request().method(), 'GET')
-      serviceChecks++
+      const service = new URL(route.request().url()).searchParams.get('service')
+      serviceOrder.push(service)
+      if (service === 'database' && serviceOrder.length === 1) await firstDatabaseCheck
+      if (service === 'flowie' && serviceOrder.length === 3) {
+        await route.fulfill({ status: 503 })
+        return
+      }
+      const isFirstS3Check = service === 's3' && ++s3Checks === 1
+      const s3ProbeMissing = service === 's3' && s3Checks === 3
+      if (isFirstS3Check) await firstS3Check
+      const code = {
+        database: 'database_connected',
+        mqtt: 'mqtt_ready',
+        flowie: 'flowie_verified',
+        s3: isFirstS3Check ? 's3_probe_forbidden' : s3ProbeMissing ? 's3_probe_not_configured' : 's3_probe_accessible',
+        rustfs: 'rustfs_management_ready',
+      }[service]
+      assert.ok(code, `unexpected check ${service}`)
       await route.fulfill({ json: {
         checked_at: '2026-10-01T04:00:00Z',
-        services: [
-          { service: 'mqtt', status: 'ok', code: 'mqtt_ready' },
-          { service: 's3', status: serviceChecks === 1 ? 'failed' : 'ok', code: serviceChecks === 1 ? 's3_bucket_forbidden' : 's3_bucket_accessible' },
-        ],
+        services: [{ service, status: isFirstS3Check ? 'failed' : s3ProbeMissing ? 'disabled' : 'ok', code }],
       } })
     })
   })
   const { page } = platform
-  const add = page.getByRole('button', { name: '新增规则' })
-  await add.click()
-  const dialog = await assertMobileModal(page, '新增规则')
-  await page.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'detached' })
-  assert.equal(await add.evaluate(element => element === document.activeElement), true)
-  await add.click()
-  await dialog.getByLabel('主题').fill(rule)
-  await dialog.getByRole('button', { name: '应用到草稿' }).click()
-  await page.getByRole('table', { name: '拍照设备' }).getByText(rule, { exact: true }).waitFor()
-  assert.equal(await page.getByRole('table', { name: '打印设备' }).getByRole('row').count(), 2)
-  await page.getByRole('button', { name: '预检' }).click()
-  await page.getByRole('heading', { name: '预检通过' }).waitFor()
-  await page.getByRole('button', { name: '保存', exact: true }).click()
-  await page.getByRole('status').filter({ hasText: '模板已保存' }).waitFor()
-  await page.setViewportSize({ width: 320, height: 844 })
-  await page.goto(`${baseUrl}/service-health`)
   const checks = page.getByRole('region', { name: '服务检查' })
+  await checks.getByRole('status').getByText('等待检查', { exact: true }).waitFor()
+  assert.equal(await checks.getByText('待检查', { exact: true }).count(), 5)
+  assert.deepEqual(serviceOrder, [])
+  await page.evaluate(() => window.dispatchEvent(new Event('release-service-health-frame')))
+  await checks.getByRole('row').filter({ hasText: '应用数据库' }).getByText('检查中', { exact: true }).waitFor()
+  assert.equal(await checks.getByRole('row').count(), 6)
+  assert.equal(await checks.getByText('待检查', { exact: true }).count(), 4)
+  assert.deepEqual(serviceOrder, ['database'])
+  releaseFirstDatabaseCheck()
   await checks.getByText('已连接，订阅就绪。', { exact: true }).waitFor()
-  const s3 = checks.getByRole('row').filter({ hasText: 'S3 默认桶' })
+  const s3 = checks.getByRole('row').filter({ hasText: 'S3 对象访问' })
+  await s3.getByText('检查中', { exact: true }).waitFor()
+  await checks.getByRole('row').filter({ hasText: 'Flowie 管理' }).getByText('无法获取检查结果，请重试。', { exact: true }).waitFor()
+  await checks.getByRole('row').filter({ hasText: 'RustFS 管理' }).getByText('待检查', { exact: true }).waitFor()
+  assert.deepEqual(serviceOrder, ['database', 'mqtt', 'flowie', 's3'])
+  releaseFirstS3Check()
   await s3.getByText(/HTTP 403/).waitFor()
+  await checks.getByText('管理接口检查通过。', { exact: true }).waitFor()
+  await checks.getByRole('status').filter({ hasText: '检查时间' }).waitFor()
   assert.equal(await checks.locator('form, input').count(), 0)
-  assert.equal(await page.locator('.side-nav a[href="/mqtt-settings"], .side-nav a[href="/storage-settings"]').count(), 0)
+  assert.equal(await page.locator('.side-nav a[href="/mqtt-settings"], .side-nav a[href="/storage-settings"], .side-nav a[href="/acl-settings"]').count(), 0)
   const reload = checks.getByRole('button', { name: '重新检查' })
   await reload.press('Enter')
-  await s3.getByText('业务账号可以访问默认桶。', { exact: true }).waitFor()
-  assert.equal(serviceChecks, 2)
+  await s3.getByText('业务账号可以读取探针对象的元数据。', { exact: true }).waitFor()
+  assert.equal(s3Checks, 2)
   assert.equal(await reload.evaluate(element => element === document.activeElement), true)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
   await page.goto(`${baseUrl}/storage-settings`)
-  await checks.getByRole('table').waitFor()
+  await checks.getByRole('status').getByText('等待检查', { exact: true }).waitFor()
+  await page.evaluate(() => window.dispatchEvent(new Event('release-service-health-frame')))
+  await s3.getByText('尚未指定用于检查的 S3 对象。', { exact: true }).waitFor()
   await page.setViewportSize(mobile)
   await page.goto(`${baseUrl}/platform`)
   await page.getByRole('button', { name: '创建运营商' }).click()
@@ -384,6 +404,68 @@ async function reviewAdminSettings(browser) {
   await edit.waitFor({ state: 'detached' })
   await dealer.context.close()
   process.stdout.write('Platform settings and dealer location browser checks passed.\n')
+}
+
+async function reviewPlatformAnalytics(browser) {
+  const operators = [
+    { id: 'operator-1', name: '北区运营商', slug: 'north' },
+    { id: 'operator-2', name: '南区运营商', slug: 'south' },
+  ]
+  const station = { id: 'station-south', name: '南区拍照终端', tenant_id: 'operator-2', serial: 'SOUTH', status: 'online' }
+  const reports = []
+  const historyRequests = []
+  const { context, page } = await reviewedPage(browser, 'super_admin', '/platform', { width: 390, height: 844 }, async page => {
+    await page.route('**/api/v1/operator/distributors?**', route => route.fulfill({ json: { operators } }))
+    await page.route('**/api/v1/auth/dealer-overview?**', async route => {
+      const query = new URL(route.request().url()).searchParams
+      const operatorId = query.get('operator_id')
+      const deviceId = query.get('device_id')
+      reports.push([operatorId, deviceId])
+      const comparisons = operatorId
+        ? [{ id: station.id, name: station.name, paid_orders: 2, gross_minor: 1250, online: 1 }]
+        : operators.map(operator => ({ ...operator, paid_orders: 2, gross_minor: 1250, online: 1 }))
+      await route.fulfill({ json: {
+        ...overview, comparison_level: operatorId ? 'device' : 'operator', comparisons,
+        finance: { gross_minor: 1250, refund_minor: 100, net_minor: 1150, paid_orders: 2, refunded_orders: 1 },
+      } })
+    })
+    await page.route('**/api/v1/operator/stations?**', async route => {
+      assert.equal(new URL(route.request().url()).searchParams.get('tenant_id'), station.tenant_id)
+      await route.fulfill({ json: { stations: [station], total: 1, page: 1, page_size: 20 } })
+    })
+    await page.route('**/api/v1/operator/stations/station-south/data?**', async route => {
+      historyRequests.push(new URL(route.request().url()).searchParams.get('tenant_id'))
+      await route.fulfill({ json: { station, records: [{ id: 'event-south', event_type: 'platform.device.ready', status: 'accepted' }], total: 1 } })
+    })
+  })
+  try {
+    await page.getByRole('button', { name: '打开导航' }).click()
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '经营分析' }).click()
+    const operatorTable = page.getByRole('table', { name: '运营商经营数据' })
+    await operatorTable.getByRole('link', { name: '北区运营商' }).waitFor()
+    await operatorTable.getByRole('link', { name: '南区运营商' }).waitFor()
+    await page.getByRole('combobox', { name: '运营商', exact: true }).selectOption('operator-2')
+    const deviceTable = page.getByRole('table', { name: '设备经营数据' })
+    await deviceTable.getByRole('link', { name: station.name }).click()
+    await page.getByRole('heading', { name: station.name }).waitFor()
+    assert.deepEqual(reports, [[null, null], ['operator-2', null], ['operator-2', station.id]])
+    await page.getByRole('link', { name: '查看设备数据' }).click()
+    await page.getByText('platform.device.ready').waitFor()
+    assert.deepEqual(historyRequests, ['operator-2'])
+    await page.getByRole('link', { name: '终端分析' }).click()
+    await page.getByRole('heading', { name: station.name }).waitFor()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+    await page.getByRole('link', { name: '返回运营商分析' }).click()
+    await page.getByRole('link', { name: '查看设备数据' }).click()
+    const row = page.getByRole('row').filter({ hasText: station.name })
+    await row.getByText('南区运营商').waitFor()
+    assert.equal(await page.getByRole('button', { name: '注册设备' }).count(), 0)
+    await row.getByRole('link', { name: '设备数据' }).click()
+    await page.getByText('platform.device.ready').waitFor()
+  } finally {
+    await context.close()
+  }
+  process.stdout.write('Platform operator and terminal analytics browser checks passed.\n')
 }
 
 async function reviewExistingPages(browser) {

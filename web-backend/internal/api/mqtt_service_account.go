@@ -7,23 +7,11 @@ import (
 	"net/http"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
-	"github.com/besscroft/picimpact/backend/internal/models"
 	"github.com/besscroft/picimpact/backend/internal/services/flowieconfig"
 	"github.com/besscroft/picimpact/backend/internal/services/messaging"
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/gin-gonic/gin"
-	"gorm.io/gorm/clause"
 )
-
-type mqttDeviceACLTemplateSettings struct {
-	StationTemplate   string `json:"station_template"`
-	PrinterTemplate   string `json:"printer_template"`
-	InheritedStation  string `json:"inherited_station_template"`
-	InheritedPrinter  string `json:"inherited_printer_template"`
-	Template          string `json:"template"`
-	Source            string `json:"source"`
-	PendingPrincipals int64  `json:"pending_principals"`
-}
 
 func GetMQTTServiceAccountStatus(c *gin.Context) {
 	status := mqttsync.GetBackendServiceAccountStatus(c.Request.Context(), database.DB, backendMQTTConnected())
@@ -126,88 +114,6 @@ func decodeMQTTServiceAccountPolicy(c *gin.Context) (mqttsync.BackendServicePoli
 	return policy, true
 }
 
-func GetMQTTDeviceACLTemplate(c *gin.Context) {
-	settings, err := currentMQTTDeviceACLTemplateSettings()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load device ACL template", "details": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"acl_template": settings})
-}
-
-func UpdateMQTTDeviceACLTemplate(c *gin.Context) {
-	var input struct {
-		Template *string `json:"template"`
-	}
-	if err := c.ShouldBindJSON(&input); err != nil || input.Template == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
-	templateText := *input.Template
-	if err := mqttsync.ValidateDeviceACLTemplate(templateText); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid device ACL template", "details": err.Error()})
-		return
-	}
-	previous := database.GetConfigValue(mqttsync.DeviceACLTemplateConfigKey)
-	if templateText == "" {
-		if err := database.ConfigDB.Where("key = ?", mqttsync.DeviceACLTemplateConfigKey).Delete(&models.SystemConfig{}).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to clear device ACL template"})
-			return
-		}
-	} else {
-		cfg := models.SystemConfig{Key: mqttsync.DeviceACLTemplateConfigKey, Value: templateText}
-		if err := database.ConfigDB.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "key"}},
-			DoUpdates: clause.AssignmentColumns([]string{"value"}),
-		}).Create(&cfg).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save device ACL template"})
-			return
-		}
-	}
-	if err := mqttsync.SetDeviceACLTemplateOverride(templateText); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Device ACL template was saved but runtime activation failed", "details": err.Error()})
-		return
-	}
-	if previous != templateText {
-		if _, err := mqttsync.MarkDevicePrincipalsPending(database.DB); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Device ACL template was saved but principals could not be marked pending", "details": err.Error()})
-			return
-		}
-	}
-	settings, err := currentMQTTDeviceACLTemplateSettings()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Device ACL template was saved but status could not be loaded", "details": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"acl_template": settings})
-}
-
-func DryRunMQTTDeviceACLTemplate(c *gin.Context) {
-	var input struct {
-		Template *string `json:"template"`
-	}
-	decoder := json.NewDecoder(c.Request.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || input.Template == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
-		return
-	}
-	result, err := mqttsync.DryRunDeviceACLTemplate(c.Request.Context(), database.DB, *input.Template)
-	if err != nil {
-		status := http.StatusBadGateway
-		if errors.Is(err, mqttsync.ErrFlowieUnavailable) {
-			status = http.StatusServiceUnavailable
-		}
-		c.JSON(status, gin.H{"error": "Device ACL template dry-run failed", "details": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"dry_run": result})
-}
-
 func SyncMQTTDeviceACLTemplate(c *gin.Context) {
 	result, err := mqttsync.SyncDevicePrincipals(c.Request.Context(), database.DB)
 	if err != nil {
@@ -215,22 +121,6 @@ func SyncMQTTDeviceACLTemplate(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"result": result})
-}
-
-func currentMQTTDeviceACLTemplateSettings() (mqttDeviceACLTemplateSettings, error) {
-	pending, err := mqttsync.PendingDevicePrincipalCount(database.DB)
-	if err != nil {
-		return mqttDeviceACLTemplateSettings{}, err
-	}
-	station, printer := mqttsync.EffectiveDeviceACLTemplates()
-	inheritedStation, inheritedPrinter := mqttsync.InheritedDeviceACLTemplates()
-	return mqttDeviceACLTemplateSettings{
-		StationTemplate: station, PrinterTemplate: printer,
-		InheritedStation: inheritedStation, InheritedPrinter: inheritedPrinter,
-		Template:          database.GetConfigValue(mqttsync.DeviceACLTemplateConfigKey),
-		Source:            mqttsync.DeviceACLTemplateSource(),
-		PendingPrincipals: pending,
-	}, nil
 }
 
 func backendMQTTConnected() bool {

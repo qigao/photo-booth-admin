@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,7 +16,6 @@ import (
 )
 
 func TestInitializeApplicationDataDoesNotSynchronizeExternalPrincipals(t *testing.T) {
-	dsn := filepath.Join(t.TempDir(), "app.db")
 	previousDB := database.DB
 	previousConfigDB := database.ConfigDB
 	t.Cleanup(func() {
@@ -30,12 +28,10 @@ func TestInitializeApplicationDataDoesNotSynchronizeExternalPrincipals(t *testin
 		database.ConfigDB = previousConfigDB
 	})
 
-	require.NoError(t, database.Connect(dsn))
-	require.NoError(t, database.Migrate())
-	configDB, err := database.NewTestConnection()
+	db, err := database.NewTestConnection()
 	require.NoError(t, err)
-	require.NoError(t, configDB.AutoMigrate(&models.SystemConfig{}))
-	database.ConfigDB = configDB
+	database.DB, database.ConfigDB = db, db
+	require.NoError(t, database.Migrate())
 
 	tenant := models.Tenant{ID: "tenant-a", Name: "Tenant A", Slug: "tenant-a", RegionID: "beijing", GroupID: "great-wall"}
 	require.NoError(t, database.DB.Create(&tenant).Error)
@@ -47,11 +43,7 @@ func TestInitializeApplicationDataDoesNotSynchronizeExternalPrincipals(t *testin
 	require.NoError(t, database.DB.Create(&principal).Error)
 	t.Setenv("FLOWIE_CONTROL_URL", "")
 	t.Setenv("RUSTFS_ADMIN_SYNC_ENABLED", "true")
-	seedSQLDB, err := database.DB.DB()
-	require.NoError(t, err)
-	require.NoError(t, seedSQLDB.Close())
-
-	require.NoError(t, initializeApplicationData(dsn))
+	require.NoError(t, initializeApplicationData())
 
 	var stored models.MQTTPrincipal
 	require.NoError(t, database.DB.First(&stored, "id = ?", principal.ID).Error)

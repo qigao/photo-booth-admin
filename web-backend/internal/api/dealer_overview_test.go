@@ -402,6 +402,7 @@ func TestGetDealerOverviewSuperAdminDefaultsToAllOperators(t *testing.T) {
 		require.NoError(t, db.Create(&models.PrintOrder{ID: orderID, TenantID: tenantID, DeviceID: deviceID, PaymentID: paymentID, Status: "paid", CreatedAt: confirmedAt}).Error)
 		require.NoError(t, db.Create(&models.Payment{ID: paymentID, OrderID: orderID, TenantID: tenantID, Provider: "wechat", PaymentEnvironment: "production", Amount: 5, Currency: "CNY", Status: "success", ConfirmedAt: &confirmedAt, CreatedAt: confirmedAt}).Error)
 	}
+	require.NoError(t, db.Create(&models.Tenant{ID: "overview-empty", Name: "No devices yet", Slug: "empty"}).Error)
 
 	r := gin.New()
 	r.GET("/api/v1/auth/dealer-overview", func(c *gin.Context) {
@@ -436,11 +437,67 @@ func TestGetDealerOverviewSuperAdminDefaultsToAllOperators(t *testing.T) {
 	require.Equal(t, 2, body.Finance.PaidOrders)
 	require.Equal(t, 2, body.Devices.Total)
 	require.Equal(t, "operator", body.ComparisonLevel)
-	require.Len(t, body.Comparisons, 2)
+	require.Len(t, body.Comparisons, 3)
 	require.Equal(t, "overview-all-a", body.Comparisons[0].ID)
 	require.Equal(t, int64(500), body.Comparisons[0].GrossMinor)
 	require.Equal(t, "overview-all-b", body.Comparisons[1].ID)
 	require.Equal(t, int64(500), body.Comparisons[1].GrossMinor)
+	require.Equal(t, "overview-empty", body.Comparisons[2].ID)
+	require.Zero(t, body.Comparisons[2].GrossMinor)
+}
+
+func TestGetDealerOverviewDeviceFilterScopesRevenueAndRefunds(t *testing.T) {
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	originalDB := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = originalDB })
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.Payment{}, &models.PaymentRefundRequest{}))
+
+	now := time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)
+	for _, tenantID := range []string{"operator-a", "operator-b"} {
+		require.NoError(t, db.Create(&models.Tenant{ID: tenantID, Name: tenantID, Slug: tenantID, ActivePaymentEnvironment: "production"}).Error)
+	}
+	for _, device := range []struct{ id, operatorID string }{
+		{"terminal-one", "operator-a"}, {"terminal-two", "operator-a"}, {"terminal-foreign", "operator-b"},
+	} {
+		require.NoError(t, db.Create(&models.Station{ID: device.id, Name: device.id, TenantID: device.operatorID}).Error)
+		require.NoError(t, db.Create(&models.PrintOrder{ID: device.id + "-order", TenantID: device.operatorID, DeviceID: device.id}).Error)
+		require.NoError(t, db.Create(&models.Payment{
+			ID: device.id + "-payment", OrderID: device.id + "-order", TenantID: device.operatorID,
+			Provider: "wechat", PaymentEnvironment: "production", Amount: 10, Currency: "CNY", Status: "refunded", ConfirmedAt: &now,
+		}).Error)
+		require.NoError(t, db.Create(&models.PaymentRefundRequest{
+			ID: device.id + "-refund", PaymentID: device.id + "-payment", TenantID: device.operatorID,
+			Amount: 2, Status: "processed", ProcessedAt: &now,
+		}).Error)
+	}
+	r := gin.New()
+	r.GET("/overview", func(c *gin.Context) {
+		c.Set("user_role", c.GetHeader("Test-Role"))
+		c.Set("tenant_id", "operator-a")
+		getDealerOverview(c, now)
+	})
+	request := func(query, role string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/overview?"+query, nil)
+		req.Header.Set("Test-Role", role)
+		response := httptest.NewRecorder()
+		r.ServeHTTP(response, req)
+		return response
+	}
+	valid := request("operator_id=operator-a&device_id=terminal-one", "super_admin")
+	require.Equal(t, http.StatusOK, valid.Code, valid.Body.String())
+	var response dealerOverviewResponse
+	require.NoError(t, json.Unmarshal(valid.Body.Bytes(), &response))
+	assert.Equal(t, int64(1000), response.Finance.GrossMinor)
+	assert.Equal(t, int64(200), response.Finance.RefundMinor)
+	assert.Equal(t, 1, response.Finance.PaidOrders)
+	assert.Equal(t, 1, response.Devices.Total)
+	require.Len(t, response.Comparisons, 1)
+	assert.Equal(t, "terminal-one", response.Comparisons[0].ID)
+	assert.Equal(t, http.StatusNotFound, request("operator_id=operator-a&device_id=terminal-foreign", "super_admin").Code)
+	assert.Equal(t, http.StatusBadRequest, request("device_id=terminal-one", "super_admin").Code)
+	assert.Equal(t, http.StatusNotFound, request("operator_id=operator-b&device_id=terminal-foreign", "admin").Code)
 }
 
 func TestGetDealerOverviewSeparatesServiceabilityFromUnknownDeviceState(t *testing.T) {

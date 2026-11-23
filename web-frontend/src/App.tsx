@@ -14,13 +14,13 @@ import { StatusDock } from './StatusDock'
 import { WorkspaceTabPanel, WorkspaceTabs } from './WorkspaceTabs'
 import { Pagination } from './PaginationControl'
 import { collectAllPages, paginatedPath, paginationMeta } from './pagination'
+import { operatorPath } from './operators'
 import { OperatorScopeProvider } from './OperatorScopeContext'
 import { SidebarAccountPanel } from './SidebarAccountPanel'
 import { browserLoginError, createBrowserApiClient, isUnauthorizedSessionError, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
 const ServiceHealthPage = lazy(() => import('./ServiceHealthPage').then(module => ({ default: module.ServiceHealthPage })))
-const ACLSettingsPage = lazy(() => import('./ACLSettingsPage').then(module => ({ default: module.ACLSettingsPage })))
 const DeviceModelsPage = lazy(() => import('./DeviceModelsPage').then(module => ({ default: module.DeviceModelsPage })))
 const AnalyticsPage = lazy(() => import('./AnalyticsPage').then(module => ({ default: module.AnalyticsPage })))
 const DealerOverviewPage = lazy(() => import('./DealerOverviewPage').then(module => ({ default: module.DealerOverviewPage })))
@@ -237,11 +237,14 @@ export function App() {
   const canManageSupplies = user?.role === 'admin'
   const canReadUsers = ['admin', 'super_admin'].includes(user?.role ?? '')
   const canReadSettings = user?.role === 'admin'
-  const canReadAnalytics = ['admin', 'accountant'].includes(user?.role ?? '')
+  const canReadAnalytics = ['admin', 'accountant', 'super_admin'].includes(user?.role ?? '')
   const canReadSettlements = ['admin', 'accountant'].includes(user?.role ?? '')
   const currentNavigation = legacyNavigation.find(item => routeForPath(item.path) === route)
   const displayUsername = usernameFromStoredIdentifier(user?.username ?? user?.email ?? '')
   const isPlatformAdmin = user?.role === 'super_admin'
+  const routeQuery = new URLSearchParams(window.location.search)
+  const platformOperatorId = isPlatformAdmin ? routeQuery.get('operator_id')?.trim() ?? '' : ''
+  const analyticsDeviceId = isPlatformAdmin ? routeQuery.get('device_id')?.trim() ?? '' : ''
   const workspaceName = displayUsername || 'Frame Admin'
   const workspaceKind = 'Operator workspace'
   const devicePathId = nestedDeviceId(window.location.pathname)
@@ -253,7 +256,6 @@ export function App() {
   const orderDetailId = route === 'orders' ? nestedOrderId(window.location.pathname) : ''
   const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
   const pageTitle = currentNavigation?.label ?? legacyCapability(route)?.label ?? '管理后台'
-  const sharedPlatformSettings = route === 'acl-settings'
   if (sessionStatus === 'checking') return <SessionGate />
   if (sessionStatus === 'unavailable') return <SessionGate unavailable onRetry={() => void loadSession()} />
   if (!user) {
@@ -288,7 +290,7 @@ export function App() {
       <div className="content-frame">
         <main id="main-content" className="app-shell">
       {error && <div className="notice" role="alert">{error}</div>}
-      <AdminPageHeader title={pageTitle} context={sharedPlatformSettings ? '平台共享' : undefined} titleHidden={!['dashboard', 'dealer'].includes(route)} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} />
+      <AdminPageHeader title={pageTitle} titleHidden={!['dashboard', 'dealer'].includes(route)} menuOpen={navigationOpen} onToggleMenu={() => setNavigationOpen(open => !open)} />
       <Suspense fallback={<div className="page-panel route-skeleton skeleton" role="status">正在加载页面…</div>}>
 
       {route === 'orders' && <OrdersPage client={client} canRead={canReadOrders} canManage={canManageOrders} canRequestRefund={canRequestRefund} canReviewRefund={canReviewRefund} currentUserId={user?.id ?? ''} orderId={orderDetailId || undefined} onOpen={id => navigate(`/bookings/${encodeURIComponent(id)}`)} onBack={() => navigate('/bookings')} />}
@@ -313,11 +315,21 @@ export function App() {
 
       {route === 'configuration' && <ConfigurationPage client={client} canManage={canReadSettings} isPlatformAdmin={user?.role === 'super_admin'} />}
 
-      {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} isPlatformAdmin={user?.role === 'super_admin'} />}
+      {route === 'analytics' && <AnalyticsPage client={client} canRead={canReadAnalytics} isPlatformAdmin={isPlatformAdmin} operatorId={platformOperatorId} deviceId={analyticsDeviceId} onNavigate={navigate} />}
 
-      {route === 'devices' && (deviceDetailId ? <DeviceDetailPage key={deviceDetailId} client={client} deviceId={deviceDetailId} liveUpdate={connected ? state.messages.find(message => message.deviceId === deviceDetailId)?.id ?? "connected" : ""} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate('/devices')} onCommand={sendStationCommand} /> : <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={user?.role === 'super_admin'} onCommand={sendStationCommand} />)}
+      {route === 'devices' && (deviceDetailId
+        ? <DeviceDetailPage key={deviceDetailId + ':' + platformOperatorId} client={client} deviceId={deviceDetailId}
+          platformOperatorId={platformOperatorId} isPlatformAdmin={isPlatformAdmin}
+          liveUpdate={connected ? state.messages.find(message => message.deviceId === deviceDetailId)?.id ?? 'connected' : ''}
+          canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(operatorPath('/devices', platformOperatorId))}
+          onCommand={sendStationCommand} />
+        : <DevicesPage client={client} canManage={stationRoles.has(user?.role ?? '')} isPlatformAdmin={isPlatformAdmin}
+          platformOperatorId={platformOperatorId} onSelectOperator={id => navigate(operatorPath('/devices', id))}
+          onCommand={sendStationCommand} />)}
 
-      {route === 'device-data' && <DeviceDataPage client={client} deviceId={deviceDataId} onBack={() => navigate(`/devices/${encodeURIComponent(deviceDataId)}`)} />}
+      {route === 'device-data' && <DeviceDataPage key={deviceDataId + ':' + platformOperatorId}
+        client={client} deviceId={deviceDataId} platformOperatorId={platformOperatorId}
+        onBack={() => navigate(operatorPath(`/devices/${encodeURIComponent(deviceDataId)}`, platformOperatorId))} />}
 
       {route === 'device-lifecycle' && <DeviceLifecyclePage client={client} deviceId={lifecycleDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(lifecycleDeviceId)}`)} />}
 
@@ -330,7 +342,6 @@ export function App() {
       {route === 'field-bindings' && <FieldWechatBindingsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'alert-rules' && <AlertRulesPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
-      {route === 'acl-settings' && (isPlatformAdmin ? <ACLSettingsPage client={client} /> : accessDenied)}
       {route === 'device-models' && (isPlatformAdmin ? <DeviceModelsPage client={client} canManage /> : accessDenied)}
       {route === 'software-packages' && (user.role === 'admin' ? <DeviceModelsPage client={client} canManage={false} /> : accessDenied)}
       {route === 'service-health' && (isPlatformAdmin ? <ServiceHealthPage client={client} /> : accessDenied)}
@@ -357,7 +368,7 @@ export function App() {
       </WorkspaceTabPanel>
       </>}
 
-      {!['acl-settings', 'service-health', 'software-packages', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['service-health', 'software-packages', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
       </Suspense>
 
         </main>
