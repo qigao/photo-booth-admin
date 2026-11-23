@@ -11,7 +11,6 @@ export default function Home() {
   const scanFieldTarget = () => action.run(async () => {
     const result = await scanFieldQR()
     const parsed = parseFieldScan(result)
-    if (parsed.kind === 'operator') throw new Error('运营商二维码请在登录页使用')
     if (parsed.kind === 'printer') throw new Error('打印机二维码请使用打印小程序')
     const binding = await bindDeviceQR(result)
     go('/pages/device/index?id=' + encodeURIComponent(binding.deviceId) + '&bound=1')

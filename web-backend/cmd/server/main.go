@@ -436,7 +436,9 @@ func main() {
 		log.Fatal("Failed to register device command outbox reconnect handler:", err)
 	}
 
-	messaging.InitMQTT()
+	if err := messaging.InitMQTT(); err != nil {
+		log.Fatal("Failed to configure MQTT:", err)
+	}
 	defer messaging.GlobalMQTT.Close()
 	go func() {
 		if err := deviceoutbox.RunFlusher(
@@ -584,7 +586,6 @@ func main() {
 		fieldAuth := apiGroup.Group("/tenant/field")
 		fieldAuth.POST("/wechat-login", fieldWechatHandler.Login)
 		fieldAuth.POST("/alipay-login", fieldWechatHandler.AlipayLogin)
-		fieldAuth.POST("/wechat-bind", fieldWechatHandler.BindWithOperatorQR)
 		fieldBinding := apiGroup.Group("/tenant/field/wechat-bindings")
 		fieldBinding.Use(api.AuthMiddleware(), api.RoleMiddleware("admin", "super_admin"))
 		fieldBinding.GET("", fieldWechatHandler.ListBindings)
@@ -696,8 +697,10 @@ func main() {
 				admin.POST("/storage-settings/check", api.SuperAdminMiddleware(), api.CheckStorageSettings)
 				admin.POST("/storage-settings/sync", api.SuperAdminMiddleware(), api.SyncStorageAccounts)
 				// Station management
-				admin.GET("/device-models", api.ListDeviceModels)
-				admin.PUT("/device-models/:code", api.SaveDeviceModel)
+				admin.GET("/device-models", api.SuperAdminMiddleware(), api.ListDeviceModels)
+				admin.GET("/stations/models", api.ListDeviceModels)
+				admin.GET("/stations/locations", api.ListStationLocations)
+				admin.PUT("/device-models/:code", api.SuperAdminMiddleware(), api.SaveDeviceModel)
 				admin.GET("/software-uploads", softwareUploadHandler.List)
 				admin.POST("/software-uploads", softwareUploadHandler.Start)
 				admin.POST("/software-uploads/:id/complete", softwareUploadHandler.Complete)
@@ -709,7 +712,6 @@ func main() {
 				admin.GET("/stations/:id/field-qr", api.RoleMiddleware("admin", "super_admin"), api.GetStationFieldQR)
 				admin.GET("/stations/:id/field-qr/image", api.RoleMiddleware("admin", "super_admin"), api.GetStationFieldQRImage)
 				admin.GET("/printer/devices/:id/field-qr", api.RoleMiddleware("admin", "super_admin"), api.GetPrinterFieldQR)
-				admin.GET("/field-qr/operator", api.RoleMiddleware("admin", "super_admin"), api.GetOperatorFieldQR)
 				admin.GET("/stations/:id/print-settings", api.GetStationPrintSettings)
 				admin.POST("/stations", api.CreateStation)
 				admin.PUT("/stations/:id", api.UpdateStation)
@@ -863,6 +865,7 @@ func main() {
 		mqttServiceAccount.Use(api.AuthMiddleware(), api.SuperAdminMiddleware())
 		{
 			mqttServiceAccount.GET("", api.GetMQTTServiceAccountStatus)
+			mqttServiceAccount.PUT("/broker", api.UpdateMQTTBroker)
 			mqttServiceAccount.PUT("/config", api.UpdateFlowieManagementConfig)
 			mqttServiceAccount.POST("/sync", api.SyncMQTTServiceAccount)
 			mqttServiceAccount.POST("/reconnect", api.ReconnectMQTTService)

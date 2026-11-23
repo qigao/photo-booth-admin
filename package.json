@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "tsx --test test/*.test.ts",
-    "test:browser": "node test/ui-refactor.playwright.mjs --station-history && node test/ui-refactor.playwright.mjs --software-upload",
+    "test:browser": "node test/ui-refactor.playwright.mjs --station-history && node test/ui-refactor.playwright.mjs --software-upload && node test/ui-refactor.playwright.mjs --admin-settings",
     "typecheck": "tsc -p tsconfig.json",
     "db:recovery": "tsx tools/recovery-cli.ts",
     "migration:export": "tsx tools/migration-export.ts",

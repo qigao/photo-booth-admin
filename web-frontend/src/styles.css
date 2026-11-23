@@ -593,3 +593,7 @@ h3 { line-height: 1.35; }
 .acl-template-editor, .acl-template-details pre { font-family: ui-monospace, monospace; font-size: .82rem; }
 .acl-template-details { margin-block: 18px; }
 .acl-template-details pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f8f5ef; padding: 14px; border-radius: 8px; }
+.acl-rules-table { min-width: 440px; }
+.acl-rules-table caption { font-weight: 600; padding: 12px; text-align: left; }
+.acl-rules-table code { max-width: none; }
+.acl-template-details > .settings-form { margin-top: 10px; }

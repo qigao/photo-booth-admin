@@ -42,7 +42,7 @@ test('legacy capabilities retain the source route and API ownership', () => {
 test('legacy navigation keeps the product order and canonical paths', () => {
   assert.deepEqual(
     legacyNavigation.map(item => item.path),
-    ['/', '/analytics', '/settlements', '/bookings', '/configuration', '/payment-settings', '/storage-settings', '/acl-settings', '/service', '/supplies', '/operations', '/devices', '/device-models', '/locations', '/members', '/platform', '/audit', '/field-bindings', '/permissions', '/alert-rules', '/mqtt/activity', '/events'],
+    ['/', '/analytics', '/settlements', '/bookings', '/configuration', '/payment-settings', '/storage-settings', '/acl-settings', '/mqtt-settings', '/service', '/supplies', '/operations', '/devices', '/device-models', '/software-packages', '/locations', '/members', '/platform', '/audit', '/field-bindings', '/permissions', '/alert-rules', '/mqtt/activity', '/events'],
   )
 })
 
@@ -82,6 +82,11 @@ test('direct routes use the same role boundary as navigation', () => {
   assert.equal(pathAllowedForRole('/devices/device-1/data', 'user'), false)
   assert.equal(pathAllowedForRole('/bookings/order-1', 'super_admin'), false)
   assert.equal(pathAllowedForRole('/members', 'super_admin'), true)
+  assert.equal(pathAllowedForRole('/device-models', 'admin'), false)
+  assert.equal(pathAllowedForRole('/device-models', 'super_admin'), true)
+  assert.equal(pathAllowedForRole('/software-packages', 'admin'), true)
+  assert.equal(pathAllowedForRole('/mqtt-settings', 'admin'), false)
+  assert.equal(pathAllowedForRole('/mqtt-settings', 'super_admin'), true)
   for (const path of ['/photos', '/photo-delivery', '/images']) {
     for (const role of ['admin', 'super_admin', 'user', 'printer_store', 'accountant']) assert.equal(pathAllowedForRole(path, role), false)
   }

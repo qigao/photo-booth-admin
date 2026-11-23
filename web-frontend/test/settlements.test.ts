@@ -24,7 +24,7 @@ test('falls back to tenant_id for old settlement bills', () => {
 
 test('normalizes Go billing usage for the operator settlement summary', () => {
   assert.deepEqual(normalizeBilling({ plan: 'pro', status: 'active', storage_quota: 1000, storage_used: 250, usage_percent: 25, next_billing: '2026-10-01T00:00:00Z' }), {
-    plan: 'pro', status: 'active', storageQuota: 1000, storageUsed: 250, usagePercent: 25, nextBilling: '2026-10-01T00:00:00Z',
+    status: 'active', storageQuota: 1000, storageUsed: 250, usagePercent: 25,
   })
 })
 

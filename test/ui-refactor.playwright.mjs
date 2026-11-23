@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core'
 const baseUrl = process.env.UI_REVIEW_URL || 'http://127.0.0.1:4178'
 const outputDir = join(process.env.TEMP || process.cwd(), 'frame-admin-ui-review')
 const [focus, ...extraArgs] = process.argv.slice(2)
-assert.ok(!extraArgs.length && (focus === undefined || ['--station-history', '--software-upload'].includes(focus)), 'Expected --station-history or --software-upload')
+assert.ok(!extraArgs.length && (focus === undefined || ['--station-history', '--software-upload', '--admin-settings'].includes(focus)))
 await mkdir(outputDir, { recursive: true })
 
 const overview = {
@@ -86,7 +86,8 @@ function responseFor(pathname, role, searchParams = new URLSearchParams()) {
   if (pathname.endsWith('/operator/stations/station-history')) return { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online' }
   if (pathname.endsWith('/operator/stations/station-history/maintenance')) return { status: 'online', commands: { 'os.status': [] }, can_manage: true, operations: [], faults: [], packages: [] }
   if (pathname.endsWith('/operator/stations/station-history/maintenance/history')) return stationHistoryReview(searchParams.get('range'))
-  if (pathname.endsWith('/operator/device-models')) return { items: [{ code: 'booth', name: 'Booth', description: '', enabled: true }] }
+  if (pathname.endsWith('/operator/device-models') || pathname.endsWith('/operator/stations/models')) return { items: [{ code: 'booth', name: 'Booth', description: '', enabled: true }] }
+  if (pathname.endsWith('/operator/stations/locations')) return { locations: ['一楼大堂', '二楼展厅'] }
   if (pathname.endsWith('/operator/operations')) return operationReview
   if (pathname.endsWith('/operator/configuration')) return configurationReview
   if (pathname.endsWith('/operator/configuration/drafts')) return configurationReview.drafts[0]
@@ -183,6 +184,7 @@ try {
   }
 
   if (!focus || focus === '--software-upload') await reviewSoftwareUpload(browser)
+  if (!focus || focus === '--admin-settings') await reviewAdminSettings(browser)
   if (!focus) await reviewExistingPages(browser)
 } finally {
   await browser.close()
@@ -195,7 +197,7 @@ async function reviewSoftwareUpload(browser) {
   const file = { name: 'retro-camera.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\x03\x04'.padEnd(96, '0')) }
   const shared = { id: 'shared-release', model: 'booth', component: 'camera', platform: 'windows-x64', version: '1.2.2', filename: 'retro-shared.zip',
     size_bytes: file.buffer.length, shared: true, status: 'uploaded', created_at: '2026-09-14T04:00:00Z' }
-  const { context, page } = await reviewedPage(browser, 'admin', '/device-models', { width: 390, height: 844 }, async page => {
+  const { context, page } = await reviewedPage(browser, 'admin', '/software-packages', { width: 390, height: 844 }, async page => {
     await page.route(/\/api\/v1\/operator\/software-uploads(?:\/.*|\?.*)?$/, async route => {
       const request = route.request()
       const path = new URL(request.url()).pathname
@@ -274,6 +276,105 @@ async function reviewSoftwareUpload(browser) {
   assert.equal(startCount, 2)
   await context.close()
   process.stdout.write('Software ZIP upload browser checks passed.\n')
+}
+
+async function reviewAdminSettings(browser) {
+  const mobile = { width: 390, height: 844 }
+  const printer = 'user {{.Username}} allow {\n  write topic {{.Domain}}/service/{{.ClientID}}/trident/event\n}'
+  const station = printer.replace('\n}', '\n  write topic {{.Domain}}/service/{{.ClientID}}/camera/event\n}')
+  const rule = '{{.Domain}}/groups/{{.Group}}/devices/{{.ClientID}}/camera/command'
+  const endpoint = '/api/v1/mqtt/service-account'
+  const currentBroker = 'mqtts://current.example.test:8883'
+  let configuredBroker = currentBroker
+  let savedTemplate = ''
+  const acl = () => ({ template: savedTemplate, inherited_station_template: station, inherited_printer_template: printer,
+    source: savedTemplate ? 'super_admin' : 'built_in', pending_principals: savedTemplate ? 1 : 0 })
+  const platform = await reviewedPage(browser, 'super_admin', '/acl-settings', mobile, async page => {
+    await page.route(`**${endpoint}/acl-template`, async route => {
+      if (route.request().method() === 'PUT') savedTemplate = route.request().postDataJSON().template
+      await route.fulfill({ json: { acl_template: acl() } })
+    })
+    await page.route(`**${endpoint}/acl-template/dry-run`, async route => {
+      assert.equal(route.request().postDataJSON().template, '{{if eq .DeviceType "printer"}}' + printer + '{{else}}' + station.replace('\n}', '\n  read topic ' + rule + '\n}') + '{{end}}')
+      await route.fulfill({ json: { dry_run: { valid: true, summary: { principal_count: 1, change_count: 1, rule_count: 3 },
+        remote: { checked: true }, diagnostics: [], previews: [] } } })
+    })
+    await page.route(`**${endpoint}`, route => route.fulfill({ json: {
+      broker_endpoint: currentBroker, configured_broker_endpoint: configuredBroker, mqtt_status: 'connected',
+      service_account: { control_endpoint: 'https://current.example.test', management_rpc_endpoint: 'https://current.example.test/rpc',
+        business_domain: 'business', management_principal: 'control', management_password_configured: true, flowie_configured: true,
+        flowie_credential_valid: true, flowie_policy_published: true, last_checked_at: '2026-10-01T04:00:00Z' },
+    } }))
+    await page.route(`**${endpoint}/broker`, async route => {
+      assert.equal(route.request().method(), 'PUT')
+      configuredBroker = route.request().postDataJSON().endpoint
+      await route.fulfill({ status: 204 })
+    })
+  })
+  const { page } = platform
+  const add = page.getByRole('button', { name: '新增规则' })
+  await add.click()
+  const dialog = await assertMobileModal(page, '新增规则')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  assert.equal(await add.evaluate(element => element === document.activeElement), true)
+  await add.click()
+  await dialog.getByLabel('主题').fill(rule)
+  await dialog.getByRole('button', { name: '应用到草稿' }).click()
+  await page.getByRole('table', { name: '拍照设备' }).getByText(rule, { exact: true }).waitFor()
+  assert.equal(await page.getByRole('table', { name: '打印设备' }).getByRole('row').count(), 2)
+  await page.getByRole('button', { name: '预检' }).click()
+  await page.getByRole('heading', { name: '预检通过' }).waitFor()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('status').filter({ hasText: '模板已保存' }).waitFor()
+  await page.goto(`${baseUrl}/mqtt-settings`)
+  await page.getByText('已连接，订阅就绪', { exact: true }).waitFor()
+  const changedBroker = 'mqtts://next.example.test:8883'
+  await page.getByLabel('MQTT Broker 地址').fill(changedBroker)
+  await page.getByRole('button', { name: '保存 Broker' }).click()
+  await page.getByText(changedBroker, { exact: true }).waitFor()
+  await page.getByText(currentBroker, { exact: true }).waitFor()
+  await page.getByRole('button', { name: '检查状态' }).click()
+  await page.getByText('状态已更新。', { exact: true }).waitFor()
+  await page.goto(`${baseUrl}/platform`)
+  await page.getByRole('button', { name: '创建运营商' }).click()
+  const createOperator = await assertMobileModal(page, '创建运营商')
+  assert.doesNotMatch(await createOperator.innerText(), /套餐|运维绑定码/)
+  await platform.context.close()
+
+  const dealer = await reviewedPage(browser, 'admin', '/device-models', mobile)
+  await dealer.page.getByText('当前角色没有访问权限。', { exact: true }).waitFor()
+  assert.equal(await dealer.page.locator('.side-nav a[href="/device-models"]').count(), 0)
+  await dealer.page.goto(`${baseUrl}/devices`)
+  await dealer.page.route(/\/api\/v1\/operator\/stations(?:\?.*)?$/, async route => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      assert.equal(request.postDataJSON().location, '二楼展厅')
+      await route.fulfill({ json: { id: 'new-station' } })
+      return
+    }
+    await route.fallback()
+  })
+  await dealer.page.getByRole('button', { name: '注册设备' }).click()
+  const register = await assertMobileModal(dealer.page, '注册设备')
+  await register.getByLabel('设备名称').fill('new-station')
+  await register.getByLabel('序列号').fill('BROWSER-001')
+  await register.getByLabel('位置', { exact: true }).selectOption({ label: '二楼展厅' })
+  await register.getByRole('button', { name: '注册设备' }).click()
+  await register.waitFor({ state: 'detached' })
+  await dealer.page.goto(`${baseUrl}/devices/station-history`)
+  await dealer.page.route('**/api/v1/operator/stations/station-history', async route => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    assert.equal(route.request().postDataJSON().location, '一楼大堂')
+    await route.fulfill({ json: { message: 'Station updated successfully' } })
+  })
+  await dealer.page.getByRole('button', { name: '编辑设备' }).click()
+  const edit = await assertMobileModal(dealer.page, '编辑设备')
+  await edit.getByLabel('位置', { exact: true }).selectOption({ label: '一楼大堂' })
+  await edit.getByRole('button', { name: '保存设备' }).click()
+  await edit.waitFor({ state: 'detached' })
+  await dealer.context.close()
+  process.stdout.write('Platform settings and dealer location browser checks passed.\n')
 }
 
 async function reviewExistingPages(browser) {

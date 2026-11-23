@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Taro from '@tarojs/taro'
 import { Button, Text, View } from '@tarojs/components'
-import { fieldLogin, isAlipay, scanOperatorAndBind } from '../../api'
+import { fieldLogin, isAlipay } from '../../api'
 import { Shell, useAction } from '../../ui'
 
 export default function Login() {
@@ -17,11 +17,6 @@ export default function Login() {
         if ('status' in result) { setNotice(`${result.message} · ${result.request_id}`); return }
         await Taro.reLaunch({ url: '/pages/home/index' })
       })}>{provider}登录</Button>
-      {!isAlipay && <Button className='secondary full mt-md' loading={action.busy} onClick={() => action.run(async () => {
-        setNotice('')
-        await scanOperatorAndBind()
-        await Taro.reLaunch({ url: '/pages/home/index' })
-      })}>扫码运营商二维码并绑定运维</Button>}
     </View>
   </Shell>
 }

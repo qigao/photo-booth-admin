@@ -19,6 +19,8 @@ import (
 type mqttDeviceACLTemplateSettings struct {
 	StationTemplate   string `json:"station_template"`
 	PrinterTemplate   string `json:"printer_template"`
+	InheritedStation  string `json:"inherited_station_template"`
+	InheritedPrinter  string `json:"inherited_printer_template"`
 	Template          string `json:"template"`
 	Source            string `json:"source"`
 	PendingPrincipals int64  `json:"pending_principals"`
@@ -85,8 +87,38 @@ func UpdateFlowieManagementConfig(c *gin.Context) {
 }
 
 func GetMQTTServiceAccountStatus(c *gin.Context) {
+	broker, err := messaging.SavedMQTTBrokerEndpoint(database.ConfigDB)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT broker config"})
+		return
+	}
 	status := mqttsync.GetBackendServiceAccountStatus(c.Request.Context(), database.DB, backendMQTTConnected())
-	c.JSON(http.StatusOK, gin.H{"service_account": status})
+	c.JSON(http.StatusOK, gin.H{
+		"service_account":            status,
+		"broker_endpoint":            messaging.GlobalMQTT.BrokerEndpoint(),
+		"configured_broker_endpoint": broker,
+		"mqtt_status":                messaging.GlobalMQTT.ReadinessStatus(),
+	})
+}
+
+func UpdateMQTTBroker(c *gin.Context) {
+	var request struct {
+		Endpoint *string `json:"endpoint"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil || request.Endpoint == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
+		return
+	}
+	if err := messaging.SaveMQTTBrokerEndpoint(database.ConfigDB, *request.Endpoint); err != nil {
+		if errors.Is(err, messaging.ErrInvalidMQTTBroker) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save MQTT broker config"})
+		return
+	}
+	LogSecurityEvent(c, "", "", "", "mqtt_broker_config_updated", "success", "")
+	c.Status(http.StatusNoContent)
 }
 
 func SyncMQTTServiceAccount(c *gin.Context) {
@@ -282,8 +314,10 @@ func currentMQTTDeviceACLTemplateSettings() (mqttDeviceACLTemplateSettings, erro
 		return mqttDeviceACLTemplateSettings{}, err
 	}
 	station, printer := mqttsync.EffectiveDeviceACLTemplates()
+	inheritedStation, inheritedPrinter := mqttsync.InheritedDeviceACLTemplates()
 	return mqttDeviceACLTemplateSettings{
 		StationTemplate: station, PrinterTemplate: printer,
+		InheritedStation: inheritedStation, InheritedPrinter: inheritedPrinter,
 		Template:          database.GetConfigValue(mqttsync.DeviceACLTemplateConfigKey),
 		Source:            mqttsync.DeviceACLTemplateSource(),
 		PendingPrincipals: pending,

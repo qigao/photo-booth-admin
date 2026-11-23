@@ -49,6 +49,14 @@ func TestCredentialWritesDoNotLogPassword(t *testing.T) {
 	require.Equal(t, password, stored.Password)
 }
 
+func TestValidateDeviceACLTemplateChecksBothDeviceTypes(t *testing.T) {
+	const stationBranch = `{{else}}` + defaultStationACLTemplate + `{{end}}`
+	const printerBranch = `{{if eq .DeviceType "printer"}}`
+	require.NoError(t, ValidateDeviceACLTemplate(printerBranch+defaultPrinterACLTemplate+stationBranch))
+	badPrinter := strings.Replace(defaultPrinterACLTemplate, "trident/event", "other/event", 1)
+	require.ErrorContains(t, ValidateDeviceACLTemplate(printerBranch+badPrinter+stationBranch), "exact base client ID")
+}
+
 func TestDryRunDeviceACLTemplateExpandsEnabledDevicesWithoutPersisting(t *testing.T) {
 	t.Setenv("PICIMPACT_DOMAIN", "booth")
 	methods := make([]string, 0, 2)

@@ -3,7 +3,7 @@ import type { ApiClient } from './api'
 import type { DeviceModel } from './DeviceModelsPage'
 export function DeviceModelSelect({client,value,onChange,allowCurrent=false}: {client:ApiClient;value:string;onChange:(value:string)=>void;allowCurrent?:boolean}) {
  const [items,setItems]=useState<DeviceModel[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('')
- useEffect(()=>{let active=true; client.get<{items:DeviceModel[]}>('/api/v1/operator/device-models').then(response=>{if(active)setItems(response.items)}).catch(()=>{if(active)setError('设备型号加载失败，请关闭后重试。')}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[client])
+ useEffect(()=>{let active=true; client.get<{items:DeviceModel[]}>('/api/v1/operator/stations/models').then(response=>{if(active)setItems(response.items)}).catch(()=>{if(active)setError('设备型号加载失败，请关闭后重试。')}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[client])
  const options=items.filter(item=>item.enabled || (allowCurrent && item.code===value))
  const legacy=allowCurrent && value && !items.some(item=>item.code===value)
  const selected=!loading && !error && (legacy || options.some(item=>item.code===value)) ? value : ''

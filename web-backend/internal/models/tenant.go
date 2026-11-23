@@ -31,7 +31,6 @@ type Tenant struct {
 
 	// Billing and Quotas
 	StorageQuota       int64          `gorm:"default:5368709120" json:"storage_quota"` // Default 5GB
-	BillingPlan        string         `gorm:"default:'free'" json:"billing_plan"`
 	SubscriptionStatus string         `gorm:"default:'active'" json:"subscription_status"`
 	SizePricing        datatypes.JSON `gorm:"type:json" json:"size_pricing"`
 	SizeDiscountRules  datatypes.JSON `gorm:"type:json" json:"size_discount_rules"`

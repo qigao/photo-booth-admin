@@ -93,32 +93,3 @@ func TestFieldAlipayLoginRequiresApprovedStaffBinding(t *testing.T) {
 	require.NoError(t, json.Unmarshal(bound.Body.Bytes(), &result))
 	require.NotEmpty(t, result["token"])
 }
-
-func TestFieldWechatOperatorQRCreatesPasswordlessOperationsAccount(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:field-wechat-camera-qr?mode=memory&cache=shared"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}, &models.OpenIDAccount{}, &models.FieldWechatBindingRequest{}))
-	tenant := models.Tenant{ID: "camera-tenant", Name: "Camera", Slug: "camera"}
-	require.NoError(t, db.Create(&tenant).Error)
-	previous := database.DB
-	database.DB = db
-	defer func() { database.DB = previous }()
-	handler := NewFieldWechatHandler(fakeCustomerAuthenticator{})
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	r.POST("/api/v1/tenant/field/wechat-bind", handler.BindWithOperatorQR)
-	response := httptest.NewRecorder()
-	r.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/v1/tenant/field/wechat-bind", jsonBody(`{"code":"wx-camera","qr":"frame://operator?operator_id=camera-tenant"}`)))
-	require.Equal(t, http.StatusOK, response.Code)
-	var payload map[string]any
-	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
-	require.NotEmpty(t, payload["token"])
-	userPayload := payload["user"].(map[string]any)
-	require.Equal(t, "operations", userPayload["role"])
-	var user models.User
-	require.NoError(t, db.Where("tenant_id = ? AND role = ?", tenant.ID, "operations").First(&user).Error)
-	require.Nil(t, user.PasswordHash)
-	var binding models.OpenIDAccount
-	require.NoError(t, db.Where("user_id = ?", user.ID).First(&binding).Error)
-	require.Equal(t, "subject-wx-camera", binding.Subject)
-}

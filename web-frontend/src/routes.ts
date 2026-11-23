@@ -1,7 +1,7 @@
 export type AppRoute =
   | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration' | 'payment-settings'
   | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data'
-  | 'acl-settings' | 'storage-settings' | 'device-models' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
+  | 'acl-settings' | 'mqtt-settings' | 'software-packages' | 'storage-settings' | 'device-models' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
   | 'customer-print-settings' | 'users' | 'settings' | 'mqtt-activity'
 
 export function routeForPath(path: string): AppRoute {
@@ -9,6 +9,8 @@ export function routeForPath(path: string): AppRoute {
   if (path === '/login' || path.startsWith('/login/')) return 'login'
   if (path === '/dealer' || path.startsWith('/dealer/')) return 'dealer'
   if (path === '/settlements' || path.startsWith('/settlements/')) return 'settlements'
+  if (path === '/mqtt-settings') return 'mqtt-settings'
+  if (path === '/software-packages') return 'software-packages'
   if (path === '/acl-settings') return 'acl-settings'
   if (path === '/storage-settings') return 'storage-settings'
   if (path === '/payment-settings' || path.startsWith('/payment-settings/')) return 'payment-settings'

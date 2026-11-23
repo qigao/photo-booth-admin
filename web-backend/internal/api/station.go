@@ -448,6 +448,24 @@ func recentStationSales(stationIDs []string, cutoff time.Time) (map[string][]sta
 	return totals, nil
 }
 
+func ListStationLocations(c *gin.Context) {
+	if !requireStationManager(c) {
+		return
+	}
+	if c.GetString("user_role") != "super_admin" && strings.TrimSpace(GetTenantID(c)) == "" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Operator scope is required"})
+		return
+	}
+	locations := make([]string, 0)
+	db := stationScopeDB(c, stationScopeFromRequest(c)).Model(&models.Station{})
+	if err := db.Distinct("TRIM(location)").Where("TRIM(location) <> ''").
+		Order("TRIM(location)").Pluck("TRIM(location)", &locations).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load device locations"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"locations": locations})
+}
+
 // ListStations returns all stations belonging to the current tenant
 func ListStations(c *gin.Context) {
 	if !requireStationManager(c) {

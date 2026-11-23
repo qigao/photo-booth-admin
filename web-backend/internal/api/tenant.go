@@ -236,7 +236,6 @@ func CreateTenant(c *gin.Context) {
 		RegionID           string `json:"region_id" binding:"required"`
 		GroupID            string `json:"group_id" binding:"required"`
 		Description        string `json:"description"`
-		BillingPlan        string `json:"billing_plan"`
 		SubscriptionStatus string `json:"subscription_status"`
 		OwnerUsername      string `json:"owner_username"`
 		OwnerPassword      string `json:"owner_password"`
@@ -296,11 +295,7 @@ func CreateTenant(c *gin.Context) {
 		RegionID:           scope.RegionID,
 		GroupID:            scope.GroupID,
 		Description:        strings.TrimSpace(input.Description),
-		BillingPlan:        strings.TrimSpace(input.BillingPlan),
 		SubscriptionStatus: strings.TrimSpace(input.SubscriptionStatus),
-	}
-	if tenant.BillingPlan == "" {
-		tenant.BillingPlan = "starter"
 	}
 	if tenant.SubscriptionStatus == "" {
 		tenant.SubscriptionStatus = "active"
@@ -620,7 +615,6 @@ func UpdateDistributor(c *gin.Context) {
 		FaviconURL         string `json:"favicon_url"`
 		SupportEmail       string `json:"support_email"`
 		WebsiteURL         string `json:"website_url"`
-		BillingPlan        string `json:"billing_plan"`
 		SubscriptionStatus string `json:"subscription_status"`
 	}
 
@@ -697,9 +691,6 @@ func UpdateDistributor(c *gin.Context) {
 	}
 	if strings.TrimSpace(input.WebsiteURL) != "" {
 		updates["website_url"] = strings.TrimSpace(input.WebsiteURL)
-	}
-	if strings.TrimSpace(input.BillingPlan) != "" {
-		updates["billing_plan"] = strings.TrimSpace(input.BillingPlan)
 	}
 	if strings.TrimSpace(input.SubscriptionStatus) != "" {
 		updates["subscription_status"] = strings.TrimSpace(input.SubscriptionStatus)

@@ -374,11 +374,34 @@ func TestInitMQTTExposesServiceBeforeBrokerConnects(t *testing.T) {
 	t.Setenv("MQTT_PASSWORD", "")
 
 	started := time.Now()
-	InitMQTT()
+	require.NoError(t, InitMQTT())
 
 	require.Less(t, time.Since(started), time.Second)
 	require.NotNil(t, GlobalMQTT)
 	require.NotNil(t, GlobalMQTT.currentClient())
+}
+
+func TestMQTTBrokerSettingsSelectAddressForNextStart(t *testing.T) {
+	t.Setenv("MQTT_BROKER", "tcp://127.0.0.1:1883")
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.SystemConfig{}))
+	for _, invalid := range []string{
+		"tcp://broker.example.test:1883", "mqtts://broker.example.test",
+		"mqtts://user:secret@broker.example.test:8883", "mqtts://broker.example.test:8883?token=secret",
+	} {
+		require.ErrorIs(t, SaveMQTTBrokerEndpoint(db, invalid), ErrInvalidMQTTBroker)
+	}
+	require.NoError(t, SaveMQTTBrokerEndpoint(db, "mqtts://broker.example.test:8883"))
+	configured, err := LoadMQTTBroker(db)
+	require.NoError(t, err)
+	require.Equal(t, "mqtts://broker.example.test:8883", configured)
+	require.NoError(t, SaveMQTTBrokerEndpoint(db, "mqtt://127.0.0.1:1884"))
+	require.NoError(t, SaveMQTTBrokerEndpoint(db, ""))
+	configured, err = LoadMQTTBroker(db)
+	require.NoError(t, err)
+	require.Equal(t, "tcp://127.0.0.1:1883", configured)
+	require.Equal(t, "mqtts://broker.example.test:8883", publicMQTTBrokerEndpoint("mqtts://user:secret@broker.example.test:8883?token=secret"))
 }
 
 func TestIsTransientSubscribeErrorMatchesPahoInitialConnectionRace(t *testing.T) {

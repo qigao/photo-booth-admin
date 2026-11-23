@@ -1,11 +1,8 @@
 package api
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -28,11 +25,6 @@ func NewFieldWechatHandler(auth CustomerAuthenticator) *FieldWechatHandler {
 
 type fieldWechatLoginRequest struct {
 	Code string `json:"code" binding:"required"`
-}
-
-type fieldWechatBindRequest struct {
-	Code string `json:"code" binding:"required"`
-	QR   string `json:"qr" binding:"required"`
 }
 
 // Login verifies wx.login on the server. An unbound identity is recorded as a
@@ -101,115 +93,6 @@ func (h *FieldWechatHandler) login(c *gin.Context, provider, label string) {
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"token": jwtToken, "user": authUserResponse(user), "wechat_bound": provider == customeridentity.ProviderWechat})
 }
-
-// BindWithOperatorQR verifies a WeChat login and binds it to the operator encoded
-// in an operator QR code. Device and printer QRs are for routing after login;
-// they must not be used to select a tenant during account creation.
-func (h *FieldWechatHandler) BindWithOperatorQR(c *gin.Context) {
-	var req fieldWechatBindRequest
-	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Code) == "" || strings.TrimSpace(req.QR) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "微信登录 code 或运营商二维码无效"})
-		return
-	}
-	if h.auth == nil || !h.auth.Configured(customeridentity.ProviderWechat) {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "微信登录尚未配置"})
-		return
-	}
-	tenantID := operatorIdentityFromQR(strings.TrimSpace(req.QR))
-	if tenantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "请扫描运营商二维码进行运维绑定"})
-		return
-	}
-	var tenant models.Tenant
-	if err := h.db.Where("id = ? AND deleted_at IS NULL", tenantID).First(&tenant).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "运营商不存在或已停用"})
-		return
-	}
-	verified, err := h.auth.Exchange(c.Request.Context(), customeridentity.ProviderWechat, strings.TrimSpace(req.Code))
-	if err != nil || verified.Subject == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "微信身份验证失败"})
-		return
-	}
-
-	var account models.OpenIDAccount
-	accountErr := h.db.Where("issuer = ? AND subject = ?", customeridentity.ProviderWechat, verified.Subject).First(&account).Error
-	var user models.User
-	if accountErr == nil {
-		if err := h.db.Where("id = ? AND deleted_at IS NULL", account.UserID).First(&user).Error; err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "微信运维账号不存在"})
-			return
-		}
-		if user.TenantID != tenant.ID {
-			c.JSON(http.StatusConflict, gin.H{"error": "该微信账号已绑定其它运营商"})
-			return
-		}
-	} else if errors.Is(accountErr, gorm.ErrRecordNotFound) {
-		// A QR-bound identity is a passwordless field account. The deterministic
-		// identifier makes rescans idempotent while keeping the OpenID private.
-		hash := sha256.Sum256([]byte(verified.Subject))
-		identifier := "wechat-" + hex.EncodeToString(hash[:])[:24]
-		user = models.User{Email: identifier + "@field.invalid", TenantID: tenant.ID, Role: "operations", ContactName: "微信运维"}
-		err = h.db.Transaction(func(tx *gorm.DB) error {
-			if err := tx.Where("email = ? AND tenant_id = ? AND deleted_at IS NULL", user.Email, user.TenantID).First(&user).Error; errors.Is(err, gorm.ErrRecordNotFound) {
-				if err := tx.Create(&user).Error; err != nil {
-					return err
-				}
-			} else if err != nil {
-				return err
-			}
-			return tx.Create(&models.OpenIDAccount{UserID: user.ID, Subject: verified.Subject, Issuer: customeridentity.ProviderWechat, TenantID: tenant.ID}).Error
-		})
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "创建微信运维账号失败"})
-			return
-		}
-	} else {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "读取微信运维账号失败"})
-		return
-	}
-	if user.TenantID != tenant.ID || user.Role != "operations" {
-		c.JSON(http.StatusForbidden, gin.H{"error": "微信账号不属于该运营商的运维角色"})
-		return
-	}
-	jwtToken, err := middleware.GenerateToken(user.ID, user.Email, tenant.ID, user.Role)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成登录会话失败"})
-		return
-	}
-	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, gin.H{"token": jwtToken, "user": authUserResponse(user), "wechat_bound": true, "operator": gin.H{"id": tenant.ID, "name": tenant.Name}})
-}
-
-func operatorIdentityFromQR(raw string) string {
-	value := strings.TrimSpace(raw)
-	if value == "" {
-		return ""
-	}
-	if parsed, err := url.Parse(value); err == nil && (parsed.Scheme != "" || parsed.Host != "") {
-		q := parsed.Query()
-		if parsed.Host != "operator" && parsed.Scheme != "operator" {
-			return ""
-		}
-		for _, key := range []string{"operator_id", "tenant_id", "id"} {
-			if id := strings.TrimSpace(q.Get(key)); id != "" {
-				return id
-			}
-		}
-		path := strings.Trim(parsed.Path, "/")
-		if path != "" {
-			return path
-		}
-		return ""
-	}
-	if strings.HasPrefix(value, "operator:") {
-		return strings.TrimSpace(strings.SplitN(value, ":", 2)[1])
-	}
-	return ""
-}
-
-// BindWithCameraQR is retained as a source-compatible alias for integrations
-// that still use the old handler name. It now accepts operator QR payloads.
-func (h *FieldWechatHandler) BindWithCameraQR(c *gin.Context) { h.BindWithOperatorQR(c) }
 
 func isFieldOperatorRole(role string) bool {
 	return role == "printer_store" || role == "operations" || role == "admin" || role == "super_admin"

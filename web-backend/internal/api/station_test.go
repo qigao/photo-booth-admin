@@ -17,6 +17,7 @@ import (
 	"github.com/besscroft/picimpact/backend/internal/services/mqttsync"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func setupStationTestRouter(t *testing.T) (*gin.Engine, string) {
@@ -51,6 +52,28 @@ func withStationActor(tenantID, role string) gin.HandlerFunc {
 		c.Set("email", role+"@example.com")
 		c.Next()
 	}
+}
+
+func TestListStationLocationsIsScopedToOperator(t *testing.T) {
+	router, tenantID := setupStationTestRouter(t)
+	router.GET("/locations", withStationActor(tenantID, "admin"), ListStationLocations)
+	router.GET("/platform/locations", withStationActor("", "super_admin"), ListStationLocations)
+	for _, station := range []models.Station{
+		{ID: "station-a", TenantID: tenantID, Location: "大厅"},
+		{ID: "station-b", TenantID: tenantID, Location: " 大厅 "},
+		{ID: "station-c", TenantID: tenantID, Location: " "},
+		{ID: "station-d", TenantID: "other-tenant", Location: "展厅"},
+	} {
+		require.NoError(t, database.DB.Create(&station).Error)
+	}
+	dealer := httptest.NewRecorder()
+	router.ServeHTTP(dealer, httptest.NewRequest(http.MethodGet, "/locations?scope=all&tenant_id=other-tenant", nil))
+	require.Equal(t, http.StatusOK, dealer.Code)
+	assert.JSONEq(t, `{"locations":["大厅"]}`, dealer.Body.String())
+	platform := httptest.NewRecorder()
+	router.ServeHTTP(platform, httptest.NewRequest(http.MethodGet, "/platform/locations?tenant_id=other-tenant", nil))
+	require.Equal(t, http.StatusOK, platform.Code)
+	assert.JSONEq(t, `{"locations":["展厅"]}`, platform.Body.String())
 }
 
 func TestListStations(t *testing.T) {

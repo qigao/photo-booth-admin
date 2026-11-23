@@ -41,6 +41,7 @@ func setupMQTTServiceAccountConfigRouter(t *testing.T) *gin.Engine {
 	})
 	group := r.Group("/api/mqtt/service-account")
 	group.Use(SuperAdminMiddleware())
+	group.PUT("/broker", UpdateMQTTBroker)
 	group.GET("/acl-template", GetMQTTDeviceACLTemplate)
 	group.PUT("/acl-template", UpdateMQTTDeviceACLTemplate)
 	group.POST("/acl-template/dry-run", DryRunMQTTDeviceACLTemplate)
@@ -49,6 +50,27 @@ func setupMQTTServiceAccountConfigRouter(t *testing.T) *gin.Engine {
 	group.PUT("/policy", UpdateMQTTServiceAccountPolicy)
 	group.POST("/policy/dry-run", DryRunMQTTServiceAccountPolicy)
 	return r
+}
+
+func TestUpdateBrokerRequiresPlatformAdmin(t *testing.T) {
+	r := setupMQTTServiceAccountConfigRouter(t)
+	require.NoError(t, database.DB.AutoMigrate(&models.AuditLog{}))
+	for _, test := range []struct {
+		role     string
+		endpoint string
+		status   int
+	}{
+		{"admin", "mqtts://broker.example.test:8883", http.StatusForbidden},
+		{"super_admin", "tcp://broker.example.test:1883", http.StatusBadRequest},
+		{"super_admin", "mqtts://broker.example.test:8883", http.StatusNoContent},
+	} {
+		req := httptest.NewRequest(http.MethodPut, "/api/mqtt/service-account/broker", strings.NewReader(`{"endpoint":"`+test.endpoint+`"}`))
+		req.Header.Set("X-Test-Role", test.role)
+		req.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		r.ServeHTTP(response, req)
+		require.Equal(t, test.status, response.Code, response.Body.String())
+	}
 }
 
 func TestMQTTServiceAccountPolicyCanBeEditedWithoutFrontendDefaults(t *testing.T) {

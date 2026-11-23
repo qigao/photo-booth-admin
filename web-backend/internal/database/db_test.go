@@ -26,6 +26,25 @@ func TestSeedDevUserDoesNothingWithoutExplicitCredentials(t *testing.T) {
 	assert.Zero(t, users)
 }
 
+func TestMigrateRemovesUnusedTenantBillingPlan(t *testing.T) {
+	previousDB := DB
+	t.Cleanup(func() { DB = previousDB })
+	db, err := NewTestConnection()
+	require.NoError(t, err)
+	DB = db
+	require.NoError(t, Migrate())
+	require.NoError(t, db.Exec("ALTER TABLE tenants ADD COLUMN billing_plan text").Error)
+	require.NoError(t, db.Exec(`INSERT INTO tenants (id, slug, name, subscription_status, billing_plan) VALUES ('legacy-tenant', 'legacy', 'Legacy', 'active', 'pro')`).Error)
+
+	require.NoError(t, Migrate())
+	require.NoError(t, Migrate())
+	require.False(t, db.Migrator().HasColumn("tenants", "billing_plan"))
+	var tenant models.Tenant
+	require.NoError(t, db.First(&tenant, "id = ?", "legacy-tenant").Error)
+	assert.Equal(t, "active", tenant.SubscriptionStatus)
+	assert.Equal(t, "Legacy", tenant.Name)
+}
+
 func TestSeedDevUserUsesExplicitUsernameAndPassword(t *testing.T) {
 	previousDB := DB
 	t.Cleanup(func() { DB = previousDB })

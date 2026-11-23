@@ -15,6 +15,8 @@ export const legacyCapabilities: readonly LegacyCapability[] = [
   { key: 'dealer-home', label: '经销商首页', group: '平台功能', sourceRoute: '/dealer', apiOwner: 'go-backend' },
   { key: 'devices', label: '设备管理', group: '设备运行', sourceRoute: '/devices', apiOwner: 'go-backend' },
   { key: 'device-models', label: '设备型号', group: '设备运行', sourceRoute: '/device-models', apiOwner: 'go-backend' },
+  { key: 'software-packages', label: '软件包', group: '设备运行', sourceRoute: '/software-packages', apiOwner: 'go-backend' },
+  { key: 'mqtt-settings', label: 'MQTT 服务器', group: '配置财务', sourceRoute: '/mqtt-settings', apiOwner: 'go-backend' },
   { key: 'locations', label: '位置管理', group: '设备运行', sourceRoute: '/locations', apiOwner: 'go-backend' },
   { key: 'device-lifecycle', label: '设备生命周期', group: '设备运行', sourceRoute: '/devices/:id/lifecycle', apiOwner: 'go-backend' },
   { key: 'mqtt-activity', label: '消息记录', group: '消息事件', sourceRoute: '/mqtt/activity', apiOwner: 'go-backend' },

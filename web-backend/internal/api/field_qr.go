@@ -55,10 +55,6 @@ func parseFieldDeviceQR(raw string) (parsedFieldDeviceQR, error) {
 // Field QR payloads deliberately carry the operator (tenant) id on every
 // device/printer code. The miniapps can route the scan locally while the
 // server remains the authority for tenant ownership.
-func operatorQR(tenantID string) string {
-	return "frame://operator?operator_id=" + url.QueryEscape(strings.TrimSpace(tenantID))
-}
-
 func deviceQR(tenantID, deviceID string) string {
 	return "frame://device?operator_id=" + url.QueryEscape(strings.TrimSpace(tenantID)) + "&device_id=" + url.QueryEscape(strings.TrimSpace(deviceID))
 }
@@ -72,20 +68,6 @@ func resolveQRTargetTenant(c *gin.Context) string {
 		return strings.TrimSpace(c.Query("tenant_id"))
 	}
 	return GetTenantID(c)
-}
-
-func GetOperatorFieldQR(c *gin.Context) {
-	tenantID := resolveQRTargetTenant(c)
-	if tenantID == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "operator_id is required"})
-		return
-	}
-	var tenant models.Tenant
-	if err := database.DB.Where("id = ? AND deleted_at IS NULL", tenantID).First(&tenant).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "运营商不存在"})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"kind": "operator", "operator_id": tenant.ID, "operator_name": tenant.Name, "qr": operatorQR(tenant.ID)})
 }
 
 func GetStationFieldQR(c *gin.Context) {

@@ -5,7 +5,6 @@ export type Operator = {
   region_id: string
   group_id: string
   description: string
-  billing_plan: string
   subscription_status: string
   user_count: number
   station_count: number
@@ -17,7 +16,6 @@ export type OperatorForm = {
   regionId: string
   groupId: string
   description: string
-  billingPlan: string
   subscriptionStatus: string
   ownerUsername: string
   ownerPassword: string
@@ -49,7 +47,6 @@ export function normalizeOperatorsResponse(payload: unknown): Operator[] {
       region_id: text(value.region_id),
       group_id: text(value.group_id),
       description: text(value.description),
-      billing_plan: text(value.billing_plan),
       subscription_status: text(value.subscription_status),
       user_count: count(value.user_count),
       station_count: count(value.station_count),
@@ -60,7 +57,7 @@ export function normalizeOperatorsResponse(payload: unknown): Operator[] {
 export function createOperatorPayload(form: OperatorForm): Record<string, string> {
   const payload: Record<string, string> = {
     name: form.name.trim(), slug: form.slug.trim(), region_id: form.regionId.trim(), group_id: form.groupId.trim(),
-    description: form.description.trim(), billing_plan: form.billingPlan.trim(), subscription_status: form.subscriptionStatus.trim(),
+    description: form.description.trim(), subscription_status: form.subscriptionStatus.trim(),
   }
   if (form.ownerUsername.trim()) payload.owner_username = form.ownerUsername.trim()
   if (form.ownerPassword) payload.owner_password = form.ownerPassword
@@ -69,7 +66,7 @@ export function createOperatorPayload(form: OperatorForm): Record<string, string
 
 export function createEmptyOperatorForm(): OperatorForm {
   return {
-    name: '', slug: '', regionId: '', groupId: '', description: '', billingPlan: 'starter', subscriptionStatus: 'active',
+    name: '', slug: '', regionId: '', groupId: '', description: '', subscriptionStatus: 'active',
     ownerUsername: '', ownerPassword: '',
   }
 }

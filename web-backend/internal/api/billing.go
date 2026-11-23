@@ -3,7 +3,6 @@ package api
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
@@ -54,11 +53,9 @@ func GetTenantBilling(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"plan":          tenant.BillingPlan,
 		"status":        tenant.SubscriptionStatus,
 		"storage_quota": tenant.StorageQuota,
 		"storage_used":  storageUsed,
 		"usage_percent": usagePercent,
-		"next_billing":  tenant.CreatedAt.AddDate(0, 1, 0).Format(time.RFC3339), // Simulated monthly billing
 	})
 }

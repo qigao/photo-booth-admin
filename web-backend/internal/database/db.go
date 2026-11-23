@@ -237,6 +237,12 @@ func Migrate() error {
 		}
 	}
 
+	if DB.Migrator().HasColumn("tenants", "billing_plan") {
+		if err := DB.Exec("ALTER TABLE tenants DROP COLUMN billing_plan").Error; err != nil {
+			return fmt.Errorf("failed to remove tenants.billing_plan: %w", err)
+		}
+	}
+
 	// 设备标识只保留 MQTT client_id：移除已废弃的 stations.identifier 列（及唯一索引）
 	if DB.Dialector.Name() == "postgres" && DB.Migrator().HasColumn(&models.Station{}, "identifier") {
 		log.Printf("Dropping deprecated stations.identifier column")

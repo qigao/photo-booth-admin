@@ -187,7 +187,7 @@ func ValidateDeviceACLTemplate(templateText string) error {
 	if templateText == "" {
 		return nil
 	}
-	_, err := flowieDeviceACLDocumentWithTemplate(&models.MQTTPrincipal{
+	principal := models.MQTTPrincipal{
 		ID:         "acl-template-validation-client",
 		TenantID:   "acl-template-validation-tenant",
 		OwnerType:  models.MQTTPrincipalOwnerStation,
@@ -196,7 +196,13 @@ func ValidateDeviceACLTemplate(templateText string) error {
 		PolicyKind: principalPolicyStation,
 		RegionID:   "validation-region",
 		GroupID:    "validation-group",
-	}, "validation-domain", templateText)
+	}
+	if _, err := flowieDeviceACLDocumentWithTemplate(&principal, "validation-domain", templateText); err != nil {
+		return err
+	}
+	principal.OwnerType = models.MQTTPrincipalOwnerPrinter
+	principal.PolicyKind = principalPolicyPrinter
+	_, err := flowieDeviceACLDocumentWithTemplate(&principal, "validation-domain", templateText)
 	return err
 }
 
@@ -233,6 +239,10 @@ func deviceACLTemplateSource(principal *models.MQTTPrincipal) string {
 	if raw := DeviceACLTemplateOverride(); raw != "" {
 		return raw
 	}
+	return inheritedDeviceACLTemplate(principal)
+}
+
+func inheritedDeviceACLTemplate(principal *models.MQTTPrincipal) string {
 	if raw := os.Getenv(DeviceACLTemplateConfigKey); strings.TrimSpace(raw) != "" {
 		return raw
 	}
@@ -243,11 +253,12 @@ func deviceACLTemplateSource(principal *models.MQTTPrincipal) string {
 }
 
 type flowieDeviceACLData struct {
-	Username string
-	ClientID string
-	Domain   string
-	Region   string
-	Group    string
+	Username   string
+	ClientID   string
+	Domain     string
+	Region     string
+	Group      string
+	DeviceType string
 }
 
 // flowieDeviceACLDocument 从模板渲染设备（station/printer）ACL 文档，并从同一份文档推导
@@ -260,13 +271,7 @@ func flowieDeviceACLDocument(principal *models.MQTTPrincipal, domainID string) (
 // 不读取当前 runtime override，避免“清空模板”的 dry-run 实际校验旧配置。
 func flowieDeviceACLDocumentForCandidate(principal *models.MQTTPrincipal, domainID, templateText string) (flowieACLDocumentSpec, error) {
 	if templateText == "" {
-		if raw := os.Getenv(DeviceACLTemplateConfigKey); strings.TrimSpace(raw) != "" {
-			templateText = raw
-		} else if principal != nil && principal.PolicyKind == principalPolicyPrinter {
-			templateText = defaultPrinterACLTemplate
-		} else {
-			templateText = defaultStationACLTemplate
-		}
+		templateText = inheritedDeviceACLTemplate(principal)
 	}
 	return flowieDeviceACLDocumentWithTemplate(principal, domainID, templateText)
 }
@@ -285,12 +290,17 @@ func flowieDeviceACLDocumentWithTemplate(principal *models.MQTTPrincipal, domain
 		return flowieACLDocumentSpec{}, fmt.Errorf("parse Flowie device ACL template: %w", err)
 	}
 	var builder strings.Builder
+	deviceType := "station"
+	if principal.PolicyKind == principalPolicyPrinter {
+		deviceType = "printer"
+	}
 	if err := tmpl.Execute(&builder, flowieDeviceACLData{
-		Username: username,
-		ClientID: clientID,
-		Domain:   strings.TrimSpace(domainID),
-		Region:   strings.TrimSpace(principal.RegionID),
-		Group:    strings.TrimSpace(principal.GroupID),
+		Username:   username,
+		ClientID:   clientID,
+		Domain:     strings.TrimSpace(domainID),
+		Region:     strings.TrimSpace(principal.RegionID),
+		Group:      strings.TrimSpace(principal.GroupID),
+		DeviceType: deviceType,
 	}); err != nil {
 		return flowieACLDocumentSpec{}, fmt.Errorf("render Flowie device ACL template: %w", err)
 	}
@@ -707,4 +717,8 @@ func topicFiltersForPrincipal(principal *models.MQTTPrincipal, domainID string) 
 // EffectiveDeviceACLTemplates exposes the same templates used by device synchronization.
 func EffectiveDeviceACLTemplates() (string, string) {
 	return deviceACLTemplateSource(nil), deviceACLTemplateSource(&models.MQTTPrincipal{PolicyKind: principalPolicyPrinter})
+}
+
+func InheritedDeviceACLTemplates() (string, string) {
+	return inheritedDeviceACLTemplate(nil), inheritedDeviceACLTemplate(&models.MQTTPrincipal{PolicyKind: principalPolicyPrinter})
 }

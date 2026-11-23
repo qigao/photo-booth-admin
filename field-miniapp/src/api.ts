@@ -36,30 +36,22 @@ export async function scanFieldQR(): Promise<string> {
   })
   return (await Taro.scanCode({ scanType: ['qrCode'] })).result
 }
-export async function scanOperatorAndBind() {
-  const scan = await Taro.scanCode({ scanType: ['qrCode'] })
-  if (!scan.result?.trim()) throw new Error('未读取到运营商二维码')
-  const result = await Taro.login()
-  if (!result.code) throw new Error('微信登录未返回 code，请重试')
-  const response = await authApi<LoginResult>('/tenant/field/wechat-bind', 'POST', { code: result.code, qr: scan.result.trim() }, false)
-  Taro.setStorageSync(storageKey, response.token)
-  return response
-}
-export type FieldScan = { kind: 'operator' | 'device' | 'printer'; operatorId: string; id?: string }
+export type FieldScan = { kind: 'device' | 'printer'; operatorId: string; id: string }
 export function parseFieldScan(rawValue: string): FieldScan {
   const raw = rawValue.trim()
-  const match = raw.match(/^frame:\/\/(operator|device|printer)(?:\?([^#]+))?$/i)
-  if (!match) throw new Error('请扫描运营商、设备或打印机二维码')
+  const match = raw.match(/^frame:\/\/(device|printer)(?:\?([^#]+))?$/i)
+  if (!match) throw new Error('请扫描设备或打印机二维码')
   const params: Record<string, string> = {}
   for (const pair of (match[2] || '').split('&')) {
     const [key, value] = pair.split('=')
     if (key && value) params[key] = decodeURIComponent(value)
   }
   const operatorId = params.operator_id || params.tenant_id || ''
-  const id = match[1].toLowerCase() === 'operator' ? undefined : params[match[1].toLowerCase() + '_id'] || params.device_id || ''
+  const kind = match[1].toLowerCase() as FieldScan['kind']
+  const id = params[kind + '_id'] || params.device_id
   if (!operatorId) throw new Error('二维码缺少运营商标识')
-  if (match[1].toLowerCase() !== 'operator' && !id) throw new Error('二维码缺少设备标识')
-  return { kind: match[1].toLowerCase() as FieldScan['kind'], operatorId, id: id || undefined }
+  if (!id) throw new Error('二维码缺少设备标识')
+  return { kind, operatorId, id }
 }
 export type DeviceBinding = { kind: 'device'; operatorId: string; deviceId: string; qr: string; boundAt: number }
 export function readDeviceBinding(): DeviceBinding | null {

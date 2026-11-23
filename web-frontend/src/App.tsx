@@ -19,6 +19,7 @@ import { SidebarAccountPanel } from './SidebarAccountPanel'
 import { browserLoginError, createBrowserApiClient, isUnauthorizedSessionError, loadBrowserSession, returnToFromLoginSearch, sessionBootstrapError } from './session'
 import './styles.css'
 
+const MQTTSettingsPage = lazy(() => import('./MQTTSettingsPage').then(module => ({ default: module.MQTTSettingsPage })))
 const ACLSettingsPage = lazy(() => import('./ACLSettingsPage').then(module => ({ default: module.ACLSettingsPage })))
 const StorageSettingsPage = lazy(() => import('./StorageSettingsPage').then(module => ({ default: module.StorageSettingsPage })))
 const DeviceModelsPage = lazy(() => import('./DeviceModelsPage').then(module => ({ default: module.DeviceModelsPage })))
@@ -253,7 +254,7 @@ export function App() {
   const orderDetailId = route === 'orders' ? nestedOrderId(window.location.pathname) : ''
   const operationTicketId = route === 'operations' ? new URLSearchParams(window.location.search).get('ticket') ?? '' : ''
   const pageTitle = currentNavigation?.label ?? legacyCapability(route)?.label ?? '管理后台'
-  const sharedPlatformSettings = route === 'acl-settings' || route === 'storage-settings'
+  const sharedPlatformSettings = route === 'acl-settings' || route === 'mqtt-settings' || route === 'storage-settings'
   if (sessionStatus === 'checking') return <SessionGate />
   if (sessionStatus === 'unavailable') return <SessionGate unavailable onRetry={() => void loadSession()} />
   if (!user) {
@@ -272,6 +273,7 @@ export function App() {
       <p className="empty-state">此页面当前不可用，请从左侧导航选择其他功能。</p>
     </section>
   }
+  const accessDenied = <section className="page-panel"><p className="empty-state">当前角色没有访问权限。</p></section>
 
   return <OperatorScopeProvider operatorId={sessionOperatorId}>
     <a className="skip-link" href="#main-content">跳到主要内容</a>
@@ -329,9 +331,11 @@ export function App() {
       {route === 'field-bindings' && <FieldWechatBindingsPage client={client} isPlatformAdmin={user?.role === 'super_admin'} />}
 
       {route === 'alert-rules' && <AlertRulesPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
-      {route === 'acl-settings' && <ACLSettingsPage client={client} />}
-      {route === 'storage-settings' && <StorageSettingsPage client={client} />}
-      {route === 'device-models' && <DeviceModelsPage client={client} canManage={user?.role === 'super_admin'} />}
+      {route === 'acl-settings' && (isPlatformAdmin ? <ACLSettingsPage client={client} /> : accessDenied)}
+      {route === 'storage-settings' && (isPlatformAdmin ? <StorageSettingsPage client={client} /> : accessDenied)}
+      {route === 'device-models' && (isPlatformAdmin ? <DeviceModelsPage client={client} canManage /> : accessDenied)}
+      {route === 'software-packages' && (user.role === 'admin' ? <DeviceModelsPage client={client} canManage={false} /> : accessDenied)}
+      {route === 'mqtt-settings' && (isPlatformAdmin ? <MQTTSettingsPage client={client} /> : accessDenied)}
       {route === 'permissions' && <PermissionsPage key={sessionOperatorId} client={client} isPlatformAdmin={false} />}
 
       {route === 'customer-print-settings' && <PrintSettingsPage client={client} deviceId={printSettingsDeviceId} canManage={stationRoles.has(user?.role ?? '')} onBack={() => navigate(`/devices/${encodeURIComponent(printSettingsDeviceId)}`)} />}
@@ -355,7 +359,7 @@ export function App() {
       </WorkspaceTabPanel>
       </>}
 
-      {!['acl-settings', 'storage-settings', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
+      {!['acl-settings', 'mqtt-settings', 'software-packages', 'storage-settings', 'device-models', 'login', 'dashboard', 'dealer', 'orders', 'users', 'members', 'platform', 'locations', 'settings', 'configuration', 'payment-settings', 'analytics', 'operations', 'service', 'supplies', 'devices', 'device-lifecycle', 'device-data', 'mqtt-activity', 'events', 'audit', 'field-bindings', 'permissions', 'alert-rules', 'settlements', 'customer-print-settings'].includes(route) && renderUnmigratedPage()}
       </Suspense>
 
         </main>

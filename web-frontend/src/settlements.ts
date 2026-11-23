@@ -1,10 +1,8 @@
 export type BillingSummary = {
-  plan: string
   status: string
   storageQuota: number
   storageUsed: number
   usagePercent: number
-  nextBilling: string
 }
 
 export type PaymentRecord = {
@@ -115,10 +113,10 @@ function number(value: unknown): number {
 }
 
 export function normalizeBilling(payload: unknown): BillingSummary {
-  if (!isRecord(payload)) return { plan: '', status: '', storageQuota: 0, storageUsed: 0, usagePercent: 0, nextBilling: '' }
+  if (!isRecord(payload)) return { status: '', storageQuota: 0, storageUsed: 0, usagePercent: 0 }
   return {
-    plan: text(payload.plan), status: text(payload.status), storageQuota: number(payload.storage_quota), storageUsed: number(payload.storage_used),
-    usagePercent: number(payload.usage_percent), nextBilling: text(payload.next_billing),
+    status: text(payload.status), storageQuota: number(payload.storage_quota), storageUsed: number(payload.storage_used),
+    usagePercent: number(payload.usage_percent),
   }
 }
 
