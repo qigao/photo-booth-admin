@@ -15,6 +15,7 @@ type SoftwareUpload struct {
 	Filename   string     `gorm:"not null" json:"filename"`
 	SizeBytes  int64      `gorm:"not null" json:"size_bytes"`
 	SHA256     string     `json:"sha256,omitempty"`
+	Signature  string     `json:"signature,omitempty"`
 	Status     string     `gorm:"not null" json:"status"`
 	CreatedAt  time.Time  `gorm:"index:idx_software_upload_scope_time,priority:2" json:"created_at"`
 	UploadedAt *time.Time `json:"uploaded_at,omitempty"`

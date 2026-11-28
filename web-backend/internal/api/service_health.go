@@ -5,12 +5,12 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/besscroft/picimpact/backend/internal/database"
 	"github.com/besscroft/picimpact/backend/internal/models"
-	"github.com/besscroft/picimpact/backend/internal/services/messaging"
-	"github.com/besscroft/picimpact/backend/internal/services/mqttprotocol"
 	"github.com/besscroft/picimpact/backend/internal/services/rustfsadmin"
 	"github.com/besscroft/picimpact/backend/internal/services/storage"
 	"github.com/gin-gonic/gin"
@@ -38,7 +38,6 @@ func NewServiceHealthHandler(store *storage.S3Storage) *ServiceHealthHandler {
 	return &ServiceHealthHandler{
 		probes: []serviceHealthProbe{
 			{"database", func(ctx context.Context) serviceHealthState { return checkDatabaseHealth(ctx, database.DB) }},
-			{"mqtt", checkMQTTHealth},
 			{"s3", func(ctx context.Context) serviceHealthState { return checkS3Health(ctx, store) }},
 			{"rustfs", checkRustFSHealth},
 		},
@@ -139,19 +138,6 @@ func checkDatabaseHealth(ctx context.Context, db *gorm.DB) serviceHealthState {
 	return serviceHealthState{"failed", "database_unavailable"}
 }
 
-func checkMQTTHealth(context.Context) serviceHealthState {
-	switch messaging.GlobalMQTT.ReadinessStatus() {
-	case "connected":
-		return serviceHealthState{"ok", "mqtt_ready"}
-	case "subscribing":
-		return serviceHealthState{"degraded", "mqtt_subscribing"}
-	case "subscription_failed":
-		return serviceHealthState{"failed", "mqtt_subscription_failed"}
-	default:
-		return serviceHealthState{"failed", "mqtt_disconnected"}
-	}
-}
-
 func checkS3Health(ctx context.Context, store *storage.S3Storage) serviceHealthState {
 	if store == nil {
 		return serviceHealthState{"disabled", "s3_not_configured"}
@@ -169,7 +155,7 @@ func checkS3Health(ctx context.Context, store *storage.S3Storage) serviceHealthS
 }
 
 func checkRustFSHealth(ctx context.Context) serviceHealthState {
-	client, err := rustfsadmin.FromEnv(mqttprotocol.DomainID())
+	client, err := rustfsadmin.FromEnv(strings.TrimSpace(os.Getenv("S3_REGION")))
 	if err != nil {
 		return serviceHealthState{"failed", "rustfs_configuration_invalid"}
 	}

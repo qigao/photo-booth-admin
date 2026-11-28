@@ -297,6 +297,7 @@ h3 { line-height: 1.35; }
 .section-heading > div, .page-heading > div { min-width: 0; }
 .section-heading > span { color: #8a674a; font-size: .9rem; }
 .empty-state { color: var(--ink-muted); padding: 36px 8px; text-align: center; }
+.muted { color: var(--ink-muted); }
 .empty-state strong, .empty-state span { display: block; }
 .empty-state strong { color: #26322f; margin-bottom: 6px; }
 .legacy-contract { background: #f8f5ef; border-radius: 12px; display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; padding: 16px; }

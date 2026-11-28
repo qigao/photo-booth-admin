@@ -18,6 +18,11 @@ const overview = {
   locations: [],
 }
 
+const commandOptions = (commands, overrides = {}) => ({
+  can_manage: true, disabled: false, maintenance_enabled: true, mqtt_ready: true,
+  capability_status: 'reported', commands, ...overrides,
+})
+
 const overviewStations = [
   { id: 'station-recent', name: '近半小时销售设备', serial: 'PB-RECENT', operator_id: 'operator-1', type: 'booth', location: '一楼大堂', latitude: 31.2304, longitude: 121.4737, status: 'active', last_seen: '2026-09-14T04:00:00Z', mqtt_status: { category: 'runtime', event_type: 'device.ready', status: 'ready', message: '设备就绪', observed_at: '2026-09-14T04:00:00Z' }, recent_sales: [{ currency: 'CNY', amount: 28.5, order_count: 2, print_copies: 5 }] },
   { id: 'station-quiet', name: '无近期销售设备', serial: 'PB-QUIET', operator_id: 'operator-1', type: 'booth', location: '二楼展厅', latitude: 31.235, longitude: 121.48, status: 'maintenance', last_seen: '2026-09-14T03:30:00Z', mqtt_status: { category: 'runtime', event_type: 'printer.warning', status: 'warning', message: '打印纸余量偏低', observed_at: '2026-09-14T03:30:00Z' } },
@@ -162,9 +167,13 @@ try {
       { operation_id: 'queue', message_id: 'msg-queue', command_type: 'printer.status', status: 'succeeded',
         created_at: '2026-09-14T04:00:00Z', result: { target: 'lobby', state: 'paused', job_count: 3 } },
     ]
+    const options = commandOptions({
+      'os.status': [], 'os.restart': [], 'os.shutdown': [], 'app.update': ['camera'],
+      'app.status': ['camera'], 'app.restart': ['camera'], 'printer.status': ['lobby'], 'printer.start': ['lobby'],
+    })
     const { context, page } = await reviewedPage(browser, 'admin', '/devices', { width: 390, height: 844 }, async page => {
       await page.route('**/api/v1/operator/stations?**', route => route.fulfill({ json: { stations: [
-        { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online' },
+        { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online', command_options: options },
       ] } }))
       await page.route('**/api/v1/operator/stations/station-history/maintenance', async route => {
         if (route.request().method() === 'POST') {
@@ -197,6 +206,13 @@ try {
     const stamp = '2026-09-14T04:00:00Z'
     await page.getByRole('link', { name: '设备数据' }).press('Enter')
     assert.equal(new URL(page.url()).pathname, '/devices/station-history/data')
+    const records = page.getByRole('tablist', { name: '设备记录' })
+    await page.getByRole('table', { name: '设备操作记录' }).getByRole('row', { name: /查询 Windows/ }).first().waitFor()
+    assert.equal(await page.getByRole('tabpanel', { name: 'MQTT 上报记录' }).count(), 0)
+    await records.getByRole('tab', { name: '操作记录' }).press('ArrowRight')
+    await page.getByRole('tabpanel', { name: 'MQTT 上报记录' }).getByRole('textbox', { name: '事件类型' }).waitFor()
+    assert.equal(await page.getByRole('table', { name: '设备操作记录' }).count(), 0)
+    await records.getByRole('tab', { name: 'MQTT 上报记录' }).press('ArrowLeft')
     const panel = page.getByRole('region', { name: '运行历史' })
     const time = panel.getByRole('slider', { name: '查看时段' })
     await time.waitFor()
@@ -251,12 +267,15 @@ try {
       await dialog.getByRole('heading', { name: `确认${title}` }).waitFor()
       assert.ok(!commands.includes(type))
       await dialog.getByRole('button', { name: '确认提交' }).click()
+      await dialog.getByRole('status').getByText('Windows 已接受请求', { exact: true }).waitFor()
+      await dialog.getByRole('button', { name: '关闭', exact: true }).click()
       await page.getByText(`${title}：Windows 已接受请求`, { exact: true }).waitFor()
     }
     await page.getByRole('button', { name: '更新 测试拍照机' }).click()
     const update = await assertMobileModal(page, '测试拍照机 · 资源更新')
     await update.getByRole('combobox', { name: /^操作/ }).selectOption('app.update')
     assert.equal(await update.getByLabel('软件包').locator('option[value="manager-release"]').count(), 0)
+    await update.getByLabel('软件包').locator('option[value="camera-release"]').waitFor({ state: 'attached' })
     await update.getByLabel('软件包').selectOption('camera-release')
     await update.getByRole('button', { name: '核对并下发' }).click()
     await update.getByText('camera.zip · 2.0').waitFor()
@@ -288,6 +307,7 @@ try {
 
 async function reviewDeviceListStatus(browser) {
   let listReads = 0
+  let formReads = 0
   let sends = 0
   let online = true
   let complete
@@ -298,11 +318,13 @@ async function reviewDeviceListStatus(browser) {
     await page.route('**/api/v1/operator/stations?**', route => {
       if (!new URL(route.request().url()).searchParams.has('recent_sales_minutes')) listReads++
       return route.fulfill({ json: { stations: [{ ...station, status: online ? 'online' : 'offline',
+        command_options: commandOptions({ 'os.restart': [], 'app.status': ['camera'], 'printer.status': ['lobby'] }),
         latest_operation: online ? { operation_id: 'existing', command_type: 'app.status', status: 'accepted' } : undefined,
       }] } })
     })
     await page.route('**/api/v1/operator/stations/station-row/maintenance', async route => {
       if (route.request().method() === 'GET') {
+        formReads++
         await route.fulfill({ json: { status: 'online', can_manage: true, commands: {
           'os.restart': [], 'app.status': ['camera'], 'printer.status': ['lobby'],
         }, packages: [], operations: [], faults: [] } })
@@ -350,16 +372,19 @@ async function reviewDeviceListStatus(browser) {
     await dialog.getByRole('heading', { name: '确认重启 Windows' }).waitFor()
     assert.equal(sends, 0)
     await dialog.getByRole('button', { name: '确认提交' }).press('Enter')
-    await dialog.waitFor({ state: 'detached' })
+    await dialog.getByRole('status').getByText('后台已受理').waitFor()
     const status = row.getByRole('status')
-    await status.getByText(/后台已受理/).waitFor()
-    assert.equal(await action.evaluate(element => element === document.activeElement), true)
     assert.equal(new URL(page.url()).pathname, '/devices')
     assert.equal(sends, 1)
     assert.equal(listReads, 2)
+    assert.equal(formReads, 0)
     complete()
     await page.clock.runFor(1500)
+    await dialog.getByRole('status').getByText('Windows 已接受请求').waitFor()
+    await dialog.getByRole('button', { name: '关闭', exact: true }).press('Enter')
+    await dialog.waitFor({ state: 'detached' })
     await status.getByText(/Windows 已接受请求/).waitFor()
+    assert.equal(await action.evaluate(element => element === document.activeElement), true)
     online = false
     await page.clock.runFor(10000)
     await row.getByText('离线', { exact: true }).waitFor()
@@ -443,7 +468,9 @@ async function reviewSoftwareUpload(browser) {
   await dialog.waitFor({ state: 'detached' })
   assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
   await trigger.click()
+  assert.equal(await dialog.getByLabel('发布签名（远程升级必填）').count(), 1)
   await dialog.getByLabel('平台').selectOption('android-arm64')
+  assert.equal(await dialog.getByLabel('发布签名（远程升级必填）').count(), 0)
   await dialog.getByLabel('版本').fill('1.2.3')
   await dialog.getByLabel('ZIP 文件').setInputFiles(file)
   await dialog.getByRole('button', { name: '上传 ZIP', exact: true }).click()
@@ -503,7 +530,8 @@ async function reviewPlatformUploadHistory(browser) {
 async function reviewDeviceWorkspace(browser) {
   let deployments = 0
   let pricingCommands = 0
-  const device = { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online', type: 'booth' }
+  const device = { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online', type: 'booth',
+    command_options: commandOptions({ 'background.update': ['studio'] }) }
   const release = { id: 'bg-release', model: 'booth', component: 'background', filename: 'studio.zip',
     platform: 'windows-x64', version: '3.1', status: 'uploaded', size_bytes: 1024, created_at: '2026-09-14T04:00:00Z' }
   const stamp = '2026-09-14T04:00:00Z'
@@ -559,10 +587,12 @@ async function reviewDeviceWorkspace(browser) {
     await dialog.getByRole('heading', { name: '确认更新背景' }).waitFor()
     assert.equal(deployments, 0)
     await dialog.getByRole('button', { name: '确认提交' }).press('Enter')
+    await dialog.getByRole('status').getByText('执行成功').waitFor()
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
     await page.getByText('更新背景：执行成功', { exact: true }).waitFor()
     await page.getByRole('link', { name: '设备数据' }).click()
     const receipts = page.getByRole('region', { name: '操作记录' })
-    await receipts.getByText(/更新背景 · 执行成功/).click()
+    await receipts.getByRole('row', { name: /更新背景.*执行成功/ }).getByText('查看回执').click()
     await receipts.getByText('已安装版本', { exact: true }).waitFor()
     assert.equal(deployments, 1)
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
@@ -573,13 +603,16 @@ async function reviewDeviceWorkspace(browser) {
     await page.getByRole('link', { name: '选择设备下发' }).click()
     await page.getByRole('button', { name: '下发 测试拍照机' }).click()
     const price = await assertMobileModal(page, '测试拍照机 · 下发')
+    await price.getByLabel('定价方案').locator('option[value="night"]').waitFor({ state: 'attached' })
     assert.equal(await price.getByLabel('定价方案').inputValue(), 'night')
     await price.getByRole('button', { name: '核对并下发' }).click()
     assert.equal(pricingCommands, 0)
     await price.getByRole('button', { name: '确认提交' }).click()
+    await price.getByRole('status').getByText('已应用').waitFor()
+    await price.getByRole('button', { name: '关闭', exact: true }).click()
     await page.getByText('发布定价：已应用', { exact: true }).waitFor()
     await page.getByRole('link', { name: '设备数据' }).click()
-    await receipts.getByText(/发布定价 · 已应用/).click()
+    await receipts.getByRole('row', { name: /发布定价.*已应用/ }).getByText('查看回执').click()
     await receipts.getByText('night', { exact: true }).waitFor()
     await page.goto(`${baseUrl}/devices/station-history?package_id=forbidden-release`)
     await page.getByRole('button', { name: '更新 测试拍照机' }).click()
@@ -598,7 +631,9 @@ async function reviewMaintenanceAccess(browser) {
   const updates = []
   const { context, page } = await reviewedPage(browser, 'admin', '/devices/station-history', { width: 320, height: 800 }, async page => {
     await page.route('**/api/v1/operator/stations?**', route => route.fulfill({ json: { stations: [
-      { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online' },
+      { id: 'station-history', name: '测试拍照机', serial: 'PB-HISTORY', status: 'online', command_options: commandOptions(
+        enabled ? (reported ? { 'os.status': [], 'os.restart': [], 'app.restart': ['image_mcp'], 'printer.status': ['pdf-queue'] } : { 'os.status': [] }) : {},
+        { maintenance_enabled: enabled, mqtt_ready: mqttReady, capability_status: reported ? 'reported' : 'not_reported' }) },
     ] } }))
     await page.route('**/api/v1/operator/stations/station-history/maintenance', route => route.fulfill({ json: {
       maintenance_enabled: enabled, status: reported ? 'online' : 'unknown', can_manage: true,
@@ -656,10 +691,12 @@ async function reviewMaintenanceAccess(browser) {
     await form.getByText(/设备 MQTT 身份待同步/).waitFor()
     await page.keyboard.press('Escape')
     mqttReady = true
+    await page.getByRole('button', { name: '刷新', exact: true }).click()
     form = await open('应用')
     await form.getByText('尚未收到设备的运维能力报告。', { exact: true }).waitFor()
     await page.keyboard.press('Escape')
     reported = true
+    await page.getByRole('button', { name: '刷新', exact: true }).click()
     form = await open('应用')
     await form.getByRole('combobox', { name: '操作', exact: true }).selectOption('app.restart')
     assert.equal(await form.getByLabel('目标').inputValue(), 'image_mcp')
@@ -911,6 +948,7 @@ async function reviewPlatformAnalytics(browser) {
     await page.getByRole('heading', { name: station.name }).waitFor()
     assert.deepEqual(reports, [[null, null], ['operator-2', null], ['operator-2', station.id]])
     await page.getByRole('link', { name: '查看设备数据' }).click()
+    await page.getByRole('tab', { name: 'MQTT 上报记录' }).click()
     await page.getByText('platform.device.ready').waitFor()
     assert.deepEqual(historyRequests, ['operator-2'])
     await page.getByRole('link', { name: '终端分析' }).click()
@@ -922,6 +960,7 @@ async function reviewPlatformAnalytics(browser) {
     await row.getByText('南区运营商').waitFor()
     assert.equal(await page.getByRole('button', { name: '注册设备' }).count(), 0)
     await row.getByRole('link', { name: '设备数据' }).click()
+    await page.getByRole('tab', { name: 'MQTT 上报记录' }).click()
     await page.getByText('platform.device.ready').waitFor()
   } finally {
     await context.close()

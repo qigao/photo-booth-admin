@@ -1,39 +1,31 @@
 export type AppRoute =
-  | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders' | 'configuration' | 'payment-settings'
-  | 'service' | 'supplies' | 'operations' | 'devices' | 'locations' | 'device-lifecycle' | 'device-data' | 'device-maintenance'
-  | 'service-health' | 'software-packages' | 'device-models' | 'members' | 'platform' | 'audit' | 'events' | 'field-bindings' | 'permissions' | 'alert-rules'
-  | 'users' | 'settings' | 'mqtt-activity'
+  | 'login' | 'dashboard' | 'dealer' | 'analytics' | 'settlements' | 'orders'
+  | 'service-health' | 'members' | 'platform' | 'audit' | 'permissions'
+  | 'users' | 'settings' | 'retired'
+
+const retiredPrefixes = [
+  '/devices', '/device-models', '/device-management', '/software-packages', '/locations',
+  '/mqtt', '/mqtt-settings', '/acl-settings', '/events', '/field-bindings', '/alert-rules',
+  '/payment-settings', '/configuration', '/operations', '/service', '/supplies',
+]
+
+export function isRetiredAdminPath(path: string): boolean {
+  const pathname = path.split(/[?#]/, 1)[0]
+  return retiredPrefixes.some(prefix => pathname === prefix || pathname.startsWith(prefix + '/'))
+}
 
 export function routeForPath(path: string): AppRoute {
   path = path.split(/[?#]/, 1)[0] || '/'
+  if (isRetiredAdminPath(path)) return 'retired'
   if (path === '/login' || path.startsWith('/login/')) return 'login'
   if (path === '/dealer' || path.startsWith('/dealer/')) return 'dealer'
   if (path === '/settlements' || path.startsWith('/settlements/')) return 'settlements'
-  if (path === '/service-health' || path === '/mqtt-settings' || path === '/storage-settings' || path === '/acl-settings') return 'service-health'
-  if (path === '/software-packages' || path === '/device-management/packages') return 'software-packages'
-  if (path === '/payment-settings' || path.startsWith('/payment-settings/')) return 'payment-settings'
-  if (path === '/device-management/pricing' || path === '/configuration' || path.startsWith('/configuration/')) return 'configuration'
-  if (path === '/service' || path.startsWith('/service/')) return 'service'
-  if (path === '/supplies' || path.startsWith('/supplies/')) return 'supplies'
-  if (path === '/operations' || path.startsWith('/operations/')) return 'operations'
-  if (path === '/device-models') return 'device-models'
-  if (path === '/devices' || path.startsWith('/devices/')) {
-    if (/^\/devices\/[^/]+\/(maintenance|print-settings)\/?$/.test(path)) return 'device-maintenance'
-    if (path.includes('/lifecycle')) return 'device-lifecycle'
-    if (path.includes('/data')) return 'device-data'
-    if (path.includes('/supplies')) return 'supplies'
-    return 'devices'
-  }
-  if (path === '/locations' || path.startsWith('/locations/')) return 'locations'
-  if (path === '/mqtt/activity' || path.startsWith('/mqtt/activity/')) return 'mqtt-activity'
+  if (path === '/service-health' || path === '/storage-settings') return 'service-health'
   if (path === '/orders' || path.startsWith('/orders/') || path === '/bookings' || path.startsWith('/bookings/')) return 'orders'
   if (path === '/members' || path.startsWith('/members/')) return 'members'
   if (path === '/platform' || path.startsWith('/platform/')) return 'platform'
   if (path === '/audit' || path.startsWith('/audit/')) return 'audit'
-  if (path === '/field-bindings' || path.startsWith('/field-bindings/')) return 'field-bindings'
-  if (path === '/alert-rules' || path.startsWith('/alert-rules/')) return 'alert-rules'
   if (path === '/permissions' || path.startsWith('/permissions/')) return 'permissions'
-  if (path === '/events' || path.startsWith('/events/')) return 'events'
   if (path === '/users' || path.startsWith('/users/')) return 'users'
   if (path === '/settings' || path.startsWith('/settings/')) return 'settings'
   if (path === '/analytics' || path.startsWith('/analytics/')) return 'analytics'

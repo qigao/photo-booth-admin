@@ -1,27 +1,25 @@
 # EU web deployment
 
 This directory is the single Git-managed Compose deployment for the EU host.
-It owns PostgreSQL, Flowie, the Go backend, web frontend, protected miniapp
+It owns PostgreSQL, Flowie, the Go backend, web frontend, local miniapp
 artifacts, and one TLS edge on ports 80/443/8883:
 
 | Public origin | Container target |
 | --- | --- |
-| `https://admin.dev.my-photo.xyz` | static `web-frontend` SPA, same-origin `/gateway/v1` API + WebSocket proxy, and protected `/mini-artifacts/` downloads |
-| `https://api.dev.my-photo.xyz` | Go `web-backend` API and `/api/v1/ws` |
+| `https://admin.dev.my-photo.xyz` | static `web-frontend` SPA, same-origin `/gateway/v1` API proxy |
+| `https://api.dev.my-photo.xyz` | Go `web-backend` API and BSI HTTPS |
 | `mqtts://mqtt.dev.my-photo.xyz:8883` | Native MQTT TLS, proxied to Flowie's loopback TCP listener |
 
 PostgreSQL, Flowie, the backend, frontend and mini artifacts bind only host
 loopback ports. The edge is the only public listener. Nginx stream terminates
 device MQTT TLS on 8883 and forwards to `127.0.0.1:${FLOWIE_MQTT_PORT}`; the
-Go backend continues to use Flowie's private listener. The mini container builds
-both native targets and serves them at `127.0.0.1:4174`; the edge makes those
-files remotely retrievable only through an authenticated administrator session.
-It does not run or publish either native platform application.
+Go backend connects to PostgreSQL and S3. Portal manages Flowie releases. Local
+mini containers can build historical artifacts for retrieval on the host.
 
 The SPA is deliberately built to call the same-origin admin `/gateway/v1` path.
 This keeps embedded browsers that block an `api` subdomain or `/api` path from
 preventing login, while retaining `api.dev.my-photo.xyz` as the separately
-addressable public API for miniapp and non-browser integrations.
+addressable public HTTPS API for BSI and other business clients.
 
 ## One-time host setup
 
@@ -37,13 +35,10 @@ addressable public API for miniapp and non-browser integrations.
    invent or reuse credentials from another application.
    Provision a separate `frame_admin` PostgreSQL database and login, and set
    `DATABASE_URL` with that login, `sslmode=verify-full` and the mounted CA.
-   Configure `STORAGE_DRIVER=s3` and the `S3_*` values for the RustFS data
-   account. Provision the bucket named by `S3_BUCKET`. The data account needs
-   permission to create `ord-*` buckets and read/write/delete their objects for
-   Trident uploads.
-   When device uploads use RustFS-managed identities, set `RUSTFS_ADMIN_SYNC_ENABLED=true`
-   and the `RUSTFS_ADMIN_ENDPOINT`, `RUSTFS_ADMIN_ACCESS_KEY` and
-   `RUSTFS_ADMIN_SECRET_KEY` values for a separate IAM management account.
+   Configure `STORAGE_DRIVER=s3` and the `S3_*` variables for the business
+   storage account. Set `S3_REGION` to the existing signing region used by
+   the target S3 endpoint. Configure the Admin BSI credentials and scope
+   when Portal event delivery is required. [Admin BSI reference](../../web-backend/README.md#bsi-provider-for-iotportal)
 4. Confirm all three DNS names already resolve to this host and that ports 80,
    443 and 8883 are unused. Do not expose Flowie's plain TCP port.
 
@@ -63,32 +58,10 @@ created; all persistent runtime credentials remain server-side.
 
 ### Service configuration and checks
 
-The backend reads MQTT, Flowie, S3 and RustFS settings from `deploy/eu/.env`.
-The platform administrator's **服务检查** page shows the saved results and the last time each service passed its check. Click **检查** to run a new check.
-The S3 row uses the application's data account to send a signed `ListBuckets`
-request with `max-buckets=1`. A successful response, including an empty list,
-confirms service access. This uses `s3:ListAllMyBuckets` and requires only the
-existing S3 connection settings. The RustFS management row checks the IAM API
-with its configured credential. A failed storage check leaves the MQTT and
-PostgreSQL results visible.
-
-Device ACL rules are managed on the server. For a custom plain-text Go
-template, place a backend-readable file in the persistent `/data` volume,
-set `FLOWIE_DEVICE_ACL_TEMPLATE_FILE=/data/flowie-device-acl.conf` and
-recreate the backend. A missing or invalid configured file stops startup.
-Use the built-in policy by leaving this setting empty when there is no
-existing `FLOWIE_DEVICE_ACL_TEMPLATE` override. To update existing principals,
-call `POST /api/v1/mqtt/service-account/acl-template/sync` as a platform
-administrator after checking service readiness. This operation also runs
-device storage-account synchronization when it is configured.
-
-Before upgrading a deployment that used Web-managed settings, put the intended
-active values for `MQTT_BROKER`, Flowie management, and RustFS account sync into
-the protected `.env` file. Earlier releases may have stored those values as
-rows in `system_configs`. The new backend uses the file values after recreation.
-Retain the earlier database backup and the previous image for rollback. A
-rollback to a release with Web-managed settings uses the old configuration
-database rows again. Verify the new service checks before running device sync.
+The platform administrator's **服务检查** page shows saved database, S3 and
+RustFS probe results with the last successful check. The S3 probe uses the
+application's data account. The optional RustFS IAM probe uses the configured
+management account. Portal owns gateway and device readiness independently.
 
 ## Provision the application database
 
@@ -175,8 +148,7 @@ docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
 
 The final command starts PostgreSQL, Flowie, backend, frontend, customer mini
 artifacts, field operations mini artifacts, HTTPS edge, and the renewal loop.
-The backend waits for healthy Flowie and for
-its persistent data volume to have non-root ownership.
+The backend waits for healthy PostgreSQL and for its persistent data volume to have non-root ownership.
 
 ## Retrieve native miniapp artifacts
 
@@ -190,23 +162,7 @@ docker cp frame-admin-eu-mini-1:/usr/share/nginx/html/alipay ./alipay
 
 Import those directories into the corresponding platform developer tools.
 
-For remote retrieval, first sign in to `https://<ADMIN_DOMAIN>/` as an
-administrator, then open:
-
-- `https://<ADMIN_DOMAIN>/mini-artifacts/weapp/`
-- `https://<ADMIN_DOMAIN>/mini-artifacts/alipay/`
-
-现场运维小程序使用同一套受保护的边缘路径：
-
-- `https://<ADMIN_DOMAIN>/field-artifacts/weapp/`
-- `https://<ADMIN_DOMAIN>/field-artifacts/alipay/`
-
-现场小程序 API 请求仍发送到 `https://<API_DOMAIN>/api/v1/tenant/field/*`，登录
-使用现有账号体系；`printer_store` 账号只获得租户范围内的现场接口权限。
-
-The edge validates the current admin cookie with the Go backend on every
-request. Anonymous users and non-administrator accounts receive an HTTP 401 or
-403 response. The loopback port `4174` is never exposed directly.
+The public edge returns HTTP 404 from legacy customer and field artifact paths.
 
 ## Clean Flowie reset
 
@@ -344,11 +300,9 @@ docker compose --env-file deploy/eu/.env -f deploy/eu/docker-compose.yml \
   --profile edge --profile renew up -d --build
 ```
 
-`/health` proves the Go process is alive. `/ready` also requires database,
-storage, MQTT, and Flowie-management readiness, and reports payment
-configuration independently as `configured`, `unconfigured`, or
-`unavailable`; an unconfigured payment channel is visible but does not block
-backend simulation readiness. Require HTTP 200 from `/ready` for cutover.
+`/health` proves the Go process is alive. `/ready` checks PostgreSQL connectivity
+and S3 configuration. Check the BSI descriptor and a published business
+delivery separately when enabling intake.
 
 The smoke command checks `/health`, `/ready`, `/metrics` and the frontend SPA
 mount. `--check-gateway` additionally calls the admin edge's same-origin

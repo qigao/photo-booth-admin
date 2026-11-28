@@ -267,7 +267,9 @@ func classifyPublishError(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return err
 	}
-	retryable := retryableConnectionError(err)
+	// Paho 1.5.1 emits this untyped error when it clears in-flight
+	// publish tokens after losing the connection before PUBACK.
+	retryable := retryableConnectionError(err) || err.Error() == "connection lost before Publish completed"
 	return publishError{cause: err, retryableNetwork: retryable}
 }
 
@@ -320,13 +322,13 @@ func (s *MQTTService) Subscribe(topic string, handler func(string, []byte)) erro
 	replaced := false
 	for i := range next {
 		if next[i].topic == topic {
-			next[i].handler = s.inboundHandler(handler)
+			next[i].handler = s.inboundHandler(handler, nil)
 			replaced = true
 			break
 		}
 	}
 	if !replaced {
-		next = append(next, mqttSubscription{topic: topic, qos: 1, handler: s.inboundHandler(handler)})
+		next = append(next, mqttSubscription{topic: topic, qos: 1, handler: s.inboundHandler(handler, nil)})
 	}
 	err := s.replaceDesiredSubscriptions(next)
 	s.reconnectMu.Unlock()
@@ -337,6 +339,12 @@ func (s *MQTTService) Subscribe(topic string, handler func(string, []byte)) erro
 // ReplaceSubscriptions retains the desired set even when applying it fails.
 // Only removed topics are unsubscribed; readiness requires every new SUBACK.
 func (s *MQTTService) ReplaceSubscriptions(topics []string, handler func(string, []byte)) error {
+	return s.ReplaceFilteredSubscriptions(topics, nil, handler)
+}
+
+// ReplaceFilteredSubscriptions applies admission on a bounded inbound worker,
+// before recording a trace or delivering the message to the consumer.
+func (s *MQTTService) ReplaceFilteredSubscriptions(topics []string, accept func([]byte) bool, handler func(string, []byte)) error {
 	if s == nil {
 		return fmt.Errorf("MQTT service unavailable")
 	}
@@ -351,7 +359,7 @@ func (s *MQTTService) ReplaceSubscriptions(topics []string, handler func(string,
 			return fmt.Errorf("MQTT topic is required")
 		}
 		if !seen[topic] {
-			next = append(next, mqttSubscription{topic: topic, qos: 1, handler: s.inboundHandler(handler)})
+			next = append(next, mqttSubscription{topic: topic, qos: 1, handler: s.inboundHandler(handler, accept)})
 			seen[topic] = true
 		}
 	}

@@ -12,12 +12,13 @@ export const commandLabels: Record<string, string> = {
   'os.status': '查询 Windows', 'os.restart': '重启 Windows', 'os.shutdown': '关闭 Windows',
   'printer.status': '查询队列', 'printer.start': '恢复队列', 'printer.stop': '暂停队列',
   'printer.restart': '重启队列', 'print.cancel': '取消打印', 'print.submit': '提交打印',
+  'printer.spooler.restart': '重启打印服务',
   'photo_templates.update': '更新模板', 'background.update': '更新背景', 'screensaver.update': '更新屏保',
 }
 export const commandGroups = [
   { id: 'windows', label: 'Windows', commands: ['os.status', 'os.restart', 'os.shutdown'] },
   { id: 'apps', label: '应用', commands: ['app.status', 'app.start', 'app.stop', 'app.restart'] },
-  { id: 'print', label: '打印', commands: ['printer.status', 'printer.start', 'printer.stop', 'printer.restart', 'print.submit', 'print.cancel'] },
+  { id: 'print', label: '打印', commands: ['printer.status', 'printer.start', 'printer.stop', 'printer.restart', 'printer.spooler.restart', 'print.submit', 'print.cancel'] },
   { id: 'updates', label: '资源更新', commands: ['app.update', 'photo_templates.update', 'background.update', 'screensaver.update'] },
 ] as const
 type MachineGroup = typeof commandGroups[number]
@@ -47,6 +48,14 @@ export type Snapshot = {
   faults: { fault_id: string; component: string; code: string; severity: string; state: string; observed_at: number }[]
   operations: Operation[]
 }
+export type CommandOptions = {
+  can_manage: boolean
+  disabled: boolean
+  maintenance_enabled: boolean
+  mqtt_ready: boolean
+  capability_status: Snapshot['capability_status']
+  commands: Snapshot['commands']
+}
 type Capacity = { total_bytes: number; available_bytes: number }
 
 function capacity(value?: Capacity) {
@@ -55,6 +64,23 @@ function capacity(value?: Capacity) {
 
 export function operationStatus(operation: Operation) {
   return maintenanceStatus(operation.receipt_status ?? operation.status, operation.result?.completion_basis)
+}
+
+const resultLabels: Record<string, string> = {
+  target: '目标', state: '状态', pid: '进程 ID', os_version: 'Windows 版本', boot_id: '启动标识',
+  job_count: '队列作业数', windows_status: 'Windows 队列状态码', job_id: '打印作业 ID', resource_id: '资源', installed_version: '已安装版本',
+  activation: '激活条件', error_code: '错误代码', error: '错误',
+}
+
+export function OperationDetails({ operation }: { operation: Operation }) {
+  return <dl className="detail-list">
+    {operation.message_id && <div><dt>命令 ID</dt><dd>{operation.message_id}</dd></div>}
+    {operation.active_plan && <div><dt>定价方案</dt><dd>{operation.active_plan}</dd></div>}
+    {Object.entries(resultLabels).map(([key, label]) => {
+      const value = operation.result?.[key]
+      return typeof value === 'number' || typeof value === 'string' ? <div key={key}><dt>{label}</dt><dd>{value}</dd></div> : null
+    })}
+  </dl>
 }
 
 export function maintenanceStatus(status: string, basis?: unknown) {
@@ -179,14 +205,14 @@ function maintenancePath(deviceId: string) {
   return `/api/v1/operator/stations/${encodeURIComponent(deviceId)}/maintenance`
 }
 
-export function StationCommandForm({ client, deviceId, deviceName, groupId, releaseId, planId, onSubmitted, onBusyChange }: {
-  client: ApiClient; deviceId: string; deviceName: string; groupId: CommandGroupId; releaseId: string; planId: string
+export function StationCommandForm({ client, deviceId, deviceName, groupId, options, releaseId, planId, onSubmitted, onBusyChange }: {
+  client: ApiClient; deviceId: string; deviceName: string; groupId: CommandGroupId; options?: CommandOptions; releaseId: string; planId: string
   onSubmitted: (operation: Operation) => void; onBusyChange: (busy: boolean) => void
 }) {
   const path = maintenancePath(deviceId)
   const snapshotPath = releaseId ? `${path}?${new URLSearchParams({ package_id: releaseId })}` : path
   const pricing = groupId === 'pricing'
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
+  const [catalog, setCatalog] = useState<Snapshot['packages'] | null>(null)
   const [plans, setPlans] = useState<Record<string, PricePlan>>({})
   const [chosenPlanId, setChosenPlanId] = useState(planId)
   const [loadError, setLoadError] = useState('')
@@ -203,41 +229,43 @@ export function StationCommandForm({ client, deviceId, deviceName, groupId, rele
   const retry = useRef<{ key: string; signature: string } | null>(null)
   const confirmationHeading = useRef<HTMLHeadingElement>(null)
   const firstField = useRef<HTMLSelectElement>(null)
+  const allowed = commandGroups.find(group => group.id === groupId)?.commands.filter(name => Object.hasOwn(options?.commands ?? {}, name)) ?? []
+  const needsCatalog = groupId === 'updates' && allowed.length > 0
+  const canLoad = options?.can_manage === true && !options.disabled
 
   useEffect(() => {
+    if (!canLoad || (!pricing && !needsCatalog)) return
     const request = new AbortController()
     setLoadError('')
-    const data = pricing
-      ? Promise.all([client.get<Snapshot>(snapshotPath, request.signal), client.get<unknown>('/api/v1/operator/settings', request.signal)])
-      : Promise.all([client.get<Snapshot>(snapshotPath, request.signal), undefined])
-    data.then(([value, settings]) => {
-      if (request.signal.aborted) return
-      setSnapshot(value)
-      if (pricing) setPlans(normalizeOperatorSettings(settings).price_plans)
-    }).catch(cause => {
-      if (!request.signal.aborted) setLoadError(cause instanceof Error ? cause.message : '无法读取运维操作')
+    const read = pricing
+      ? client.get<unknown>('/api/v1/operator/settings', request.signal).then(settings => {
+        if (!request.signal.aborted) setPlans(normalizeOperatorSettings(settings).price_plans)
+      })
+      : client.get<Snapshot>(snapshotPath, request.signal).then(value => {
+        if (!Array.isArray(value.packages)) throw new Error('发布包列表响应不完整。')
+        if (!request.signal.aborted) setCatalog(value.packages)
+      })
+    read.catch(cause => {
+      if (!request.signal.aborted) setLoadError(cause instanceof Error ? cause.message : pricing ? '无法读取定价方案' : '无法读取发布包')
     })
     return () => request.abort()
-  }, [client, snapshotPath, pricing, revision])
+  }, [client, snapshotPath, pricing, revision, canLoad, needsCatalog])
 
-  const release = releaseId ? snapshot?.packages.find(pkg => pkg.id === releaseId) : undefined
-  const allowed = commandGroups.find(group => group.id === groupId)?.commands.filter(name => snapshot && Object.hasOwn(snapshot.commands, name)) ?? []
+  const release = releaseId ? catalog?.find(pkg => pkg.id === releaseId) : undefined
   const type = pricing ? 'pricing.update' : releaseId ? release ? `${release.kind}.update` : '' : selectedType
-  const targets = snapshot?.commands[type] ?? []
+  const targets = options?.commands[type] ?? []
   const target = type === 'app.update' && release ? release.target ?? '' : selectedTarget
   const resourceUpdate = !pricing && type.endsWith('.update')
-  const packages = snapshot?.packages.filter(pkg => `${pkg.kind}.update` === type && (type !== 'app.update' || pkg.target === target)) ?? []
+  const packages = catalog?.filter(pkg => `${pkg.kind}.update` === type && (type !== 'app.update' || pkg.target === target)) ?? []
   const selectedPackage = packages.find(pkg => pkg.id === (releaseId || packageId))
   const plan = Object.hasOwn(plans, chosenPlanId) ? plans[chosenPlanId] : undefined
-  const mayManage = snapshot?.can_manage && (pricing ? Boolean(plan) && snapshot.status !== 'disabled'
-    : !!type && Object.hasOwn(snapshot.commands, type) && (!resourceUpdate || !!selectedPackage))
+  const mayManage = canLoad && (pricing ? Boolean(plan)
+    : !!type && allowed.some(name => name === type) && (!resourceUpdate || !!selectedPackage))
   const maySend = mayManage && (targets.length ? targets.includes(target) : target === '')
-  const hasForm = snapshot?.can_manage && (pricing ? Object.keys(plans).length > 0
-    : snapshot.status !== 'disabled' && snapshot.maintenance_enabled !== false && snapshot.mqtt_ready !== false &&
-      (releaseId ? mayManage : allowed.length > 0))
+  const hasForm = canLoad && (pricing || (allowed.length > 0 && (!releaseId || catalog === null || mayManage)))
   const emptyMessage = releaseId ? '所选发布包不适用于此设备。'
     : pricing ? '暂无可下发的定价方案。'
-    : snapshot?.capability_status === 'reported' ? '此设备未开放此类运维命令。'
+    : options?.capability_status === 'reported' ? '此设备未开放此类运维命令。'
     : '尚未收到设备的运维能力报告。'
 
   useEffect(() => {
@@ -246,7 +274,7 @@ export function StationCommandForm({ client, deviceId, deviceName, groupId, rele
   }, [confirming, hasForm])
 
   function chooseCommand(name: string) {
-    const availableTargets = snapshot?.commands[name] ?? []
+    const availableTargets = options?.commands[name] ?? []
     setType(name)
     setTarget(availableTargets.length === 1 ? availableTargets[0] : '')
     setPackageId('')
@@ -293,17 +321,16 @@ export function StationCommandForm({ client, deviceId, deviceName, groupId, rele
     }
   }
 
-  if (loadError) return <p className="inline-error" role="alert">{loadError} <button type="button" onClick={() => setRevision(value => value + 1)}>重试</button></p>
-  if (!snapshot) return <p role="status">正在读取运维操作…</p>
-  if (!snapshot.can_manage) return <p className="empty-state">当前账号没有设备运维权限。</p>
-  if (!pricing && snapshot.status === 'disabled') return <p className="empty-state" role="status">设备已停用或被阻止。</p>
-  if (!pricing && snapshot.maintenance_enabled === false) return <p className="empty-state">
+  if (!options) return <p role="status">设备运维能力暂不可用，请刷新设备列表。</p>
+  if (!options.can_manage) return <p className="empty-state">当前账号没有设备运维权限。</p>
+  if (options.disabled) return <p className="empty-state" role="status">设备已停用或被阻止。</p>
+  if (!pricing && !options.maintenance_enabled) return <p className="empty-state">
     远程运维未启用。可在<a href={`/devices/${encodeURIComponent(deviceId)}`}>设备资料</a>启用。
   </p>
-  if (!pricing && snapshot.mqtt_ready === false) return <p className="empty-state" role="status">
+  if (!pricing && !options.mqtt_ready) return <p className="empty-state" role="status">
     设备 MQTT 身份待同步。可在<a href={`/devices/${encodeURIComponent(deviceId)}#device-mqtt`}>设备资料</a>同步。
   </p>
-  if (!pricing && snapshot.capability_status === 'invalid') return <p className="empty-state" role="status">设备最近一次运维能力报告无效。</p>
+  if (!pricing && options.capability_status === 'invalid') return <p className="empty-state" role="status">设备最近一次运维能力报告无效。</p>
   if (!hasForm) return <p className="empty-state" role="status">{emptyMessage}</p>
 
   if (confirming) return <>
@@ -324,7 +351,7 @@ export function StationCommandForm({ client, deviceId, deviceName, groupId, rele
       <option value="">选择方案</option>{Object.entries(plans).map(([id, value]) => <option key={id} value={id}>{value.note || id}</option>)}
     </select></label> : release
       ? <p className="field-wide"><strong>{commandLabels[type]}</strong> · {release.name} · {release.version}{release.platform ? ` · ${release.platform}` : ''}</p>
-      : <label>操作<select ref={firstField} required value={type} onChange={event => chooseCommand(event.target.value)}>
+      : releaseId ? !loadError && <p role="status">正在读取选定的发布包…</p> : <label>操作<select ref={firstField} required value={type} onChange={event => chooseCommand(event.target.value)}>
         <option value="">选择操作</option>{allowed.map(name => <option key={name} value={name}>{commandLabels[name]}</option>)}
       </select></label>}
     {targets.length > 0 && (release && type === 'app.update'
@@ -332,11 +359,12 @@ export function StationCommandForm({ client, deviceId, deviceName, groupId, rele
       : <label>目标<select ref={release ? firstField : undefined} required value={target} onChange={event => { setTarget(event.target.value); setPackageId('') }}>
         <option value="">选择目标</option>{targets.map(value => <option key={value}>{value}</option>)}</select></label>)}
     {resourceUpdate && !release && <label>{type === 'app.update' ? '软件包' : '资源包'}<select required value={packageId} onChange={event => setPackageId(event.target.value)}>
-      <option value="">{packages.length ? '选择发布包' : '暂无匹配的已上传发布包'}</option>
+      <option value="">{catalog === null ? '正在读取发布包…' : packages.length ? '选择发布包' : '暂无匹配的已上传发布包'}</option>
       {packages.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name} · {pkg.version}{pkg.platform ? ` · ${pkg.platform}` : ''}</option>)}</select></label>}
     {type === 'print.submit' && <label>打印方式<select value={reprint ? 'reprint' : 'submit'} onChange={event => { setReprint(event.target.value === 'reprint'); setPrintId('') }}><option value="submit">首次打印</option><option value="reprint">重印</option></select></label>}
     {(type === 'print.cancel' || type === 'print.submit') && <label>{type === 'print.cancel' ? '打印作业 ID' : reprint ? '原打印命令 ID' : '订单 ID'}<input required maxLength={reprint || type === 'print.cancel' ? 512 : 128} value={printId} onChange={event => setPrintId(event.target.value)} /></label>}
     {type === 'print.submit' && reprint && <label>重印原因<input required maxLength={512} value={reason} onChange={event => setReason(event.target.value)} /></label>}
-    <div><ActionButton className="primary-button" type="submit" disabled={!!type && !maySend}>核对并下发</ActionButton></div>
+    {loadError && <p className="inline-error" role="alert">{loadError} <button type="button" onClick={() => setRevision(value => value + 1)}>重试</button></p>}
+    <div><ActionButton className="primary-button" type="submit" disabled={!maySend}>核对并下发</ActionButton></div>
   </form>
 }

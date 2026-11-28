@@ -1,66 +1,36 @@
 # Independent deployment boundaries
 
-The admin product is split into three deployment units:
+Frame Admin has two active web units. The browser loads the static Vite build and calls the Go business API. IoTPortal delivers authorized business facts to the Go BSI provider over HTTPS.
 
-| Unit | Directory | Artifact | Owns | Must not contain |
-| --- | --- | --- | --- | --- |
-| Miniapp | `miniapp/` | WeChat/Alipay native packages | customer UI, platform login, public API origin | backend credentials, database, MQTT management |
-| Web frontend | `web-frontend/` | static Vite `dist/` | admin SPA, API client, realtime event reducer | Go/Node runtime, secrets, database |
-| Web backend | `web-backend/` | Go server/container | HTTP JSON API, auth, persistence, storage, payments, MQTT and realtime WS | EJS/templates, SPA build output, browser secrets |
+| Unit | Directory | Responsibility |
+| --- | --- | --- |
+| Admin SPA | `web-frontend/` | Operating overview, operator and member management, read-only order and payment history, settlement. |
+| Admin API and BSI provider | `web-backend/` | Business account authorization, PostgreSQL projections, business reports, scoped object access and settlement evidence. |
+| Native miniapp source | `miniapp/` and `field-miniapp/` | Historical customer and field clients. Migration to the corresponding current service is required before rollout. |
 
-The old root Node/EJS application is a migration source and rollback path. It is not a fourth production deployment target. It remains until the Go API and SPA pass parity and end-to-end cutover checks.
+## Service ownership
 
-## Server contracts
+| Owner | Boundary |
+| --- | --- |
+| IoTPortal | Device inventory and state, GIS, Flowie publication management, BSI delivery and device receipt tracking. |
+| Flowie and RulesForge | Authenticated MQTT input and device delivery. Active signed packages select rules and output sinks. |
+| Payment service | Channel callback verification, authoritative payment result and its event publication. |
+| Admin | Accounting and reporting from normalized BSI order, confirmed payment and processed refund events. Settlement derives its minor-unit evidence from business records. |
 
-- Web frontend is deployed to a static host/CDN. `VITE_API_BASE_URL` and `VITE_WS_BASE_URL` are public HTTPS base URLs; a host-specific reverse-proxy path is allowed when it is still public and contains no secrets.
-- Web backend is deployed separately and receives database, storage, payment, Flowie, JWT/OIDC, and MQTT secrets through server-side environment/secret injection.
-- Web backend exposes `/health` for liveness, `/ready` for database/storage/Flowie-management/MQTT readiness plus an independent payment configuration status, and `/metrics` for low-cardinality operational counters. Payment being `unconfigured` is visible but does not block backend simulation readiness. These endpoints never return secret values. Operator-scoped admin APIs use `/api/v1/operator/*`; legacy `/api/v1/tenant/*` names remain compatibility aliases.
-- Settlement APIs under `/api/v1/operator/settlements` are owned by Go but preserve the legacy admin workflow: confirmed payment/refund evidence becomes an immutable minor-unit ledger, then bills move through draft → reviewed → payable → paid/simulated_paid/settled_zero with independent receipt verification. MQTT device reports are not treated as money.
-- Miniapp builds are separate from both servers. The package embeds only the HTTPS API origin selected for that build; the Go backend now owns customer authentication, album claims, photo delivery, simulated payment, printer-code/print, and explicit account linking. Customer payment remains simulated, while printer/payment state-machine parity and final native acceptance remain cutover gates.
-- CORS and WebSocket origin allowlists are configured in the Go backend for the exact frontend and miniapp origins. Wildcard origins are not acceptable when credentials are enabled.
-- Media URLs may be served by the backend or object storage, but the API returns them as short-lived, scoped URLs; the frontend never constructs storage credentials.
+See the [Admin BSI provider contract](../../web-backend/README.md#bsi-provider-for-iotportal) for supported events, keys and data scope. The old Node/EJS server remains accessible in Git history. Legacy protocol documentation may refer to the previous monolithic backend.
 
-## Local development
+## HTTP and local development
 
-Run the Go backend with disposable data and point the frontend at its HTTP origin. The existing Node app may still be used for legacy UI acceptance, but it must not be treated as the SPA backend contract.
+- The Admin SPA uses `/api/v1`, with `/api` maintained as the legacy route alias. On the EU edge, the browser uses the relative `/gateway` base. `VITE_API_BASE_URL` contains a public HTTPS origin or a same-origin proxy prefix. Serve the static build separately and fall back application URLs to `index.html`.
+- The Go service reads PostgreSQL, object storage, JWT/OIDC and optional BSI credentials from its server environment. `/health` without BSI headers is a process probe. `/ready` checks PostgreSQL connectivity and S3 configuration. `/metrics` exposes HTTP request counters. Use the authorized service checks to test object storage access.
+- The BSI client uses the HTTPS API origin. Descriptor, query and event traffic share the BSI contract independently of the browser origin. Limit CORS to deployed browser origins when credentialed requests are enabled.
+- Use the [Go startup guide](../../web-backend/README.md#run-locally) and [frontend startup guide](../../web-frontend/README.md#run-locally) with disposable local resources. Root [development checks](../../README.md#repository-tools-and-verification) cover tools, deployment configuration and the SPA browser fixture.
 
-```text
-web-frontend dev server  --->  web-backend HTTP /api/v1
-                         --->  web-backend WebSocket /api/v1/ws
-web-backend              --->  MQTT broker, database, object storage
-miniapp native runtime   --->  web-backend HTTP /api/v1/customer (customer contract)
-```
+## EU deployment
 
-The copied Go baseline `/api` paths remain as a compatibility alias. Current clients target `/api/v1`. The retired Node service is available in Git history.
+The [EU Compose runbook](../../deploy/eu/README.md) describes the shared development host and edge. The Admin backend starts independently of Flowie readiness. IoTPortal manages gateway packages. The edge exposes the Admin SPA and BSI API on their configured HTTPS hosts.
 
-## Deployment checklist
-
-1. Build `web-frontend` in its own workspace and publish only `dist/`; configure its static host to fall back unknown application paths to `index.html`.
-2. Build and run `web-backend` in its own workspace; inject `.env.example` values through the server secret manager, expose `/health` and `/ready` through the backend health routing, and do not mount the frontend artifact.
-3. Build `miniapp` independently for each native target; inject only the public HTTPS API origin and configure platform request/image domains separately.
-4. During rollout, point new SPA and miniapp clients at `/api/v1`, monitor `/ready`, `/metrics`, MQTT traces and command outbox depth, and retain the legacy Node service plus `/api` alias until customer API parity and end-to-end rollback evidence are complete.
-
-The EU Compose deployment has a read-only server configuration preflight:
-`node deploy/eu/validate-config.mjs --config-file deploy/eu/.env`. It rejects
-placeholder values, duplicate environment keys, non-canonical domains, weak
-secrets and credential-bearing Flowie URLs without echoing secret values. Run
-it before `docker compose config` or starting the edge.
-
-After the edge is running, use
-`node deploy/eu/smoke.mjs --backend-url <api-origin> --frontend-url
-<admin-origin> --check-gateway` to check liveness, readiness, metrics, the SPA
-mount and the same-origin unauthenticated API boundary. The default accepts a
-staged `503 not_ready`; `--require-ready` makes readiness a hard final-cutover
-requirement. The managed TLS edge sends HSTS for both public HTTPS hosts;
-certificate issuance, DNS and WSS acceptance still require the deployment host.
-
-## EU development convenience stack
-
-The web units can share one EU host while retaining their deployment boundary:
-[`deploy/eu/`](../../deploy/eu/README.md) builds `web-frontend` with public
-same-origin `/gateway` API/WebSocket base paths for the admin SPA, runs
-`web-backend` with server-only configuration, and routes the two public domains
-through a TLS edge. The public API domain remains separately addressable; the
-same-origin admin proxy is an embedded-browser compatibility path. It does not
-package or deploy `miniapp/`, and it keeps MQTT, Flowie, payment, JWT, and
-certificate secrets in the host-only `deploy/eu/.env` and Docker volumes.
+1. Run the read-only `node deploy/eu/validate-config.mjs --config-file deploy/eu/.env` and resolve the Compose configuration using the runbook.
+2. Publish the Admin frontend artifact and backend with server-only configuration. Preserve the deployed S3 signing region with `S3_REGION`.
+3. Run `node deploy/eu/smoke.mjs --backend-url <api-origin> --frontend-url <admin-origin> --check-gateway --require-ready` against the intended deployment.
+4. Verify BSI discovery and a known business event separately. Verify device MQTT and release health through IoTPortal using the corresponding signed package and client identity.

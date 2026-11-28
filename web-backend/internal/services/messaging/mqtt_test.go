@@ -123,6 +123,7 @@ func TestWaitMQTTTokenReturnsCompletionResult(t *testing.T) {
 func TestClassifyPublishErrorRetriesOnlyKnownNetworkFailures(t *testing.T) {
 	for _, err := range []error{
 		mqtt.ErrNotConnected,
+		errors.New("connection lost before Publish completed"),
 		packets.ErrorNetworkError,
 		io.EOF,
 		timeoutNetworkError{},

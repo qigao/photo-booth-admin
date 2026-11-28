@@ -108,9 +108,11 @@ func Login(c *gin.Context) {
 
 	LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "login", "success", "")
 
-	if err := attachStoredUserMQTTPrincipal(&user); err != nil {
-		respondLoginError(c, browserForm, http.StatusInternalServerError, "Failed to load MQTT principal")
-		return
+	if !c.GetBool(businessAccountScopeKey) {
+		if err := attachStoredUserMQTTPrincipal(&user); err != nil {
+			respondLoginError(c, browserForm, http.StatusInternalServerError, "Failed to load MQTT principal")
+			return
+		}
 	}
 
 	// Platform administrators authenticate globally and never carry an
@@ -202,9 +204,11 @@ func GetCurrentUser(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load current user"})
 		return
 	}
-	if err := attachStoredUserMQTTPrincipal(&user); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principal"})
-		return
+	if !c.GetBool(businessAccountScopeKey) {
+		if err := attachStoredUserMQTTPrincipal(&user); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principal"})
+			return
+		}
 	}
 
 	resp := authUserResponse(user)
@@ -371,11 +375,13 @@ func ListUsers(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch users"})
 		return
 	}
-	if err := mqttsync.AttachStoredPrincipalsToUsers(database.DB, users); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principals", "details": err.Error()})
-		return
+	if !c.GetBool(businessAccountScopeKey) {
+		if err := mqttsync.AttachStoredPrincipalsToUsers(database.DB, users); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principals", "details": err.Error()})
+			return
+		}
+		sanitizeUsersMQTT(users)
 	}
-	sanitizeUsersMQTT(users)
 
 	responseUsers := make([]managedUserResponse, 0, len(users))
 	for _, user := range users {
@@ -419,21 +425,25 @@ func ListAllUsers(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch all users"})
 		return
 	}
-	baseUsers := make([]models.User, 0, len(users))
-	for _, user := range users {
-		baseUsers = append(baseUsers, user.User)
-	}
-	if err := mqttsync.AttachStoredPrincipalsToUsers(database.DB, baseUsers); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principals", "details": err.Error()})
-		return
+	if !c.GetBool(businessAccountScopeKey) {
+		baseUsers := make([]models.User, 0, len(users))
+		for _, user := range users {
+			baseUsers = append(baseUsers, user.User)
+		}
+		if err := mqttsync.AttachStoredPrincipalsToUsers(database.DB, baseUsers); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load MQTT principals", "details": err.Error()})
+			return
+		}
+		for idx := range users {
+			users[idx].User = baseUsers[idx]
+			sanitizeUserMQTT(&users[idx].User)
+		}
 	}
 	for idx := range users {
-		users[idx].User = baseUsers[idx]
 		users[idx].OperatorID = users[idx].TenantID
 		users[idx].OperatorName = users[idx].TenantName
 		users[idx].OperatorSlug = users[idx].TenantSlug
 		users[idx].Username = usernameFromStoredIdentifier(users[idx].Email)
-		sanitizeUserMQTT(&users[idx].User)
 	}
 
 	c.JSON(http.StatusOK, gin.H{"users": users, "total": total, "page": page, "page_size": pageSize, "pages": paginationPages(total, pageSize)})
@@ -521,7 +531,7 @@ func UpdateUserRole(c *gin.Context) {
 
 	roleChanged := targetUser.Role != input.Role
 	principalRevoked := false
-	if roleChanged {
+	if roleChanged && !c.GetBool(businessAccountScopeKey) {
 		var err error
 		principalRevoked, err = revokeManagedUserPrincipalForRoleChange(c.Request.Context(), targetUser.ID)
 		if err != nil {

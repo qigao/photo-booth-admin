@@ -19,6 +19,7 @@ type Upload = Target & {
   id: string; filename: string; size_bytes: number; uploaded_by: string; status: 'pending' | 'uploaded'
   created_at: string; uploaded_at?: string; sha256?: string; can_complete?: boolean; shared?: boolean
   can_download?: boolean; operator_id?: string; operator_name?: string
+  signature?: string
 }
 type UploadPage = { items: Upload[]; total: number }
 type UploadSession = { upload: Upload; upload_url?: string }
@@ -62,6 +63,7 @@ export function SoftwareUploads({ client, models, showOwner = false }: { client:
   const [resume, setResume] = useState<Upload | null>(null)
   const [target, setTarget] = useState(initialTarget)
   const [file, setFile] = useState<File | null>(null)
+  const [publisherSignature, setPublisherSignature] = useState('')
   const [busy, setBusy] = useState(false)
   const [phase, setPhase] = useState('')
   const [progress, setProgress] = useState<number | null>(null)
@@ -97,6 +99,7 @@ export function SoftwareUploads({ client, models, showOwner = false }: { client:
     setTarget(existing ? { model: existing.model, platform: existing.platform, component: existing.component, version: existing.version }
       : { ...initialTarget, model: eligibleModels[0].code })
     setFile(null); setUploadError(''); setProgress(null)
+    setPublisherSignature(existing?.signature ?? '')
     attempt.current = null
     setOpen(true)
   }
@@ -132,7 +135,14 @@ export function SoftwareUploads({ client, models, showOwner = false }: { client:
       setUploadError('请选择此记录原来的 ZIP 文件。')
       return
     }
-    const input = { ...target, version: target.version.trim(), filename: file.name, size_bytes: file.size }
+    const signedWindowsApp = packageCategory(target.component) === 'app' && target.platform !== 'android-arm64'
+    const detachedSignature = signedWindowsApp ? publisherSignature.trim() : ''
+    if (detachedSignature && (file.size > 128 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(detachedSignature))) {
+      setUploadError('远程升级包需要 Base64 发布签名，且 ZIP 不得超过 128 MiB。')
+      return
+    }
+    const input = { ...target, version: target.version.trim(), filename: file.name, size_bytes: file.size,
+      ...(detachedSignature ? { signature: detachedSignature } : {}) }
     const signature = JSON.stringify(input)
     if (attempt.current?.signature !== signature || attempt.current.file !== file) {
       attempt.current = { id: resume?.id ?? crypto.randomUUID(), signature, file, sent: false }
@@ -226,6 +236,10 @@ export function SoftwareUploads({ client, models, showOwner = false }: { client:
           {Object.entries(components).filter(([key]) => target.platform !== 'android-arm64' || key === 'camera').map(([key, title]) => <option key={key} value={key}>{title}</option>)}
         </select></label>}
         <label>版本<input required maxLength={80} value={target.version} disabled={busy || !!resume} onChange={event => setTarget({ ...target, version: event.target.value })} /></label>
+        {packageCategory(target.component) === 'app' && target.platform !== 'android-arm64' &&
+          <label className="field-wide">发布签名（远程升级必填）<input value={publisherSignature}
+            maxLength={16384} placeholder="Base64 CMS 签名" disabled={busy || !!resume}
+            onChange={event => setPublisherSignature(event.target.value)} /></label>}
         <label className="field-wide">ZIP 文件<input type="file" accept=".zip,application/zip" required disabled={busy}
           aria-describedby="software-upload-limit" onChange={event => setFile(event.target.files?.[0] ?? null)} /></label>
         <p id="software-upload-limit" className="field-wide muted">{resume ? `请选择原文件 ${resume.filename}` : '单包上限 512 MiB'}</p>

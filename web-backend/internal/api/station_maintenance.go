@@ -130,7 +130,7 @@ func supportedMaintenancePolicy(configured maintenancePolicy) maintenancePolicy 
 
 func maintenanceCommandTarget(name string) (targeted, supported bool) {
 	switch name {
-	case "os.status", "os.restart", "os.shutdown":
+	case "os.status", "os.restart", "os.shutdown", "printer.spooler.restart":
 		return false, true
 	case "app.status", "app.start", "app.stop", "app.restart", "printer.status", "printer.start", "printer.stop", "printer.restart",
 		"print.cancel", "print.submit", "app.update", "photo_templates.update", "background.update", "screensaver.update":
@@ -218,6 +218,73 @@ func effectiveMaintenancePolicy(station models.Station, heartbeat models.DeviceR
 		}
 	}
 	return allowed, "reported"
+}
+
+type stationCommandOptions struct {
+	CanManage          bool              `json:"can_manage"`
+	Disabled           bool              `json:"disabled"`
+	MaintenanceEnabled bool              `json:"maintenance_enabled"`
+	MQTTReady          bool              `json:"mqtt_ready"`
+	CapabilityStatus   string            `json:"capability_status"`
+	Commands           maintenancePolicy `json:"commands"`
+}
+
+func stationListCommandOptions(db *gorm.DB, stations []models.Station, role string) (map[string]stationCommandOptions, error) {
+	options := make(map[string]stationCommandOptions, len(stations))
+	permissions := make(map[string]bool)
+	var identities [][]interface{}
+	for _, station := range stations {
+		permitted, checked := permissions[station.TenantID]
+		if !checked && role != "super_admin" {
+			_, permitted = resourcePermission(db, station.TenantID, role, "devices")
+			permissions[station.TenantID] = permitted
+		}
+		config, err := readStationMaintenanceConfig(station.Config)
+		entry := stationCommandOptions{CanManage: permitted, Commands: maintenancePolicy{},
+			Disabled:           station.Status == "disabled" || station.Status == "blocked",
+			MaintenanceEnabled: err == nil && config.enabled(), CapabilityStatus: "not_reported"}
+		principal := station.MQTT
+		if permitted && principal != nil && principal.TenantID == station.TenantID && principal.Enabled &&
+			principal.SyncStatus == models.MQTTPrincipalSyncSynced {
+			clientID, err := mqttsync.ClientIDForPrincipal(principal)
+			if err != nil {
+				return nil, err
+			}
+			if topic := mqttprotocol.ServiceTridentEventTopic(clientID); topic != "" {
+				entry.MQTTReady = true
+				identities = append(identities, []interface{}{station.TenantID, station.ID, topic})
+			}
+		}
+		options[station.ID] = entry
+	}
+	records := make(map[string]models.DeviceRecord)
+	if len(identities) != 0 {
+		var rows []models.DeviceRecord
+		err := db.Raw(`
+			SELECT latest.* FROM (
+				SELECT device_records.*, ROW_NUMBER() OVER (
+					PARTITION BY tenant_id, device_id, topic
+					ORDER BY CAST(payload ->> 'time' AS BIGINT) DESC, created_at DESC, id DESC
+				) AS position FROM device_records
+				WHERE (tenant_id, device_id, topic) IN ? AND status = ? AND event_type = 'device.heartbeat'
+					AND CAST(payload ->> 'time' AS BIGINT) <= ?
+			) latest WHERE latest.position = 1`, identities, models.DeviceRecordStatusAccepted,
+			time.Now().Unix()+stationClockSkewSeconds).Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			records[row.DeviceID] = row
+		}
+	}
+	for _, station := range stations {
+		entry := options[station.ID]
+		if entry.MQTTReady {
+			entry.Commands, entry.CapabilityStatus = effectiveMaintenancePolicy(station, records[station.ID])
+			options[station.ID] = entry
+		}
+	}
+	return options, nil
 }
 
 func maintenanceStationQuery(c *gin.Context, tx *gorm.DB) *gorm.DB {
@@ -593,18 +660,18 @@ func maintenanceLookupError(err error) error {
 
 func checkMaintenanceAvailability(tx *gorm.DB, station models.Station, command string) error {
 	switch command {
-	case "os.restart", "os.shutdown", "app.stop", "app.restart", "app.update", "printer.stop", "printer.restart", "photo_templates.update":
+	case "os.restart", "os.shutdown", "app.stop", "app.restart", "app.update", "printer.stop", "printer.restart", "printer.spooler.restart", "photo_templates.update":
 	default:
 		return nil
 	}
 	var active int64
 	if err := tx.Model(&models.DeviceCommandOutbox{}).Where("tenant_id = ? AND device_id = ? AND kind IN ? AND status IN ?",
-		station.TenantID, station.ID, []string{"print", "print.fulfillment.requested", "os.restart", "os.shutdown"},
+		station.TenantID, station.ID, []string{"print", "print.fulfillment.requested", "os.restart", "os.shutdown", "printer.spooler.restart", "app.update"},
 		[]string{models.DeviceCommandOutboxPending, models.DeviceCommandOutboxSent, models.DeviceCommandOutboxUncertain}).Count(&active).Error; err != nil {
 		return err
 	}
 	if active > 0 {
-		return &stationCommandDispatchError{Status: http.StatusConflict, Message: "设备有尚未完成的打印或电源操作"}
+		return &stationCommandDispatchError{Status: http.StatusConflict, Message: "设备有尚未完成的打印、软件更新或电源操作"}
 	}
 	return nil
 }
@@ -616,6 +683,10 @@ func maintenanceUploadQuery(db *gorm.DB, station models.Station, kind string) *g
 	_ = json.Unmarshal(station.Config, &config)
 	query := filterSoftwarePackageKind(visibleSoftwareUploads(db.Model(&models.SoftwareUpload{}), station.TenantID), kind).
 		Where("status = ? AND model = ?", softwareUploadStored, station.Type)
+	if kind == "app" {
+		query = query.Where("signature <> '' AND size_bytes <= ? AND platform IN ?",
+			softwareSignedZIPMaxBytes, []string{"windows-x64", "windows-arm64"})
+	}
 	if config.Platform != "" {
 		return query.Where("platform = ?", config.Platform)
 	}
@@ -641,8 +712,11 @@ func (h *MediaPackageHandler) maintenanceUploadPayload(c *gin.Context, tx *gorm.
 	if err != nil {
 		return nil, err
 	}
-	return map[string]interface{}{targetKey: input.Target, "version": upload.Version,
-		"artifact": map[string]interface{}{"url": url, "size_bytes": upload.SizeBytes, "sha256": upload.SHA256}}, nil
+	artifact := map[string]interface{}{"url": url, "size_bytes": upload.SizeBytes, "sha256": upload.SHA256}
+	if kind == "app" {
+		artifact["signature"] = upload.Signature
+	}
+	return map[string]interface{}{targetKey: input.Target, "version": upload.Version, "artifact": artifact}, nil
 }
 
 func (h *MediaPackageHandler) maintenancePayload(c *gin.Context, tx *gorm.DB, station models.Station, input maintenanceInput) (map[string]interface{}, error) {

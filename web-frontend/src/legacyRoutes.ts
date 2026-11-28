@@ -1,3 +1,4 @@
+import { isRetiredAdminPath } from './routes'
 import type { LegacyCapabilityGroup } from './legacyCapabilities'
 import { legacyCapabilities } from './legacyCapabilities'
 
@@ -14,24 +15,12 @@ const navigationRoles: Readonly<Record<string, readonly string[]>> = {
   analytics: ['admin', 'accountant', 'super_admin'],
   settlements: ['admin', 'accountant'],
   orders: ['admin', 'printer_store', 'user'],
-  configuration: ['admin'],
-  'payment-settings': ['admin'],
-  service: ['admin'],
-  supplies: ['admin'],
-  operations: ['admin'],
-  devices: ['admin', 'super_admin'],
-  'device-models': ['super_admin'],
-  'software-packages': ['admin', 'super_admin'],
+  settings: ['admin'],
   'service-health': ['super_admin'],
-  locations: ['admin'],
   members: ['admin', 'super_admin'],
   platform: ['super_admin'],
   audit: ['super_admin'],
-  'field-bindings': ['admin'],
   permissions: ['admin'],
-  'alert-rules': ['super_admin'],
-  'mqtt-activity': ['admin'],
-  events: ['admin'],
 }
 
 const item = (key: string, path: string, capability = key): LegacyNavigationItem => {
@@ -47,24 +36,11 @@ export const legacyNavigation: readonly LegacyNavigationItem[] = [
   item('analytics', '/analytics'),
   item('settlements', '/settlements'),
   item('orders', '/bookings'),
-  item('configuration', '/configuration'),
-  item('payment-settings', '/payment-settings'),
   item('service-health', '/service-health'),
-  item('service', '/service'),
-  item('supplies', '/supplies'),
-  item('operations', '/operations'),
-  item('devices', '/devices'),
-  item('device-models', '/device-models'),
-  item('software-packages', '/software-packages'),
-  item('locations', '/locations'),
   item('members', '/members'),
   item('platform', '/platform'),
   item('audit', '/audit'),
-  item('field-bindings', '/field-bindings'),
   item('permissions', '/permissions'),
-  item('alert-rules', '/alert-rules'),
-  item('mqtt-activity', '/mqtt/activity'),
-  item('events', '/events'),
 ]
 
 export function legacyNavigationForRole(role: string | undefined): LegacyNavigationItem[] {
@@ -78,32 +54,23 @@ export function homePathForRole(role: string | undefined): '/' | '/bookings' | '
   return role === 'user' || role === 'printer_store' ? '/bookings' : '/'
 }
 
-export function showsDeviceOverviewForRole(role: string | undefined): boolean {
-  return role === 'admin'
-}
-
 export function pathAllowedForRole(path: string, role: string | undefined): boolean {
   const pathname = path.split(/[?#]/, 1)[0] || '/'
   if (pathname === '/login' || pathname.startsWith('/login/')) return true
 
+  if (isRetiredAdminPath(pathname)) return false
   const navigationKey = navigationKeyForPath(pathname)
   return navigationRoles[navigationKey]?.includes(role?.trim() ?? '') === true
 }
 
 function navigationKeyForPath(pathname: string): string {
-  if (pathname === '/mqtt-settings' || pathname === '/storage-settings' || pathname === '/acl-settings') return 'service-health'
+  if (pathname === '/storage-settings') return 'service-health'
   if (pathname === '/dealer' || pathname.startsWith('/dealer/')) return 'dashboard'
   if (pathname === '/orders' || pathname.startsWith('/orders/') || pathname === '/bookings' || pathname.startsWith('/bookings/')) return 'orders'
   if (pathname === '/photo-delivery' || pathname.startsWith('/photo-delivery/') || pathname === '/photos' || pathname.startsWith('/photos/') || pathname === '/images' || pathname.startsWith('/images/')) return 'photos'
   if (pathname === '/users' || pathname.startsWith('/users/')) return 'members'
-  if (pathname === '/settings' || pathname.startsWith('/settings/')) return 'configuration'
-  if (pathname === '/events' || pathname.startsWith('/events/')) return 'events'
+  if (pathname === '/settings' || pathname.startsWith('/settings/')) return 'settings'
   if (pathname === '/permissions' || pathname.startsWith('/permissions/')) return 'permissions'
-  if (pathname === '/mqtt/activity' || pathname.startsWith('/mqtt/activity/')) return 'mqtt-activity'
-  if (pathname === '/device-management/packages' || pathname === '/software-packages') return 'software-packages'
-  if (pathname === '/device-management/pricing' || pathname === '/configuration' || pathname.startsWith('/configuration/')) return 'configuration'
-  if (pathname === '/device-models') return 'device-models'
-  if (pathname === '/devices' || pathname.startsWith('/devices/')) return 'devices'
 
   const canonicalItem = legacyNavigation.find(item => pathname === item.path || (item.path !== '/' && pathname.startsWith(`${item.path}/`)))
   return canonicalItem?.key ?? 'dashboard'

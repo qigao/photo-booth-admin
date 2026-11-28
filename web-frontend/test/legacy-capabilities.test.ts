@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { legacyCapabilities } from '../src/legacyCapabilities'
-import { homePathForRole, legacyNavigation, legacyNavigationForRole, pathAllowedForRole, showsDeviceOverviewForRole } from '../src/legacyRoutes'
+import { homePathForRole, legacyNavigation, legacyNavigationForRole, pathAllowedForRole } from '../src/legacyRoutes'
 
 test('legacy admin capability inventory covers the new design surface', () => {
   const keys = new Set(legacyCapabilities.map(capability => capability.key))
@@ -42,7 +42,7 @@ test('legacy capabilities retain the source route and API ownership', () => {
 test('legacy navigation keeps the product order and canonical paths', () => {
   assert.deepEqual(
     legacyNavigation.map(item => item.path),
-    ['/', '/analytics', '/settlements', '/bookings', '/configuration', '/payment-settings', '/service-health', '/service', '/supplies', '/operations', '/devices', '/device-models', '/software-packages', '/locations', '/members', '/platform', '/audit', '/field-bindings', '/permissions', '/alert-rules', '/mqtt/activity', '/events'],
+    ['/', '/analytics', '/settlements', '/bookings', '/service-health', '/members', '/platform', '/audit', '/permissions'],
   )
 })
 
@@ -69,8 +69,8 @@ test('role home paths lead every account to useful work', () => {
 
 test('direct routes use the same role boundary as navigation', () => {
   assert.equal(pathAllowedForRole('/configuration', 'accountant'), false)
-  assert.equal(pathAllowedForRole('/payment-settings', 'admin'), true)
-  assert.equal(legacyNavigationForRole('admin').find(item => item.path === '/payment-settings')?.label, '支付设定')
+  assert.equal(pathAllowedForRole('/payment-settings', 'admin'), false)
+  assert.equal(legacyNavigationForRole('admin').some(item => item.path === '/payment-settings'), false)
   for (const role of ['super_admin', 'accountant', 'user', 'printer_store', '']) {
     assert.equal(pathAllowedForRole('/payment-settings', role), false)
     assert.equal(legacyNavigationForRole(role).some(item => item.path === '/payment-settings'), false)
@@ -78,30 +78,23 @@ test('direct routes use the same role boundary as navigation', () => {
   assert.equal(pathAllowedForRole('/settlements', 'accountant'), true)
   assert.equal(pathAllowedForRole('/bookings/order-1', 'user'), true)
   assert.equal(pathAllowedForRole('/', 'user'), false)
-  assert.equal(pathAllowedForRole('/devices/device-1/data', 'admin'), true)
+  assert.equal(pathAllowedForRole('/devices/device-1/data', 'admin'), false)
   assert.equal(pathAllowedForRole('/analytics?operator_id=dealer-a&device_id=device-1', 'super_admin'), true)
-  assert.equal(pathAllowedForRole('/devices/device-1/data?operator_id=dealer-a', 'super_admin'), true)
+  assert.equal(pathAllowedForRole('/devices/device-1/data?operator_id=dealer-a', 'super_admin'), false)
   assert.equal(pathAllowedForRole('/devices/device-1/data', 'user'), false)
   assert.equal(pathAllowedForRole('/bookings/order-1', 'super_admin'), false)
   assert.equal(pathAllowedForRole('/members', 'super_admin'), true)
   assert.equal(pathAllowedForRole('/device-models', 'admin'), false)
-  assert.equal(pathAllowedForRole('/device-models', 'super_admin'), true)
-  assert.equal(pathAllowedForRole('/software-packages', 'admin'), true)
-  assert.equal(pathAllowedForRole('/device-management/packages', 'super_admin'), true)
+  assert.equal(pathAllowedForRole('/device-models', 'super_admin'), false)
+  assert.equal(pathAllowedForRole('/software-packages', 'admin'), false)
+  assert.equal(pathAllowedForRole('/device-management/packages', 'super_admin'), false)
   assert.equal(pathAllowedForRole('/device-management/packages', 'user'), false)
-  assert.equal(pathAllowedForRole('/device-management/pricing', 'admin'), true)
+  assert.equal(pathAllowedForRole('/device-management/pricing', 'admin'), false)
   assert.equal(pathAllowedForRole('/device-management/pricing', 'super_admin'), false)
-  assert.equal(pathAllowedForRole('/mqtt/activity', 'admin'), true)
+  assert.equal(pathAllowedForRole('/mqtt/activity', 'admin'), false)
   assert.equal(pathAllowedForRole('/service-health', 'admin'), false)
   assert.equal(pathAllowedForRole('/service-health', 'super_admin'), true)
   for (const path of ['/photos', '/photo-delivery', '/images']) {
     for (const role of ['admin', 'super_admin', 'user', 'printer_store', 'accountant']) assert.equal(pathAllowedForRole(path, role), false)
   }
-})
-
-test('dashboard only shows fleet panels to roles that can act on devices', () => {
-  assert.equal(showsDeviceOverviewForRole('admin'), true)
-  assert.equal(showsDeviceOverviewForRole('super_admin'), false)
-  assert.equal(showsDeviceOverviewForRole('accountant'), false)
-  assert.equal(showsDeviceOverviewForRole('user'), false)
 })

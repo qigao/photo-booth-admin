@@ -130,7 +130,7 @@ export function ServicePage({ client, canRead, canManage, isPlatformAdmin, onOpe
     catch (cause) { setError(cause instanceof ApiError ? cause.message : '补给申请状态更新失败，请稍后重试') } finally { setSaving(false) }
   }
 
-  if (!canRead) return <section className="page-panel" aria-labelledby="service-title"><div className="section-heading"><div><p className="eyebrow">SERVICE CENTER</p><h2 id="service-title">服务中心</h2></div></div><p className="empty-state">当前角色没有服务中心查看权限。</p></section>
+  if (!canRead) return <section className="page-panel" aria-labelledby="service-title"><div className="section-heading"><div><h2 id="service-title">服务中心</h2></div></div><p className="empty-state">当前角色没有服务中心查看权限。</p></section>
 
   return <section className="page-panel service-page" aria-labelledby="service-title" aria-busy={loading || saving}>
     <header className="page-heading"><div><p className="eyebrow">SERVICE CENTER</p><h2 id="service-title">服务中心</h2><p className="page-description">记录设备保修、服务联系人和耗材补给申请。</p></div><div className="page-intro-actions"><ActionButton type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</ActionButton>{canManage && <ActionButton ref={requestModal.triggerRef} type="button" className="primary-button" onClick={() => setRequestOpen(true)} disabled={isPlatformAdmin && !operatorId} title={isPlatformAdmin && !operatorId ? '请先在左上角选择一个运营商' : undefined}>新建补给申请</ActionButton>}</div></header>

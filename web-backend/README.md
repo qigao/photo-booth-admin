@@ -1,10 +1,10 @@
 # Web backend
 
-This directory is the independently deployable Go backend for the admin web frontend and miniapp. It is based on the implementation in `C:\projects\photo-booth\PicImpact\backend`; the reference checkout remains unchanged.
+Admin stores business facts and serves the React reporting and operator-management pages. IoTPortal manages devices, credentials and Flowie releases. Flowie receives device MQTT and runs the signed RulesForge package. Portal checks the package generation, stores the approved business event and delivers it to Admin over BSI HTTPS.
 
 ## Run locally
 
-Use disposable database/storage locations and provide secrets through the shell or a local secret manager. Do not copy the reference `.env`, database files, uploads, caches, or binaries into this package. First platform-admin bootstrap is disabled unless `FRAME_BOOTSTRAP_ADMIN_USERNAME` and `FRAME_BOOTSTRAP_ADMIN_PASSWORD` are explicitly set; optional development operator seeding separately requires `FRAME_DEV_SEED_USERNAME` and `FRAME_DEV_SEED_PASSWORD`. The repository contains no default account credentials.
+Use an isolated PostgreSQL database and S3 storage account. Set `DATABASE_URL`, `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `S3_BUCKET`. Set `S3_REGION` to the region your storage endpoint expects for request signing. On existing deployments, keep the previously used signing region during cutover. Use a local secret manager or protected environment for credentials.
 
 ```powershell
 go test ./...
@@ -12,57 +12,39 @@ go vet ./...
 go run ./cmd/server
 ```
 
-The Go baseline routes remain available under `/api` for rollback compatibility. Independently deployed clients use the versioned `/api/v1` and `/api/v1/ws` aliases, which re-enter the same authenticated handlers and preserve the baseline behavior.
+The `/api/v1` and `/api` paths share the business routes. The service exposes operator and member administration, business analytics, read-only order and payment history, and settlement reconciliation. Historical records and IDs remain available for business attribution. Device status, broker credentials, print dispatch, payment gateway operations and field deployment belong to their respective upstream owners.
 
-## Simulation removal
+The `/health` probe without BSI headers reports process liveness. `/ready` checks PostgreSQL connectivity and reports whether S3 is configured. `/metrics` exposes HTTP request counters. For platform administrators, `GET /api/v1/service-health` reads saved database, S3 and RustFS probe results. `POST /api/v1/service-health?service=<id>` runs the selected probe. HTTP 207 reports a result that could not be saved.
 
-Demo seeding and manual payment-success endpoints (`POST /payments/:id/simulate-success`, `GET /payments/:id/simulate`, including API aliases) have been removed. Dummy automatic payment still runs inside the device order workflow. Its QR reference now points to the existing authenticated read-only payment status endpoint; opening a URL cannot confirm payment. Existing records are preserved.
+## BSI provider for IoTPortal
 
-## Runtime responsibilities
+Enable provider `photo-booth-admin` with `BSI_TENANT_ID` (immutable operator ID), `BSI_GROUP_ID` (the authorized BSI group representing that operator), and `BSI_QUERY_TOKEN` (a random base64url bearer token of 43–128 characters). Add `BSI_EVENT_SOURCE=service:retro-facts` and a separate `BSI_EVENT_TOKEN` of the same format to enable business event reception. Set the source ID to the one configured in Portal. Omit all BSI variables when the provider is disabled. In EU, use the HTTPS API origin for the BSI service.
 
-- HTTP JSON API, authentication, operator authorization, media, payment, and operations workflows;
-- opaque customer miniapp sessions, album claims, photo delivery, and account-link flows under `/api/v1/customer`; platform secrets stay server-side and customer sessions are separate from operator JWTs;
-- MQTT connection, topic validation, principal/ACL synchronization, expiry, tracing, outbox/reconnect and device commands;
-- authenticated operator-scoped realtime WebSocket events.
+| Request | Function |
+| --- | --- |
+| `GET /health` with BSI headers | Verify the configured tenant is available. |
+| `GET /api/v1/service/descriptor` | Discover capability, revision and schemas. |
+| `POST /api/v1/query` | `orders.daily.query` counts visible orders by UTC creation date. |
+| `POST /api/v1/events` | Validate and store a normalized business fact. |
 
-The service must not serve the static SPA and must not expose MQTT passwords to browser clients. Configure CORS and WebSocket origins with the exact deployed frontend/miniapp origins.
+All BSI requests carry `Authorization: Bearer …`, `BSI-Version: 1.0` and `X-Request-ID`. The POST routes use `Content-Type: application/json` and the current descriptor revision in `BSI-Revision`. The descriptor revision is `1.0.0` with query only or `1.1.1` with event reception enabled. Query, discovery and BSI health use the query token. Event delivery uses the event token.
 
-Device troubleshooting history is available to station managers at
-`GET /api/v1/operator/stations/:id/data`. The endpoint pages and filters
-canonical `DeviceRecord` MQTT events by the current tenant and station; it
-does not feed raw payloads into Overview or Analytics aggregates.
+The query takes exactly one authorized group, a half-open UTC range of at most 31 days, and a page limit of 1–31. Days without orders have no row. Counts use decimal strings. Cursors expire after five minutes and bind the query and its original observation time.
 
-Platform analytics uses `GET /api/v1/auth/dealer-overview`. Omit
-`operator_id` for a platform comparison, set it for one operator, and
-add `device_id` for one registered terminal. A terminal must belong to
-the selected operator. Dealer sessions keep their authenticated scope.
-Platform station and history reads accept the same operator identifier
-under the existing `tenant_id` parameter.
+Events use schema version `1.0.0` with the BSI envelope and exactly one group in `subject.groupIds`. The service verifies tenant, source, group, type and field values. Event IDs are stable across retries. The fact and its receipt commit together before HTTP 204. Replaying the same event returns HTTP 204 without writing it twice. Conflicting data returns HTTP 409. If a payment or refund arrives before its referenced fact, Admin returns HTTP 503 with `Retry-After` so Portal can retry in its durable outbox.
 
-Operator member accounts use a username and password. The versioned `/api/v1` contract requires `username` for login, member creation, profile updates, and member-name changes; it rejects email-only account requests. The rollback `/api` routes temporarily accept legacy `email` request keys and store a normalized email-shaped compatibility identifier in the existing user record. The new frontend never asks for or sends an account email. Contact email fields in service records are business contacts, not login credentials.
+| Event type | Required fields in `data` | Optional fields |
+| --- | --- | --- |
+| `orders.recorded` | `orderId`, `amountMinor`, `currency` | `terminalId`, `locationId` |
+| `payments.confirmed` | `paymentId`, `orderId`, `amountMinor`, `currency`, `provider`, `environment` | `paymentVersion`, `transactionId` |
+| `refunds.processed` | `refundId`, `paymentId`, `amountMinor`, `currency` | |
 
-The operator operations contract is available under `/api/v1/operator/operations`: a one-second evaluator persists per-location alert conditions, applies delay/recovery/escalation/reminder settings, and emits deduplicated in-app notifications. The API supports scoped work-order creation, assignment, state transitions, acknowledgement, silence deadlines, immutable history, notes, and bounded PNG/JPEG/PDF attachments. It is deliberately separate from the payment/MQTT message contract; payment uplink/downlink behavior remains owned by the existing Go payment implementation.
+All data fields are strings. `amountMinor` is a positive integer in cents or the corresponding minor currency unit. Supported currencies are CNY, USD and EUR. Each order has one confirmed payment, with the same amount and currency as the order. Partial refunds are supported up to the confirmed amount. Production payment and refund facts come from the authoritative transaction service. Retro device observations and payment-application acknowledgments do not represent confirmed settlement evidence.
 
-The service-center contract is available under `/api/v1/operator/service`: it separates physical and simulation records, exposes operator-scoped device warranties with append-only revisions, and supports replenishment requests with the legacy state flow `submitted -> confirmed -> shipped -> received` plus rejection/cancellation paths. Location-only requests are validated against visible station locations before persistence. Existing repair tickets can be linked to a device or replenishment request only when operator, location, source, device and service revision all match; the association does not duplicate ticket state.
+In Portal, configure the RulesForge sink source and the `photo-booth-admin` provider, map one approved local group to `BSI_GROUP_ID`, and bind `tokenEnv` to the query token and `receiveTokenEnv` to the event token. Discover both contracts and publish the business routes against the intended signed Flowie package. Operator statistics use BSI data after it commits; the historical order and settlement data stay in PostgreSQL.
 
-The settlement contract is available under `/api/v1/operator/settlements`. It owns the migrated legacy workflow: versioned fee/platform rules, synchronization of confirmed Go `Payment` and processed `PaymentRefundRequest` evidence into an immutable minor-unit ledger, draft bill creation/refresh, independent review, payable freeze, receipt recording, receipt verify/reject, signed adjustments, reconciliation cases, and CSV export. `dummy` payments are explicitly recorded as `simulation`; MQTT-only device reports never become settlement money without a confirmed Go payment record. New clients pass an explicit `operator_id` for super-admin scope; the compatibility layer maps it to the internal `tenant_id`, while operator users remain scoped to their current operator.
+## Cutover and rollback
 
-Print-linked refunds are deliberately gated by device evidence. A normal refund request remains pending until an independent operator approves it, and approval is rejected while a fulfillment is active or terminal copy counts are unknown. When customer policy requires an early refund, the requester must set `early_refund`; a different authorized operator must explicitly acknowledge the unresolved print risk before the gateway is called. A processed exceptional refund can create exactly one separately audited compensation attempt through `POST /api/v1/payments/refund-requests/:id/compensate`. The endpoint is idempotent by `request_key`, emits a normal device outbox command, and marks the compensation from the same MQTT fulfillment receipts as the original attempt. No payment secret, MQTT password, or storage credential is returned to the web frontend.
+Keep the previous images and a PostgreSQL backup. Schema additions preserve existing records. Publish the Portal routing and validate the new report using known order and settled payment examples. Review any legacy credentials previously issued to Admin users in Portal/Flowie before switching that deployment over. Future Admin account operations manage business identities, and Portal/Flowie manage gateway credentials.
 
-The supplies contract is available under `/api/v1/operator/supplies`: it keeps physical and simulation inventories, model capacity profiles, device load inspections/replacements, optimistic revisions, and append-only history separate. Automatic device observations are read from canonical Go `DeviceRecord` payloads; partial observations remain unknown and are never converted into guessed copy counts. Replacement deducts location stock and records both inventory snapshots in one transaction.
-
-Versioned configuration publication is available under `/api/v1/operator/configuration`: drafts use revision CAS, previews calculate affected devices, publication creates immutable versions and default/location bindings, and each physical device receives a canonical MQTT `config_update`. Deployment status advances from `sent` only from device command events (`acknowledged`/`applied`).
-
-## Configuration
-
-`.env.example` is a deployment shape reference; `.env.dev.example` is for disposable local development. Production values belong in server-side environment/secret injection. `DATABASE_URL`, storage credentials, payment credentials, JWT/OIDC secrets, Flowie management credentials, and MQTT credentials must never be committed or bundled into frontend assets.
-
-Set `DATABASE_URL` to the PostgreSQL URL before starting the server, including for local development. `system_configs` and business tables use the same PostgreSQL connection. SQLite is used by automated tests. `cmd/migrate-sqlite` can read old Go SQLite snapshots offline. See the [EU migration procedure](../deploy/eu/README.md#migrate-an-existing-go-sqlite-deployment).
-
-Set `FLOWIE_DEVICE_ACL_TEMPLATE_FILE` to load a plain-text device ACL template at startup. The file takes precedence over any existing `FLOWIE_DEVICE_ACL_TEMPLATE` environment override. With neither set, built-in photo booth and printer rules apply. To publish changes to existing device principals after a restart, call `POST /api/v1/mqtt/service-account/acl-template/sync` using a platform administrator session. This endpoint also runs the configured device storage-account synchronization.
-
-`/health` is a process liveness probe. `/ready` is a core readiness probe: it returns 200 only when the application database, local storage, Flowie management configuration, and MQTT connection are ready, otherwise it returns 503 with separate non-sensitive component statuses. `/metrics` exposes low-cardinality API, MQTT, outbox, and command-completion counters for deployment monitoring; it never includes IDs or credentials. HTTP and MQTT boundary events are emitted as JSON logs with credential-like fields redacted.
-
-For platform administrators, `GET /api/v1/service-health` reads the saved results from PostgreSQL. `POST /api/v1/service-health?service=<id>` checks one of `database`, `mqtt`, `s3` or `rustfs`. A failed check leaves the last successful timestamp in place. HTTP 207 returns the probe result if it could not be saved.
-
-The customer contract currently covers `/api/v1/customer/{config,login,me,logout}`, album claim/list/detail/photo, simulated payment, printer-code/print, and explicit two-account link routes. WeChat code exchange uses the official server-side `jscode2session` endpoint. Alipay exchange uses the Go Pay RSA response-verification adapter when `FRAME_ALIPAY_APP_ID`, `FRAME_ALIPAY_PRIVATE_KEY`, and `FRAME_ALIPAY_PUBLIC_KEY` are configured; otherwise the config endpoint reports that provider as unavailable rather than accepting unverified identity input. Customer payment remains simulation-only, while production provider, hardware, and final miniapp cutover remain rollout gates.
+Pause the Portal routes before rolling back Admin to a version that cannot receive the events. Retain Portal delivery records and the Admin fact receipts for replay after restoring the newer version. Historical broker and device tables are preserved for the handoff.

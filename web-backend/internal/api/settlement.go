@@ -1122,8 +1122,16 @@ func SyncSettlementEvidence(c *gin.Context) {
 			if tx.Where("id = ? AND tenant_id = ?", payment.OrderID, tenantID).First(&order).Error != nil {
 				continue
 			}
-			var station models.Station
-			if tx.Where("id = ?", order.DeviceID).First(&station).Error != nil || station.Location != input.LocationID {
+			location := order.BusinessLocation
+			if location == "" && order.DeviceID != "" {
+				var station models.Station
+				err := tx.Select("id", "location").Where("id = ? AND tenant_id = ?", order.DeviceID, tenantID).First(&station).Error
+				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+					return err
+				}
+				location = station.Location
+			}
+			if location != input.LocationID {
 				continue
 			}
 			currency, err := settlementCurrency(payment.Currency)
@@ -1280,8 +1288,16 @@ func CreateSettlementCase(c *gin.Context) {
 		return
 	}
 	locationID := strings.TrimSpace(input.LocationID)
-	var station models.Station
-	if err := database.DB.Where("tenant_id = ? AND location = ? AND deleted_at IS NULL", tenantID, locationID).First(&station).Error; err != nil {
+	var locations int64
+	err := database.DB.Model(&models.PrintOrder{}).Where("tenant_id = ? AND business_location = ?", tenantID, locationID).Limit(1).Count(&locations).Error
+	if err == nil && locations == 0 {
+		err = database.DB.Model(&models.Station{}).Where("tenant_id = ? AND location = ?", tenantID, locationID).Limit(1).Count(&locations).Error
+	}
+	if err != nil {
+		settlementJSONError(c, http.StatusInternalServerError, err)
+		return
+	}
+	if locations == 0 {
 		settlementJSONError(c, http.StatusNotFound, errors.New("settlement location not found"))
 		return
 	}

@@ -120,22 +120,14 @@ services:
       WEBAUTHN_RP_NAME: ${WEBAUTHN_RP_NAME:-Frame Admin}
       WEBAUTHN_ORIGIN: https://${ADMIN_DOMAIN}
       CORS_ALLOW_ORIGINS: https://${ADMIN_DOMAIN}
-      FLOWIE_CONTROL_HOSTNAME: ${FLOWIE_CONTROL_HOSTNAME}
-      MQTT_BROKER: ${MQTT_BROKER:?set MQTT_BROKER in deploy/eu/.env}
-      FLOWIE_CONTROL_URL: ${FLOWIE_CONTROL_URL:?set FLOWIE_CONTROL_URL in deploy/eu/.env}
-      FLOWIE_MANAGEMENT_RPC_URL: ${FLOWIE_MANAGEMENT_RPC_URL:?set FLOWIE_MANAGEMENT_RPC_URL in deploy/eu/.env}
-      FLOWIE_CA_FILE: /run/secrets/flowie-control-ca.pem
-    extra_hosts:
-      - "${FLOWIE_CONTROL_HOSTNAME}:127.0.0.1"
     depends_on:
       backend-data-init:
         condition: service_completed_successfully
-      flowie:
+      postgres:
         condition: service_healthy
     volumes:
       - backend-data:/data
       - ${FLOWIE_DATA_DIR}/postgres-tls/ca.crt:/run/secrets/postgres-ca.pem:ro
-      - ${FLOWIE_DATA_DIR}/flowie/certs/control-server/ca.crt:/run/secrets/flowie-control-ca.pem:ro
 
   frontend:
     build:
@@ -143,7 +135,6 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: /gateway
-        VITE_WS_BASE_URL: wss://${ADMIN_DOMAIN}/gateway
     image: frame-admin-frontend:${FRAME_ADMIN_IMAGE_TAG:-latest}
     restart: unless-stopped
     ports:

@@ -9,7 +9,6 @@ type HealthReport = { services: CheckResult[]; recorded?: boolean }
 
 const services = [
   { id: 'database', label: '应用数据库' },
-  { id: 'mqtt', label: 'MQTT' },
   { id: 's3', label: 'S3 访问' },
   { id: 'rustfs', label: 'RustFS 管理' },
 ] as const

@@ -11,6 +11,8 @@ type PrintOrder struct {
 	ID                    string                 `gorm:"primaryKey" json:"id"`
 	UserID                string                 `gorm:"index" json:"user_id,omitempty"`
 	DeviceID              string                 `gorm:"index" json:"device_id,omitempty"`
+	BusinessCurrency      string                 `gorm:"type:varchar(10)" json:"business_currency,omitempty"`
+	BusinessLocation      string                 `json:"business_location,omitempty"`
 	Station               *Station               `gorm:"foreignKey:DeviceID;references:ID;-:migration" json:"station,omitempty"`
 	TenantID              string                 `gorm:"index;not null" json:"tenant_id"`
 	User                  User                   `gorm:"foreignKey:UserID;-:migration" json:"user,omitempty"`
@@ -176,4 +178,13 @@ func (i *PrintOrderItem) BeforeCreate(tx *gorm.DB) error {
 		i.ID = uuid.New().String()
 	}
 	return nil
+}
+
+// BSIBusinessReceipt is committed atomically with the business fact it records.
+type BSIBusinessReceipt struct {
+	TenantID  string `gorm:"primaryKey"`
+	Source    string `gorm:"primaryKey"`
+	EventID   string `gorm:"primaryKey"`
+	Digest    string `gorm:"type:char(64);not null"`
+	CreatedAt time.Time
 }

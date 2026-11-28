@@ -68,6 +68,29 @@ func TestMigrateAddsDisplayNameToExistingFieldBindingRequests(t *testing.T) {
 	require.Equal(t, "现场运维", binding.DisplayName)
 }
 
+func TestMigrateAddsSignatureToExistingSoftwareUploads(t *testing.T) {
+	previousDB := DB
+	t.Cleanup(func() { DB = previousDB })
+	db, err := NewTestConnection()
+	require.NoError(t, err)
+	DB = db
+	require.NoError(t, db.AutoMigrate(&models.SoftwareUpload{}))
+	require.NoError(t, db.Exec("ALTER TABLE software_uploads DROP COLUMN signature").Error)
+	require.NoError(t, db.Exec(`INSERT INTO software_uploads
+		(id, tenant_id, user_id, uploaded_by, model, component, platform, version, filename, size_bytes, status)
+		VALUES ('legacy-zip', 'operator-a', 'user-a', 'Admin', 'booth', 'retro', 'windows-msvc-x64', '1.0.0', 'retro.zip', 22, 'uploaded')`).Error)
+
+	require.NoError(t, Migrate())
+	require.NoError(t, Migrate())
+	var upload models.SoftwareUpload
+	require.NoError(t, db.First(&upload, "id = ?", "legacy-zip").Error)
+	require.Equal(t, "retro.zip", upload.Filename)
+	require.Empty(t, upload.Signature)
+	require.NoError(t, db.Model(&upload).Update("signature", "c2ln").Error)
+	require.NoError(t, db.First(&upload, "id = ?", "legacy-zip").Error)
+	require.Equal(t, "c2ln", upload.Signature)
+}
+
 func TestSeedDevUserUsesExplicitUsernameAndPassword(t *testing.T) {
 	previousDB := DB
 	t.Cleanup(func() { DB = previousDB })
@@ -192,6 +215,9 @@ func TestMigrateAddsStorageAssetStatusToExistingTable(t *testing.T) {
 	assert.NoError(t, Migrate())
 	assert.True(t, DB.Migrator().HasColumn(&models.StorageAsset{}, "status"))
 	assert.True(t, DB.Migrator().HasColumn(&models.PrintOrder{}, "device_id"))
+	assert.True(t, DB.Migrator().HasColumn(&models.PrintOrder{}, "business_currency"))
+	assert.True(t, DB.Migrator().HasColumn(&models.PrintOrder{}, "business_location"))
+	assert.True(t, DB.Migrator().HasTable(&models.BSIBusinessReceipt{}))
 	assert.True(t, DB.Migrator().HasTable("image_tags"))
 	assert.True(t, DB.Migrator().HasTable("album_images"))
 

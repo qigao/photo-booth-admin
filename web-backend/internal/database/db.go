@@ -123,6 +123,7 @@ func Migrate() error {
 		&models.SettlementReceipt{},
 		&models.SettlementReconciliationCase{},
 		&models.PrintOrder{},
+		&models.BSIBusinessReceipt{},
 		&models.PrintOrderItem{},
 		&models.PrintJob{},
 		&models.PrintFulfillment{},
@@ -212,6 +213,11 @@ func Migrate() error {
 	if !DB.Migrator().HasColumn(&models.FieldWechatBindingRequest{}, "display_name") {
 		if err := DB.Migrator().AddColumn(&models.FieldWechatBindingRequest{}, "DisplayName"); err != nil {
 			return fmt.Errorf("failed to add field_wechat_binding_requests.display_name: %w", err)
+		}
+	}
+	if !DB.Migrator().HasColumn(&models.SoftwareUpload{}, "signature") {
+		if err := DB.Migrator().AddColumn(&models.SoftwareUpload{}, "Signature"); err != nil {
+			return fmt.Errorf("failed to add software_uploads.signature: %w", err)
 		}
 	}
 
@@ -394,6 +400,8 @@ func ensureLegacyOrderLifecycleSchema() error {
 		{&models.PrintOrder{}, "PrintMode"},
 		{&models.PrintOrder{}, "PrintCopies"},
 		{&models.PrintOrder{}, "PrintSettingsRevision"},
+		{&models.PrintOrder{}, "BusinessCurrency"},
+		{&models.PrintOrder{}, "BusinessLocation"},
 		{&models.PrintFulfillment{}, "RequestedCopies"},
 		{&models.PrintFulfillment{}, "PrintedCopies"},
 		{&models.PrintFulfillment{}, "WastedCopies"},

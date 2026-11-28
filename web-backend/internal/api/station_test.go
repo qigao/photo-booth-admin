@@ -821,9 +821,10 @@ func TestGetStationCommandResultReturnsAuthoritativeOutboxResult(t *testing.T) {
 	assert.NoError(t, database.DB.Create(&models.DeviceCommandOutbox{
 		MessageID: "operation-1:s1", OperationID: "operation-1", TenantID: tenantID,
 		DeviceID: "s1", Topic: "booth/groups/great-wall/devices/s1/trident/command",
-		Kind: "screensaver.list", PayloadJSON: []byte(`{"schema":"picimpact.station.command.v1"}`),
-		Status: models.DeviceCommandOutboxApplied, ResultMessageID: "operation-1:s1:applied",
-		ResultJSON: []byte(`{"event_type":"device.command.applied","command_type":"screensaver.list","success":true,"output":{"screensavers":[]}}`),
+		Kind: "status_app", Generation: devicecommand.MaintenanceGeneration,
+		PayloadJSON: []byte(`{"schema":"picimpact.station.command.v1"}`),
+		Status:      models.DeviceCommandOutboxApplied, ResultMessageID: "operation-1:s1:applied",
+		ResultJSON: []byte(`{"event_type":"device.command.applied","command_type":"app.status","success":true,"target":"image_mcp","state":"running"}`),
 	}).Error)
 
 	r.GET("/api/tenant/stations/:id/commands/:operation_id", withStationActor(tenantID, "admin"), GetStationCommandResult)
@@ -841,7 +842,7 @@ func TestGetStationCommandResultReturnsAuthoritativeOutboxResult(t *testing.T) {
 	}
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
 	assert.Equal(t, "operation-1", response.OperationID)
-	assert.Equal(t, "screensaver.list", response.CommandType)
+	assert.Equal(t, "app.status", response.CommandType)
 	assert.Equal(t, models.DeviceCommandOutboxApplied, response.Status)
 	assert.Equal(t, models.DeviceCommandOutboxApplied, response.Receipt)
 	assert.Equal(t, "device.command.applied", response.Result["event_type"])

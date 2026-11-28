@@ -1,0 +1,4 @@
+interface:
+  display_name: "Frame Admin Business"
+  short_description: "Maintain Admin reporting and BSI ingestion"
+  default_prompt: "Use $frame-admin-business to update a business event and verify its accounting projection."

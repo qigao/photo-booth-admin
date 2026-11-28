@@ -245,6 +245,7 @@ func TestStationMaintenanceUsesCurrentAuthenticatedCapabilities(t *testing.T) {
 	})
 	router.GET("/stations/:id/maintenance", GetStationMaintenance)
 	router.POST("/stations/:id/maintenance", NewMediaPackageHandler(nil).SendStationMaintenance)
+	router.GET("/stations", ListStations)
 	snapshot := func(want maintenancePolicy, capabilityStatus string) {
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
@@ -258,6 +259,19 @@ func TestStationMaintenanceUsesCurrentAuthenticatedCapabilities(t *testing.T) {
 		require.Equal(t, want, result.Commands)
 		require.True(t, result.MQTTReady)
 		require.Equal(t, capabilityStatus, result.CapabilityStatus)
+
+		response = httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/stations?command_options=1", nil))
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		var list struct {
+			Stations []stationListItem
+		}
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &list))
+		require.Len(t, list.Stations, 1)
+		require.NotNil(t, list.Stations[0].CommandOptions)
+		require.Equal(t, want, list.Stations[0].CommandOptions.Commands)
+		require.True(t, list.Stations[0].CommandOptions.MQTTReady)
+		require.Equal(t, capabilityStatus, list.Stations[0].CommandOptions.CapabilityStatus)
 	}
 	command := func(target, key string, want int) {
 		response := httptest.NewRecorder()
@@ -271,20 +285,48 @@ func TestStationMaintenanceUsesCurrentAuthenticatedCapabilities(t *testing.T) {
 		require.NoError(t, database.DB.Model(&station).Update("config", json.RawMessage(config)).Error)
 	}
 	snapshot(maintenancePolicy{"os.status": {}}, "not_reported")
-	saveHeartbeat("capable", `{"maintenance_commands":{"os.status":[],"app.restart":["image_mcp","camera","camera"],"printer.restart":["queue"],"background.update":["studio"],"future.operation":["unused"]}}`, now-2)
+	saveHeartbeat("capable", `{"maintenance_commands":{"os.status":[],"app.restart":["image_mcp","camera","camera"],"printer.restart":["queue"],"printer.spooler.restart":[],"background.update":["studio"],"future.operation":["unused"]}}`, now-2)
 	require.NoError(t, database.DB.Create(&models.DeviceRecord{
 		TenantID: station.TenantID, DeviceID: station.ID, EventID: "wrong-topic", Topic: mqttprotocol.ServiceTridentEventTopic("wrong"),
 		EventType: "device.heartbeat", Payload: heartbeat("wrong-topic", `{"maintenance_commands":{"os.shutdown":[]}}`, now),
 	}).Error)
 	snapshot(maintenancePolicy{"os.status": {}, "app.restart": {"image_mcp", "camera"},
-		"printer.restart": {"queue"}, "background.update": {"studio"}}, "reported")
+		"printer.restart": {"queue"}, "printer.spooler.restart": {}, "background.update": {"studio"}}, "reported")
+
+	spooler := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"type":"printer.spooler.restart","request_key":"spooler-1"}`))
+	request.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(spooler, request)
+	require.Equal(t, http.StatusAccepted, spooler.Code, spooler.Body.String())
+	var spoolerRecord models.DeviceCommandOutbox
+	require.NoError(t, database.DB.First(&spoolerRecord, "device_id = ? AND kind = ?", station.ID, "printer.spooler.restart").Error)
+	wire, err := mqttprotocol.EncodeOutbound(spoolerRecord.PayloadJSON, time.Now(), spoolerRecord.ExpiresAt)
+	require.NoError(t, err)
+	envelope, err := mqttprotocol.Decode(wire)
+	require.NoError(t, err)
+	require.Equal(t, "printer.spooler.restart", envelope.Name)
+	require.Empty(t, envelope.Data)
+	previousACK := publishDeviceRecordACK
+	t.Cleanup(func() { publishDeviceRecordACK = previousACK })
+	var acked string
+	publishDeviceRecordACK = func(_ string, payload interface{}) error {
+		acked = payload.(mqttprotocol.Envelope).ReplyTo
+		return nil
+	}
+	err = processAndAckStationEvent(topic, []byte(fmt.Sprintf(
+		`{"version":3,"id":"spooler-result","kind":"result","name":"printer.spooler.restart","time":%d,"reply_to":%q,"data":{"status":"succeeded","state":"running"}}`,
+		now, spoolerRecord.MessageID)))
+	require.NoError(t, err)
+	require.Equal(t, "spooler-result", acked)
+	require.NoError(t, database.DB.First(&spoolerRecord, "message_id = ?", spoolerRecord.MessageID).Error)
+	require.Equal(t, models.DeviceCommandOutboxApplied, spoolerRecord.Status)
 
 	configure(`{"retro_maintenance_enabled":true,"retro_maintenance":{"app.restart":["camera","ghost"],"os.shutdown":[]}}`)
 	snapshot(maintenancePolicy{"app.restart": {"camera"}}, "reported")
 	command("ghost", "invalid-target", http.StatusConflict)
 	command("camera", "valid-target", http.StatusAccepted)
 	var record models.DeviceCommandOutbox
-	require.NoError(t, database.DB.First(&record, "device_id = ?", station.ID).Error)
+	require.NoError(t, database.DB.First(&record, "device_id = ? AND kind = ?", station.ID, "restart_app").Error)
 	allowed, err := AuthorizeStationMaintenance(context.Background(), record)
 	require.NoError(t, err)
 	require.True(t, allowed)
@@ -327,6 +369,7 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 	}
 	for _, upload := range []struct{ id, tenant, model, component, platform, status string }{
 		{"local-camera", "tenant-a", "booth", "camera", "windows-x64", softwareUploadStored},
+		{"unsigned-camera", "tenant-a", "booth", "camera", "windows-x64", softwareUploadStored},
 		{"shared-screen", "", "booth", "screensaver", "windows-x64", softwareUploadStored},
 		{"local-templates", "tenant-a", "booth", "photo_templates", "windows-x64", softwareUploadStored},
 		{"local-background", "tenant-a", "booth", "background", "windows-x64", softwareUploadStored},
@@ -335,9 +378,13 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 		{"wrong-model", "tenant-a", "other", "camera", "windows-x64", softwareUploadStored},
 		{"pending", "tenant-a", "booth", "camera", "windows-x64", softwareUploadPending},
 	} {
+		signature := "YWJjZA=="
+		if upload.id == "unsigned-camera" || upload.component != "camera" {
+			signature = ""
+		}
 		require.NoError(t, database.DB.Create(&models.SoftwareUpload{ID: upload.id, TenantID: upload.tenant,
 			Model: upload.model, Platform: upload.platform, Component: upload.component, Status: upload.status,
-			Version: "3.0.0", Filename: upload.id + ".zip", SizeBytes: 24, SHA256: strings.Repeat("a", 64)}).Error)
+			Version: "3.0.0", Filename: upload.id + ".zip", SizeBytes: 24, SHA256: strings.Repeat("a", 64), Signature: signature}).Error)
 	}
 	const path = "/stations/station-a/maintenance"
 	router := gin.New()
@@ -440,6 +487,9 @@ func TestStationMaintenanceUsesSharedResourcesForAuthorizedStation(t *testing.T)
 		artifact := payload["artifact"].(map[string]interface{})
 		require.Equal(t, int64(24), artifact["size_bytes"])
 		require.Equal(t, strings.Repeat("a", 64), artifact["sha256"])
+		if update.command == "app.update" {
+			require.Equal(t, "YWJjZA==", artifact["signature"])
+		}
 		require.Contains(t, artifact["url"], update.objectKey)
 		artifact["url"] = "https://storage.example.test/" + update.objectKey
 		envelope, err := devicecommand.NewEnvelope("release-operation", station.ID, update.command, payload)

@@ -51,6 +51,14 @@ type stationStatusPayload struct {
 }
 
 func StartStationStatusConsumer() error {
+	return startStationMessageConsumer(nil, handleStationStatusMessage)
+}
+
+func StartBusinessMQTTConsumer() error {
+	return startStationMessageConsumer(acceptBusinessMQTTPayload, handleBusinessMQTTMessage)
+}
+
+func startStationMessageConsumer(accept func([]byte) bool, handler func(string, []byte)) error {
 	if messaging.GlobalMQTT == nil {
 		return errors.New("MQTT service unavailable")
 	}
@@ -58,13 +66,74 @@ func StartStationStatusConsumer() error {
 	if err != nil {
 		return err
 	}
-	if err := messaging.GlobalMQTT.ReplaceSubscriptions(topics, handleStationStatusMessage); err != nil {
+	if err := messaging.GlobalMQTT.ReplaceFilteredSubscriptions(topics, accept, handler); err != nil {
 		return fmt.Errorf("refresh MQTT status consumer subscriptions: %w", err)
 	}
 	for _, topic := range topics {
-		log.Printf("MQTT status consumer configured for %s", topic)
+		log.Printf("MQTT consumer configured for %s", topic)
 	}
 	return nil
+}
+
+func businessInboundMessage(wire mqttprotocol.Envelope) bool {
+	switch wire.Kind {
+	case "command":
+		return wire.Name == "order.create"
+	case "action":
+		switch wire.Name {
+		case "photo.capture", "photo.select", "photo.deselect", "checkout.start":
+			return true
+		}
+	case "result":
+		return wire.Name == "print.submit" || wire.Name == "print.fulfill"
+	case "event":
+		switch wire.Name {
+		case "photo.captured", "photo.prepare", "photo.thumbnail_uploaded", "photo.original_uploaded",
+			"order.ready_applied", "payment.applied", "payment.failure_applied", "print.completed", "print.failed":
+			return true
+		}
+	case "telemetry":
+		return wire.Name == "payment.observed"
+	}
+	return false
+}
+
+func BusinessMQTTDispatch(payload []byte) error {
+	wire, err := mqttprotocol.Decode(payload)
+	if err != nil {
+		return err
+	}
+	switch wire.Kind {
+	case "result":
+		if wire.Name == "order.create" {
+			return nil
+		}
+	case "event":
+		switch wire.Name {
+		case "payment.pending", "payment.completed", "payment.failed", "payment.refunded":
+			return nil
+		}
+	case "command":
+		if wire.Name == "print.submit" || wire.Name == "print.fulfill" {
+			return nil
+		}
+	}
+	return errors.New("message is outside the Admin business MQTT scope")
+}
+
+func acceptBusinessMQTTPayload(payload []byte) bool {
+	wire, err := mqttprotocol.Decode(payload)
+	if err != nil {
+		log.Printf("Ignoring invalid Retro MQTT message: %v", err)
+		return false
+	}
+	return businessInboundMessage(wire)
+}
+
+func handleBusinessMQTTMessage(topic string, payload []byte) {
+	if err := processRecordedStationEvent(topic, payload, false); err != nil {
+		log.Printf("Failed to process Retro business message: %v", err)
+	}
 }
 
 func handleStationStatusMessage(topic string, payload []byte) {
@@ -76,6 +145,10 @@ func handleStationStatusMessage(topic string, payload []byte) {
 }
 
 func processAndAckStationEvent(topic string, payload []byte) error {
+	return processRecordedStationEvent(topic, payload, true)
+}
+
+func processRecordedStationEvent(topic string, payload []byte, applyRuntime bool) error {
 	startedAt := time.Now()
 	record, shouldAck, err := processDeviceRecordMessage(topic, payload)
 	if err != nil {
@@ -90,7 +163,7 @@ func processAndAckStationEvent(topic string, payload []byte) error {
 		return err
 	}
 	recordAt := time.Now()
-	if err := processRuntimeSnapshot(topic, view); err != nil {
+	if err := processStationEvent(topic, view, applyRuntime); err != nil {
 		return err
 	}
 	preparedAt := time.Now()
@@ -105,6 +178,10 @@ func processAndAckStationEvent(topic string, payload []byte) error {
 }
 
 func processRuntimeSnapshot(topic string, payload []byte) error {
+	return processStationEvent(topic, payload, true)
+}
+
+func processStationEvent(topic string, payload []byte, applyRuntime bool) error {
 	if database.DB == nil {
 		return errors.New("application database is not initialized")
 	}
@@ -195,6 +272,9 @@ func processRuntimeSnapshot(topic string, payload []byte) error {
 		}
 	}
 
+	if !applyRuntime {
+		return reconcilePrintDeliveryReport(owner.TenantID, owner.OwnerID, details)
+	}
 	seenAt := time.Now()
 	if event.Timestamp > 0 {
 		seenAt = time.Unix(event.Timestamp, 0)

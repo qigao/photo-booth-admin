@@ -20,12 +20,12 @@ import (
 var (
 	errPublicGalleryAlbumRequired = errors.New("album is required")
 	errPublicGalleryAccessDenied  = errors.New("public gallery access denied")
-	errOperatorMQTTScopeConflict  = errors.New("MQTT 组 ID 在整个域内唯一，且不能与区域 ID 重名")
+	errOperatorScopeConflict      = errors.New("运营商组 ID 必须唯一，且不能与区域 ID 重名")
 )
 
-func validateNewOperatorMQTTScope(tx *gorm.DB, scope resourcescope.Scope) error {
+func validateNewOperatorScope(tx *gorm.DB, scope resourcescope.Scope) error {
 	if scope.GroupID == scope.RegionID {
-		return errOperatorMQTTScopeConflict
+		return errOperatorScopeConflict
 	}
 	// Keep the check and assignment atomic in PostgreSQL, including when
 	// either new ID is not yet present in the tenant table.
@@ -41,7 +41,7 @@ func validateNewOperatorMQTTScope(tx *gorm.DB, scope resourcescope.Scope) error 
 		return err
 	}
 	if count != 0 {
-		return errOperatorMQTTScopeConflict
+		return errOperatorScopeConflict
 	}
 	return nil
 }
@@ -320,7 +320,7 @@ func CreateTenant(c *gin.Context) {
 	}
 
 	if err := database.DB.Transaction(func(tx *gorm.DB) error {
-		if err := validateNewOperatorMQTTScope(tx, scope); err != nil {
+		if err := validateNewOperatorScope(tx, scope); err != nil {
 			return err
 		}
 		if err := tx.Create(&tenant).Error; err != nil {
@@ -337,7 +337,7 @@ func CreateTenant(c *gin.Context) {
 		}
 		return nil
 	}); err != nil {
-		if errors.Is(err, errOperatorMQTTScopeConflict) {
+		if errors.Is(err, errOperatorScopeConflict) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		} else {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create tenant"})
@@ -384,8 +384,7 @@ func ListTenants(c *gin.Context) {
 
 	type TenantWithCount struct {
 		models.Tenant
-		UserCount    int64 `json:"user_count"`
-		StationCount int64 `json:"station_count"`
+		UserCount int64 `json:"user_count"`
 	}
 
 	page, pageSize := boundedPageQuery(c, 20, 100)
@@ -398,7 +397,7 @@ func ListTenants(c *gin.Context) {
 
 	var results []TenantWithCount
 	err := baseQuery.
-		Select("tenants.*, (SELECT COUNT(*) FROM users WHERE users.tenant_id = tenants.id AND users.deleted_at IS NULL AND users.role <> ?) as user_count, (SELECT COUNT(*) FROM stations WHERE stations.tenant_id = tenants.id AND stations.deleted_at IS NULL) as station_count", "super_admin").
+		Select("tenants.*, (SELECT COUNT(*) FROM users WHERE users.tenant_id = tenants.id AND users.deleted_at IS NULL AND users.role <> ?) as user_count", "super_admin").
 		Order("tenants.created_at ASC").Order("tenants.id ASC").
 		Offset((page - 1) * pageSize).Limit(pageSize).
 		Scan(&results).Error
@@ -449,7 +448,6 @@ func DeleteTenant(c *gin.Context) {
 	}
 	for label, model := range map[string]any{
 		"users":    &models.User{},
-		"stations": &models.Station{},
 		"images":   &models.Image{},
 		"albums":   &models.Album{},
 		"payments": &models.Payment{},
@@ -715,17 +713,17 @@ func UpdateDistributor(c *gin.Context) {
 		if newScope == nil {
 			return query.Updates(updates).Error
 		}
-		if err := validateNewOperatorMQTTScope(tx, *newScope); err != nil {
+		if err := validateNewOperatorScope(tx, *newScope); err != nil {
 			return err
 		}
 		result := query.Where("COALESCE(region_id, '') = '' AND COALESCE(group_id, '') = ''").Updates(updates)
 		if result.Error == nil && result.RowsAffected == 0 {
-			return errOperatorMQTTScopeConflict
+			return errOperatorScopeConflict
 		}
 		return result.Error
 	}
 	if err := database.DB.Transaction(save); err != nil {
-		if errors.Is(err, errOperatorMQTTScopeConflict) {
+		if errors.Is(err, errOperatorScopeConflict) {
 			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}

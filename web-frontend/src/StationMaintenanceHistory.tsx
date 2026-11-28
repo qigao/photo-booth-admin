@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ApiClient } from './api'
-import { commandLabels, maintenanceStatus, operationStatus, type Snapshot } from './StationMaintenance'
+import { commandLabels, maintenanceStatus, OperationDetails, operationStatus, type Snapshot } from './StationMaintenance'
 import { StationHistory } from './StationHistory'
-
-const resultLabels: Record<string, string> = {
-  target: '目标', state: '状态', pid: '进程 ID', os_version: 'Windows 版本', boot_id: '启动标识',
-  job_count: '队列作业数', windows_status: 'Windows 队列状态码', job_id: '打印作业 ID', resource_id: '资源', installed_version: '已安装版本',
-  activation: '激活条件', error_code: '错误代码', error: '错误',
-}
 
 export function StationMaintenanceHistory({ client, deviceId, scopeQuery, showReceipts }: {
   client: ApiClient; deviceId: string; scopeQuery: string; showReceipts: boolean
@@ -32,23 +26,23 @@ export function StationMaintenanceHistory({ client, deviceId, scopeQuery, showRe
   }, [showReceipts, loaded])
 
   return <>
-    <StationHistory client={client} path={path} scopeQuery={scopeQuery} commandLabels={commandLabels} operationStatus={maintenanceStatus} />
     {error && <p className="inline-error" role="alert">{error}</p>}
     {snapshot && <section aria-labelledby="station-operations-title">
       <h4 id="station-operations-title" ref={receiptsHeading} tabIndex={-1}>操作记录</h4>
-      {snapshot.operations.length ? <ul>{snapshot.operations.map(operation => <li key={operation.operation_id}>
-        <details><summary>{commandLabels[operation.command_type] ?? operation.command_type} · {operationStatus(operation)} · {new Date(operation.created_at).toLocaleString()}</summary>
-          <dl className="detail-list"><div><dt>命令 ID</dt><dd>{operation.message_id}</dd></div>
-            {operation.active_plan && <div><dt>定价方案</dt><dd>{operation.active_plan}</dd></div>}
-            {Object.entries(resultLabels).map(([key, label]) => {
-              const value = operation.result?.[key]
-              return typeof value === 'number' || typeof value === 'string' ? <div key={key}><dt>{label}</dt><dd>{value}</dd></div> : null
-            })}
-          </dl>
-        </details></li>)}</ul> : <p>暂无操作记录</p>}
+      {snapshot.operations.length ? <div className="table-scroll"><table className="legacy-table">
+        <caption className="sr-only">设备操作记录</caption>
+        <thead><tr><th scope="col">下发时间</th><th scope="col">操作</th><th scope="col">状态</th><th scope="col">回执</th></tr></thead>
+        <tbody>{snapshot.operations.map(operation => <tr key={operation.operation_id}>
+          <td><time dateTime={operation.created_at}>{new Date(operation.created_at).toLocaleString('zh-CN')}</time></td>
+          <th scope="row">{commandLabels[operation.command_type] ?? operation.command_type}</th>
+          <td>{operationStatus(operation)}</td>
+          <td><details><summary>查看回执</summary><OperationDetails operation={operation} /></details></td>
+        </tr>)}</tbody>
+      </table></div> : <p>暂无操作记录</p>}
       {snapshot.faults.length > 0 && <><h4>维护故障</h4><ul>{snapshot.faults.map(fault => <li key={`${fault.fault_id}:${fault.observed_at}:${fault.state}`}>
         {fault.component} · {fault.code} · {fault.state === 'cleared' ? '已恢复' : fault.severity} · {new Date(fault.observed_at * 1000).toLocaleString()}
       </li>)}</ul></>}
     </section>}
+    <StationHistory client={client} path={path} scopeQuery={scopeQuery} commandLabels={commandLabels} operationStatus={maintenanceStatus} />
   </>
 }

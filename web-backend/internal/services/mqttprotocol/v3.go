@@ -436,7 +436,7 @@ func EncodeOutbound(payload []byte, created, expiry time.Time) ([]byte, error) {
 		e.ExpiresAt = expiry.Unix()
 		switch e.Name {
 		case "app.start", "app.stop", "app.restart", "app.status", "print.submit", "pricing.update", "photo_templates.delete", "screensaver.list", "screensaver.delete", "background.list", "background.delete",
-			"os.status", "os.restart", "os.shutdown", "printer.status", "printer.start", "printer.stop", "printer.restart", "print.cancel",
+			"os.status", "os.restart", "os.shutdown", "printer.status", "printer.start", "printer.stop", "printer.restart", "printer.spooler.restart", "print.cancel",
 			"app.update", "photo_templates.update", "background.update", "screensaver.update":
 		default:
 			return nil, fmt.Errorf("removed or unsupported command %q", e.Name)

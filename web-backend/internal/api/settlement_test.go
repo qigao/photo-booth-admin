@@ -149,7 +149,7 @@ func TestCreateSettlementCaseValidatesLocationAndDimensions(t *testing.T) {
 	originalDB := database.DB
 	database.DB = db
 	t.Cleanup(func() { database.DB = originalDB })
-	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.SettlementReconciliationCase{}))
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.Station{}, &models.PrintOrder{}, &models.SettlementReconciliationCase{}))
 	tenantID := "settlement-case-tenant"
 	require.NoError(t, db.Create(&models.Tenant{ID: tenantID, Name: "Case Dealer", Slug: "case-dealer"}).Error)
 	require.NoError(t, db.Create(&models.Station{ID: "case-station", Name: "Case Booth", TenantID: tenantID, Location: "shop-a"}).Error)

@@ -206,7 +206,7 @@ func stationScopeDBForActor(actor stationCommandActor, scope string) *gorm.DB {
 func isValidStationCommandType(commandType string) bool {
 	switch strings.TrimSpace(commandType) {
 	case "os.status", "os.restart", "os.shutdown", "printer.status", "printer.start", "printer.stop", "printer.restart",
-		"print.cancel", "app.update", "photo_templates.update", "background.update", "screensaver.update":
+		"printer.spooler.restart", "print.cancel", "app.update", "photo_templates.update", "background.update", "screensaver.update":
 		return false // These operations require the per-device maintenance policy and audit.
 	default:
 		return devicecommand.SupportedType(commandType)
@@ -327,11 +327,15 @@ func GetStationCommandResult(c *gin.Context) {
 			return
 		}
 	}
+	commandType := command.Kind
+	if command.Generation == devicecommand.MaintenanceGeneration {
+		commandType = mqttprotocol.CommandName(command.Kind)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"operation_id":      command.OperationID,
 		"message_id":        command.MessageID,
 		"device_id":         command.DeviceID,
-		"command_type":      command.Kind,
+		"command_type":      commandType,
 		"status":            command.Status,
 		"receipt_status":    maintenanceCommandView(command)["status"],
 		"created_at":        command.CreatedAt,
@@ -359,9 +363,10 @@ type stationRecentSale struct {
 
 type stationListItem struct {
 	models.Station
-	MQTTStatus      *stationMQTTStatus  `json:"mqtt_status,omitempty"`
-	RecentSales     []stationRecentSale `json:"recent_sales,omitempty"`
-	LatestOperation gin.H               `json:"latest_operation,omitempty"`
+	MQTTStatus      *stationMQTTStatus     `json:"mqtt_status,omitempty"`
+	RecentSales     []stationRecentSale    `json:"recent_sales,omitempty"`
+	LatestOperation gin.H                  `json:"latest_operation,omitempty"`
+	CommandOptions  *stationCommandOptions `json:"command_options,omitempty"`
 }
 
 func latestStationOperations(db *gorm.DB, stationIDs []string) (map[string]gin.H, error) {
@@ -564,6 +569,14 @@ func ListStations(c *gin.Context) {
 			return
 		}
 	}
+	var commandOptions map[string]stationCommandOptions
+	if c.Query("command_options") == "1" {
+		commandOptions, err = stationListCommandOptions(database.DB.WithContext(c.Request.Context()), stations, c.GetString("user_role"))
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "无法读取设备运维能力"})
+			return
+		}
+	}
 	recentSales := map[string][]stationRecentSale{}
 	if recentSalesCutoff != nil {
 		recentSales, err = recentStationSales(stationIDs, *recentSalesCutoff)
@@ -576,6 +589,9 @@ func ListStations(c *gin.Context) {
 	for _, station := range stations {
 		station.FieldQR = deviceQR(station.TenantID, station.ID)
 		item := stationListItem{Station: station, RecentSales: recentSales[station.ID], LatestOperation: latestOperations[station.ID]}
+		if options, ok := commandOptions[station.ID]; ok {
+			item.CommandOptions = &options
+		}
 		if status, ok := mqttStatuses[station.ID]; ok {
 			item.MQTTStatus = &status
 		}

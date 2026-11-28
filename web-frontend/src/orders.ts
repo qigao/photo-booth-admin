@@ -13,6 +13,7 @@ export type PrintOrder = {
   status: string
   total_amount: number
   created_at: string
+  business_currency?: string
   shipping_address?: string
   payment?: { currency: string }
   items: PrintOrderItem[]
@@ -97,6 +98,7 @@ export function normalizeOrdersResponse(payload: unknown): OrdersResponse {
       status: value.status,
       total_amount: typeof value.total_amount === 'number' ? value.total_amount : 0,
       created_at: typeof value.created_at === 'string' ? value.created_at : '',
+      ...(['CNY', 'USD', 'EUR'].includes(String(value.business_currency)) ? { business_currency: String(value.business_currency) } : {}),
       ...(typeof value.shipping_address === 'string' ? { shipping_address: value.shipping_address } : {}),
       ...(payment ? { payment } : {}),
       items: normalizeOrderItems(value.items),
@@ -148,6 +150,7 @@ export function normalizeOrderDetail(payload: unknown): PrintOrderDetail | null 
     status: payload.status,
     total_amount: typeof payload.total_amount === 'number' ? payload.total_amount : 0,
     created_at: typeof payload.created_at === 'string' ? payload.created_at : '',
+    ...(['CNY', 'USD', 'EUR'].includes(String(payload.business_currency)) ? { business_currency: String(payload.business_currency) } : {}),
     ...(typeof payload.shipping_address === 'string' ? { shipping_address: payload.shipping_address } : {}),
     items: normalizeOrderItems(payload.items),
     ...(user ? { user } : {}),

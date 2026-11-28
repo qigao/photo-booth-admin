@@ -15,6 +15,13 @@ import (
 	"gorm.io/gorm"
 )
 
+const businessAccountScopeKey = "frame.business_account_scope"
+
+func BusinessAccountScope(c *gin.Context) {
+	c.Set(businessAccountScopeKey, true)
+	c.Next()
+}
+
 type CreateUserRequest struct {
 	Username string `json:"username"`
 	// Email is accepted only by the legacy /api compatibility routes.
@@ -173,7 +180,7 @@ func CreateUser(c *gin.Context) {
 
 	LogSecurityEvent(c, user.ID, user.Email, user.TenantID, "user_create", "success", "role="+user.Role)
 	response := gin.H{"user": newManagedUserResponse(user)}
-	if canActorSyncManagedUserPrincipals(currentUserRole) {
+	if !c.GetBool(businessAccountScopeKey) && canActorSyncManagedUserPrincipals(currentUserRole) {
 		syncResult, syncErr := syncManagedUserPrincipals(c.Request.Context(), &user)
 		sanitizeUserMQTT(&user)
 		response["user"] = newManagedUserResponse(user)
@@ -280,7 +287,7 @@ func UpdateUser(c *gin.Context) {
 		return
 	}
 
-	if roleChanged {
+	if roleChanged && !c.GetBool(businessAccountScopeKey) {
 		var err error
 		principalRevoked, err = revokeManagedUserPrincipalForRoleChange(c.Request.Context(), targetUser.ID)
 		if err != nil {
@@ -355,14 +362,16 @@ func DeleteUser(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "User has related print orders and cannot be deleted"})
 		return
 	}
-	if result, err := deleteManagedUserPrincipals(c.Request.Context(), targetUser.ID); err != nil {
-		LogSecurityEvent(c, targetUser.ID, targetUser.Email, targetUser.TenantID, "user_delete", "warning", "principal_delete_failed: "+err.Error())
-		c.JSON(http.StatusBadGateway, gin.H{
-			"error":       "Failed to revoke user principals",
-			"details":     err.Error(),
-			"sync_errors": result.Errors,
-		})
-		return
+	if !c.GetBool(businessAccountScopeKey) {
+		if result, err := deleteManagedUserPrincipals(c.Request.Context(), targetUser.ID); err != nil {
+			LogSecurityEvent(c, targetUser.ID, targetUser.Email, targetUser.TenantID, "user_delete", "warning", "principal_delete_failed: "+err.Error())
+			c.JSON(http.StatusBadGateway, gin.H{
+				"error":       "Failed to revoke user principals",
+				"details":     err.Error(),
+				"sync_errors": result.Errors,
+			})
+			return
+		}
 	}
 
 	if err := database.DB.Transaction(func(tx *gorm.DB) error {

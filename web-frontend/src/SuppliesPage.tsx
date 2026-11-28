@@ -104,9 +104,9 @@ export function SuppliesPage({ client, canRead, canManage, isPlatformAdmin, devi
     } catch (cause) { setError(message(cause, '机型配置保存失败，请重试')) } finally { setSaving(false) }
   }
 
-  if (!canRead) return <section className="page-panel" aria-labelledby="supplies-title"><div className="section-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="supplies-title">耗材</h2></div></div><p className="empty-state">当前角色没有耗材查看权限。</p></section>
+  if (!canRead) return <section className="page-panel" aria-labelledby="supplies-title"><div className="section-heading"><div><h2 id="supplies-title">耗材</h2></div></div><p className="empty-state">当前角色没有耗材查看权限。</p></section>
   return <section className="page-panel supplies-page" aria-labelledby="supplies-title" aria-busy={loading}>
-    <header className="page-heading"><div><p className="eyebrow">DEALER OPERATIONS</p><h2 id="supplies-title">耗材</h2><p className="page-description">监控设备耗材、管理位置库存并查看记录。缺失或不完整的设备观测保持为未知。</p></div><ActionButton type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</ActionButton></header>
+    <header className="page-heading"><div><h2 id="supplies-title">耗材</h2><p className="page-description">监控设备耗材、管理位置库存并查看记录。缺失或不完整的设备观测保持为未知。</p></div><ActionButton type="button" className="secondary-button" onClick={load} disabled={loading}>刷新</ActionButton></header>
     {error && <p className="inline-error" role="alert">{error}</p>}{notice && <p className="save-status" role="status">{notice}</p>}
     <p className="inline-info">缺少或不完整的设备观测会显示为“未知”，系统不会推测耗材余量。</p>
     <WorkspaceTabs id="supplies" label="耗材工作区" active={view} onChange={changeView} tabs={[{ id: 'devices', label: '设备', count: data.workspace.devices.total }, { id: 'stock', label: '库存', count: data.workspace.stock.total }, { id: 'history', label: '历史', count: data.workspace.history.total }, { id: 'models', label: '机型', count: data.workspace.models.total }]} />

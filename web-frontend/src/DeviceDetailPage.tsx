@@ -143,7 +143,7 @@ export function DeviceDetailPage({ client, deviceId, machineView, platformOperat
     setCredentialError('')
   }
 
-  if (loading) return <section className="page-panel" aria-labelledby="device-detail-title" aria-busy="true"><p className="eyebrow">DEVICE</p><h2 id="device-detail-title">设备详情</h2><div className="device-detail-skeleton skeleton" aria-label="正在加载设备详情" /></section>
+  if (loading) return <section className="page-panel" aria-labelledby="device-detail-title" aria-busy="true"><h2 id="device-detail-title">设备详情</h2><div className="device-detail-skeleton skeleton" aria-label="正在加载设备详情" /></section>
   if (!device) return <section className="page-panel" aria-labelledby="device-detail-title"><ActionButton className="secondary-button" type="button" onClick={onBack}>返回设备</ActionButton><h2 id="device-detail-title">设备详情</h2><p className="inline-error" role="alert">{error || '设备不存在。'}</p></section>
 
   const devicePath = `/devices/${encodeURIComponent(deviceId)}`

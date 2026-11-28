@@ -1,4 +1,4 @@
-import type { Operation } from './StationMaintenance'
+import type { CommandOptions, Operation } from './StationMaintenance'
 
 export type LegacyDevice = {
   id: string
@@ -15,6 +15,7 @@ export type LegacyDevice = {
   fieldQR?: string
   operatorId?: string
   latestOperation?: Operation
+  commandOptions?: CommandOptions
 }
 
 export type DeviceFilters = {
@@ -184,6 +185,8 @@ function normalizeDevice(value: unknown): LegacyDevice | null {
     operation_id: text(operation.operation_id), command_type: text(operation.command_type), status: text(operation.status),
     created_at: text(operation.created_at), message_id: '', result: objectValue(operation.result),
   } : undefined
+  const options = value.command_options
+  const commandOptions = isRecord(options) && isRecord(options.commands) ? options as CommandOptions : undefined
   return {
     id,
     ...(operatorId ? { operatorId } : {}),
@@ -199,6 +202,7 @@ function normalizeDevice(value: unknown): LegacyDevice | null {
     lifecycleState: text(value.lifecycleState || value.lifecycle_state) || (status === 'inactive' ? 'disabled' : 'active'),
     ...(text(value.field_qr || value.fieldQR) ? { fieldQR: text(value.field_qr || value.fieldQR) } : {}),
     ...(latestOperation ? { latestOperation } : {}),
+    ...(commandOptions ? { commandOptions } : {}),
   }
 }
 

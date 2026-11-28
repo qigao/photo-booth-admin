@@ -28,12 +28,13 @@ test('EU Compose owns PostgreSQL, Flowie, backend, web frontend, and mini artifa
   }
 })
 
-test('EU Compose source keeps Flowie on loopback host networking and gates the backend on healthy Flowie', async () => {
+test('EU Compose source keeps the Admin backend independent of Flowie', async () => {
   const source = await composeSource()
 
   assert.match(source, /network_mode:\s*host/)
-  assert.match(source, /FLOWIE_CONTROL_HOSTNAME}:127\.0\.0\.1/)
-  assert.match(source, /flowie:\s*\r?\n\s+condition:\s*service_healthy/)
+  const backend = source.split("  backend:\n")[1].split("  frontend:\n")[0]
+  assert.match(backend, /postgres:\s*\r?\n\s+condition:\s*service_healthy/)
+  assert.doesNotMatch(backend, /MQTT_|FLOWIE_CONTROL_HOSTNAME|flowie:\s*\r?\n\s+condition:/)
   assert.match(source, /flowie-data-init:\s*\r?\n\s+condition:\s*service_completed_successfully/)
   assert.match(source, /chown -R 10001:10001 \/state/)
   assert.match(source, /FRAME_MINIAPP_API_ORIGIN:\s*https:\/\/\$\{API_DOMAIN}/)
@@ -91,15 +92,11 @@ test('Docker Compose resolves the executable EU service model', async (t) => {
     assert.ok(model.services[service], `resolved model is missing ${service}`)
   }
   assert.equal(model.services.flowie.network_mode, 'host')
-  assert.equal(model.services.backend.depends_on.flowie.condition, 'service_healthy')
+  assert.equal(model.services.backend.depends_on.postgres.condition, 'service_healthy')
   assert.equal(model.services.flowie.depends_on['flowie-data-init'].condition, 'service_completed_successfully')
   assert.equal(model.services.backend.network_mode, 'host')
   assert.equal(model.services.edge.network_mode, 'host')
   assert.equal(model.services.edge.environment.MQTT_TLS_PORT, '8883')
-  const extraHosts = model.services.backend.extra_hosts
-  const hostname = model.services.backend.environment.FLOWIE_CONTROL_HOSTNAME
-  assert.ok(
-    Array.isArray(extraHosts) ? extraHosts.some((entry: string) => entry.startsWith(`${hostname}=`) && entry.endsWith('127.0.0.1')) : extraHosts[hostname] === '127.0.0.1',
-    'backend must resolve the Flowie certificate hostname to loopback',
-  )
+  assert.equal(model.services.backend.depends_on.flowie, undefined)
+  assert.equal(model.services.backend.environment.MQTT_BROKER, undefined)
 })

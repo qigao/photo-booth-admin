@@ -17,6 +17,7 @@ import (
 )
 
 func TestServiceHealthChecksStorageWithSeparateReadOnlyCredentials(t *testing.T) {
+	t.Setenv("S3_REGION", "us-east-1")
 	previousDB, previousConfig := database.DB, database.ConfigDB
 	t.Cleanup(func() { database.DB, database.ConfigDB = previousDB, previousConfig })
 	db, err := database.NewTestConnection()

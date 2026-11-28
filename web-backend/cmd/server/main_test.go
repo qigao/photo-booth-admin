@@ -379,20 +379,20 @@ func TestVersionedAPIAliasDoesNotContinueAfterLegacyMiddlewareAborts(t *testing.
 	assert.JSONEq(t, `{"error":"Authorization header or auth cookie required"}`, response.Body.String())
 }
 
-func TestReadinessStatusRequiresDatabaseAndMQTT(t *testing.T) {
+func TestReadinessStatusRequiresDatabaseAndStorage(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		database   bool
-		mqtt       bool
+		storage    bool
 		wantStatus int
 		wantValue  string
 	}{
-		{name: "ready", database: true, mqtt: true, wantStatus: http.StatusOK, wantValue: "ready"},
-		{name: "database unavailable", database: false, mqtt: true, wantStatus: http.StatusServiceUnavailable, wantValue: "not_ready"},
-		{name: "mqtt unavailable", database: true, mqtt: false, wantStatus: http.StatusServiceUnavailable, wantValue: "not_ready"},
+		{name: "ready", database: true, storage: true, wantStatus: http.StatusOK, wantValue: "ready"},
+		{name: "database unavailable", database: false, storage: true, wantStatus: http.StatusServiceUnavailable, wantValue: "not_ready"},
+		{name: "storage unavailable", database: true, storage: false, wantStatus: http.StatusServiceUnavailable, wantValue: "not_ready"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			status, body := readinessStatus(tc.database, tc.mqtt)
+			status, body := readinessStatus(tc.database, tc.storage)
 			assert.Equal(t, tc.wantStatus, status)
 			assert.Equal(t, tc.wantValue, body["status"])
 			assert.NotContains(t, body, "MQTT_PASSWORD")
@@ -401,32 +401,50 @@ func TestReadinessStatusRequiresDatabaseAndMQTT(t *testing.T) {
 }
 
 func TestReadinessStatusReportsIndependentInfrastructureChecks(t *testing.T) {
-	status, body := readinessStatusDetailed(true, true, false, true)
+	status, body := readinessStatus(true, false)
 	assert.Equal(t, http.StatusServiceUnavailable, status)
 	assert.Equal(t, "ready", body["checks"].(gin.H)["database"].(map[string]string)["status"])
-	assert.Equal(t, "ready", body["checks"].(gin.H)["storage"].(map[string]string)["status"])
-	assert.Equal(t, "unavailable", body["checks"].(gin.H)["flowie_management"].(map[string]string)["status"])
-	assert.Equal(t, "connected", body["checks"].(gin.H)["mqtt"].(map[string]string)["status"])
-	assert.Contains(t, []string{"configured", "unconfigured", "unavailable"}, body["checks"].(gin.H)["payment"].(map[string]string)["status"])
+	assert.Equal(t, "unavailable", body["checks"].(gin.H)["storage"].(map[string]string)["status"])
+	assert.NotContains(t, body["checks"], "flowie_management")
+	assert.NotContains(t, body["checks"], "mqtt")
+	assert.NotContains(t, body["checks"], "payment")
 }
 
-func TestPaymentConfigurationStatusDoesNotExposeSecrets(t *testing.T) {
-	db, err := database.NewTestConnection()
-	require.NoError(t, err)
-	previousDB := database.DB
-	database.DB = db
-	t.Cleanup(func() {
-		if sqlDB, closeErr := db.DB(); closeErr == nil {
-			_ = sqlDB.Close()
-		}
-		database.DB = previousDB
-	})
-	require.NoError(t, db.AutoMigrate(&models.PaymentConfig{}))
-	assert.Equal(t, "unconfigured", paymentConfigurationStatus())
-	require.NoError(t, db.Create(&models.PaymentConfig{ID: "health-payment", TenantID: "tenant-health", GatewayType: "dummy", IsEnabled: true, PrivateKey: "do-not-return"}).Error)
-	assert.Equal(t, "configured", paymentConfigurationStatus())
-	require.NoError(t, db.Model(&models.PaymentConfig{}).Where("id = ?", "health-payment").Update("is_enabled", false).Error)
-	assert.Equal(t, "unconfigured", paymentConfigurationStatus())
+func TestBusinessRouterRetiresDeviceManagement(t *testing.T) {
+	router := newBusinessRouter(nil)
+	routes := make(map[string]bool)
+	for _, route := range router.Routes() {
+		routes[route.Method+" "+route.Path] = true
+	}
+	for _, key := range []string{
+		"GET /api/auth/analytics", "GET /api/auth/dealer-overview", "GET /api/tenant/distributors",
+		"POST /api/tenant/distributors", "GET /api/orders", "GET /api/payments/history/tenant", "GET /ready",
+	} {
+		assert.True(t, routes[key], key)
+	}
+	for _, example := range []struct{ method, path string }{
+		{"POST", "/api/tenant/stations"},
+		{"GET", "/api/v1/operator/stations"},
+		{"POST", "/api/v1/operator/stations/kiosk/command"},
+		{"POST", "/api/v1/operator/field/stations/kiosk/maintenance"},
+		{"GET", "/api/v1/operator/software-uploads"},
+		{"POST", "/api/v1/operator/configuration/drafts/test/publish"},
+		{"POST", "/api/v1/mqtt/service-account/sync"},
+		{"PATCH", "/api/v1/operator/operations/alerts/alert/silence"},
+		{"POST", "/api/v1/printer/devices"},
+		{"GET", "/api/ws"},
+		{"PUT", "/api/orders/order-a/status"},
+		{"POST", "/api/printer/jobs/claim"},
+		{"POST", "/api/payments/webhook/wechat"},
+		{"POST", "/api/payments/payment-a/refund"},
+		{"GET", "/api/payments/payment-a/status"},
+		{"POST", "/api/customer/printers/token/print"},
+		{"GET", "/api/tenant/field/artifacts/access"},
+	} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(example.method, example.path, nil))
+		assert.Equal(t, http.StatusNotFound, w.Code, example.path)
+	}
 }
 
 func bearerTokenForRole(t *testing.T, role string) string {
@@ -832,5 +850,41 @@ func TestCriticalRouteRoleMatrix(t *testing.T) {
 
 			assert.Equal(t, tc.want, w.Code)
 		})
+	}
+}
+
+func TestBusinessIdentityRoutesWorkWithoutMQTTPrincipalTables(t *testing.T) {
+	db, err := database.NewTestConnection()
+	require.NoError(t, err)
+	conn, err := db.DB()
+	require.NoError(t, err)
+	previous := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = previous; require.NoError(t, conn.Close()) })
+	t.Setenv("JWT_SECRET", "business-identity-route-test-secret")
+	require.NoError(t, db.AutoMigrate(&models.Tenant{}, &models.User{}))
+	require.NoError(t, db.Create(&models.Tenant{ID: "business-tenant", Slug: "business-tenant"}).Error)
+	admin := models.User{ID: "business-admin", Email: "business-admin@local.test", TenantID: "business-tenant", Role: "admin"}
+	store := models.User{ID: "business-store", Email: "business-store@local.test", TenantID: "business-tenant", Role: "printer_store"}
+	require.NoError(t, db.Create(&admin).Error)
+	require.NoError(t, db.Create(&store).Error)
+	require.False(t, db.Migrator().HasTable(&models.MQTTPrincipal{}))
+
+	router := newBusinessRouter(nil)
+	for _, test := range []struct {
+		path string
+		user models.User
+	}{
+		{"/api/v1/auth/me", store},
+		{"/api/v1/auth/users", admin},
+	} {
+		key, err := middleware.GenerateToken(test.user.ID, test.user.Email, test.user.TenantID, test.user.Role)
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodGet, test.path, nil)
+		req.Header.Set("Authorization", "Bearer "+key)
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, req)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		assert.NotContains(t, recorder.Body.String(), "\"mqtt\"")
 	}
 }

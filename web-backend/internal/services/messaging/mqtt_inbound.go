@@ -178,7 +178,7 @@ func (d *mqttInboundDispatcher) close() {
 	})
 }
 
-func (s *MQTTService) inboundHandler(handler func(string, []byte)) mqtt.MessageHandler {
+func (s *MQTTService) inboundHandler(handler func(string, []byte), accept func([]byte) bool) mqtt.MessageHandler {
 	return func(_ mqtt.Client, message mqtt.Message) {
 		s.inboundMu.Lock()
 		defer s.inboundMu.Unlock()
@@ -189,7 +189,9 @@ func (s *MQTTService) inboundHandler(handler func(string, []byte)) mqtt.MessageH
 			s.inbound = newMQTTInboundDispatcher(mqttInboundCapacity)
 		}
 		s.inbound.submit(message.Topic(), message.Payload(), func(topic string, payload []byte) {
-			processMQTTInbound(topic, payload, handler)
+			if accept == nil || accept(payload) {
+				processMQTTInbound(topic, payload, handler)
+			}
 		})
 	}
 }

@@ -8,15 +8,15 @@ const euEnvExample = readFileSync(new URL('../../deploy/eu/.env.example', import
 
 test('EU SPA build uses a relative same-origin API gateway for embedded browsers', () => {
   assert.match(euCompose, /VITE_API_BASE_URL:\s*\/gateway/)
-  assert.match(euCompose, /VITE_WS_BASE_URL:\s*wss:\/\/\$\{ADMIN_DOMAIN\}\/gateway/)
+  assert.doesNotMatch(euCompose, /VITE_WS_BASE_URL:/)
   assert.doesNotMatch(euCompose, /CONTENT_(?:URL|PATH):/)
   assert.match(euEnvExample, /^STORAGE_DRIVER=s3$/m)
   assert.match(euEnvExample, /^S3_ENDPOINT=https:\/\//m)
 })
 
-test('EU admin edge rewrites same-origin gateway API and websocket paths to the Go backend', () => {
+test('EU admin edge rewrites same-origin gateway API paths to the Go backend', () => {
   assert.match(euEdge, /server_name \$ADMIN_DOMAIN;[\s\S]*location \^~ \/gateway\/[\s\S]*rewrite \^\/gateway\/\(\.\*\)\$ \/api\/\$1 break;[\s\S]*proxy_pass http:\/\/\$backend_upstream;/)
-  assert.match(euEdge, /location \^~ \/gateway\/[\s\S]*proxy_set_header Upgrade \$http_upgrade;[\s\S]*proxy_set_header Connection \$connection_upgrade;/)
+  assert.doesNotMatch(euEdge, /proxy_set_header Upgrade|location \/api\/v1\/ws/)
 })
 
 test('EU admin edge reaches private backend and frontend listeners through host loopback', () => {
@@ -28,11 +28,9 @@ test('EU admin edge reaches private backend and frontend listeners through host 
   assert.match(euEdge, /proxy_pass http:\/\/\$frontend_upstream;/)
 })
 
-test('EU mini artifacts are remotely available only after administrator session authorization', () => {
-  assert.match(euCompose, /mini:[\s\S]*?127\.0\.0\.1:4174:80/)
-  assert.match(euCompose, /edge:[\s\S]*?depends_on:[\s\S]*?- mini/)
-  assert.match(euEdge, /location = \/_mini_artifacts_auth \{[\s\S]*?internal;[\s\S]*?proxy_pass http:\/\/\$backend_upstream\/api\/v1\/tenant\/mini-artifacts\/access;[\s\S]*?proxy_set_header Cookie \$http_cookie;/)
-  assert.match(euEdge, /location \^~ \/mini-artifacts\/ \{[\s\S]*?auth_request \/_mini_artifacts_auth;[\s\S]*?proxy_pass http:\/\/127\.0\.0\.1:4174\//)
+test('EU business edge retires public mini and field artifacts', () => {
+  assert.match(euEdge, /location \^~ \/mini-artifacts\/ \{\s*return 404;/)
+  assert.match(euEdge, /location \^~ \/field-artifacts\/ \{\s*return 404;/)
 })
 
 test('EU TLS edge enables HSTS on both public HTTPS hosts', () => {

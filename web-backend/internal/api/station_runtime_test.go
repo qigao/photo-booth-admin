@@ -731,7 +731,7 @@ func TestProcessStationStatusEventOrderAddRequestUsesMergedFieldsAndStationOwner
 	assert.Equal(t, "CNY", businessPayload["currency"])
 }
 
-func TestProcessAndAckOrderAddRequestUsesClientIDForEnvelopeAndStationIDForPersistence(t *testing.T) {
+func TestBusinessMQTTOrderPreservesIdentityAndAcknowledgesWithoutUpdatingFleetState(t *testing.T) {
 	setupStationRuntimeTestDB(t)
 	assert.NoError(t, database.DB.AutoMigrate(&models.DeviceRecord{}, &models.PaymentConfig{}))
 	assert.NoError(t, database.DB.Create(&models.Station{
@@ -754,9 +754,17 @@ func TestProcessAndAckOrderAddRequestUsesClientIDForEnvelopeAndStationIDForPersi
 	var published []publishedDeviceRecordACK
 	stubDeviceRecordACKPublisher(t, &published, 0)
 
+	const topic = "booth/service/client-payment/camera/event"
 	const payload = `{"version": 3, "id": "payment-order-add-1", "kind": "command", "name": "order.create", "time": 1780000000, "expires_at": 4102444800, "data": {"order_id": "order-payment-1", "amount": 9.5, "currency": "CNY", "photo_count": 2}}`
-	assert.NoError(t, processAndAckStationEvent(
-		"booth/service/client-payment/camera/event", []byte(payload)))
+	require.False(t, acceptBusinessMQTTPayload([]byte(`{"version":3,"id":"fleet-heartbeat","kind":"telemetry","name":"device.heartbeat","time":1780000000,"data":{}}`)))
+	require.True(t, acceptBusinessMQTTPayload([]byte(payload)))
+	handleBusinessMQTTMessage(topic, []byte(payload))
+	var station models.Station
+	require.NoError(t, database.DB.First(&station, "id = ?", "station-payment").Error)
+	require.Nil(t, station.LastSeen)
+	var heartbeats int64
+	require.NoError(t, database.DB.Model(&models.DeviceRecord{}).Where("event_id = ?", "fleet-heartbeat").Count(&heartbeats).Error)
+	require.Zero(t, heartbeats)
 
 	var order models.PrintOrder
 	assert.NoError(t, database.DB.First(&order, "id = ?", "order-payment-1").Error)
@@ -765,6 +773,10 @@ func TestProcessAndAckOrderAddRequestUsesClientIDForEnvelopeAndStationIDForPersi
 	var outbox models.DeviceCommandOutbox
 	assert.NoError(t, database.DB.First(&outbox, "message_id = ?", "order:order-payment-1:ready").Error)
 	assert.Equal(t, "booth/groups/great-wall/devices/client-payment/camera/command", outbox.Topic)
+	wire, err := mqttprotocol.EncodeOutbound(outbox.PayloadJSON, outbox.CreatedAt, outbox.ExpiresAt)
+	require.NoError(t, err)
+	require.NoError(t, BusinessMQTTDispatch(wire))
+	require.Error(t, BusinessMQTTDispatch([]byte(`{"version":3,"id":"maint","kind":"command","name":"os.status","time":1780000000,"expires_at":4102444800,"data":{}}`)))
 
 	var record models.DeviceRecord
 	assert.NoError(t, database.DB.First(&record, "event_id = ?", "payment-order-add-1").Error)

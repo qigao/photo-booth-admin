@@ -76,19 +76,11 @@ test('operator settings keeps its summary on the page and edits in a task dialog
   assert.doesNotMatch(markup, /<form class="settings-form"/)
 })
 
-test('overview loads all map devices separately from devices with recent sales', () => {
+test('overview uses business analytics without requesting fleet data', () => {
   const source = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
 
-  assert.match(source, /recent_sales_minutes=30/)
-  assert.match(source, /mapStations/)
-  assert.match(source, /recentSalesStations/)
-  assert.match(source, /<StationMap stations=\{mapStations\} events=\{state\.messages\}/)
-  assert.match(source, /<LocationsPage[^>]*events=\{state\.messages\}/)
-  assert.match(source, /label="实时地图"/)
-  assert.match(source, /label="经营分析"/)
-  assert.match(source, />最近交易的机器</)
-  assert.match(source, /recentSales/)
-  assert.match(source, /stationActivityRecords/)
+  assert.match(source, /<DealerOverviewPage/)
+  assert.doesNotMatch(source, /recent_sales_minutes|<StationMap|<LocationsPage|\/operator\/stations/)
 })
 
 test('operator scope comes from the signed-in session without a workspace switcher', () => {

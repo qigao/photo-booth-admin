@@ -7,7 +7,6 @@ export type Operator = {
   description: string
   subscription_status: string
   user_count: number
-  station_count: number
 }
 
 export type OperatorForm = {
@@ -53,7 +52,6 @@ export function normalizeOperatorsResponse(payload: unknown): Operator[] {
       description: text(value.description),
       subscription_status: text(value.subscription_status),
       user_count: count(value.user_count),
-      station_count: count(value.station_count),
     }]
   })
 }

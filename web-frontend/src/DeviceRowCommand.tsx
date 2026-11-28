@@ -1,22 +1,27 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActionButton } from './ActionButton'
 import { ApiError, type ApiClient } from './api'
-import { commandGroups, commandLabels, operationStatus, StationCommandForm, type CommandGroupId, type Operation } from './StationMaintenance'
+import { commandGroups, commandLabels, OperationDetails, operationStatus, StationCommandForm, type CommandGroupId, type CommandOptions, type Operation } from './StationMaintenance'
 import { useModalDialog } from './useModalDialog'
 
 const inProgress = new Set(['pending', 'sent', 'accepted'])
 const successful = new Set(['succeeded', 'applied'])
 const failed = new Set(['rejected', 'failed'])
 
-export function DeviceRowCommand({ client, deviceId, deviceName, canManage, latest, releaseId, planId }: {
-  client: ApiClient; deviceId: string; deviceName: string; canManage: boolean; latest?: Operation; releaseId: string; planId: string
+export function DeviceRowCommand({ client, deviceId, deviceName, canManage, latest, options, releaseId, planId }: {
+  client: ApiClient; deviceId: string; deviceName: string; canManage: boolean; latest?: Operation; options?: CommandOptions; releaseId: string; planId: string
 }) {
   const [groupId, setGroupId] = useState<CommandGroupId | null>(null)
   const [busy, setBusy] = useState(false)
   const [submitted, setSubmitted] = useState<Operation | null>(null)
   const [receipt, setReceipt] = useState<Operation | null>(null)
   const [receiptUnavailable, setReceiptUnavailable] = useState(false)
+  const [showReceipt, setShowReceipt] = useState(false)
+  const receiptHeading = useRef<HTMLHeadingElement>(null)
   const modal = useModalDialog(groupId !== null, () => { if (!busy) setGroupId(null) })
+  useEffect(() => {
+    if (showReceipt) receiptHeading.current?.focus()
+  }, [showReceipt])
 
   useEffect(() => {
     if (!submitted || !inProgress.has(submitted.status)) return
@@ -62,7 +67,7 @@ export function DeviceRowCommand({ client, deviceId, deviceName, canManage, late
     {canManage && buttons.map(button => {
       const title = button.id === 'updates' ? '更新' : button.label
       return <ActionButton key={button.id} type="button" className="text-button" aria-label={`${title} ${deviceName}`}
-        onClick={event => { modal.rememberTrigger(event.currentTarget); setGroupId(button.id) }}>{title}</ActionButton>
+        onClick={event => { modal.rememberTrigger(event.currentTarget); setShowReceipt(false); setGroupId(button.id) }}>{title}</ActionButton>
     })}
     <span className="device-operation-status" role="status">
       {displayed && <><span className={`device-state-icon ${tone}`} aria-hidden="true" title={label}>{glyph}</span><span className="sr-only">{label}</span></>}
@@ -73,14 +78,22 @@ export function DeviceRowCommand({ client, deviceId, deviceName, canManage, late
           <h3 id="row-command-title">{deviceName} · {buttons.find(button => button.id === groupId)?.label}</h3>
           <ActionButton type="button" className="text-button" disabled={busy} onClick={() => setGroupId(null)} aria-label="关闭运维操作">×</ActionButton>
         </div>
-        <StationCommandForm client={client} deviceId={deviceId} deviceName={deviceName} groupId={groupId} releaseId={releaseId} planId={planId}
+        {showReceipt && receipt ? <>
+          <h4 ref={receiptHeading} tabIndex={-1}>{commandLabels[receipt.command_type] ?? receipt.command_type}</h4>
+          <p role="status">{receiptUnavailable ? '暂时无法读取回执' : operationStatus(receipt)}</p>
+          <OperationDetails operation={receipt} />
+          <div className="dialog-actions">
+            <ActionButton type="button" className="secondary-button" onClick={() => setShowReceipt(false)}>继续操作</ActionButton>
+            <ActionButton type="button" className="primary-button" onClick={() => setGroupId(null)}>关闭</ActionButton>
+          </div>
+        </> : <StationCommandForm client={client} deviceId={deviceId} deviceName={deviceName} groupId={groupId} options={options} releaseId={releaseId} planId={planId}
           onBusyChange={setBusy} onSubmitted={response => {
             const operation = { ...response, created_at: response.created_at || new Date().toISOString() }
             setSubmitted(operation)
             setReceipt(operation)
             setReceiptUnavailable(false)
-            setGroupId(null)
-          }} />
+            setShowReceipt(true)
+          }} />}
       </dialog>
     </div>}
   </>

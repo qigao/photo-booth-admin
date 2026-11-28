@@ -172,7 +172,7 @@ func photoDeliveryCollection(db *gorm.DB, order models.PrintOrder, claim *models
 
 func photoDeliveryOrder(c *gin.Context, id string) (*models.PrintOrder, error) {
 	var order models.PrintOrder
-	err := operationTenantQuery(c, database.DB.Model(&models.PrintOrder{})).Where("id = ? AND deleted_at IS NULL", strings.TrimSpace(id)).Preload("Station").Preload("Items").Preload("Items.Image").Preload("Payment").First(&order).Error
+	err := operationTenantQuery(c, database.DB.Model(&models.PrintOrder{})).Where("id = ? AND deleted_at IS NULL", strings.TrimSpace(id)).Preload("Station", func(db *gorm.DB) *gorm.DB { return db.Select("id", "name", "serial", "location", "type") }).Preload("Items").Preload("Items.Image").Preload("Payment").First(&order).Error
 	return &order, err
 }
 
@@ -193,7 +193,7 @@ func ListPhotoDeliveryCollections(c *gin.Context) {
 		query = query.Where("id LIKE ? OR device_id LIKE ?", like, like)
 	}
 	var orders []models.PrintOrder
-	if err := query.Preload("Station").Preload("Items").Preload("Items.Image").Preload("Payment").Order("created_at DESC").Find(&orders).Error; err != nil {
+	if err := query.Preload("Station", func(db *gorm.DB) *gorm.DB { return db.Select("id", "name", "serial", "location", "type") }).Preload("Items").Preload("Items.Image").Preload("Payment").Order("created_at DESC").Find(&orders).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch photo delivery collections"})
 		return
 	}

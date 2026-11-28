@@ -6,19 +6,19 @@ test('normalizeOperatorsResponse prefers operator records and preserves manageme
   assert.deepEqual(normalizeOperatorsResponse({
     operators: [{
       id: 'operator-1', name: 'Frame Studio', slug: 'frame-studio', region_id: 'shanghai', group_id: 'bund',
-      billing_plan: 'starter', subscription_status: 'active', user_count: 3, station_count: 2,
+      billing_plan: 'starter', subscription_status: 'active', user_count: 3,
     }],
     tenants: [{ id: 'legacy-tenant', name: 'Should not win', slug: 'legacy' }],
   }), [{
     id: 'operator-1', name: 'Frame Studio', slug: 'frame-studio', region_id: 'shanghai', group_id: 'bund',
-    description: '', subscription_status: 'active', user_count: 3, station_count: 2,
+    description: '', subscription_status: 'active', user_count: 3,
   }])
 })
 
 test('normalizeOperatorsResponse accepts the legacy tenants response during rollout', () => {
   assert.deepEqual(normalizeOperatorsResponse({ tenants: [{ id: 'operator-2', name: 'Old API', slug: 'old-api' }] }), [{
     id: 'operator-2', name: 'Old API', slug: 'old-api', region_id: '', group_id: '', description: '',
-    subscription_status: '', user_count: 0, station_count: 0,
+    subscription_status: '', user_count: 0,
   }])
 })
 

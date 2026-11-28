@@ -119,7 +119,7 @@ async function checkBackend(origin, requireReady) {
 
   const metrics = await request(origin, '/metrics')
   if (metrics.response.status !== 200 || !metrics.response.headers.get('content-type')?.includes('text/plain')) throw new SmokeError('/metrics is unavailable')
-  if (!metrics.body.includes('picimpact_api_requests_total') || !metrics.body.includes('picimpact_mqtt_connected')) throw new SmokeError('/metrics is missing required counters')
+  if (!metrics.body.includes('picimpact_api_requests_total')) throw new SmokeError('/metrics is missing required counters')
   if (/(?:password|secret|authorization|bearer|mqtt[_-](?:user|password)|credential)/i.test(metrics.body)) throw new SmokeError('/metrics contains secret-like output')
   return { health: health.response.status, ready: ready.response.status, readyState: readyJSON.status, metrics: metrics.response.status }
 }

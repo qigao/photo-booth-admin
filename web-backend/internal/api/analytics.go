@@ -46,7 +46,6 @@ func GetAnalytics(c *gin.Context) {
 		TotalAlbums    int64   `json:"total_albums"`
 		TotalTags      int64   `json:"total_tags"`
 		TotalUsers     int64   `json:"total_users,omitempty"`
-		TotalStations  int64   `json:"total_stations,omitempty"`
 		TotalTenants   int64   `json:"total_tenants,omitempty"` // compatibility name; product term is operator
 		TotalOperators int64   `json:"total_operators"`
 		TotalPrints    int64   `json:"total_prints"`
@@ -56,8 +55,6 @@ func GetAnalytics(c *gin.Context) {
 		ActiveOrders   int64   `json:"active_orders"`
 	}
 	var billableSizes []Distribution
-
-	var stations []models.Station
 
 	var operatorDistribution []Distribution
 
@@ -131,11 +128,9 @@ func GetAnalytics(c *gin.Context) {
 
 	if isAdmin {
 		userQuery := tenantUserQuery(database.DB)
-		stationQuery := database.DB.Model(&models.Station{})
 
 		if !isGlobalAdmin {
 			userQuery = userQuery.Where("tenant_id = ?", tenantID)
-			stationQuery = stationQuery.Where("tenant_id = ?", tenantID)
 		} else {
 			database.DB.Model(&models.Tenant{}).Count(&stats.TotalTenants)
 			stats.TotalOperators = stats.TotalTenants
@@ -151,8 +146,6 @@ func GetAnalytics(c *gin.Context) {
 		}
 
 		userQuery.Count(&stats.TotalUsers)
-		stationQuery.Find(&stations)
-		stats.TotalStations = int64(len(stations))
 
 		if !isGlobalAdmin {
 			// Top Stores by Image Count within operator
@@ -302,7 +295,6 @@ func GetAnalytics(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"overview":            stats,
 		"billable_sizes":      billableSizes,
-		"stations":            stations,
 		"trends":              monthlyUploads,
 		"formats":             formatDistribution,
 		"topTags":             topTags,

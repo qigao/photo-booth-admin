@@ -70,13 +70,8 @@ func TestGetDealerOverviewUsesBackendSourceAndScopesPeriod(t *testing.T) {
 			RefundedOrders    int    `json:"refunded_orders"`
 			AverageOrderMinor *int64 `json:"average_order_minor"`
 		} `json:"finance"`
-		Devices struct {
-			Online  int `json:"online"`
-			Offline int `json:"offline"`
-			Unknown int `json:"unknown"`
-			Total   int `json:"total"`
-		} `json:"devices"`
-		Trend []struct {
+		Devices json.RawMessage `json:"devices"`
+		Trend   []struct {
 			GrossMinor int64 `json:"gross_minor"`
 		} `json:"trend"`
 		Locations []struct {
@@ -95,10 +90,6 @@ func TestGetDealerOverviewUsesBackendSourceAndScopesPeriod(t *testing.T) {
 	require.Equal(t, 1, body.Finance.RefundedOrders)
 	require.NotNil(t, body.Finance.AverageOrderMinor)
 	require.Equal(t, int64(1000), *body.Finance.AverageOrderMinor)
-	require.Equal(t, 1, body.Devices.Online)
-	require.Equal(t, 1, body.Devices.Offline)
-	require.Equal(t, 0, body.Devices.Unknown)
-	require.Equal(t, 2, body.Devices.Total)
 	require.Len(t, body.Trend, 6)
 	var trendGross int64
 	for _, point := range body.Trend {
@@ -422,9 +413,7 @@ func TestGetDealerOverviewSuperAdminDefaultsToAllOperators(t *testing.T) {
 			GrossMinor int64 `json:"gross_minor"`
 			PaidOrders int   `json:"paid_orders"`
 		} `json:"finance"`
-		Devices struct {
-			Total int `json:"total"`
-		} `json:"devices"`
+		Devices     json.RawMessage `json:"devices"`
 		Comparisons []struct {
 			ID         string `json:"id"`
 			Name       string `json:"name"`
@@ -435,7 +424,6 @@ func TestGetDealerOverviewSuperAdminDefaultsToAllOperators(t *testing.T) {
 	require.Equal(t, "channel", body.Source)
 	require.Equal(t, int64(1000), body.Finance.GrossMinor)
 	require.Equal(t, 2, body.Finance.PaidOrders)
-	require.Equal(t, 2, body.Devices.Total)
 	require.Equal(t, "operator", body.ComparisonLevel)
 	require.Len(t, body.Comparisons, 3)
 	require.Equal(t, "overview-all-a", body.Comparisons[0].ID)
@@ -492,7 +480,6 @@ func TestGetDealerOverviewDeviceFilterScopesRevenueAndRefunds(t *testing.T) {
 	assert.Equal(t, int64(1000), response.Finance.GrossMinor)
 	assert.Equal(t, int64(200), response.Finance.RefundMinor)
 	assert.Equal(t, 1, response.Finance.PaidOrders)
-	assert.Equal(t, 1, response.Devices.Total)
 	require.Len(t, response.Comparisons, 1)
 	assert.Equal(t, "terminal-one", response.Comparisons[0].ID)
 	assert.Equal(t, http.StatusNotFound, request("operator_id=operator-a&device_id=terminal-foreign", "super_admin").Code)
@@ -537,16 +524,7 @@ func TestGetDealerOverviewSeparatesServiceabilityFromUnknownDeviceState(t *testi
 	r.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/overview?period=day&currency=CNY", nil))
 	require.Equal(t, http.StatusOK, response.Code)
 	var body struct {
-		Devices struct {
-			Online          int      `json:"online"`
-			Offline         int      `json:"offline"`
-			Blocked         int      `json:"blocked"`
-			Unknown         int      `json:"unknown"`
-			Total           int      `json:"total"`
-			Serviceable     int      `json:"serviceable"`
-			Known           int      `json:"known"`
-			ServiceableRate *float64 `json:"serviceable_rate"`
-		} `json:"devices"`
+		Devices   json.RawMessage `json:"devices"`
 		Locations []struct {
 			Serviceable     int      `json:"serviceable"`
 			Known           int      `json:"known"`
@@ -554,16 +532,7 @@ func TestGetDealerOverviewSeparatesServiceabilityFromUnknownDeviceState(t *testi
 		} `json:"locations"`
 	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
-	assert.Equal(t, 2, body.Devices.Online)
-	assert.Equal(t, 1, body.Devices.Offline)
-	assert.Equal(t, 1, body.Devices.Blocked)
-	assert.Equal(t, 2, body.Devices.Unknown)
-	assert.Equal(t, 6, body.Devices.Total)
-	assert.Equal(t, 2, body.Devices.Serviceable)
-	assert.Equal(t, 4, body.Devices.Known)
-	require.NotNil(t, body.Devices.ServiceableRate)
-	assert.InDelta(t, 0.5, *body.Devices.ServiceableRate, 0.0001)
 	require.Len(t, body.Locations, 1)
-	assert.Equal(t, 2, body.Locations[0].Serviceable)
-	assert.Equal(t, 4, body.Locations[0].Known)
+	assert.Empty(t, body.Devices)
+	assert.NotContains(t, response.Body.String(), "\"serviceable\":")
 }

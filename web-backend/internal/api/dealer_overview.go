@@ -51,36 +51,23 @@ type dealerOverviewLocation struct {
 	LocationID string `json:"location_id"`
 	Name       string `json:"name"`
 	dealerOverviewFinancial
-	dealerOverviewDevices
 }
 
 type dealerOverviewComparison struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	dealerOverviewFinancial
-	dealerOverviewDevices
-}
-
-type dealerOverviewDevices struct {
-	Online          int      `json:"online"`
-	Offline         int      `json:"offline"`
-	Blocked         int      `json:"blocked"`
-	Unknown         int      `json:"unknown"`
-	Total           int      `json:"total"`
-	Serviceable     int      `json:"serviceable"`
-	Known           int      `json:"known"`
-	ServiceableRate *float64 `json:"serviceable_rate"`
 }
 
 type dealerOverviewResponse struct {
-	UpdatedAt       time.Time                  `json:"updated_at"`
-	Period          string                     `json:"period"`
-	Currency        string                     `json:"currency"`
-	Source          string                     `json:"source"`
-	From            time.Time                  `json:"from"`
-	To              time.Time                  `json:"to"`
-	Finance         dealerOverviewFinancial    `json:"finance"`
-	Devices         dealerOverviewDevices      `json:"devices"`
+	UpdatedAt time.Time               `json:"updated_at"`
+	Period    string                  `json:"period"`
+	Currency  string                  `json:"currency"`
+	Source    string                  `json:"source"`
+	From      time.Time               `json:"from"`
+	To        time.Time               `json:"to"`
+	Finance   dealerOverviewFinancial `json:"finance"`
+
 	Trend           []dealerOverviewTrend      `json:"trend"`
 	ComparisonLevel string                     `json:"comparison_level"`
 	Comparisons     []dealerOverviewComparison `json:"comparisons"`
@@ -146,7 +133,7 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	}
 
 	var stations []models.Station
-	stationQuery := database.DB
+	stationQuery := database.DB.Select("id", "tenant_id", "name", "location")
 	if !allOperators {
 		stationQuery = stationQuery.Where("tenant_id = ?", tenantID)
 	}
@@ -155,9 +142,6 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	}
 	if err := stationQuery.Find(&stations).Error; err != nil {
 		return dealerOverviewResponse{}, err
-	}
-	if filter.DeviceID != "" && len(stations) == 0 {
-		return dealerOverviewResponse{}, gorm.ErrRecordNotFound
 	}
 	stationByID := make(map[string]models.Station, len(stations))
 	for _, station := range stations {
@@ -173,6 +157,9 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 	}
 	if err := orderQuery.Find(&orders).Error; err != nil {
 		return dealerOverviewResponse{}, err
+	}
+	if filter.DeviceID != "" && len(stations) == 0 && len(orders) == 0 {
+		return dealerOverviewResponse{}, gorm.ErrRecordNotFound
 	}
 	orderByID := make(map[string]models.PrintOrder, len(orders))
 	for _, order := range orders {
@@ -261,7 +248,6 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		From:      filter.Start.UTC(),
 		To:        filter.End.UTC(),
 		Trend:     dealerOverviewEmptyTrend(filter),
-		Devices:   dealerOverviewDeviceTotals(stations, filter.LocationID, now),
 	}
 	response.Finance = dealerOverviewFinancialTotals(filteredPayments, filteredRefunds, paymentByID, orderByID)
 	comparisonLevel := "device"
@@ -277,8 +263,8 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 		}
 	}
 	response.ComparisonLevel = comparisonLevel
-	response.Comparisons = dealerOverviewComparisonsFor(comparisonLevel, filteredPayments, filteredRefunds, paymentByID, orderByID, stations, hasSourceEvidence || platform, operatorNames, now)
-	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence, paymentByID, now)
+	response.Comparisons = dealerOverviewComparisonsFor(comparisonLevel, filteredPayments, filteredRefunds, paymentByID, orderByID, stations, hasSourceEvidence || platform, operatorNames)
+	response.Locations = dealerOverviewLocationTotalsFor(filteredPayments, filteredRefunds, orderByID, stationByID, stations, filter.LocationID, hasSourceEvidence, paymentByID)
 	for _, payment := range filteredPayments {
 		index := dealerOverviewBucketIndex(dealerOverviewPaymentTime(payment), filter)
 		if index >= 0 && index < len(response.Trend) {
@@ -297,12 +283,11 @@ func buildDealerOverview(c *gin.Context, now time.Time) (dealerOverviewResponse,
 type dealerOverviewComparisonTotals struct {
 	id       string
 	name     string
-	stations []models.Station
 	payments []models.Payment
 	refunds  []models.PaymentRefundRequest
 }
 
-func dealerOverviewComparisonsFor(level string, payments []models.Payment, refunds []models.PaymentRefundRequest, paymentByID map[string]models.Payment, orderByID map[string]models.PrintOrder, stations []models.Station, includeIdleDevices bool, operatorNames map[string]string, now time.Time) []dealerOverviewComparison {
+func dealerOverviewComparisonsFor(level string, payments []models.Payment, refunds []models.PaymentRefundRequest, paymentByID map[string]models.Payment, orderByID map[string]models.PrintOrder, stations []models.Station, includeIdleDevices bool, operatorNames map[string]string) []dealerOverviewComparison {
 	totals := make(map[string]*dealerOverviewComparisonTotals)
 	stationByID := make(map[string]models.Station, len(stations))
 	for id, name := range operatorNames {
@@ -321,7 +306,6 @@ func dealerOverviewComparisonsFor(level string, payments []models.Payment, refun
 			if totals[id] == nil {
 				totals[id] = &dealerOverviewComparisonTotals{id: id, name: name}
 			}
-			totals[id].stations = append(totals[id].stations, station)
 		}
 	}
 	group := func(payment models.Payment) (string, string) {
@@ -336,9 +320,9 @@ func dealerOverviewComparisonsFor(level string, payments []models.Payment, refun
 		station := stationByID[order.DeviceID]
 		name := station.Name
 		if name == "" {
-			name = station.ID
+			name = order.DeviceID
 		}
-		return station.ID, name
+		return order.DeviceID, name
 	}
 	ensure := func(id, name string) *dealerOverviewComparisonTotals {
 		if id == "" {
@@ -346,17 +330,6 @@ func dealerOverviewComparisonsFor(level string, payments []models.Payment, refun
 		}
 		if totals[id] == nil {
 			totals[id] = &dealerOverviewComparisonTotals{id: id, name: name}
-			if level == "device" {
-				if station, ok := stationByID[id]; ok {
-					totals[id].stations = []models.Station{station}
-				}
-			} else {
-				for _, station := range stations {
-					if station.TenantID == id {
-						totals[id].stations = append(totals[id].stations, station)
-					}
-				}
-			}
 		}
 		return totals[id]
 	}
@@ -378,7 +351,7 @@ func dealerOverviewComparisonsFor(level string, payments []models.Payment, refun
 	}
 	result := make([]dealerOverviewComparison, 0, len(totals))
 	for _, total := range totals {
-		result = append(result, dealerOverviewComparison{ID: total.id, Name: total.name, dealerOverviewFinancial: dealerOverviewFinancialTotals(total.payments, total.refunds, paymentByID, orderByID), dealerOverviewDevices: dealerOverviewDeviceTotals(total.stations, "", now)})
+		result = append(result, dealerOverviewComparison{ID: total.id, Name: total.name, dealerOverviewFinancial: dealerOverviewFinancialTotals(total.payments, total.refunds, paymentByID, orderByID)})
 	}
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].GrossMinor == result[j].GrossMinor {
@@ -503,6 +476,13 @@ func paymentConfirmationTime(payment models.Payment) time.Time {
 	return payment.CreatedAt.UTC()
 }
 
+func dealerOverviewOrderLocation(order models.PrintOrder, stationByID map[string]models.Station) string {
+	if order.BusinessLocation != "" {
+		return order.BusinessLocation
+	}
+	return strings.TrimSpace(stationByID[order.DeviceID].Location)
+}
+
 func dealerOverviewLocationAllowed(payment models.Payment, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station, locationID string) bool {
 	if locationID == "" {
 		return true
@@ -511,8 +491,7 @@ func dealerOverviewLocationAllowed(payment models.Payment, orderByID map[string]
 	if !orderOK {
 		return false
 	}
-	station, ok := stationByID[order.DeviceID]
-	return ok && strings.TrimSpace(station.Location) == locationID
+	return dealerOverviewOrderLocation(order, stationByID) == locationID
 }
 
 func dealerOverviewMinor(amount float64) int64 {
@@ -566,7 +545,7 @@ func dealerOverviewFinancialTotals(payments []models.Payment, refunds []models.P
 	return result
 }
 
-func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models.PaymentRefundRequest, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station, stations []models.Station, locationFilter string, hasSourceEvidence bool, paymentByID map[string]models.Payment, now time.Time) []dealerOverviewLocation {
+func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models.PaymentRefundRequest, orderByID map[string]models.PrintOrder, stationByID map[string]models.Station, stations []models.Station, locationFilter string, hasSourceEvidence bool, paymentByID map[string]models.Payment) []dealerOverviewLocation {
 	totals := make(map[string]*dealerOverviewLocationTotals)
 	// Once the dealer has evidence in the selected range, seed every configured
 	// location so the comparison can show zero-income locations alongside
@@ -585,8 +564,7 @@ func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models
 	}
 	for _, payment := range payments {
 		order := orderByID[payment.OrderID]
-		station := stationByID[order.DeviceID]
-		locationID := strings.TrimSpace(station.Location)
+		locationID := dealerOverviewOrderLocation(order, stationByID)
 		if locationID == "" {
 			locationID = "unassigned"
 		}
@@ -601,8 +579,7 @@ func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models
 			continue
 		}
 		order := orderByID[payment.OrderID]
-		station := stationByID[order.DeviceID]
-		locationID := strings.TrimSpace(station.Location)
+		locationID := dealerOverviewOrderLocation(order, stationByID)
 		if locationID == "" {
 			locationID = "unassigned"
 		}
@@ -613,7 +590,7 @@ func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models
 	}
 	result := make([]dealerOverviewLocation, 0, len(totals))
 	for _, total := range totals {
-		result = append(result, dealerOverviewLocation{LocationID: total.locationID, Name: total.name, dealerOverviewFinancial: dealerOverviewFinancialTotals(total.payments, total.refunds, paymentByID, orderByID), dealerOverviewDevices: dealerOverviewDeviceTotals(stations, total.locationID, now)})
+		result = append(result, dealerOverviewLocation{LocationID: total.locationID, Name: total.name, dealerOverviewFinancial: dealerOverviewFinancialTotals(total.payments, total.refunds, paymentByID, orderByID)})
 	}
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].GrossMinor == result[j].GrossMinor {
@@ -621,36 +598,5 @@ func dealerOverviewLocationTotalsFor(payments []models.Payment, refunds []models
 		}
 		return result[i].GrossMinor > result[j].GrossMinor
 	})
-	return result
-}
-
-func dealerOverviewDeviceTotals(stations []models.Station, locationID string, now time.Time) dealerOverviewDevices {
-	result := dealerOverviewDevices{}
-	for _, station := range stations {
-		if locationID != "" && strings.TrimSpace(station.Location) != locationID {
-			continue
-		}
-		result.Total++
-		if station.LastSeen == nil || now.Sub(*station.LastSeen) > 45*time.Second || now.Before(*station.LastSeen) {
-			result.Unknown++
-			continue
-		}
-		switch strings.ToLower(strings.TrimSpace(station.Status)) {
-		case "online", "active", "ready", "available", "busy", "printing":
-			result.Online++
-			result.Serviceable++
-		case "offline", "disconnected":
-			result.Offline++
-		case "fault", "error", "maintenance":
-			result.Blocked++
-		default:
-			result.Unknown++
-		}
-	}
-	result.Known = result.Total - result.Unknown
-	if result.Known > 0 {
-		rate := float64(result.Serviceable) / float64(result.Known)
-		result.ServiceableRate = &rate
-	}
 	return result
 }

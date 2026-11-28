@@ -20,7 +20,7 @@ const emptyFilters: DeviceFilters = { q: '', locationId: '', credentialStatus: '
 
 export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperatorId, releaseId = '', releaseModel = '', planId = '', onSelectOperator }: DevicesPageProps) {
   const [devices, setDevices] = useState<LegacyDevice[]>([])
-  const [latestOperations, setLatestOperations] = useState(new Map<string, LegacyDevice['latestOperation']>())
+  const [deviceCommands, setDeviceCommands] = useState(new Map<string, Pick<LegacyDevice, 'latestOperation' | 'commandOptions'>>())
   const [deviceStates, setDeviceStates] = useState<Map<string, ReturnType<typeof deviceStatus>>>(new Map())
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -47,6 +47,7 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
   const query = new URLSearchParams(stationScopeQuery(isPlatformAdmin, operatorId))
   if (releaseModel) query.set('model', releaseModel)
   query.set('latest_operation', '1')
+  if (canManage) query.set('command_options', '1')
   const path = paginatedPath(`/api/v1/operator/stations${query.size ? `?${query}` : ''}`, page, pageSize)
 
   const load = () => {
@@ -58,13 +59,13 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
       const values = normalizeLegacyDevicesResponse(response)
       setStorageSyncEnabled(typeof response === 'object' && response !== null && 'storage_sync_enabled' in response && typeof response.storage_sync_enabled === 'boolean' ? response.storage_sync_enabled : null)
       setDevices(values)
-      setLatestOperations(new Map(values.map(device => [device.id, device.latestOperation])))
+      setDeviceCommands(new Map(values.map(device => [device.id, device])))
       setDeviceStates(new Map(values.map(device => [device.id, deviceStatus(device)])))
       setTotal(paginationMeta(response, values.length).total)
     }).catch(cause => {
       if (!isCurrent()) return
       setDevices([])
-      setLatestOperations(new Map())
+      setDeviceCommands(new Map())
       setDeviceStates(new Map())
       setTotal(0)
       setError(cause instanceof ApiError && cause.status === 403 ? '当前角色没有设备查看权限。' : '设备列表暂不可用，请稍后重试。')
@@ -91,10 +92,13 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
         if (request.signal.aborted) return
         const values = normalizeLegacyDevicesResponse(response)
         const statuses = new Map(values.map(device => [device.id, deviceStatus(device)]))
-        const operations = new Map(values.map(device => [device.id, device.latestOperation]))
-        setLatestOperations(current => {
+        const commands = new Map(values.map(device => [device.id, device]))
+        setDeviceCommands(current => {
           const next = new Map(current)
-          for (const device of devices) if (operations.has(device.id)) next.set(device.id, operations.get(device.id))
+          for (const device of devices) {
+            const nextDevice = commands.get(device.id)
+            if (nextDevice) next.set(device.id, nextDevice)
+          }
           return next
         })
         setDeviceStates(current => {
@@ -197,7 +201,8 @@ export function DevicesPage({ client, canManage, isPlatformAdmin, platformOperat
               <td><div className="table-actions">
                 <DeviceRowCommand client={client} deviceId={device.id} deviceName={device.name}
                   canManage={canManage && (!releaseModel || releaseModel === device.model)}
-                  latest={latestOperations.get(device.id)} releaseId={releaseId} planId={planId} />
+                  latest={deviceCommands.get(device.id)?.latestOperation} options={deviceCommands.get(device.id)?.commandOptions}
+                  releaseId={releaseId} planId={planId} />
                 <a className="text-button" href={deviceLink(device, '/maintenance')} aria-label={`机器状态 ${device.name}`}>机器状态</a>
                 <a className="text-button" href={deviceLink(device, '/data')}>设备数据</a>
               </div></td>

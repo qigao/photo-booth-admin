@@ -17,10 +17,10 @@ test('permissions and alert rules render separate workspaces', () => {
   assert.doesNotMatch(alerts, /权限矩阵/)
 })
 
-test('operators manage permissions and platform administrators manage alert rules', () => {
+test('operators manage business permissions and alert rules have moved out', () => {
   assert.equal(pathAllowedForRole('/permissions', 'admin'), true)
   assert.equal(pathAllowedForRole('/permissions', 'super_admin'), false)
-  assert.equal(pathAllowedForRole('/alert-rules', 'super_admin'), true)
+  assert.equal(pathAllowedForRole('/alert-rules', 'super_admin'), false)
   assert.equal(pathAllowedForRole('/alert-rules', 'admin'), false)
   for (const role of ['user', 'printer_store', 'accountant', '']) {
     assert.equal(pathAllowedForRole('/permissions', role), false)
@@ -28,8 +28,9 @@ test('operators manage permissions and platform administrators manage alert rule
   }
 })
 
-test('service checks and their previous settings URLs are visible only to super administrators', () => {
-  for (const path of ['/acl-settings', '/service-health', '/mqtt-settings', '/storage-settings']) {
+test('business service checks are visible only to super administrators', () => {
+  for (const path of ['/acl-settings', '/mqtt-settings']) assert.equal(pathAllowedForRole(path, 'super_admin'), false)
+  for (const path of ['/service-health', '/storage-settings']) {
     assert.equal(pathAllowedForRole(path, 'super_admin'), true)
     for (const role of ['admin', 'operations', 'user', 'printer_store', 'accountant', '']) {
       assert.equal(pathAllowedForRole(path, role), false)

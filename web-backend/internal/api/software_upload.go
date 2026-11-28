@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -22,6 +23,7 @@ import (
 )
 
 const softwareZIPMaxBytes = 512 << 20
+const softwareSignedZIPMaxBytes = 128 << 20
 const softwareUploadPending = "pending"
 const softwareUploadStored = "uploaded"
 
@@ -182,6 +184,7 @@ type softwareUploadInput struct {
 	Version   string `json:"version" binding:"required"`
 	Filename  string `json:"filename" binding:"required,max=240"`
 	SizeBytes int64  `json:"size_bytes" binding:"required,min=22"`
+	Signature string `json:"signature" binding:"max=16384"`
 }
 
 func (h *SoftwareUploadHandler) Start(c *gin.Context) {
@@ -200,6 +203,15 @@ func (h *SoftwareUploadHandler) Start(c *gin.Context) {
 	if err != nil || id.Version() != 4 || id.String() != input.ID || input.Platform == "android-arm64" && input.Component != "camera" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "软件上传标识或目标组合无效"})
 		return
+	}
+	if input.Signature != "" {
+		decoded, err := base64.StdEncoding.Strict().DecodeString(input.Signature)
+		if err != nil || base64.StdEncoding.EncodeToString(decoded) != input.Signature ||
+			input.Platform == "android-arm64" || softwarePackageKind(input.Component) != "app" ||
+			input.SizeBytes > softwareSignedZIPMaxBytes {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "远程升级包需要 Windows 软件 ZIP（最大 128 MiB）及 Base64 发布签名"})
+			return
+		}
 	}
 	if h.storage == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "软件包存储不可用"})
@@ -228,7 +240,8 @@ func (h *SoftwareUploadHandler) Start(c *gin.Context) {
 	}
 	record := models.SoftwareUpload{ID: input.ID, TenantID: scope, UserID: actor, UploadedBy: name,
 		Model: input.Model, Component: input.Component, Platform: input.Platform, Version: input.Version,
-		Filename: input.Filename, SizeBytes: input.SizeBytes, Status: softwareUploadPending, CreatedAt: time.Now().UTC()}
+		Filename: input.Filename, SizeBytes: input.SizeBytes, Signature: input.Signature,
+		Status: softwareUploadPending, CreatedAt: time.Now().UTC()}
 	db := database.DB.WithContext(c.Request.Context())
 	if err := db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoNothing: true}).Create(&record).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "无法保存上传记录"})
@@ -240,7 +253,8 @@ func (h *SoftwareUploadHandler) Start(c *gin.Context) {
 		return
 	}
 	if saved.Model != input.Model || saved.Platform != input.Platform || saved.Component != input.Component ||
-		saved.Version != input.Version || saved.Filename != input.Filename || saved.SizeBytes != input.SizeBytes {
+		saved.Version != input.Version || saved.Filename != input.Filename || saved.SizeBytes != input.SizeBytes ||
+		saved.Signature != input.Signature {
 		c.JSON(http.StatusConflict, gin.H{"error": "该上传记录已绑定其他文件或目标"})
 		return
 	}

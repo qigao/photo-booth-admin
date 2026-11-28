@@ -124,7 +124,7 @@ export function LocationsPage({ client, canRead, canManage, isPlatformAdmin, eve
     }
   }
 
-  if (!canRead) return <section className="page-panel" aria-labelledby="locations-title"><div className="section-heading"><div><p className="eyebrow">A PLACE FOR EVERY BOOTH</p><h2 id="locations-title">位置</h2></div></div><p className="empty-state">当前角色没有位置查看权限。</p></section>
+  if (!canRead) return <section className="page-panel" aria-labelledby="locations-title"><div className="section-heading"><div><h2 id="locations-title">位置</h2></div></div><p className="empty-state">当前角色没有位置查看权限。</p></section>
 
   const devicePath = isPlatformAdmin && operatorId ? `/devices?operator_id=${encodeURIComponent(operatorId)}` : '/devices'
   return <section className="page-panel locations-page" aria-labelledby="locations-title" aria-busy={loading}>

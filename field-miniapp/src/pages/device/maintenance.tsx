@@ -11,6 +11,7 @@ const names: Record<string, string> = {
   'os.status': '查询 Windows', 'os.restart': '重启 Windows', 'os.shutdown': '关闭 Windows',
   'printer.status': '查询队列', 'printer.start': '恢复队列', 'printer.stop': '暂停队列',
   'printer.restart': '重启队列', 'print.cancel': '取消打印', 'print.submit': '提交打印',
+  'printer.spooler.restart': '重启打印服务',
   'photo_templates.update': '更新模板', 'background.update': '更新背景', 'screensaver.update': '更新屏保',
 }
 const statuses: Record<string, string> = {

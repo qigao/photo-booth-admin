@@ -297,7 +297,7 @@ func ListPrintOrders(c *gin.Context) {
 	}
 
 	var orders []models.PrintOrder
-	db := database.DB.Model(&models.PrintOrder{}).Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice").Preload("Payment")
+	db := database.DB.Model(&models.PrintOrder{}).Preload("Items").Preload("Items.Image").Preload("User").Preload("Album").Preload("Store").Preload("Payment")
 
 	isSuperAdmin := userRole == "super_admin"
 	isAdmin := userRole == "admin" || isSuperAdmin
@@ -355,7 +355,7 @@ func ListPrintOrders(c *gin.Context) {
 		if targetTenant != "" {
 			stations = stations.Where("tenant_id = ?", targetTenant)
 		}
-		db = db.Where("print_orders.device_id IN (?)", stations)
+		db = db.Where("business_location = ? OR (COALESCE(business_location, '') = '' AND print_orders.device_id IN (?))", locationID, stations)
 	}
 	currency := strings.ToUpper(strings.TrimSpace(c.Query("currency")))
 	source := strings.ToLower(strings.TrimSpace(c.Query("source")))
@@ -423,7 +423,7 @@ func GetPrintOrder(c *gin.Context) {
 			orderQuery = orderQuery.Where("tenant_id = ?", selectedTenant)
 		}
 	}
-	if err := orderQuery.Preload("User").Preload("Album").Preload("Store").Preload("PrinterDevice").Preload("Payment").First(&order, "id = ?", orderID).Error; err != nil {
+	if err := orderQuery.Preload("User").Preload("Album").Preload("Store").Preload("Payment").First(&order, "id = ?", orderID).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Order not found"})
 		return
 	}
@@ -482,9 +482,6 @@ func GetPrintOrder(c *gin.Context) {
 	compensationQuery := database.DB.Model(&models.PrintCompensation{}).Where("tenant_id = ? AND order_id = ?", order.TenantID, order.ID)
 	if !loadCollection("compensations", compensationQuery, "created_at DESC, id DESC", &order.PrintCompensations) {
 		return
-	}
-	if reason, err := printRefundSafetyReason(database.DB, order.TenantID, order.ID); err == nil {
-		order.RefundSafetyReason = reason
 	}
 	c.JSON(http.StatusOK, struct {
 		models.PrintOrder

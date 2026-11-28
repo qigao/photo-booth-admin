@@ -7,7 +7,6 @@ import {
   normalizeDealerOverview, platformAnalyticsPath, type DealerOverview, type DealerOverviewDetailTarget,
   type DealerOverviewPeriod,
 } from './dealerOverview'
-import { operatorPath } from './operators'
 import { PlatformOperatorSelect, usePlatformOperators } from './PlatformOperatorSelect'
 import { RevenueBarChart } from './RevenueBarChart'
 
@@ -29,10 +28,6 @@ function money(minor: number | null, currency: DealerOverview['currency']): stri
 
 function percent(value: number | null): string {
   return value === null ? '0%' : `${(value * 100).toFixed(1)}%`
-}
-
-function serviceableLabel(devices: DealerOverview['devices']): string {
-  return devices.known > 0 ? `${devices.serviceable} / ${devices.known}` : '0'
 }
 
 function Metric({ title, value, children, href, linkLabel }: {
@@ -76,7 +71,6 @@ export function AnalyticsPage({ client, canRead, isPlatformAdmin, operatorId, de
   const loading = current === null
   const operatorComparison = overview?.comparisonLevel === 'operator'
   const comparisonTitle = operatorComparison ? '运营商收入比较' : '设备收入比较'
-  const devicesPath = operatorPath('/devices', operatorId)
   const detailHref = (target: DealerOverviewDetailTarget) => {
     if (!overview || isPlatformAdmin) return undefined
     const path = target === 'orders' ? '/bookings' : `/${target}`
@@ -106,7 +100,6 @@ export function AnalyticsPage({ client, canRead, isPlatformAdmin, operatorId, de
     </div>
     {deviceId && <nav className="button-row" aria-label="终端分析导航">
       <a className="secondary-button" href={platformAnalyticsPath(operatorId)}>返回运营商分析</a>
-      <a className="secondary-button" href={operatorPath(`/devices/${encodeURIComponent(deviceId)}/data`, operatorId)}>查看设备数据</a>
     </nav>}
     {loading && <div className="analytics-grid" aria-label="正在加载经营分析">{Array.from({ length: 4 }, (_, index) => <div className="analytics-card skeleton" key={index} />)}</div>}
     {current && !overview && <p className="inline-error" role="alert">无法加载当前范围的经营分析，请核对运营商或设备后重试。</p>}
@@ -122,9 +115,6 @@ export function AnalyticsPage({ client, canRead, isPlatformAdmin, operatorId, de
         <Metric title="交易净额" value={money(overview.finance.netMinor, overview.currency)} href={detailHref('settlements')} linkLabel="查看结算明细">
           平均客单 {money(overview.finance.averageOrderMinor, overview.currency)}
         </Metric>
-        <Metric title="可营业设备" value={serviceableLabel(overview.devices)} href={detailHref('operations')} linkLabel="查看告警与工单">
-          在线 {overview.devices.online} · 离线 {overview.devices.offline} · 故障 {overview.devices.blocked} · 未知 {overview.devices.unknown}
-        </Metric>
       </div>
       <div className="analytics-chart-stack">
         <RevenueBarChart title="周期收入比较" timeOnYAxis description={dealerOverviewTrendDescription(overview.period)} currency={overview.currency}
@@ -139,22 +129,18 @@ export function AnalyticsPage({ client, canRead, isPlatformAdmin, operatorId, de
         <table className="legacy-table">
           <caption className="sr-only">{operatorComparison ? '运营商经营数据' : '设备经营数据'}</caption>
           <thead><tr><th scope="col">{operatorComparison ? '运营商' : '设备'}</th><th scope="col">确认收入</th>
-            <th scope="col">退款</th><th scope="col">已支付订单</th><th scope="col">设备状态</th><th scope="col">查看</th>
+            <th scope="col">退款</th><th scope="col">已支付订单</th>
           </tr></thead>
           <tbody>{overview.comparisons.map(point => <tr key={point.id}>
             <th scope="row"><a className="device-link" href={operatorComparison ? platformAnalyticsPath(point.id) : platformAnalyticsPath(operatorId, point.id)}>{point.name}</a></th>
             <td>{money(point.grossMinor, overview.currency)}</td><td>{money(point.refundMinor, overview.currency)}</td><td>{point.paidOrders}</td>
-            <td>在线 {point.online} · 离线 {point.offline} · 故障 {point.blocked} · 未知 {point.unknown}</td>
-            <td><a className="text-button" href={operatorComparison ? operatorPath('/devices', point.id) :
-              operatorPath(`/devices/${encodeURIComponent(point.id)}/data`, operatorId)}>{operatorComparison ? '设备列表' : '设备数据'}</a></td>
           </tr>)}</tbody>
         </table>
       </div>}
       {!deviceId && <div className="button-row dealer-overview-links">
         {!isPlatformAdmin && <><a className="secondary-button" href={detailHref('orders')}>查看订单明细</a>
           <a className="secondary-button" href={detailHref('settlements')}>查看结算</a>
-          <a className="secondary-button" href={detailHref('operations')}>查看告警与工单</a></>}
-        <a className="secondary-button" href={devicesPath}>查看设备数据</a>
+          </>}
       </div>}
     </>}
   </section>

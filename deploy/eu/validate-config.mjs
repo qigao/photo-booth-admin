@@ -13,13 +13,11 @@ const REQUIRED_KEYS = [
   'DATABASE_URL',
   'STORAGE_DRIVER',
   'S3_ENDPOINT',
+  'S3_REGION',
   'S3_ACCESS_KEY',
   'S3_SECRET_KEY',
   'S3_BUCKET',
   'JWT_SECRET',
-  'MQTT_BROKER',
-  'MQTT_USER',
-  'MQTT_PASSWORD',
   'POSTGRES_DB',
   'POSTGRES_USER',
   'POSTGRES_PASSWORD',
@@ -41,7 +39,6 @@ const REQUIRED_KEYS = [
 ]
 const SECRET_KEYS = [
   'JWT_SECRET',
-  'MQTT_PASSWORD',
   'POSTGRES_PASSWORD',
   'FLOWIE_DEFAULT_DOMAIN_PASSWORD',
   'FLOWIE_AUTH_SERVICE_TOKEN',
@@ -193,7 +190,6 @@ export function validateConfig(values) {
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.ACME_EMAIL)) throw new ConfigError('ACME_EMAIL must be an email address')
   if (values.JWT_SECRET.length < 32) throw new ConfigError('JWT_SECRET must contain at least 32 characters')
-  if (values.MQTT_PASSWORD.length < 12) throw new ConfigError('MQTT_PASSWORD must contain at least 12 characters')
   if (values.POSTGRES_PASSWORD.length < 16) throw new ConfigError('POSTGRES_PASSWORD must contain at least 16 characters')
   if (values.FLOWIE_DEFAULT_DOMAIN_PASSWORD.length < 12) throw new ConfigError('FLOWIE_DEFAULT_DOMAIN_PASSWORD must contain at least 12 characters')
   if (values.FLOWIE_AUTH_SERVICE_TOKEN.length < 16) throw new ConfigError('FLOWIE_AUTH_SERVICE_TOKEN must contain at least 16 characters')
